@@ -158,7 +158,7 @@ object Textures {
                 canvas.drawCircle(cx - w * 0.14f, rect.centerY() + h * 0.08f, w * 0.24f, paint)
                 canvas.drawCircle(cx + w * 0.16f, rect.centerY() + h * 0.14f, w * 0.20f, paint)
                 paint.color = 0xFFFFB3C0.toInt()
-                canvas.drawCircle(cx - w * 0.22f, cy, w * 0.07f, paint)
+                canvas.drawCircle(cx - w * 0.22f, rect.centerY(), w * 0.07f, paint)
             } else {
                 paint.color = 0xFFD89A4A.toInt()
                 canvas.drawRoundRect(
