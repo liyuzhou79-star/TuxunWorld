@@ -65,7 +65,9 @@ object Items {
     }
 
     private fun isWoodLike(block: Byte): Boolean = when (block) {
-        Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES -> true
+        Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES,
+        Blocks.STAIRS, Blocks.SLAB, Blocks.FENCE,
+        Blocks.DOOR_CLOSED, Blocks.DOOR_OPEN -> true
         else -> false
     }
 
@@ -117,6 +119,18 @@ object Crafting {
         Recipe(
             Blocks.BED.toInt(), 1,
             mapOf(Blocks.PLANKS.toInt() to 3, Blocks.LEAVES.toInt() to 3)
+        ),
+        // Building blocks (v1.5.0), original ratios.
+        Recipe(Blocks.STAIRS.toInt(), 4, mapOf(Blocks.PLANKS.toInt() to 6)),
+        Recipe(Blocks.SLAB.toInt(), 6, mapOf(Blocks.PLANKS.toInt() to 3)),
+        Recipe(
+            Blocks.FENCE.toInt(), 3,
+            mapOf(Items.STICK to 4, Blocks.PLANKS.toInt() to 2)
+        ),
+        Recipe(Blocks.DOOR_CLOSED.toInt(), 1, mapOf(Blocks.PLANKS.toInt() to 6)),
+        Recipe(
+            Blocks.TORCH.toInt(), 4,
+            mapOf(Items.STICK to 2, Blocks.LEAVES.toInt() to 1)
         )
     )
 

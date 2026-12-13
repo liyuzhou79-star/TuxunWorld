@@ -337,6 +337,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
+    /** Torch light reaches into neighbouring chunks: rebuild all nine. */
+    private fun markDirtyAround(x: Int, z: Int) {
+        synchronized(dirty) {
+            val cx = Math.floorDiv(x, World.CHUNK)
+            val cz = Math.floorDiv(z, World.CHUNK)
+            for (dz in -1..1) for (dx in -1..1) {
+                dirty.add(key(cx + dx, cz + dz))
+            }
+        }
+    }
+
     private fun key(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
@@ -1579,7 +1590,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         if (state.digProgress >= 1f) {
             state.world.set(hit.x, hit.y, hit.z, Blocks.AIR)
-            markDirtyAt(hit.x, hit.z)
+            if (hit.block == Blocks.TORCH) {
+                markDirtyAround(hit.x, hit.z)
+            } else {
+                markDirtyAt(hit.x, hit.z)
+            }
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 26)
             Drops.yieldFor(hit.block)?.let { item ->
                 drops.add(
@@ -1647,6 +1662,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onEdit?.invoke()
             return
         }
+        if (hit.block == Blocks.DOOR_CLOSED || hit.block == Blocks.DOOR_OPEN) {
+            placeCooldown = 0.35f
+            val next = if (hit.block == Blocks.DOOR_CLOSED) {
+                Blocks.DOOR_OPEN
+            } else {
+                Blocks.DOOR_CLOSED
+            }
+            state.world.set(hit.x, hit.y, hit.z, next)
+            markDirtyAt(hit.x, hit.z)
+            onPlace?.invoke()
+            onToast?.invoke(if (next == Blocks.DOOR_OPEN) "门开了" else "门关了")
+            onEdit?.invoke()
+            return
+        }
         if (hit.block == Blocks.BED) {
             placeCooldown = 0.5f
             useBed(hit)
@@ -1670,7 +1699,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return
         }
         // Do not place a solid block inside the player.
-        if (Blocks.isSolid(block)) {
+        if (Blocks.isSolid(block) && block != Blocks.TORCH) {
             val overlapX = x + 1 > state.px - 0.3f && x < state.px + 0.3f
             val overlapY = y + 1 > state.py && y < state.py + 1.8f
             val overlapZ = z + 1 > state.pz - 0.3f && z < state.pz + 0.3f
@@ -1682,7 +1711,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return
         }
         state.world.set(x, y, z, block)
-        markDirtyAt(x, z)
+        if (block == Blocks.TORCH) markDirtyAround(x, z) else markDirtyAt(x, z)
         queueWaterAround(x, y, z)
         placeCooldown = 0.22f
         onPlace?.invoke()
@@ -1697,7 +1726,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val minZ = floor(state.pz - 0.3f).toInt()
         val maxZ = floor(state.pz + 0.3f).toInt()
         for (y in minY..maxY) for (z in minZ..maxZ) for (x in minX..maxX) {
-            if (!state.world.solidAt(x, y, z)) continue
+            val b = state.world.get(x, y, z)
+            if (!Blocks.isSolid(b)) continue
+            if (Blocks.isShape(b)) {
+                // Shape blocks collide by their boxes (slab half height,
+                // fence posts/rails, door panel); fence tops at 1.5.
+                for (box in Blocks.shapeBoxes(b)) {
+                    val top = if (b == Blocks.FENCE) {
+                        y + Blocks.collisionHeight(b)
+                    } else {
+                        y + box[4]
+                    }
+                    val overlapX = x + box[3] > state.px - 0.3f &&
+                        x + box[0] < state.px + 0.3f
+                    val overlapY = top > state.py &&
+                        y + box[1] < state.py + 1.8f
+                    val overlapZ = z + box[5] > state.pz - 0.3f &&
+                        z + box[2] < state.pz + 0.3f
+                    if (overlapX && overlapY && overlapZ) return true
+                }
+                continue
+            }
             val overlapX = x + 1 > state.px - 0.3f && x < state.px + 0.3f
             val overlapY = y + 1 > state.py && y < state.py + 1.8f
             val overlapZ = z + 1 > state.pz - 0.3f && z < state.pz + 0.3f
@@ -1717,6 +1766,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 else -> state.pz += step
             }
             if (collides()) {
+                // Half-step assist: walk up slabs and stairs smoothly.
+                if (axis != 1 && state.onGround && !state.fly) {
+                    val savedY = state.py
+                    state.py = savedY + 0.51f
+                    if (!collides()) return@repeat
+                    state.py = savedY
+                }
                 // Step-up assist: climb a 1-block ledge when swimming
                 // against a shore or holding jump against a block.
                 if (axis != 1 && (inWater || state.jumpHeld || state.fly)) {
@@ -2304,17 +2360,59 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val trans = FloatList(4096)
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
+        // Torches only come from player edits: collect from the 3x3 chunk
+        // neighbourhood so their simplified light can brighten faces.
+        val torches = ArrayList<FloatArray>()
+        for (dz in -1..1) for (dx in -1..1) {
+            val edits = w.editsByChunk[w.chunkKey(cx + dx, cz + dz)]
+                ?: continue
+            for ((index, block) in edits) {
+                if (block != Blocks.TORCH) continue
+                val ty = index / (World.CHUNK * World.CHUNK)
+                val rem = index % (World.CHUNK * World.CHUNK)
+                val tz = rem / World.CHUNK
+                val tx = rem % World.CHUNK
+                torches.add(
+                    floatArrayOf(
+                        (cx + dx) * World.CHUNK + tx + 0.5f,
+                        ty + 0.5f,
+                        (cz + dz) * World.CHUNK + tz + 0.5f
+                    )
+                )
+            }
+        }
+        fun lightAt(x: Int, y: Int, z: Int): Float {
+            if (torches.isEmpty()) return 0f
+            var best = 0f
+            for (t in torches) {
+                val ddx = t[0] - (x + 0.5f)
+                val ddy = t[1] - (y + 0.5f)
+                val ddz = t[2] - (z + 0.5f)
+                val dist = kotlin.math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
+                val boost = Blocks.torchBoost(dist)
+                if (boost > best) best = boost
+            }
+            return best
+        }
         for (y in 0..w.chunkTopY(cx, cz)) {
             for (z in z0 until z0 + World.CHUNK) {
                 for (x in x0 until x0 + World.CHUNK) {
                     val b = w.get(x, y, z)
                     if (b == Blocks.AIR) continue
                     val target = if (b == Blocks.WATER || b == Blocks.GLASS) trans else opaque
+                    val light = lightAt(x, y, z)
+                    if (Blocks.isShape(b)) {
+                        emitShape(target, x, y, z, b, light)
+                        continue
+                    }
                     for (dir in 0..5) {
                         val n = DIRS[dir]
                         val nb = w.get(x + n[0], y + n[1], z + n[2])
                         if (!faceVisible(b, nb)) continue
-                        emitFace(target, x, y, z, dir, Textures.tileFor(b, dir))
+                        emitFace(
+                            target, x, y, z, dir,
+                            Textures.tileFor(b, dir), light
+                        )
                     }
                 }
             }
@@ -2333,10 +2431,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return Blocks.isTransparent(neighbor)
     }
 
-    private fun emitFace(out: FloatList, x: Int, y: Int, z: Int, dir: Int, tile: Int) {
+    private fun emitFace(
+        out: FloatList, x: Int, y: Int, z: Int, dir: Int, tile: Int,
+        light: Float = 0f
+    ) {
         val corners = FACES[dir]
         val uv = Textures.uv(tile)
-        val shade = SHADES[dir]
+        val shade = min(2f, SHADES[dir] + light)
         val order = intArrayOf(0, 1, 2, 0, 2, 3)
         val uvs = arrayOf(
             floatArrayOf(uv[0], uv[3]), floatArrayOf(uv[2], uv[3]),
@@ -2347,6 +2448,34 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             out.add(x + c[0]); out.add(y + c[1]); out.add(z + c[2])
             out.add(uvs[i][0]); out.add(uvs[i][1])
             out.add(shade)
+        }
+    }
+
+    /** Emit every face of a shape block's boxes (stairs/slab/fence/door/torch). */
+    private fun emitShape(
+        out: FloatList, x: Int, y: Int, z: Int, block: Byte, light: Float
+    ) {
+        for (box in Blocks.shapeBoxes(block)) {
+            for (dir in 0..5) {
+                val tile = Textures.tileFor(block, dir)
+                val uv = Textures.uv(tile)
+                val shade = min(2f, SHADES[dir] + light) +
+                    if (block == Blocks.TORCH) 0.9f else 0f
+                val corners = FACES[dir]
+                val order = intArrayOf(0, 1, 2, 0, 2, 3)
+                val uvs = arrayOf(
+                    floatArrayOf(uv[0], uv[3]), floatArrayOf(uv[2], uv[3]),
+                    floatArrayOf(uv[2], uv[1]), floatArrayOf(uv[0], uv[1])
+                )
+                for (i in order) {
+                    val c = corners[i]
+                    out.add(x + box[0] + c[0] * (box[3] - box[0]))
+                    out.add(y + box[1] + c[1] * (box[4] - box[1]))
+                    out.add(z + box[2] + c[2] * (box[5] - box[2]))
+                    out.add(uvs[i][0]); out.add(uvs[i][1])
+                    out.add(shade)
+                }
+            }
         }
     }
 

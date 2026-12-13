@@ -34,6 +34,12 @@ object Blocks {
     const val JUNGLE_GRASS: Byte = 23
     const val BERRY_BUSH: Byte = 24
     const val WOOL: Byte = 25
+    const val STAIRS: Byte = 26
+    const val SLAB: Byte = 27
+    const val FENCE: Byte = 28
+    const val DOOR_CLOSED: Byte = 29
+    const val DOOR_OPEN: Byte = 30
+    const val TORCH: Byte = 31
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -42,14 +48,22 @@ object Blocks {
         BEDROCK to "基岩", GRAVEL to "沙砾", SNOW to "雪块",
         STONE_BRICK to "石砖", GOLD to "金矿石", WORKBENCH to "工作台",
         CACTUS to "仙人掌", SANDSTONE to "砂岩", ICE to "冰块", BED to "床",
-        JUNGLE_GRASS to "丛林草", BERRY_BUSH to "浆果丛", WOOL to "羊毛"
+        JUNGLE_GRASS to "丛林草", BERRY_BUSH to "浆果丛", WOOL to "羊毛",
+        STAIRS to "木楼梯", SLAB to "木半砖", FENCE to "木栅栏",
+        DOOR_CLOSED to "木门", DOOR_OPEN to "木门", TORCH to "火把"
     )
+
+    /** Blocks shown in the bag (open door is a state, not an item). */
+    val PLACEABLE: List<Int> =
+        NAMES.keys.filter { it != DOOR_OPEN }.map { it.toInt() }.sorted()
 
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when (b) {
         LEAVES, GLASS, BERRY_BUSH, WOOL -> 0.12f
         GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS -> 0.35f
-        PLANKS, LOG, WORKBENCH, CACTUS, BED -> 0.7f
+        PLANKS, LOG, WORKBENCH, CACTUS, BED, STAIRS, SLAB, FENCE,
+        DOOR_CLOSED, DOOR_OPEN -> 0.7f
+        TORCH -> 0.08f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
         COAL, GOLD -> 1.4f
         CRYSTAL -> 1.8f
@@ -57,9 +71,59 @@ object Blocks {
         else -> 0.5f
     }
 
-    fun isSolid(b: Byte): Boolean = b != AIR && b != WATER
+    fun isSolid(b: Byte): Boolean =
+        b != AIR && b != WATER && b != TORCH && b != DOOR_OPEN
+
     fun isTransparent(b: Byte): Boolean =
-        b == AIR || b == WATER || b == GLASS || b == ICE
+        b == AIR || b == WATER || b == GLASS || b == ICE ||
+            b == STAIRS || b == SLAB || b == FENCE ||
+            b == DOOR_CLOSED || b == DOOR_OPEN || b == TORCH
+
+    /** True for non-cube building blocks rendered from shape boxes. */
+    fun isShape(b: Byte): Boolean =
+        b == STAIRS || b == SLAB || b == FENCE ||
+            b == DOOR_CLOSED || b == DOOR_OPEN || b == TORCH
+
+    /**
+     * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
+     * Stairs: low full step + high back step. Slab: half height.
+     * Fence: centre post + two rails, 1.5 tall collision via box height.
+     * Door closed: thin panel; open: panel swung to the side.
+     * Torch: thin stick + flame head, no collision.
+     */
+    fun shapeBoxes(b: Byte): List<FloatArray> = when (b) {
+        STAIRS -> listOf(
+            floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f),
+            floatArrayOf(0f, 0.5f, 0.5f, 1f, 1f, 1f)
+        )
+        SLAB -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f))
+        FENCE -> listOf(
+            floatArrayOf(0.38f, 0f, 0.38f, 0.62f, 1f, 0.62f),
+            floatArrayOf(0f, 0.62f, 0.44f, 1f, 0.78f, 0.56f),
+            floatArrayOf(0f, 0.24f, 0.44f, 1f, 0.40f, 0.56f),
+            floatArrayOf(0.44f, 0.62f, 0f, 0.56f, 0.78f, 1f),
+            floatArrayOf(0.44f, 0.24f, 0f, 0.56f, 0.40f, 1f)
+        )
+        DOOR_CLOSED -> listOf(floatArrayOf(0f, 0f, 0.42f, 1f, 1f, 0.58f))
+        DOOR_OPEN -> listOf(floatArrayOf(0f, 0f, 0f, 0.16f, 1f, 1f))
+        TORCH -> listOf(
+            floatArrayOf(0.44f, 0f, 0.44f, 0.56f, 0.42f, 0.56f),
+            floatArrayOf(0.40f, 0.42f, 0.40f, 0.60f, 0.62f, 0.60f)
+        )
+        else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
+    }
+
+    /** Collision top height of a block (fence blocks jumps at 1.5). */
+    fun collisionHeight(b: Byte): Float = when (b) {
+        SLAB -> 0.5f
+        FENCE -> 1.5f
+        TORCH, DOOR_OPEN, AIR, WATER -> 0f
+        else -> 1f
+    }
+
+    /** Torch light boost for a face [dist] blocks away (simplified). */
+    fun torchBoost(dist: Float): Float =
+        if (dist >= 7f) 0f else (1f - dist / 7f) * 1.05f
 
     /** Hotbar / particle colour, ARGB. */
     fun color(b: Byte): Int = when (b) {
@@ -88,6 +152,10 @@ object Blocks {
         JUNGLE_GRASS -> 0xFF2E7A34.toInt()
         BERRY_BUSH -> 0xFF3E7A2E.toInt()
         WOOL -> 0xFFF2EFE6.toInt()
+        STAIRS, SLAB -> 0xFFC49A5C.toInt()
+        FENCE -> 0xFFA97C46.toInt()
+        DOOR_CLOSED, DOOR_OPEN -> 0xFF8A5A33.toInt()
+        TORCH -> 0xFFFFB84A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 

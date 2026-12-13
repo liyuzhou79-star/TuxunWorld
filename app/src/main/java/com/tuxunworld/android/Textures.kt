@@ -47,6 +47,8 @@ object Textures {
     private const val T_JUNGLE_SIDE = 26
     private const val T_BERRY_BUSH = 27
     private const val T_WOOL = 28
+    private const val T_DOOR = 29
+    private const val T_TORCH = 30
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -75,6 +77,9 @@ object Textures {
         Blocks.JUNGLE_GRASS -> if (dir == 2) T_JUNGLE_TOP else if (dir == 3) T_DIRT else T_JUNGLE_SIDE
         Blocks.BERRY_BUSH -> T_BERRY_BUSH
         Blocks.WOOL -> T_WOOL
+        Blocks.STAIRS, Blocks.SLAB, Blocks.FENCE -> T_PLANKS
+        Blocks.DOOR_CLOSED, Blocks.DOOR_OPEN -> T_DOOR
+        Blocks.TORCH -> T_TORCH
         else -> T_STONE
     }
 
@@ -540,6 +545,31 @@ object Textures {
                     c.set(x + dx, y + dy, argb(248, 245, 236))
                 }
                 c.set(x + 1, y + 3, argb(214, 208, 192))
+            }
+        }
+
+        tile(T_DOOR) { c, r ->
+            // Vertical planks with a cross brace and a dark handle.
+            c.noisy(138, 90, 48, 11, r)
+            for (x in listOf(7, 15, 23)) {
+                for (y in 0 until TILE) c.set(x, y, argb(104, 64, 32))
+            }
+            for (x in 0 until TILE) {
+                c.set(x, 5, argb(104, 64, 32))
+                c.set(x, 26, argb(104, 64, 32))
+            }
+            for (dy in 0 until 4) for (dx in 0 until 4) {
+                c.set(25 + dx, 14 + dy, argb(52, 40, 30))
+            }
+            c.speckle(r, 40, argb(160, 110, 62))
+        }
+        tile(T_TORCH) { c, r ->
+            // Warm flame head over a dark stick (whole tile, stretched).
+            c.noisy(240, 150, 52, 16, r)
+            c.speckle(r, 90, argb(255, 196, 84), 3)
+            c.speckle(r, 50, argb(214, 96, 30), 2)
+            for (y in 20 until TILE) for (x in 12 until 20) {
+                c.set(x, y, argb(96, 62, 32))
             }
         }
 

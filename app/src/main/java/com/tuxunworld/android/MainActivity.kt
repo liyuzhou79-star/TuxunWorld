@@ -599,6 +599,7 @@ class MainActivity : Activity() {
             新建世界可以自己填种子（数字或任意文字，留空随机），同一种子生成的世界完全一样；勾选「夸张的地形生成器」后山更高、峡谷更深、高原雪峰更壮观，只对新建存档生效，老存档地形不变。
             白天草原和丛林有小羊和小鸡游荡，准星对准按住「挖」能打，受惊会逃跑；小羊掉羊毛，小鸡掉浆果。
             天气会变：平原和丛林下雨、雪原下雪、沙漠不下雨，雨天有雨声、雾变浓看得更近；设置里「天气（雨雪）」能关掉。
+            盖房子多了新材料：木楼梯、木半砖、木栅栏、木门和火把，合成面板里都有配方。楼梯和半砖能直接走上去，栅栏跳不过去适合围院子，准星对准木门点「放」开门关门，火把插在家里夜里周围会亮起来。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -620,7 +621,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.4.0\n\n" +
+                "TuxunWorld（图寻世界）v1.5.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -816,7 +817,7 @@ class MainActivity : Activity() {
             "模式：生存（放方块消耗数量）"
         }
         inventoryGrid.removeAllViews()
-        val items = Blocks.NAMES.keys.map { it.toInt() }.sorted() + Items.ALL
+        val items = Blocks.PLACEABLE + Items.ALL
         var row: LinearLayout? = null
         for ((index, item) in items.withIndex()) {
             if (index % 4 == 0) {
@@ -2132,7 +2133,7 @@ class MainActivity : Activity() {
                         flags = NativeUi.FLAG_ENABLED or NativeUi.FLAG_PRIMARY
                     )
                 )
-                val items = Blocks.NAMES.keys.map { it.toInt() }.sorted() + Items.ALL
+                val items = Blocks.PLACEABLE + Items.ALL
                 for (item in items) {
                     val have = state.inventory.count(item)
                     rows.add(
@@ -2410,7 +2411,7 @@ class MainActivity : Activity() {
                     queueNativePanel(kind, restoreScroll = panelScroll())
                 } else {
                     val items =
-                        Blocks.NAMES.keys.map { it.toInt() }.sorted() + Items.ALL
+                        Blocks.PLACEABLE + Items.ALL
                     val item = items.getOrNull(row - 1) ?: return
                     val hotbar = state.hotbar.toMutableList()
                     hotbar[state.selected.coerceIn(0, hotbar.size - 1)] = item
