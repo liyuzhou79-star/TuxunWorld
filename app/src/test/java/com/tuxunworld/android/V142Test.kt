@@ -97,7 +97,7 @@ class V142Test {
 
     @Test
     fun buildingFiveEncodingAndFacing() {
-        assertEquals(57, Building.COUNT)
+        assertEquals(58, Building.COUNT)
         val ids = (236..245).map { it }
         assertTrue(Building.allIds().containsAll(ids)) // v1.44.0
         for (b in ids) {
@@ -247,7 +247,7 @@ class V142Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(189, NativeUi.LABELS.size)
+        assertEquals(190, NativeUi.LABELS.size)
         for (name in listOf("柜子", "苔石墙", "砖墙", "原木台阶")) {
             assertTrue(name in NativeUi.LABELS)
         }

@@ -98,7 +98,7 @@ class V140Test {
 
     @Test
     fun furnitureEncodingAndFacing() {
-        assertEquals(57, Building.COUNT) // v1.42.0
+        assertEquals(58, Building.COUNT) // v1.42.0
         val ids = (229..235).map { it }
         assertEquals(ids, Building.allIds().subList(35, 42))
         for (b in ids) {
@@ -217,7 +217,7 @@ class V140Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(189, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(190, NativeUi.LABELS.size) // v1.42.0
         for (name in listOf("木桌", "木椅", "长凳")) {
             assertTrue(name in NativeUi.LABELS)
         }

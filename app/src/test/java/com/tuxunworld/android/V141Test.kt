@@ -62,10 +62,10 @@ class V141Test {
         // Every building variant resolves to a real kind and
         // non-building ids never do.
         for (b in Building.allIds()) {
-            assertTrue(Building.kindOf(b) in 0..Building.MOSSY_STONE_BRICK)
+            assertTrue(Building.kindOf(b) in 0..Building.BLUE_PATTERN_BRICK)
         }
         var kinds = 0
-        for (id in 0..255) {
+        for (id in 0..Blocks.MAX_ID) {
             if (Building.kindOf(id) >= 0) kinds++
         }
         assertEquals(Building.COUNT, kinds)

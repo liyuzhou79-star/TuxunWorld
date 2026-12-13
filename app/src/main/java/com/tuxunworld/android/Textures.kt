@@ -185,14 +185,19 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v146_tiles.py).
     private const val T_MOSSY_STONE_BRICK = 123
+    // Building tile VIII (v1.47.0); atlas slot 124 (8x16, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v147_tiles.py).
+    private const val T_BLUE_PATTERN_BRICK = 124
 
     /**
-     * Tile table for all 256 ids x 6 dirs (v1.41.0): tileFor
+     * Tile table for every id x 6 dirs (v1.41.0, widened
+     * v1.47.0): tileFor
      * was a long decision chain re-run per face by the Kotlin
      * mesher, per cell by far terrain and per drop. Built
      * once from the same decision below, value for value.
      */
-    private val TILE_TABLE = IntArray(256 * 6) {
+    private val TILE_TABLE = IntArray((Blocks.MAX_ID + 1) * 6) {
         computeTileFor((it / 6), it % 6)
     }
 
@@ -267,6 +272,7 @@ object Textures {
                 Building.CARPET_PURPLE -> T_CARPET_PURPLE
                 Building.CARPET_WHITE -> T_CARPET_WHITE
                 Building.MOSSY_STONE_BRICK -> T_MOSSY_STONE_BRICK
+                Building.BLUE_PATTERN_BRICK -> T_BLUE_PATTERN_BRICK
                 else -> T_CHIMNEY_BRICK
             }
         }
@@ -2259,6 +2265,43 @@ object Textures {
                     c.set(x, y, argb(74, 110, 58))
                 }
             }
+        }
+        // Blue-pattern stone brick (v1.47.0), procedural
+        // fallback: pale grey brick courses with a blue
+        // diamond motif painted on each brick.
+        tile(T_BLUE_PATTERN_BRICK) { c, r ->
+            c.noisy(150, 152, 156, 8, r)
+            for (row in 0 until 4) {
+                val y0 = row * 8
+                for (x in 0 until PTILE) {
+                    c.set(x, y0, argb(104, 108, 116))
+                    c.set(x, y0 + 7, argb(126, 130, 138))
+                }
+                val off = if (row % 2 == 0) 0 else 8
+                for (x in off until PTILE step 16) {
+                    for (y in y0 until y0 + 8) {
+                        c.set(x, y, argb(104, 108, 116))
+                    }
+                }
+                // Diamond motif centred on each brick.
+                var bx = off + 8
+                while (bx < PTILE + 8) {
+                    val cx = bx % PTILE
+                    val cy = y0 + 4
+                    for (d in -2..2) {
+                        val w = 2 - kotlin.math.abs(d)
+                        for (dx in -w..w) {
+                            c.set(
+                                (cx + dx + PTILE) % PTILE, cy + d,
+                                argb(62, 92, 168)
+                            )
+                        }
+                    }
+                    c.set(cx, cy, argb(140, 180, 240))
+                    bx += 16
+                }
+            }
+            c.speckle(r, 40, argb(96, 128, 196), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

@@ -189,11 +189,11 @@ class V145Test {
 
     @Test
     fun blockIdHeadroomUntouched() {
-        // v1.46.0 update: step one of the widening landed and
-        // id 250 went to mossy stone brick; 251..255 stay free.
-        assertEquals(57, Building.COUNT)
+        // v1.47.0 update: step two landed, wide ids start at
+        // 256 (blue-pattern brick); 251..255 stay free.
+        assertEquals(58, Building.COUNT)
         val maxId = Building.allIds().max()
-        assertEquals(250, maxId)
+        assertEquals(256, maxId)
         for (id in 251..255) {
             assertFalse(Building.isAny(id))
         }

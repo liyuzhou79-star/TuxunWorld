@@ -339,15 +339,16 @@ object ChunkMesher {
     private const val FLAG_LEAVES_LIGHT = 32
     private const val FLAG_EMISSIVE = 64
 
-    /** Rule tables for all 256 block ids, built once and cached. */
+    /** Rule tables for every block id, built once and cached. */
     val nativeTables: NativeTables by lazy { buildNativeTables() }
 
     fun buildNativeTables(): NativeTables {
-        val tiles = IntArray(256 * 6)
-        val flags = ByteArray(256)
-        val shapeOffsets = IntArray(257)
+        val ids = Blocks.MAX_ID + 1
+        val tiles = IntArray(ids * 6)
+        val flags = ByteArray(ids)
+        val shapeOffsets = IntArray(ids + 1)
         val boxes = ArrayList<Float>()
-        for (id in 0..255) {
+        for (id in 0 until ids) {
             val b = id
             for (dir in 0..5) tiles[id * 6 + dir] = Textures.tileFor(b, dir)
             var f = 0
@@ -378,7 +379,7 @@ object ChunkMesher {
                 }
             }
         }
-        shapeOffsets[256] = boxes.size / 6
+        shapeOffsets[ids] = boxes.size / 6
         val tileCount = Textures.COLS * Textures.ROWS
         val uv = FloatArray(tileCount * 4)
         for (tile in 0 until tileCount) {
@@ -647,10 +648,13 @@ object ChunkMesher {
                                 2, 3 -> { plane = y; a = lx; bb = lz }
                                 else -> { plane = lz; a = lx; bb = y }
                             }
+                            // Greedy key (v1.47.0): shade bits |
+                            // block id (12 bits, ids past 255) |
+                            // tile (8 bits). C++ mirrors this.
                             records.add(
                                 (dir shl 24) or (plane shl 15) or
                                     (a shl 11) or (bb shl 2),
-                                (shade.toRawBits().toLong() shl 16) or
+                                (shade.toRawBits().toLong() shl 20) or
                                     (b.toLong() shl 8) or
                                     tile.toLong()
                             )
@@ -789,7 +793,7 @@ object ChunkMesher {
                         emitRect(
                             out, dir, plane, a, b, w, h,
                             (key and 0xFF).toInt(),
-                            Float.fromBits((key ushr 16).toInt()),
+                            Float.fromBits((key ushr 20).toInt()),
                             x0, z0
                         )
                         a += w

@@ -70,12 +70,15 @@ inline bool tablesValid(const Tables& t) {
         t.shapeOffsets == nullptr || t.uv == nullptr) {
         return false;
     }
-    if (t.tileCount < 256 * 6 || t.flagCount < 256 ||
-        t.shapeOffsetCount < 257 || t.uvCount == 0) {
+    // Id count comes from the tables themselves (v1.47.0:
+    // widened past 256 ids); every table must agree on it.
+    const size_t ids = t.flagCount;
+    if (ids < 256 || ids > 4096 || t.tileCount < ids * 6 ||
+        t.shapeOffsetCount < ids + 1 || t.uvCount == 0) {
         return false;
     }
     if (t.shapeOffsets[0] != 0) return false;
-    for (int i = 0; i < 256; i++) {
+    for (size_t i = 0; i < ids; i++) {
         if (t.shapeOffsets[i + 1] < t.shapeOffsets[i]) return false;
         for (int dir = 0; dir < 6; dir++) {
             const int32_t tile = t.tiles[i * 6 + dir];
@@ -85,7 +88,7 @@ inline bool tablesValid(const Tables& t) {
         }
     }
     const size_t boxes =
-        static_cast<size_t>(t.shapeOffsets[256]);
+        static_cast<size_t>(t.shapeOffsets[ids]);
     if (boxes * 6 != t.shapeBoxFloats) return false;
     for (size_t i = 0; i < t.shapeBoxFloats; i++) {
         if (!std::isfinite(t.shapeBoxes[i])) return false;
@@ -100,7 +103,7 @@ inline float torchBoost(float dist) {
     return dist >= 7.0f ? 0.0f : (1.0f - dist / 7.0f) * 1.05f;
 }
 
-inline bool faceVisible(uint8_t block, uint8_t neighbor,
+inline bool faceVisible(uint16_t block, uint16_t neighbor,
                         const Tables& t) {
     if (neighbor == 0) return true;  // air
     const bool neighborTransparent =
@@ -123,7 +126,7 @@ inline bool faceVisible(uint8_t block, uint8_t neighbor,
  * [torches] holds (x, y, z, scale) quadruples in world coordinates.
  */
 inline bool build(int cx, int cz, int topY,
-                  const uint8_t* blocks, size_t blockCount,
+                  const uint16_t* blocks, size_t blockCount,
                   const float* torches, size_t torchFloats,
                   const Tables& tables, Result& out,
                   float aoStrength = 0.0f, bool greedy = true) {
@@ -138,6 +141,11 @@ inline bool build(int cx, int cz, int topY,
         if (!std::isfinite(torches[i])) return false;
     }
     if (!tablesValid(tables)) return false;
+    // Every cell must name a table row (v1.47.0): a malformed
+    // snapshot rejects whole instead of reading past the tables.
+    for (size_t i = 0; i < blockCount; i++) {
+        if (blocks[i] >= tables.flagCount) return false;
+    }
 
     static const int kDirs[6][3] = {
         {1, 0, 0}, {-1, 0, 0}, {0, 1, 0},
@@ -162,7 +170,7 @@ inline bool build(int cx, int cz, int topY,
 
     const int x0 = cx * kChunk;
     const int z0 = cz * kChunk;
-    auto at = [&](int lx, int y, int lz) -> uint8_t {
+    auto at = [&](int lx, int y, int lz) -> uint16_t {
         // lx/lz are chunk-local (-1..16), y is world height.
         const size_t index =
             (static_cast<size_t>(y + 1) * kBorder +
@@ -231,7 +239,7 @@ inline bool build(int cx, int cz, int topY,
             const int z = z0 + lz;
             for (int lx = 0; lx < kChunk; lx++) {
                 const int x = x0 + lx;
-                const uint8_t b = at(lx, y, lz);
+                const uint16_t b = at(lx, y, lz);
                 if (b == 0) continue;
                 const uint8_t flags = tables.flags[b];
                 std::vector<float>& target =
@@ -296,7 +304,7 @@ inline bool build(int cx, int cz, int topY,
                         : (flags & kFlagLeavesLight) != 0 ? 1.22f
                                                            : 1.0f;
                 for (int dir = 0; dir < 6; dir++) {
-                    const uint8_t nb = at(lx + kDirs[dir][0],
+                    const uint16_t nb = at(lx + kDirs[dir][0],
                                           y + kDirs[dir][1],
                                           lz + kDirs[dir][2]);
                     if (!faceVisible(b, nb, tables)) continue;
@@ -319,7 +327,7 @@ inline bool build(int cx, int cz, int topY,
                         const int t2 = (axis + 2) % 3;
                         auto occludes = [&](int dx, int dy,
                                             int dz) -> bool {
-                            uint8_t ob = at(lx + dx, y + dy, lz + dz);
+                            uint16_t ob = at(lx + dx, y + dy, lz + dz);
                             if (ob == 0) return false;
                             uint8_t of = tables.flags[ob];
                             return (of & kFlagTransparent) == 0 &&
@@ -381,10 +389,13 @@ inline bool build(int cx, int cz, int topY,
                         }
                         uint32_t shadeBits;
                         std::memcpy(&shadeBits, &faceShade, 4);
+                        // Greedy key (v1.47.0): shade bits |
+                        // block id (12 bits) | tile (8 bits);
+                        // ChunkMesher.kt mirrors this.
                         records.push_back(Record{
                             (dir << 24) | (plane << 15) | (a << 11) |
                                 (bb << 2),
-                            (static_cast<int64_t>(shadeBits) << 16) |
+                            (static_cast<int64_t>(shadeBits) << 20) |
                                 (static_cast<int64_t>(b) << 8) |
                                 static_cast<int64_t>(tile)});
                     } else {
@@ -506,7 +517,7 @@ inline bool build(int cx, int cz, int topY,
                         const int32_t tile =
                             static_cast<int32_t>(key & 0xFF);
                         const uint32_t shadeBits =
-                            static_cast<uint32_t>(key >> 16);
+                            static_cast<uint32_t>(key >> 20);
                         float shade;
                         std::memcpy(&shade, &shadeBits, 4);
                         const int planeCoord =

@@ -281,7 +281,7 @@ class V125Test {
         }
         assertTrue(Blocks.PLACEABLE.contains(Blocks.CHERRY_LEAVES.toInt()))
         assertTrue(Blocks.PLACEABLE.contains(Blocks.BAMBOO.toInt()))
-        assertEquals(189, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(190, NativeUi.LABELS.size) // v1.42.0
     }
 
     @Test

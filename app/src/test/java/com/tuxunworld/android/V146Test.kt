@@ -148,8 +148,10 @@ class V146Test {
             assertEquals(id, w.get(i, 300, 0))
             assertEquals(id, w.topBlockAt(i, 0))
         }
-        assertEquals(255, Blocks.MAX_ID)
-        assertEquals(250, Building.allIds().max())
+        // v1.47.0: storage widened, MAX_ID moved to 1023 and
+        // wide id 256 joined; 251..255 stay free.
+        assertEquals(1023, Blocks.MAX_ID)
+        assertEquals(256, Building.allIds().max())
         for (id in 251..255) assertFalse(Building.isAny(id))
     }
 
@@ -158,13 +160,13 @@ class V146Test {
         val w = World(7L, 11, true, 0.3f)
         w.ensureChunk(0, 0)
         w.set(1, 40, 1, Blocks.STONE)
-        // 256 would truncate to air in one-byte storage; -1
-        // would truncate to 255. Both must be dropped whole.
-        w.set(1, 40, 1, 256)
+        // v1.47.0: 256 is a legal wide id now; past MAX_ID and
+        // negative writes still drop whole, never truncate.
+        w.set(1, 40, 1, 1024)
         assertEquals(Blocks.STONE, w.get(1, 40, 1))
         w.set(1, 40, 1, -1)
         assertEquals(Blocks.STONE, w.get(1, 40, 1))
-        w.set(2, 300, 1, 1000)
+        w.set(2, 300, 1, 5000)
         assertEquals(Blocks.AIR, w.get(2, 300, 1))
         // The edit table holds only the accepted write.
         val restored = World(7L, 11, true, 0.3f)
@@ -232,7 +234,7 @@ class V146Test {
         assertEquals(Items.CAT_BLOCKS, Items.categoryOf(item))
         assertEquals("苔纹石砖", Items.name(item))
         assertTrue(Items.describe(item).startsWith("方块"))
-        assertEquals(189, NativeUi.LABELS.size)
+        assertEquals(190, NativeUi.LABELS.size)
         assertEquals("苔纹石砖", NativeUi.LABELS[188])
         // Single variant: facing never changes the placed id.
         for (f in 0..3) {
@@ -268,7 +270,7 @@ class V146Test {
             mapOf(Blocks.STONE_BRICK to 4, Blocks.LEAVES to 2),
             recipe.cost
         )
-        assertEquals(72, Crafting.RECIPES.size)
+        assertEquals(73, Crafting.RECIPES.size) // v1.47.0
         // Native tables carry it as an opaque cube.
         val t = ChunkMesher.buildNativeTables()
         assertEquals(0, t.flags[250].toInt())

@@ -98,7 +98,7 @@ class V144Test {
 
     @Test
     fun carpetColoursEncodingAndRules() {
-        assertEquals(57, Building.COUNT) // v1.46.0
+        assertEquals(58, Building.COUNT) // v1.46.0
         val ids = (246..249).map { it }
         assertEquals(ids, Building.allIds().subList(52, 56)) // v1.46.0: 250 appended after
         val items = listOf(
@@ -189,7 +189,7 @@ class V144Test {
     @Test
     fun tilesLabelsAndMesh() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(189, NativeUi.LABELS.size) // v1.46.0
+        assertEquals(190, NativeUi.LABELS.size) // v1.46.0
         for (name in listOf("黄地毯", "绿地毯", "紫地毯", "白地毯")) {
             assertTrue(name in NativeUi.LABELS)
         }

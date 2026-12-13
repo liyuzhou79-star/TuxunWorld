@@ -44,6 +44,9 @@ struct JavaArray {
 using ByteArray = JavaArray<jbyte, jbyteArray,
                             &JNIEnv::GetByteArrayElements,
                             &JNIEnv::ReleaseByteArrayElements>;
+using ShortArray = JavaArray<jshort, jshortArray,
+                             &JNIEnv::GetShortArrayElements,
+                             &JNIEnv::ReleaseShortArrayElements>;
 using IntArray = JavaArray<jint, jintArray, &JNIEnv::GetIntArrayElements,
                            &JNIEnv::ReleaseIntArrayElements>;
 using FloatArray = JavaArray<jfloat, jfloatArray,
@@ -68,7 +71,7 @@ jfloatArray toJavaFloatArray(JNIEnv* env,
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_com_tuxunworld_android_NativeMesher_nativeBuildMesh(
     JNIEnv* env, jobject, jint cx, jint cz, jint topY,
-    jbyteArray blocks, jfloatArray torches, jintArray tiles,
+    jshortArray blocks, jfloatArray torches, jintArray tiles,
     jbyteArray flags, jintArray shapeOffsets, jfloatArray shapeBoxes,
     jfloatArray uv, jfloat aoStrength) {
     if (blocks == nullptr || torches == nullptr || tiles == nullptr ||
@@ -83,7 +86,7 @@ Java_com_tuxunworld_android_NativeMesher_nativeBuildMesh(
     thread_local tuxun_mesher::Result result;
     bool ok = false;
     {
-        ByteArray blockData(env, blocks);
+        ShortArray blockData(env, blocks);
         FloatArray torchData(env, torches);
         IntArray tileData(env, tiles);
         ByteArray flagData(env, flags);
@@ -112,7 +115,7 @@ Java_com_tuxunworld_android_NativeMesher_nativeBuildMesh(
             static_cast<size_t>(uvData.length) / 4;
         ok = tuxun_mesher::build(
             cx, cz, topY,
-            reinterpret_cast<const uint8_t*>(blockData.data),
+            reinterpret_cast<const uint16_t*>(blockData.data),
             static_cast<size_t>(blockData.length), torchData.data,
             static_cast<size_t>(torchData.length), tables, result,
             aoStrength);

@@ -26,7 +26,7 @@ object NativeMesher {
         cx: Int,
         cz: Int,
         topY: Int,
-        blocks: ByteArray,
+        blocks: ShortArray,
         torches: FloatArray,
         tables: ChunkMesher.NativeTables,
         aoStrength: Float
@@ -47,7 +47,7 @@ object NativeMesher {
         cx: Int,
         cz: Int,
         topY: Int,
-        blocks: ByteArray,
+        blocks: ShortArray,
         torches: FloatArray,
         tiles: IntArray,
         flags: ByteArray,

@@ -7,19 +7,21 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Block ids (v1.46.0): plain Int values end to end — constants,
- * get/set, rule tables and every subsystem predicate. Ids
- * 128..255 used to travel as negative bytes; that signed-byte
- * face is gone. Storage is still one byte per cell this step
- * (chunk sections, flat snapshots, the TW2 save's one byte per
- * edit, the native mesher's uint8_t), so ids are capped at
- * [MAX_ID] and writes outside 0..[MAX_ID] are dropped instead
- * of truncating. Widening the storage itself is step two.
+ * Block ids (v1.47.0): plain Int values end to end — constants,
+ * get/set, rule tables and every subsystem predicate. Step one
+ * (v1.46.0) retired the signed-byte face; step two widens the
+ * storage itself to Short per cell (chunk sections, flat
+ * snapshots, the native mesher's uint16_t), so new ids run
+ * from 256 up to [MAX_ID]. Ids 251..255 stay unused so the new
+ * range starts clean at 256. Writes outside 0..[MAX_ID] are
+ * dropped instead of truncating. Saves stay TW2 (one byte per
+ * edit, readable by old versions) unless an edit exceeds 255,
+ * in which case they widen to TW3 (two bytes per edit).
  * All artwork is generated procedurally in [Textures].
  */
 object Blocks {
-    /** Highest storable block id while storage is one byte. */
-    const val MAX_ID = 255
+    /** Highest storable block id (Short storage, v1.47.0). */
+    const val MAX_ID = 1023
     const val AIR = 0
     const val GRASS = 1
     const val DIRT = 2
@@ -443,7 +445,8 @@ object Blocks {
     }
 
     /**
-     * Rule tables for all 256 ids (v1.41.0): isSolid,
+     * Rule tables for every id 0..[MAX_ID] (v1.41.0, widened
+     * v1.47.0): isSolid,
      * isTransparent, isShape and collisionHeight were long
      * decision chains re-run per cell by player/entity
      * collision and the Kotlin mesher (and per shape box by
@@ -453,13 +456,13 @@ object Blocks {
      * unchanged.
      */
     private val SOLID_TABLE =
-        BooleanArray(256) { computeIsSolid(it) }
+        BooleanArray(MAX_ID + 1) { computeIsSolid(it) }
     private val TRANSPARENT_TABLE =
-        BooleanArray(256) { computeIsTransparent(it) }
+        BooleanArray(MAX_ID + 1) { computeIsTransparent(it) }
     private val SHAPE_TABLE =
-        BooleanArray(256) { computeIsShape(it) }
+        BooleanArray(MAX_ID + 1) { computeIsShape(it) }
     private val COLLISION_HEIGHT_TABLE =
-        FloatArray(256) { computeCollisionHeight(it) }
+        FloatArray(MAX_ID + 1) { computeCollisionHeight(it) }
 
     fun isSolid(b: Int): Boolean = SOLID_TABLE[b]
 
@@ -526,7 +529,7 @@ object Blocks {
      * cached lists are shared read-only; values are unchanged.
      */
     private val shapeBoxCache: Array<List<FloatArray>> by lazy {
-        Array(256) { computeShapeBoxes(it) }
+        Array(MAX_ID + 1) { computeShapeBoxes(it) }
     }
 
     fun shapeBoxes(b: Int): List<FloatArray> =
@@ -879,7 +882,7 @@ class ChunkColumn {
      * column (tens of thousands per peak chunk). Save format
      * is untouched: only player edits are persisted.
      */
-    val sections = arrayOfNulls<ByteArray>(World.HEIGHT / World.SECTION)
+    val sections = arrayOfNulls<ShortArray>(World.HEIGHT / World.SECTION)
 
     /** Non-air cells per section, so empty sections can be freed. */
     private val sectionCounts = IntArray(World.HEIGHT / World.SECTION)
@@ -934,7 +937,7 @@ class ChunkColumn {
         val y = index shr 8
         val section = sections[y shr 4] ?: return Blocks.AIR
         return section[((y and 15) shl 8) or (index and 255)]
-            .toInt() and 0xFF
+            .toInt()
     }
 
     operator fun set(index: Int, block: Int) {
@@ -949,15 +952,15 @@ class ChunkColumn {
     private fun setCell(
         sectionIndex: Int, local: Int, y: Int, col: Int, block: Int
     ) {
-        // One-byte storage (v1.46.0): never truncate an id.
+        // Short storage (v1.47.0): never truncate an id.
         if (block !in 0..Blocks.MAX_ID) return
         val existing = sections[sectionIndex]
         if (existing == null) {
             // Writing air into empty space must not allocate a 4KB
             // section (v1.14.0 audit: cave carving / edits did).
             if (block == Blocks.AIR) return
-            val section = ByteArray(World.SECTION * 16 * 16)
-            section[local] = block.toByte()
+            val section = ShortArray(World.SECTION * 16 * 16)
+            section[local] = block.toShort()
             sections[sectionIndex] = section
             sectionCounts[sectionIndex] = 1
             if (sectionIndex > highestSection) {
@@ -966,9 +969,9 @@ class ChunkColumn {
             if (y > columnTops[col]) columnTops[col] = y
             return
         }
-        val old = existing[local].toInt() and 0xFF
+        val old = existing[local].toInt()
         if (old == block) return
-        existing[local] = block.toByte()
+        existing[local] = block.toShort()
         val count = sectionCounts[sectionIndex] +
             (if (block != Blocks.AIR) 1 else 0) -
             (if (old != Blocks.AIR) 1 else 0)
@@ -997,7 +1000,7 @@ class ChunkColumn {
     fun getLocal(lx: Int, y: Int, lz: Int): Int {
         val section = sections[y shr 4] ?: return Blocks.AIR
         return section[((y and 15) shl 8) or (lz shl 4) or lx]
-            .toInt() and 0xFF
+            .toInt()
     }
 
     /**
@@ -1041,7 +1044,7 @@ class ChunkColumn {
                     y = sectionEnd + 1
                     continue
                 }
-                section = ByteArray(World.SECTION * 16 * 16)
+                section = ShortArray(World.SECTION * 16 * 16)
                 sections[sectionIndex] = section
                 if (sectionIndex > highestSection) {
                     highestSection = sectionIndex
@@ -1051,9 +1054,9 @@ class ChunkColumn {
             var yy = y
             while (yy <= sectionEnd) {
                 val local = ((yy % World.SECTION) * 16 + lz) * 16 + lx
-                val old = section[local].toInt() and 0xFF
+                val old = section[local].toInt()
                 if (old != block) {
-                    section[local] = block.toByte()
+                    section[local] = block.toShort()
                     count += (if (block != Blocks.AIR) 1 else 0) -
                         (if (old != Blocks.AIR) 1 else 0)
                 }
@@ -1079,9 +1082,9 @@ class ChunkColumn {
         }
     }
 
-    /** All allocated section bytes concatenated (tests/diagnostics). */
-    fun snapshot(): ByteArray {
-        val out = ByteArray(sectionCount() * World.SECTION * 16 * 16)
+    /** All allocated sections concatenated (tests/diagnostics). */
+    fun snapshot(): ShortArray {
+        val out = ShortArray(sectionCount() * World.SECTION * 16 * 16)
         var at = 0
         for (section in sections) {
             if (section == null) continue
@@ -1148,16 +1151,16 @@ class ChunkSnapshot(
      * ((y+1)*18 + (z+1))*18 + (x+1) in chunk-local coordinates.
      * Runs on the meshing worker thread, never the GL thread.
      */
-    fun exportFlat(): ByteArray {
+    fun exportFlat(): ShortArray {
         val top = topY
-        val out = ByteArray(18 * (top + 3) * 18)
+        val out = ShortArray(18 * (top + 3) * 18)
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
         var at = 0
         for (y in -1..top + 1) {
             for (lz in -1..World.CHUNK) {
                 for (lx in -1..World.CHUNK) {
-                    out[at++] = get(x0 + lx, y, z0 + lz).toByte()
+                    out[at++] = get(x0 + lx, y, z0 + lz).toShort()
                 }
             }
         }
@@ -1179,13 +1182,13 @@ class FlatChunkSnapshot(
     val cx: Int,
     val cz: Int,
     val topY: Int,
-    val blocks: ByteArray
+    val blocks: ShortArray
 ) {
     /** Block at chunk-local [lx]/[lz] (-1..16) and world [y]. */
     fun getLocal(lx: Int, y: Int, lz: Int): Int {
         if (y < -1 || y > topY + 1) return Blocks.AIR
         return blocks[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)]
-            .toInt() and 0xFF
+            .toInt()
     }
 }
 
@@ -1534,7 +1537,7 @@ class World(
     fun chunkFlatSnapshot(cx: Int, cz: Int): FlatChunkSnapshot? {
         val centre = chunks[chunkKey(cx, cz)] ?: return null
         val topY = centre.topY()
-        val out = ByteArray(18 * (topY + 3) * 18)
+        val out = ShortArray(18 * (topY + 3) * 18)
         fun copyColumn(
             column: ChunkColumn, srcLx: Int, srcLz: Int,
             dstLx: Int, dstLz: Int
@@ -1691,7 +1694,7 @@ class World(
     /** Player edit: recorded per chunk for the save file. */
     fun set(x: Int, y: Int, z: Int, b: Int) {
         if (y !in 0 until HEIGHT) return
-        // One-byte storage (v1.46.0): out-of-range ids are
+        // Short storage (v1.47.0): out-of-range ids are
         // dropped, never truncated into another block.
         if (b !in 0..Blocks.MAX_ID) return
         val cx = chunkXOf(x)
@@ -1730,7 +1733,7 @@ class World(
             if (section != null) {
                 val b = section[
                     ((y and 15) shl 8) or (lz shl 4) or lx
-                ].toInt() and 0xFF
+                ].toInt()
                 if (Blocks.isSolid(b)) return y
             }
             y--
@@ -5006,19 +5009,39 @@ class World(
     //
     // v2 format: magic "TW2" + seed(8) + chunkCount(4) +
     //   per chunk: cx(4) cz(4) editCount(4) + per edit: localIndex(4) block(1)
+    // v3 format (v1.47.0): magic "TW3", same layout but block(2)
+    //   little-endian, so ids above 255 fit. Written only when some
+    //   edit actually exceeds 255; a world with no wide edits still
+    //   encodes as TW2 byte for byte, so old versions keep reading
+    //   saves that never used a wide block.
     // v1 format (pre-infinite, 96x48x96 island): seed(8) + count(4) +
     //   per edit: index(4) block(1). Detected by missing magic; edits are
     //   migrated by offsetting coordinates by (-48, -48) so the old island
     //   centre lands on the new spawn area.
 
     fun encodeEdits(): ByteArray = synchronized(editsLock) {
+        // Wide only when needed (v1.47.0): TW2 stays the default
+        // so old versions can read worlds without wide blocks.
+        var wide = false
+        for ((_, edits) in editsByChunk) {
+            for ((_, block) in edits) {
+                if (block > 255) {
+                    wide = true
+                    break
+                }
+            }
+            if (wide) break
+        }
+        val editBytes = if (wide) 6 else 5
         var size = 3 + 8 + 4
-        for ((_, edits) in editsByChunk) size += 12 + edits.size * 5
+        for ((_, edits) in editsByChunk) {
+            size += 12 + edits.size * editBytes
+        }
         val out = ByteArray(size)
         var p = 0
         out[p++] = 'T'.code.toByte()
         out[p++] = 'W'.code.toByte()
-        out[p++] = '2'.code.toByte()
+        out[p++] = (if (wide) '3' else '2').code.toByte()
         p = writeLong(out, p, seed)
         p = writeInt(out, p, editsByChunk.size)
         for ((key, edits) in editsByChunk) {
@@ -5028,6 +5051,7 @@ class World(
             for ((index, block) in edits) {
                 p = writeInt(out, p, index)
                 out[p++] = block.toByte()
+                if (wide) out[p++] = (block shr 8).toByte()
             }
         }
         out
@@ -5037,16 +5061,22 @@ class World(
     fun isLegacySave(bytes: ByteArray): Boolean = !hasMagic(bytes)
 
     fun applyEncoded(bytes: ByteArray): Boolean {
-        return if (hasMagic(bytes)) applyV2(bytes) else applyV1(bytes)
+        return when {
+            hasWideMagic(bytes) -> applyMagic(bytes, wide = true)
+            hasMagic(bytes) -> applyMagic(bytes, wide = false)
+            else -> applyV1(bytes)
+        }
     }
 
-    private fun applyV2(bytes: ByteArray): Boolean {
+    private fun applyMagic(bytes: ByteArray, wide: Boolean): Boolean {
         if (bytes.size < 15) return false
+        val editBytes = if (wide) 6L else 5L
         // Validate the whole payload before mutating anything
         // (v1.22.0 audit): the old code applied chunk by chunk and
         // returned false mid-way, leaving a half-applied corrupt
-        // save in the edit table; count * 5 could also overflow Int
-        // and bypass the length check into an out-of-bounds read.
+        // save in the edit table; count * editBytes could also
+        // overflow Int and bypass the length check into an
+        // out-of-bounds read.
         var p = 11
         val chunkCount = readInt(bytes, p); p += 4
         if (chunkCount < 0 || chunkCount > 1_000_000) return false
@@ -5057,10 +5087,10 @@ class World(
             scan += 8
             val count = readInt(bytes, scan); scan += 4
             if (count < 0 || count > maxPerChunk) return false
-            if (scan.toLong() + count.toLong() * 5L > bytes.size) {
+            if (scan.toLong() + count.toLong() * editBytes > bytes.size) {
                 return false
             }
-            scan += count * 5
+            scan += (count.toLong() * editBytes).toInt()
         }
         repeat(chunkCount) {
             val cx = readInt(bytes, p); p += 4
@@ -5071,8 +5101,16 @@ class World(
             }
             repeat(count) {
                 val index = readInt(bytes, p); p += 4
-                val block = bytes[p++].toInt() and 0xFF
-                if (index in 0 until maxPerChunk) {
+                var block = bytes[p++].toInt() and 0xFF
+                if (wide) {
+                    block = block or
+                        ((bytes[p++].toInt() and 0xFF) shl 8)
+                }
+                // Out-of-range ids drop whole, never truncate
+                // into another block (v1.47.0).
+                if (index in 0 until maxPerChunk &&
+                    block in 0..Blocks.MAX_ID
+                ) {
                     synchronized(editsLock) { edits[index] = block }
                 }
             }
@@ -5163,11 +5201,20 @@ class World(
             return if (exaggerated) 16 + extra else 11 + extra
         }
 
+        /** TW2 or TW3 save magic (v1.47.0). */
         fun hasMagic(bytes: ByteArray): Boolean =
             bytes.size >= 3 &&
                 bytes[0] == 'T'.code.toByte() &&
                 bytes[1] == 'W'.code.toByte() &&
-                bytes[2] == '2'.code.toByte()
+                (bytes[2] == '2'.code.toByte() ||
+                    bytes[2] == '3'.code.toByte())
+
+        /** TW3 (wide, two bytes per edit) save magic. */
+        fun hasWideMagic(bytes: ByteArray): Boolean =
+            bytes.size >= 3 &&
+                bytes[0] == 'T'.code.toByte() &&
+                bytes[1] == 'W'.code.toByte() &&
+                bytes[2] == '3'.code.toByte()
 
         fun seedFromEncoded(bytes: ByteArray): Long? {
             val offset = if (hasMagic(bytes)) 3 else 0

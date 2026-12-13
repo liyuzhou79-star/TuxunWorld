@@ -44,11 +44,18 @@ package com.tuxunworld.android
  *
  * v1.46.0 adds 250: mossy stone brick (single-variant opaque
  * full cube, the first block placed through the Int-id path).
- * Bag item 164. Only 251..255 remain after this.
+ * Bag item 164.
+ *
+ * v1.47.0 adds 256: blue-pattern stone brick (single-variant
+ * opaque full cube), the first block past the old one-byte
+ * ceiling after storage widened to Short. Ids 251..255 stay
+ * unused so the wide range starts clean at 256; the variant
+ * list is therefore 194..250 plus 256, not one run. Bag
+ * item 165.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 57
+    const val COUNT = 58
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -89,6 +96,8 @@ object Building {
     const val CARPET_WHITE = 30
     // v1.46.0 kind.
     const val MOSSY_STONE_BRICK = 31
+    // v1.47.0 kind (block id 256, past the old byte ceiling).
+    const val BLUE_PATTERN_BRICK = 32
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
@@ -98,29 +107,29 @@ object Building {
         "木桌", "木椅", "长凳",
         "柜子", "苔石墙", "砖墙", "原木台阶",
         "黄地毯", "绿地毯", "紫地毯", "白地毯",
-        "苔纹石砖"
+        "苔纹石砖",
+        "蓝纹石砖"
     )
 
     private fun id(unsigned: Int): Int = unsigned
 
     /** Every building variant id (for name/variant tables). */
     fun allIds(): List<Int> =
-        (0 until COUNT).map { id(BASE_UNSIGNED + it) }
+        (BASE_UNSIGNED..250).map { id(it) } + id(256)
 
-    fun isAny(b: Int): Boolean {
-        val unsigned = b
-        return unsigned in BASE_UNSIGNED until BASE_UNSIGNED + COUNT
-    }
+    fun isAny(b: Int): Boolean =
+        b in BASE_UNSIGNED..250 || b == 256
 
     /**
-     * Kind table for all 256 ids (v1.41.0): kindOf was a
+     * Kind table for every id (v1.41.0, widened v1.47.0): kindOf was a
      * 23-branch when, and every isX helper (isTable, isChair,
      * needsSupport, isShape, hardness, colour) re-ran it —
      * needsSupport alone ran it seven times per call, on the
      * collision and meshing paths. The table is built once
      * from the same decision below, value for value.
      */
-    private val KIND_TABLE = IntArray(256) { computeKind(it) }
+    private val KIND_TABLE =
+        IntArray(Blocks.MAX_ID + 1) { computeKind(it) }
 
     /** Kind 0..30 of a variant, -1 for anything else. */
     fun kindOf(b: Int): Int = KIND_TABLE[b]
@@ -160,6 +169,7 @@ object Building {
             248 -> CARPET_PURPLE
             249 -> CARPET_WHITE
             250 -> MOSSY_STONE_BRICK
+            256 -> BLUE_PATTERN_BRICK
             else -> -1
         }
     }
@@ -193,6 +203,8 @@ object Building {
     fun isLogStairs(b: Int): Boolean = kindOf(b) == LOG_STAIRS
     fun isMossyStoneBrick(b: Int): Boolean =
         kindOf(b) == MOSSY_STONE_BRICK
+    fun isBluePatternBrick(b: Int): Boolean =
+        kindOf(b) == BLUE_PATTERN_BRICK
     /** Stairs-profile building variants (roof + brick + log). */
     fun isBuildingStairs(b: Int): Boolean =
         isRoofStairs(b) || isBrickStairs(b) || isLogStairs(b)
@@ -231,7 +243,8 @@ object Building {
     fun isFullCube(b: Int): Boolean =
         isWool(b) || kindOf(b) == ROOF_TILE ||
             kindOf(b) == CHIMNEY_BRICK || kindOf(b) == BOOKSHELF ||
-            kindOf(b) == CABINET || kindOf(b) == MOSSY_STONE_BRICK
+            kindOf(b) == CABINET || kindOf(b) == MOSSY_STONE_BRICK ||
+            kindOf(b) == BLUE_PATTERN_BRICK
 
     /** Facing 0..3 of a building-stairs variant, 0 otherwise. */
     fun stairsFacing(b: Int): Int = when {
@@ -310,6 +323,7 @@ object Building {
             Items.CARPET_PURPLE -> id(248)
             Items.CARPET_WHITE -> id(249)
             Items.MOSSY_STONE_BRICK -> id(250)
+            Items.BLUE_PATTERN_BRICK -> id(256)
             else -> Blocks.AIR
         }
     }
@@ -318,7 +332,7 @@ object Building {
     fun iconBlock(item: Int): Int = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.MOSSY_STONE_BRICK
+        item in Items.WOOL_RED..Items.BLUE_PATTERN_BRICK
 
     /** Bag item a variant drops as. */
     fun itemOf(b: Int): Int = when (kindOf(b)) {
@@ -354,6 +368,7 @@ object Building {
         CARPET_PURPLE -> Items.CARPET_PURPLE
         CARPET_WHITE -> Items.CARPET_WHITE
         MOSSY_STONE_BRICK -> Items.MOSSY_STONE_BRICK
+        BLUE_PATTERN_BRICK -> Items.BLUE_PATTERN_BRICK
         else -> b
     }
 
@@ -368,7 +383,8 @@ object Building {
         LANTERN -> 0.8f
         CARPET_RED, CARPET_BLUE, CARPET_YELLOW,
         CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE -> 0.12f
-        CHIMNEY_BRICK, BRICK_STAIRS, MOSSY_STONE_BRICK -> 2.6f
+        CHIMNEY_BRICK, BRICK_STAIRS, MOSSY_STONE_BRICK,
+        BLUE_PATTERN_BRICK -> 2.6f
         GLASS_CYAN, GLASS_PINK -> 0.25f
         BOOKSHELF, FRAME, TABLE, CHAIR, BENCH, CABINET,
         LOG_STAIRS -> 1.6f
@@ -380,7 +396,7 @@ object Building {
     fun isStoneLike(b: Int): Boolean = when (kindOf(b)) {
         ROOF_TILE, ROOF_STAIRS, PILLAR, CHIMNEY_BRICK,
         BRICK_STAIRS, MOSSY_WALL, BRICK_WALL,
-        MOSSY_STONE_BRICK -> true
+        MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK -> true
         else -> false
     }
 
@@ -423,6 +439,7 @@ object Building {
         CARPET_PURPLE -> 0xFF7A4A9A.toInt()
         CARPET_WHITE -> 0xFFF2EEE4.toInt()
         MOSSY_STONE_BRICK -> 0xFF75806A.toInt()
+        BLUE_PATTERN_BRICK -> 0xFF6A7A96.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 

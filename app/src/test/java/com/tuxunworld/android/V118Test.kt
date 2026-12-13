@@ -150,7 +150,7 @@ class V118Test {
             val data = v6.generateChunkData(
                 v6.chunkXOf(site[0]), v6.chunkZOf(site[2])
             )
-            assertFalse(data.snapshot().contains(Blocks.WATERFALL.toByte()))
+            assertFalse(data.snapshot().contains(Blocks.WATERFALL.toShort()))
         }
     }
 

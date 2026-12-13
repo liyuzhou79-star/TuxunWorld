@@ -167,13 +167,21 @@ object LanProtocol {
                     finiteFloat(parts[6]), finiteFloat(parts[7])
                 )
                 "EDIT" -> {
-                    // The wire value is the signed-byte face of
-                    // the block id (128..255 travel as -128..-1);
-                    // an out-of-range value used to truncate into
-                    // an arbitrary block (v1.22.0), so the full
-                    // signed byte range is legal and no more.
+                    // Wire value (v1.47.0): ids up to 255 keep
+                    // the signed-byte face (128..255 travel as
+                    // -128..-1) so old peers see no change;
+                    // wide ids travel as themselves, 256..MAX.
+                    // Anything else (the non-canonical plain
+                    // 128..255 face, past MAX, below -128) drops
+                    // the line whole instead of truncating into
+                    // an arbitrary block (v1.22.0); an old peer
+                    // likewise drops wide edits and stays
+                    // connected.
                     val block = parts[6].toInt()
-                    require(block in -128..127) { "block range" }
+                    require(
+                        block in -128..127 ||
+                            block in 256..Blocks.MAX_ID
+                    ) { "block range" }
                     Msg.Edit(
                         parts[2].toInt().coerceIn(0, 1),
                         parts[3].toInt(), parts[4].toInt(),
@@ -193,6 +201,18 @@ object LanProtocol {
             null
         }
     }
+
+    /**
+     * EDIT wire value for a block id (v1.47.0): the signed-byte
+     * face up to 255 (old peers unchanged), the id itself past
+     * that (old peers drop the line, never disconnect).
+     */
+    fun wireBlock(block: Int): Int =
+        if (block in 128..255) block - 256 else block
+
+    /** Block id behind an EDIT wire value (see [wireBlock]). */
+    fun normalizedBlock(wire: Int): Int =
+        if (wire < 0) wire and 0xFF else wire
 
     fun encodeBytes(bytes: ByteArray?): String =
         if (bytes == null || bytes.isEmpty()) {

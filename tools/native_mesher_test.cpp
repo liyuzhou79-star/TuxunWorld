@@ -29,11 +29,13 @@ void check(bool ok, const char* what) {
 // Synthetic rule tables for the fixture block ids:
 // 1 grass, 2 dirt, 3 stone, 5 log, 8 glass, 10 water,
 // 26 stairs (shape, 2 boxes), 31 torch (shape, 2 boxes, emissive),
-// 67 dark leaves, 68 light leaves.
+// 67 dark leaves, 68 light leaves, 256 blue-pattern brick
+// (opaque full cube past the old byte ceiling, v1.47.0).
+// Tables carry 1024 ids like production (Blocks.MAX_ID + 1).
 struct FixtureTables {
-    std::vector<int32_t> tiles = std::vector<int32_t>(256 * 6, 0);
-    std::vector<uint8_t> flags = std::vector<uint8_t>(256, 0);
-    std::vector<int32_t> offsets = std::vector<int32_t>(257, 0);
+    std::vector<int32_t> tiles = std::vector<int32_t>(1024 * 6, 0);
+    std::vector<uint8_t> flags = std::vector<uint8_t>(1024, 0);
+    std::vector<int32_t> offsets = std::vector<int32_t>(1025, 0);
     std::vector<float> boxes;
     std::vector<float> uv = {0.0f, 0.0f, 1.0f, 1.0f};
 
@@ -51,7 +53,7 @@ struct FixtureTables {
             0.44f, 0, 0.44f, 0.56f, 0.42f, 0.56f,
             0.40f, 0.42f, 0.40f, 0.60f, 0.62f, 0.60f,
         };
-        for (int i = 0; i <= 256; i++) {
+        for (int i = 0; i <= 1024; i++) {
             offsets[i] = i <= 26 ? 0 : (i <= 31 ? 2 : 4);
         }
     }
@@ -72,16 +74,16 @@ struct FixtureTables {
     }
 };
 
-void setBlock(std::vector<uint8_t>& flat, int topY, int lx, int y,
-              int lz, uint8_t b) {
+void setBlock(std::vector<uint16_t>& flat, int topY, int lx, int y,
+              int lz, uint16_t b) {
     (void)topY;
     flat[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)] = b;
 }
 
 // Golden fixture, mirrored in V116Test.kt.
-std::vector<uint8_t> goldenFlat() {
+std::vector<uint16_t> goldenFlat() {
     const int topY = 3;
-    std::vector<uint8_t> flat(18 * (topY + 3) * 18, 0);
+    std::vector<uint16_t> flat(18 * (topY + 3) * 18, 0);
     for (int z = 0; z < 16; z++) {
         for (int x = 0; x < 16; x++) {
             setBlock(flat, topY, x, 0, z, 3);  // stone
@@ -184,7 +186,7 @@ std::vector<std::array<int, 10>> expandKeys(
 }
 
 void sceneCheck(const char* name, int topY,
-                const std::vector<uint8_t>& flat,
+                const std::vector<uint16_t>& flat,
                 const tuxun_mesher::Tables& tables) {
     tuxun_mesher::Result merged, reference;
     const float torches[] = {4.5f, 20.5f, 4.5f, 1.0f};
@@ -264,7 +266,7 @@ int main() {
     // is pinned by the Kotlin V129Test expansion).
     {
         auto makeFlat = [](int topY) {
-            return std::vector<uint8_t>(
+            return std::vector<uint16_t>(
                 static_cast<size_t>(18 * (topY + 3) * 18), 0);
         };
         {
@@ -324,9 +326,32 @@ int main() {
         }
     }
 
+    // Wide id past the old byte ceiling (v1.47.0): a floor of
+    // 256 merges greedily and expands to the reference coverage;
+    // an id past the tables rejects whole, never reads OOB.
+    {
+        const int topY = 2;
+        std::vector<uint16_t> flat(
+            static_cast<size_t>(18 * (topY + 3) * 18), 0);
+        for (int z = 0; z < 16; z++) {
+            for (int x = 0; x < 16; x++) {
+                setBlock(flat, topY, x, 0, z, 256);
+                setBlock(flat, topY, x, 1, z,
+                         (x + z) % 2 == 0 ? 256 : 3);
+            }
+        }
+        sceneCheck("wide256", topY, flat, tables);
+        flat[0] = 1024;
+        tuxun_mesher::Result badWide;
+        check(!tuxun_mesher::build(0, 0, topY, flat.data(),
+                                   flat.size(), nullptr, 0,
+                                   tables, badWide),
+              "id past tables rejected");
+    }
+
     // Benchmark: 16x64x16 heightfield chunk, mirrored in V116Test.
     const int topY = 63;
-    std::vector<uint8_t> big(18 * (topY + 3) * 18, 0);
+    std::vector<uint16_t> big(18 * (topY + 3) * 18, 0);
     for (int z = 0; z < 16; z++) {
         for (int x = 0; x < 16; x++) {
             int h = 20 + ((x * 7 + z * 13) % 17);

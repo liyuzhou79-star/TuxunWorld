@@ -15,13 +15,13 @@ import kotlin.math.abs
 class V116Test {
 
     private fun setBlock(
-        flat: ByteArray, lx: Int, y: Int, lz: Int, b: Int
+        flat: ShortArray, lx: Int, y: Int, lz: Int, b: Int
     ) {
-        flat[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)] = b.toByte()
+        flat[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)] = b.toShort()
     }
 
-    private fun goldenFlat(): ByteArray {
-        val flat = ByteArray(18 * 6 * 18)
+    private fun goldenFlat(): ShortArray {
+        val flat = ShortArray(18 * 6 * 18)
         for (z in 0 until 16) {
             for (x in 0 until 16) {
                 setBlock(flat, x, 0, z, Blocks.STONE)
@@ -81,7 +81,7 @@ class V116Test {
     fun bigFixtureMatchesNativeAndBenchmarks() {
         ChunkMesher.aoStrength = 0f
         val topY = 63
-        val flat = ByteArray(18 * (topY + 3) * 18)
+        val flat = ShortArray(18 * (topY + 3) * 18)
         for (z in 0 until 16) {
             for (x in 0 until 16) {
                 val h = 20 + ((x * 7 + z * 13) % 17)
@@ -126,17 +126,19 @@ class V116Test {
     @Test
     fun nativeTablesAreConsistent() {
         val tables = ChunkMesher.buildNativeTables()
-        assertEquals(256 * 6, tables.tiles.size)
-        assertEquals(256, tables.flags.size)
-        assertEquals(257, tables.shapeOffsets.size)
+        // v1.47.0: tables cover every id 0..MAX_ID.
+        val ids = Blocks.MAX_ID + 1
+        assertEquals(ids * 6, tables.tiles.size)
+        assertEquals(ids, tables.flags.size)
+        assertEquals(ids + 1, tables.shapeOffsets.size)
         assertEquals(0, tables.shapeOffsets[0])
-        for (i in 0 until 256) {
+        for (i in 0 until ids) {
             assertTrue(
                 tables.shapeOffsets[i + 1] >= tables.shapeOffsets[i]
             )
         }
         assertEquals(
-            tables.shapeOffsets[256] * 6, tables.shapeBoxes.size
+            tables.shapeOffsets[ids] * 6, tables.shapeBoxes.size
         )
         assertEquals(
             Textures.COLS * Textures.ROWS * 4, tables.uv.size

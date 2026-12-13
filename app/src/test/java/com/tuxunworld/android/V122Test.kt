@@ -102,7 +102,12 @@ class V122Test {
     fun lanRejectsNonFiniteAndOutOfRange() {
         assertNull(LanProtocol.decode("TW1 POS 2 0 NaN 20 0 0"))
         assertNull(LanProtocol.decode("TW1 POS 2 0 Infinity 20 0 0"))
-        assertNull(LanProtocol.decode("TW1 EDIT 0 1 2 3 999"))
+        // v1.47.0: wide ids to 1023 are legal; past that drops.
+        assertNull(LanProtocol.decode("TW1 EDIT 0 1 2 3 1024"))
+        assertTrue(
+            LanProtocol.decode("TW1 EDIT 0 1 2 3 999")
+                is LanProtocol.Msg.Edit
+        )
         assertTrue(
             LanProtocol.decode("TW1 EDIT 0 1 2 3 -1")
                 is LanProtocol.Msg.Edit

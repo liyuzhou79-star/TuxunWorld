@@ -364,7 +364,7 @@ class V127Test {
     @Test
     fun tilesLabelsAndAtlas() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(189, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(190, NativeUi.LABELS.size) // v1.42.0
         assertEquals("轨道", NativeUi.LABELS[154])
         assertEquals("动力轨", NativeUi.LABELS[155])
         assertEquals("矿车", NativeUi.LABELS[156])
