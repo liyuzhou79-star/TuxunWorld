@@ -79,6 +79,8 @@ class MainActivity : Activity() {
     // Settings values (persisted).
     private var settingVolume = 0.9f
     private var settingMuted = false
+    /** 夸张的地形生成器 default for new saves (v1.3.0). */
+    private var settingExaggerated = false
     private val handler = Handler(Looper.getMainLooper())
     private var saveScheduled = false
     private var hasSave = false
@@ -461,7 +463,7 @@ class MainActivity : Activity() {
                         .setPositiveButton("知道了", null)
                         .show()
                 } else {
-                    newGame()
+                    showNewGameDialog()
                 }
             }
             3 -> openSettings()
@@ -592,7 +594,8 @@ class MainActivity : Activity() {
             主菜单「存档列表」里每个世界单独存档，可改名、载入、删除，最多 10000 个；「设置」里能调视距、灵敏度、音量和摇杆。
             红心下面是饥饿值（鸡腿图标）：疾跑、挖方块、回血都会消耗；太饿跑不动也不回血，饿到底会慢慢扣血但不会饿死。丛林和平原有浆果丛，准星对准点「放」采浆果，选中浆果或浆果面包（浆果×3 合成）点「放」吃掉回饥饿。
             夜里除了夜影怪还有跳跳怪：橙色圆身子、一个大眼睛，蓄力跳着扑过来，打倒掉浆果或木棍。
-            往远处走还有丛林：深绿草地、高大树木和浆果丛；沙漠、雪原、平原、丛林四种地貌都有。
+            往远处走还有丛林：深绿草地、高大树木和浆果丛；沙漠、雪原、平原、丛林四种地貌都有，偶尔还能碰到几十格高的巨树。
+            新建世界可以自己填种子（数字或任意文字，留空随机），同一种子生成的世界完全一样；勾选「夸张的地形生成器」后山更高、峡谷更深、高原雪峰更壮观，只对新建存档生效，老存档地形不变。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -614,7 +617,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.2.0\n\n" +
+                "TuxunWorld（图寻世界）v1.3.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -1120,9 +1123,50 @@ class MainActivity : Activity() {
         state.playing = true
     }
 
-    private fun newGame() {
-        val seed = Random.nextLong()
-        val world = World(seed)
+    /** New-world dialog: name + custom seed + exaggerated terrain. */
+    private fun showNewGameDialog() {
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(dp(24), dp(8), dp(24), dp(4))
+        val nameInput = EditText(this)
+        nameInput.hint = "世界名字"
+        nameInput.setText("世界" + (saveEntries.size + 1))
+        layout.addView(nameInput)
+        val seedInput = EditText(this)
+        seedInput.hint = "种子（留空随机，可填数字或任意文字）"
+        layout.addView(seedInput)
+        val exaggeratedCheck = android.widget.CheckBox(this)
+        exaggeratedCheck.text = "夸张的地形生成器"
+        exaggeratedCheck.isChecked = settingExaggerated
+        layout.addView(exaggeratedCheck)
+        val note = TextView(this)
+        note.text = "夸张地形：山更高、峡谷更深、巨树更大，只对这个新存档生效。" +
+            "同一种子生成的世界完全一样，种子会显示在存档列表里。"
+        note.textSize = 14f
+        layout.addView(note)
+        AlertDialog.Builder(this)
+            .setTitle("新建世界")
+            .setView(layout)
+            .setPositiveButton("创建") { _, _ ->
+                settingExaggerated = exaggeratedCheck.isChecked
+                persistSettings()
+                newGame(
+                    nameInput.text.toString(),
+                    seedInput.text.toString(),
+                    exaggeratedCheck.isChecked
+                )
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun newGame(
+        name: String = "",
+        seedText: String = "",
+        exaggerated: Boolean = settingExaggerated
+    ) {
+        val seed = SeedParse.parse(seedText) { Random.nextLong() }
+        val world = World(seed, generatorVersion = 2, exaggerated = exaggerated)
         state.world = world
         state.resetPlayerToSpawn()
         state.fly = false
@@ -1139,7 +1183,9 @@ class MainActivity : Activity() {
         state.hasRespawn = false
         state.sleepFade = 0f
         currentSaveId = saveStore.newId()
-        currentSaveName = "世界" + (saveEntries.size + 1)
+        currentSaveName = SaveStore.sanitizeName(
+            name.ifBlank { "世界" + (saveEntries.size + 1) }
+        )
         renderer.markAllDirty()
         saveGame()
         refreshSaveEntries()
@@ -1177,7 +1223,9 @@ class MainActivity : Activity() {
                 respawnX = state.respawnX,
                 respawnY = state.respawnY,
                 respawnZ = state.respawnZ,
-                hunger = state.hunger
+                hunger = state.hunger,
+                generatorVersion = state.world.generatorVersion,
+                exaggerated = state.world.exaggerated
             )
             saveStore.write(id, state.world.encodeEdits(), meta)
         } catch (e: Exception) {
@@ -1189,9 +1237,11 @@ class MainActivity : Activity() {
         return try {
             val bytes = saveStore.readWorldBytes(entry.id) ?: return false
             val seed = World.seedFromEncoded(bytes) ?: entry.seed
-            val world = World(seed)
-            if (!world.applyEncoded(bytes)) return false
             val meta = saveStore.readMeta(entry.id) ?: SaveMeta()
+            val world = World(
+                seed, meta.generatorVersion, meta.exaggerated
+            )
+            if (!world.applyEncoded(bytes)) return false
             state.world = world
             currentSaveId = entry.id
             currentSaveName = entry.name
@@ -1302,6 +1352,7 @@ class MainActivity : Activity() {
         state.sensitivity = prefs.getFloat("sensitivity", 1f).coerceIn(0.4f, 2.2f)
         settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
         settingMuted = prefs.getBoolean("muted", false)
+        settingExaggerated = prefs.getBoolean("exaggeratedTerrain", false)
         state.showFps = prefs.getBoolean("showFps", true)
         state.showMinimap = prefs.getBoolean("showMinimap", true)
         state.buttonScale = HudLayout.clampButtonScale(
@@ -1325,6 +1376,7 @@ class MainActivity : Activity() {
             .putFloat("sensitivity", state.sensitivity)
             .putFloat("volume", settingVolume)
             .putBoolean("muted", settingMuted)
+            .putBoolean("exaggeratedTerrain", settingExaggerated)
             .putBoolean("showFps", state.showFps)
             .putBoolean("showMinimap", state.showMinimap)
             .putFloat("buttonScale", state.buttonScale)
@@ -1491,6 +1543,17 @@ class MainActivity : Activity() {
         }
         minimapSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(minimapSwitch)
+        val exaggeratedSwitch = Switch(this)
+        exaggeratedSwitch.text = "夸张的地形生成器（新建存档生效）"
+        exaggeratedSwitch.textSize = 17f
+        exaggeratedSwitch.setTextColor(Color.WHITE)
+        exaggeratedSwitch.isChecked = settingExaggerated
+        exaggeratedSwitch.setOnCheckedChangeListener { _, checked ->
+            settingExaggerated = checked
+            persistSettings()
+        }
+        exaggeratedSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(exaggeratedSwitch)
         val layoutButton = menuButton("按钮布局")
         layoutButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(10)
@@ -1611,7 +1674,7 @@ class MainActivity : Activity() {
                     .show()
             } else {
                 savesOverlay.visibility = View.GONE
-                newGame()
+                showNewGameDialog()
             }
         }
         buttons.addView(newSave)
@@ -1674,7 +1737,9 @@ class MainActivity : Activity() {
             val detailView = texts.findViewWithTag<TextView>("detail")
             val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
                 .format(Date(entry.updatedAt))
-            detailView.text = "大小 " + SaveStore.formatSize(entry.sizeBytes) +
+            detailView.text = "种子 " + entry.seed +
+                (if (entry.exaggerated) " · 夸张地形" else "") +
+                " · 大小 " + SaveStore.formatSize(entry.sizeBytes) +
                 " · 上次游玩 " + date
             detailView.textSize = 14f
             detailView.setTextColor(0xFFBFE3F2.toInt())
@@ -1955,6 +2020,14 @@ class MainActivity : Activity() {
                 )
                 rows.add(
                     NativeUi.PanelRow(
+                        type = NativeUi.ROW_TOGGLE,
+                        dyn1 = dyn.add("夸张的地形生成器（新建存档生效）"),
+                        flags = NativeUi.FLAG_ENABLED or
+                            if (settingExaggerated) NativeUi.FLAG_ON else 0
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
                         type = NativeUi.ROW_BUTTON,
                         dyn1 = dyn.add("按钮布局")
                     )
@@ -1986,7 +2059,9 @@ class MainActivity : Activity() {
                     val entry = filteredSaves[i]
                     val name = entry.name +
                         if (entry.id == currentSaveId) "（当前）" else ""
-                    val detail = "大小 " + SaveStore.formatSize(entry.sizeBytes) +
+                    val detail = "种子 " + entry.seed +
+                        (if (entry.exaggerated) " · 夸张地形" else "") +
+                        " · 大小 " + SaveStore.formatSize(entry.sizeBytes) +
                         " · 上次游玩 " + dateFormat.format(Date(entry.updatedAt))
                     rows.add(
                         NativeUi.PanelRow(
@@ -2209,7 +2284,7 @@ class MainActivity : Activity() {
                             .show()
                     } else {
                         hideNativePanel()
-                        newGame()
+                        showNewGameDialog()
                     }
                 } else {
                     closeNativePanel()
@@ -2278,7 +2353,12 @@ class MainActivity : Activity() {
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    11 -> openLayoutEditor()
+                    11 -> {
+                        settingExaggerated = !settingExaggerated
+                        persistSettings()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    12 -> openLayoutEditor()
                 }
             }
             NativeUi.PANEL_INVENTORY -> {

@@ -158,7 +158,14 @@ class ChunkColumn {
  * Coordinates are global block coordinates (Int range); chunk coordinates
  * are floorDiv(block, 16), so negative coordinates work everywhere.
  */
-class World(val seed: Long) {
+class World(
+    val seed: Long,
+    /** 1 = legacy formula (old saves, never changes);
+     *  2 = warped/ridged terrain for new saves (v1.3.0). */
+    val generatorVersion: Int = 1,
+    /** Exaggerated terrain (only meaningful with generator v2). */
+    val exaggerated: Boolean = false
+) {
     private val chunks = HashMap<Long, ChunkColumn>()
 
     /** chunkKey -> (local index -> block). Survives chunk unloading. */
@@ -348,30 +355,102 @@ class World(val seed: Long) {
      * from low-frequency noise, hills from higher frequencies; no island
      * falloff and no border — the same formula works at any coordinate.
      */
-    /** Low-frequency temperature 0..1 driving biome bands. */
-    fun temperatureAt(x: Int, z: Int): Float =
-        fbm(x * 0.0028f + 700f, z * 0.0028f + 700f).coerceIn(0f, 1f)
+    /** Low-frequency temperature 0..1 driving biome bands.
+     *  Exaggerated worlds stretch it: deserts hotter, snow colder. */
+    fun temperatureAt(x: Int, z: Int): Float {
+        val t = fbm(x * 0.0028f + 700f, z * 0.0028f + 700f)
+        val stretched = if (exaggerated) 0.5f + (t - 0.5f) * 1.55f else t
+        return stretched.coerceIn(0f, 1f)
+    }
 
     /** Low-frequency humidity 0..1 (independent noise field). */
-    fun humidityAt(x: Int, z: Int): Float =
-        fbm(x * 0.0031f + 1400f, z * 0.0031f + 1400f).coerceIn(0f, 1f)
+    fun humidityAt(x: Int, z: Int): Float {
+        val h = fbm(x * 0.0031f + 1400f, z * 0.0031f + 1400f)
+        val stretched = if (exaggerated) 0.5f + (h - 0.5f) * 1.45f else h
+        return stretched.coerceIn(0f, 1f)
+    }
+
+    /** Height where snow takes over (snow peaks). */
+    fun snowLine(): Int = when {
+        generatorVersion < 2 -> 30
+        exaggerated -> 88
+        else -> 42
+    }
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
         Survival.biomeFor(
-            temperatureAt(x, z), humidityAt(x, z), terrainHeight(x, z), SEA
+            temperatureAt(x, z), humidityAt(x, z), terrainHeight(x, z), SEA,
+            snowLine()
         )
 
+    /** Plateau mask 0..1 (generator v2): flat-topped highland regions. */
+    fun plateauMask(x: Int, z: Int): Float {
+        if (generatorVersion < 2) return 0f
+        val p = fbm(x * 0.0035f + 2000f, z * 0.0035f + 2000f)
+        return ((p - 0.64f) / 0.14f).coerceIn(0f, 1f)
+    }
+
+    fun isPlateau(x: Int, z: Int): Boolean =
+        plateauMask(x, z) > 0.55f &&
+            terrainHeight(x, z) >= if (exaggerated) 52 else 29
+
     fun terrainHeight(x: Int, z: Int): Int {
-        val continent = fbm(x * 0.0045f + 300f, z * 0.0045f + 300f)
-        val hills = fbm(x * 0.035f, z * 0.035f)
-        val mountains = fbm(x * 0.008f + 100f, z * 0.008f + 100f)
-        var h = 1f + continent * 24f + hills * 6f +
-            max(0f, mountains - 0.58f) * 40f
-        // Gentle flattening near the origin so spawn country is friendly.
+        if (generatorVersion < 2) {
+            // Legacy formula: old saves keep their exact terrain forever.
+            val continent = fbm(x * 0.0045f + 300f, z * 0.0045f + 300f)
+            val hills = fbm(x * 0.035f, z * 0.035f)
+            val mountains = fbm(x * 0.008f + 100f, z * 0.008f + 100f)
+            var h = 1f + continent * 24f + hills * 6f +
+                max(0f, mountains - 0.58f) * 40f
+            val d = sqrt((x * x + z * z).toFloat())
+            if (d < 40f) {
+                val t = d / 40f
+                h = h * (0.35f + 0.65f * t) + (SEA + 4f) * (0.65f - 0.65f * t)
+            }
+            return h.toInt().coerceIn(2, HEIGHT - 16)
+        }
+        // Generator v2: domain warp bends ranges and coasts, ridged noise
+        // sharpens peaks, plateau mask flattens highlands, exaggerated
+        // mode scales everything up and carves canyons. No height cap
+        // beyond the world height itself.
+        val warpAmp = if (exaggerated) 72f else 38f
+        val wx = x + (fbm(x * 0.006f + 900f, z * 0.006f + 900f) - 0.5f) * warpAmp
+        val wz = z + (fbm(x * 0.006f + 1300f, z * 0.006f + 1300f) - 0.5f) * warpAmp
+        val continent = fbm(wx * 0.0045f + 300f, wz * 0.0045f + 300f)
+        val hills = fbm(wx * 0.035f, wz * 0.035f)
+        val ridgeRaw = fbm(wx * 0.009f + 100f, wz * 0.009f + 100f)
+        val ridge = 1f - abs(2f * ridgeRaw - 1f)
+        val ridgeSharp = ridge * ridge * ridge
+        var h = if (exaggerated) {
+            1f + continent * 32f + hills * 10f +
+                max(0f, ridgeSharp - 0.5f) * 210f
+        } else {
+            1f + continent * 25f + hills * 6f +
+                max(0f, ridgeSharp - 0.5f) * 72f
+        }
+        // Plateau: blend toward a flat highland level (terraced edge).
+        val plateau = plateauMask(x, z)
+        if (plateau > 0f && h > SEA + 6f) {
+            val level = if (exaggerated) 72f else 35f
+            val terraced = level + ((h - level) / 7f).toInt() * 2f
+            h = h * (1f - plateau * 0.82f) + terraced * (plateau * 0.82f)
+        }
+        // Canyons (exaggerated): a winding noise band cuts deep gorges.
+        if (exaggerated && h > SEA + 5f) {
+            val c = fbm(wx * 0.011f + 3000f, wz * 0.011f + 3000f)
+            val band = 1f - abs(c - 0.5f) * 2f
+            if (band > 0.9f) {
+                val depth = (band - 0.9f) / 0.1f
+                h -= depth * depth * 44f
+            }
+        }
+        // Gentle flattening near the origin so spawn country is friendly
+        // (also keeps canyons/peaks away from the spawn point).
         val d = sqrt((x * x + z * z).toFloat())
-        if (d < 40f) {
-            val t = d / 40f
-            h = h * (0.35f + 0.65f * t) + (SEA + 4f) * (0.65f - 0.65f * t)
+        val flatRadius = if (exaggerated) 52f else 40f
+        if (d < flatRadius) {
+            val t = d / flatRadius
+            h = h * (0.3f + 0.7f * t) + (SEA + 4f) * (0.7f - 0.7f * t)
         }
         return h.toInt().coerceIn(2, HEIGHT - 16)
     }
@@ -390,22 +469,65 @@ class World(val seed: Long) {
                 val z = baseZ + lz
                 val hi = terrainHeight(x, z)
                 heights[lz * CHUNK + lx] = hi
-                val biome = Survival.biomeFor(temperatureAt(x, z), humidityAt(x, z), hi, SEA)
+                // Biome borders blend via a small per-column jitter (v2);
+                // hard material rules below still win over the blend.
+                val jitter = if (generatorVersion >= 2) {
+                    (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) * 0.07f
+                } else {
+                    0f
+                }
+                val biome = Survival.biomeFor(
+                    temperatureAt(x, z) + jitter,
+                    humidityAt(x, z) - jitter, hi, SEA, snowLine()
+                )
+                val plateau = isPlateau(x, z)
+                val snowPeak = hi >= snowLine()
+                // Steep columns (cliff/canyon walls) expose rock.
+                val slope = maxOf(
+                    abs(terrainHeight(x + 1, z) - hi),
+                    abs(terrainHeight(x, z + 1) - hi)
+                )
+                val steep = generatorVersion >= 2 && slope >= 7
                 for (y in 0..hi) {
                     val b: Byte = when {
                         y == 0 -> Blocks.BEDROCK
                         y == hi -> when {
+                            // Hard rules first: plateau never sand, snow
+                            // peaks snow, desert never grass.
+                            snowPeak -> Blocks.SNOW
+                            plateau -> if (biome == Survival.Biome.JUNGLE) {
+                                Blocks.JUNGLE_GRASS
+                            } else {
+                                Blocks.GRASS
+                            }
                             hi <= SEA + 1 -> Blocks.SAND
+                            steep -> if (biome == Survival.Biome.DESERT) {
+                                Blocks.SANDSTONE
+                            } else {
+                                Blocks.STONE
+                            }
                             biome == Survival.Biome.DESERT -> Blocks.SAND
                             biome == Survival.Biome.SNOW -> Blocks.SNOW
                             biome == Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
                             else -> Blocks.GRASS
                         }
                         y >= hi - 3 -> when {
+                            snowPeak -> if (y == hi - 1 &&
+                                hash3(x, y, z) > 0.82f
+                            ) {
+                                Blocks.ICE
+                            } else {
+                                Blocks.STONE
+                            }
+                            plateau -> Blocks.DIRT
                             hi <= SEA + 1 -> Blocks.SAND
+                            steep -> if (biome == Survival.Biome.DESERT) {
+                                Blocks.SANDSTONE
+                            } else {
+                                Blocks.STONE
+                            }
                             biome == Survival.Biome.DESERT ->
                                 if (y >= hi - 1) Blocks.SAND else Blocks.SANDSTONE
-                            biome == Survival.Biome.SNOW -> Blocks.DIRT
                             else -> Blocks.DIRT
                         }
                         else -> Blocks.STONE
@@ -433,7 +555,7 @@ class World(val seed: Long) {
                     }
                 }
                 // Berry bushes: common in jungle, rare on plains.
-                if (hi > SEA + 1 && hi < 30 &&
+                if (hi > SEA + 1 && hi < snowLine() - 4 &&
                     (biome == Survival.Biome.JUNGLE ||
                         biome == Survival.Biome.PLAINS)
                 ) {
@@ -460,20 +582,37 @@ class World(val seed: Long) {
                         r < 0.026f -> data[idx(lx, y, lz)] = Blocks.COAL
                     }
                     val cave = valueNoise(x * 0.11f + y * 0.37f, z * 0.11f - y * 0.23f)
-                    if (y in 4 until hi - 5 && cave > 0.86f) data[idx(lx, y, lz)] = Blocks.AIR
+                    val caveThreshold = when {
+                        exaggerated -> 0.8f
+                        generatorVersion >= 2 -> 0.84f
+                        else -> 0.86f
+                    }
+                    if (y in 4 until hi - 5 && cave > caveThreshold) {
+                        data[idx(lx, y, lz)] = Blocks.AIR
+                    }
+                    // Large caverns deep under exaggerated terrain.
+                    if (exaggerated && y in 4 until hi - 10) {
+                        val cavern = valueNoise(
+                            x * 0.045f + y * 0.16f, z * 0.045f - y * 0.11f
+                        )
+                        if (cavern > 0.9f) data[idx(lx, y, lz)] = Blocks.AIR
+                    }
                 }
             }
         }
         // Trees: consider origins in a margin around the chunk so canopies
         // crossing chunk borders are identical from either side.
         val spawn = spawnBlock()
+        val treeTop = if (generatorVersion >= 2) {
+            if (exaggerated) 78 else 40
+        } else {
+            30
+        }
         for (gz in baseZ - 2 until baseZ + CHUNK + 2) {
             for (gx in baseX - 2 until baseX + CHUNK + 2) {
                 val hi = terrainHeight(gx, gz)
-                if (hi <= SEA + 1 || hi >= 30) continue
-                val biome = Survival.biomeFor(
-                    temperatureAt(gx, gz), humidityAt(gx, gz), hi, SEA
-                )
+                if (hi <= SEA + 1 || hi >= treeTop) continue
+                val biome = biomeAt(gx, gz)
                 if (biome == Survival.Biome.DESERT) continue
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
                 val density = if (biome == Survival.Biome.JUNGLE) 0.03f else 0.012f
@@ -485,7 +624,74 @@ class World(val seed: Long) {
                 )
             }
         }
+        // Giant trees (v1.3.0): rare in normal worlds, bigger and more
+        // common when exaggerated. Plains/jungle only, never at spawn.
+        if (generatorVersion >= 2) {
+            val giantDensity = if (exaggerated) 0.0024f else 0.0007f
+            for (gz in baseZ - 6 until baseZ + CHUNK + 6) {
+                for (gx in baseX - 6 until baseX + CHUNK + 6) {
+                    if (hash2(gx * 41 + 13, gz * 41 + 29) > giantDensity) {
+                        continue
+                    }
+                    val hi = terrainHeight(gx, gz)
+                    if (hi <= SEA + 1 || hi >= treeTop) continue
+                    val biome = biomeAt(gx, gz)
+                    if (biome != Survival.Biome.PLAINS &&
+                        biome != Survival.Biome.JUNGLE
+                    ) continue
+                    if (abs(gx - spawn[0]) < 8 && abs(gz - spawn[2]) < 8) {
+                        continue
+                    }
+                    plantGiantTree(data, baseX, baseZ, gx, hi + 1, gz)
+                }
+            }
+        }
         return data
+    }
+
+    /** Giant tree: 2x2 trunk, layered wide canopy. Deterministic. */
+    private fun plantGiantTree(
+        data: ChunkColumn, baseX: Int, baseZ: Int,
+        x: Int, baseY: Int, z: Int
+    ) {
+        fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 0 until HEIGHT) return
+            val i = (py * CHUNK + lz) * CHUNK + lx
+            if (onlyAir && data[i] != Blocks.AIR) return
+            data[i] = b
+        }
+        val trunk = giantTrunkHeight(x, z, exaggerated)
+        // Canopy layers: wide skirt, mid layer, crown.
+        val layers = arrayOf(
+            intArrayOf(trunk - 4, if (exaggerated) 5 else 4),
+            intArrayOf(trunk - 2, if (exaggerated) 4 else 3),
+            intArrayOf(trunk, 3),
+            intArrayOf(trunk + 2, 2)
+        )
+        for ((dy, r) in layers) {
+            for (dx in -r..r + 1) {
+                for (dz in -r..r + 1) {
+                    val corner = abs(dx) >= r && abs(dz) >= r
+                    if (corner &&
+                        hash3(x + dx, baseY + dy, z + dz) < 0.65f
+                    ) continue
+                    put(x + dx, baseY + dy, z + dz, Blocks.LEAVES, true)
+                    if (dy == trunk - 4) {
+                        put(x + dx, baseY + dy - 1, z + dz, Blocks.LEAVES, true)
+                    }
+                }
+            }
+        }
+        for (dy in 0 until trunk) {
+            for (dx in 0..1) {
+                for (dz in 0..1) {
+                    put(x + dx, baseY + dy, z + dz, Blocks.LOG, false)
+                }
+            }
+        }
     }
 
     private fun plantTree(
@@ -687,6 +893,14 @@ class World(val seed: Long) {
         const val CHUNK = 16
         private const val LEGACY_SX = 96
         private const val LEGACY_SZ = 96
+
+        /** Giant-tree trunk height for an origin (deterministic). */
+        fun giantTrunkHeight(x: Int, z: Int, exaggerated: Boolean): Int {
+            var h = x.toLong() * 374761393L + z.toLong() * 668265263L
+            h = (h xor (h shr 13)) * 1274126177L
+            val extra = ((h and 0xFFL) % 5L).toInt()
+            return if (exaggerated) 16 + extra else 11 + extra
+        }
 
         fun hasMagic(bytes: ByteArray): Boolean =
             bytes.size >= 3 &&

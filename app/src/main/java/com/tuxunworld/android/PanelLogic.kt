@@ -188,3 +188,26 @@ class HoldSlideLook {
         val HOLD_ROLES = setOf(3, 4, 5, 6)
     }
 }
+
+/**
+ * Custom world seeds (v1.3.0). Blank = random; a plain integer is used
+ * as-is; any other text is hashed with FNV-1a 64 over its UTF-8 bytes.
+ * The hash is fixed forever: the same text always makes the same world.
+ */
+object SeedParse {
+    fun parse(text: String?, random: () -> Long): Long {
+        val trimmed = text?.trim().orEmpty()
+        if (trimmed.isEmpty()) return random()
+        trimmed.toLongOrNull()?.let { return it }
+        return hashText(trimmed)
+    }
+
+    fun hashText(text: String): Long {
+        var hash = -3750763034362895579L // FNV-1a 64 offset basis
+        for (byte in text.toByteArray(Charsets.UTF_8)) {
+            hash = hash xor (byte.toLong() and 0xFFL)
+            hash *= 1099511628211L // FNV prime; overflow wraps by design
+        }
+        return hash
+    }
+}

@@ -8,7 +8,11 @@ data class SaveEntry(
     var name: String,
     val seed: Long,
     var updatedAt: Long,
-    var sizeBytes: Long = 0L
+    var sizeBytes: Long = 0L,
+    /** Exaggerated-terrain world (v1.3.0); old saves default false. */
+    var exaggerated: Boolean = false,
+    /** Terrain generator version; old saves default 1 (legacy). */
+    var generatorVersion: Int = 1
 )
 
 /** Player + inventory state stored alongside a world's block edits. */
@@ -39,7 +43,11 @@ data class SaveMeta(
     var respawnY: Float = 0f,
     var respawnZ: Float = 0f,
     /** Hunger 0..20; old saves load full. */
-    var hunger: Float = 20f
+    var hunger: Float = 20f,
+    /** Terrain generator version; old saves default 1 (legacy formula). */
+    var generatorVersion: Int = 1,
+    /** Exaggerated terrain; only for generator v2 worlds. */
+    var exaggerated: Boolean = false
 )
 
 /**
@@ -79,7 +87,10 @@ class SaveStore(private val dir: File) {
                 null
             } ?: continue
             entries.add(
-                SaveEntry(id, parsed.name, parsed.seed, parsed.updatedAt, entrySize(id))
+                SaveEntry(
+                    id, parsed.name, parsed.seed, parsed.updatedAt,
+                    entrySize(id), parsed.exaggerated, parsed.generatorVersion
+                )
             )
         }
         entries.sortByDescending { it.updatedAt }
@@ -170,6 +181,8 @@ class SaveStore(private val dir: File) {
             appendLine("respawnY=${meta.respawnY}")
             appendLine("respawnZ=${meta.respawnZ}")
             appendLine("hunger=${meta.hunger}")
+            appendLine("generatorVersion=${meta.generatorVersion}")
+            appendLine("exaggerated=${meta.exaggerated}")
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -202,6 +215,9 @@ class SaveStore(private val dir: File) {
             meta.respawnY = map["respawnY"]?.toFloatOrNull() ?: 0f
             meta.respawnZ = map["respawnZ"]?.toFloatOrNull() ?: 0f
             meta.hunger = (map["hunger"]?.toFloatOrNull() ?: 20f).coerceIn(0f, 20f)
+            meta.generatorVersion =
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 2)
+            meta.exaggerated = map["exaggerated"] == "true"
             return meta
         }
     }

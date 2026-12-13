@@ -77,9 +77,10 @@ object Survival {
      * Hot + wet = jungle, hot + dry = desert, cold = snow.
      */
     fun biomeFor(
-        temperature: Float, humidity: Float, height: Int, seaLevel: Int
+        temperature: Float, humidity: Float, height: Int, seaLevel: Int,
+        snowHeight: Int = 30
     ): Biome {
-        if (height >= 30) return Biome.SNOW
+        if (height >= snowHeight) return Biome.SNOW
         if (height <= seaLevel + 1) return Biome.PLAINS // shores stay sandy
         return when {
             temperature > 0.56f && humidity > 0.56f -> Biome.JUNGLE
