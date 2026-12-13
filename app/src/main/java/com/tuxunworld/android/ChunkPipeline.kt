@@ -68,6 +68,61 @@ object ChunkPipeline {
         return floatsThisFrame + nextFloats <= MAX_UPLOAD_FLOATS_PER_FRAME
     }
 
+    /** Hard caps for long-session lists (v1.14.0 audit). */
+    const val MAX_DROPS = 256
+    const val MAX_FLOW_QUEUE = 1024
+    const val MAX_PARTICLES = 420
+    /** Drops farther than this from the player despawn (blocks). */
+    const val DROP_DESPAWN_DIST = 80f
+
+    /** Per-frame streaming budget, scaled by measured frame rate. */
+    data class Budget(
+        val installs: Int,
+        val uploads: Int,
+        val uploadFloats: Int,
+        val submits: Int
+    )
+
+    val BUDGET_FULL = Budget(
+        MAX_INSTALLS_PER_FRAME, MAX_UPLOADS_PER_FRAME,
+        MAX_UPLOAD_FLOATS_PER_FRAME, MAX_SUBMITS_PER_FRAME
+    )
+    val BUDGET_MEDIUM = Budget(2, 1, 96_000, 6)
+    val BUDGET_LOW = Budget(1, 1, 64_000, 4)
+    val BUDGET_MIN = Budget(1, 1, 32_000, 2)
+
+    /**
+     * Adaptive budget (v1.14.0): when the measured frame rate falls
+     * below the cap, streaming work per frame shrinks so exploration
+     * degrades to slower chunk pop-in instead of stutter; it scales
+     * back up automatically when frames recover. No data yet (fps
+     * <= 0) means full budget. [capFps] <= 0 = unlimited, judged
+     * against 144 so the high-refresh target never regresses.
+     */
+    fun budgetFor(fps: Float, capFps: Int): Budget {
+        if (fps <= 0f) return BUDGET_FULL
+        val target = if (capFps > 0) capFps.toFloat() else 144f
+        val ratio = fps / target
+        return when {
+            ratio >= 0.85f -> BUDGET_FULL
+            ratio >= 0.60f -> BUDGET_MEDIUM
+            ratio >= 0.40f -> BUDGET_LOW
+            else -> BUDGET_MIN
+        }
+    }
+
+    /** Budget-aware upload gate; first upload always goes through. */
+    fun canUpload(
+        budget: Budget,
+        uploadsThisFrame: Int,
+        floatsThisFrame: Int,
+        nextFloats: Int
+    ): Boolean {
+        if (uploadsThisFrame <= 0) return true
+        if (uploadsThisFrame >= budget.uploads) return false
+        return floatsThisFrame + nextFloats <= budget.uploadFloats
+    }
+
     /** Fog window that hides the ungenerated ring beyond the view radius. */
     fun fogStart(viewRadius: Int): Float =
         max(16f, (viewRadius - 1) * World.CHUNK.toFloat())
@@ -92,9 +147,37 @@ class ChunkTaskGate(private val maxInFlight: Int) {
         val retry = retryAtMs[key]
         if (retry != null && nowMs < retry) return false
         retryAtMs.remove(key)
+        pruneRetries(nowMs)
         inFlight.add(key)
         return true
     }
+
+    /**
+     * The retry table must not grow forever (v1.14.0 audit: every
+     * failed chunk left a permanent entry). Expired entries are
+     * dropped opportunistically and the table is hard-capped.
+     */
+    @Synchronized
+    fun pruneRetries(nowMs: Long) {
+        if (retryAtMs.size <= MAX_RETRY_ENTRIES) {
+            // Cheap path: only sweep when the table is getting big.
+            if (retryAtMs.size <= 64) return
+        }
+        val it = retryAtMs.entries.iterator()
+        while (it.hasNext()) {
+            if (it.next().value <= nowMs) it.remove()
+        }
+        // Still over the cap (all entries fresh): drop arbitrary
+        // oldest-inserted entries; a lost retry delay only means
+        // one earlier retry, never a lost chunk.
+        while (retryAtMs.size > MAX_RETRY_ENTRIES) {
+            val first = retryAtMs.keys.firstOrNull() ?: break
+            retryAtMs.remove(first)
+        }
+    }
+
+    @Synchronized
+    fun retryCount(): Int = retryAtMs.size
 
     @Synchronized
     fun isInFlight(key: Long): Boolean = key in inFlight
@@ -113,6 +196,12 @@ class ChunkTaskGate(private val maxInFlight: Int) {
     fun fail(key: Long, nowMs: Long) {
         inFlight.remove(key)
         retryAtMs[key] = nowMs + ChunkPipeline.RETRY_DELAY_MS
+        pruneRetries(nowMs)
+    }
+
+    companion object {
+        /** Hard cap on remembered failed chunks. */
+        const val MAX_RETRY_ENTRIES = 256
     }
 
     @Synchronized

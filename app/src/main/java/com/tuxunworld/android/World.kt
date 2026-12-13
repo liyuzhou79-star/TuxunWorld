@@ -421,6 +421,9 @@ class Hit(
 class ChunkColumn {
     val sections = HashMap<Int, ByteArray>()
 
+    /** Non-air cells per section, so empty sections can be freed. */
+    private val sectionCounts = HashMap<Int, Int>()
+
     operator fun get(index: Int): Byte {
         val y = index / 256
         val section = sections[y / World.SECTION] ?: return Blocks.AIR
@@ -431,12 +434,34 @@ class ChunkColumn {
 
     operator fun set(index: Int, block: Byte) {
         val y = index / 256
-        val section = sections.getOrPut(y / World.SECTION) {
-            ByteArray(World.SECTION * 16 * 16)
-        }
+        val sectionIndex = y / World.SECTION
         val local = ((y % World.SECTION) * 16 + (index % 256) / 16) * 16 +
             index % 16
-        section[local] = block
+        val existing = sections[sectionIndex]
+        if (existing == null) {
+            // Writing air into empty space must not allocate a 4KB
+            // section (v1.14.0 audit: cave carving / edits did).
+            if (block == Blocks.AIR) return
+            val section = ByteArray(World.SECTION * 16 * 16)
+            section[local] = block
+            sections[sectionIndex] = section
+            sectionCounts[sectionIndex] = 1
+            return
+        }
+        val old = existing[local]
+        if (old == block) return
+        existing[local] = block
+        val count = (sectionCounts[sectionIndex] ?: 0) +
+            (if (block != Blocks.AIR) 1 else 0) -
+            (if (old != Blocks.AIR) 1 else 0)
+        if (count <= 0) {
+            // Dug/carved completely empty: free the section so
+            // topY() drops and meshing stops scanning empty sky.
+            sections.remove(sectionIndex)
+            sectionCounts.remove(sectionIndex)
+        } else {
+            sectionCounts[sectionIndex] = count
+        }
     }
 
     /** All allocated section bytes concatenated (tests/diagnostics). */
@@ -463,6 +488,7 @@ class ChunkColumn {
     fun copy(): ChunkColumn {
         val out = ChunkColumn()
         for ((key, section) in sections) out.sections[key] = section.copyOf()
+        out.sectionCounts.putAll(sectionCounts)
         return out
     }
 }

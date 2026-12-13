@@ -129,6 +129,11 @@ private class ChunkMesh {
     var opaqueCount = 0
     var transVbo = 0
     var transCount = 0
+    /** Allocated VBO capacity in floats (glBufferSubData reuse). */
+    var opaqueCap = 0
+    var transCap = 0
+    /** Edited while far/unloaded: remesh when back in range (v1.14.0). */
+    var needsRemesh = false
     /** Mesh built and legitimately empty: never rebuild until edited. */
     var meshedEmpty = false
     /** Upload time for the fade-in transition (v1.13.0). */
@@ -311,6 +316,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val cloudVm = FloatArray(16)
     private var particleData = FloatArray(0)
     private val dropData = FloatList(8192)
+    // Per-frame scratch, reused instead of allocating (v1.14.0).
+    private val horizonData = FloatList(40 * 18)
+    private val dropCubeData = FloatList(4096)
+    private val dropColorData = FloatList(4096)
+    /** Streaming centre/radius, read by background tasks to skip
+     *  work that fast flight has already left behind (v1.14.0). */
+    @Volatile private var streamCenterX = 0
+    @Volatile private var streamCenterZ = 0
+    @Volatile private var streamRadius = 8
     private val highlightData = FloatArray(24 * 6)
     private val billboardData = FloatArray(36)
     private var coloredBuf: java.nio.FloatBuffer? = null
@@ -468,7 +482,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // streaming remeshes loaded chunks in the background.
         chunks.clear()
         pendingMeshUploads.clear()
+        genResults.clear()
+        meshResults.clear()
+        genGate.clear()
+        meshGate.clear()
+        synchronized(meshDirtyAgain) { meshDirtyAgain.clear() }
         synchronized(dirty) { dirty.clear() }
+        missingCenterX = Int.MIN_VALUE
         lastNs = 0L
     }
 
@@ -655,7 +675,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val cy = World.SEA - 0.6f
         val radius = 260f
         val segments = 40
-        val data = FloatList(segments * 18)
+        val data = horizonData
+        data.clear()
         val r = sky[0] * 0.82f + 0.10f
         val g = sky[1] * 0.86f + 0.12f
         val b = sky[2] * 0.90f + 0.08f
@@ -767,18 +788,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, count)
     }
 
+    /** Eye position into [eyeScratch]; read immediately, do not retain. */
     private fun cameraPos(): FloatArray {
-        return if (state.playing) {
-            floatArrayOf(state.px, state.eyeY(), state.pz)
+        if (state.playing) {
+            eyeScratch[0] = state.px
+            eyeScratch[1] = state.eyeY()
+            eyeScratch[2] = state.pz
         } else {
             val cx = state.world.spawnX()
             val cz = state.world.spawnZ()
-            floatArrayOf(
-                cx + cos(menuAngle) * 42f,
-                34f,
-                cz + sin(menuAngle) * 42f
-            )
+            eyeScratch[0] = cx + cos(menuAngle) * 42f
+            eyeScratch[1] = 34f
+            eyeScratch[2] = cz + sin(menuAngle) * 42f
         }
+        return eyeScratch
     }
 
     private fun setupCamera() {
@@ -823,7 +846,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         r = (r + (grey - r) * mixAmt) * dim
         g = (g + (grey - g) * mixAmt) * dim
         b = (b + (grey - b) * mixAmt) * dim
-        return floatArrayOf(min(1f, r), min(1f, g), min(1f, b))
+        skyScratch[0] = min(1f, r)
+        skyScratch[1] = min(1f, g)
+        skyScratch[2] = min(1f, b)
+        return skyScratch
     }
 
     // ---- gameplay tick ---------------------------------------------------
@@ -1323,7 +1349,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     else -> Items.STICK
                 }
             }
-            drops.add(
+            addDrop(
                 DropItem(m.x, m.y + 0.6f, m.z, 0f, 3.4f, 0f, loot)
             )
             onMonsterDie?.invoke()
@@ -1582,7 +1608,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         )
         if (a.health <= 0) {
             animals.remove(a)
-            drops.add(
+            addDrop(
                 DropItem(a.x, a.y + 0.5f, a.z, 0f, 3.4f, 0f, Animals.lootFor(a.kind))
             )
             onMonsterDie?.invoke()
@@ -1863,7 +1889,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun dropItemAt(item: Int, x: Int, y: Int, z: Int, count: Int = 1) {
         repeat(count) {
-            drops.add(
+            addDrop(
                 DropItem(
                     x + 0.5f, y + 0.55f, z + 0.5f,
                     (rnd.nextFloat() - 0.5f) * 1.8f, 3.4f,
@@ -2473,6 +2499,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             ((y.toLong() and 0x3F) shl 36) or (z.toLong() and 0xFFFFFFFFFL)
 
     private fun enqueueFlow(x: Int, y: Int, z: Int) {
+        if (flowQueue.size >= ChunkPipeline.MAX_FLOW_QUEUE) return
         if (flowQueued.add(flowKey(x, y, z))) {
             flowQueue.addLast(intArrayOf(x, y, z))
         }
@@ -2536,12 +2563,33 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     // ---- dropped items -----------------------------------------------------
 
+    /** Capped drop list (v1.14.0): full = oldest drop is replaced. */
+    private fun addDrop(drop: DropItem) {
+        if (drops.size >= ChunkPipeline.MAX_DROPS) {
+            var oldest = 0
+            for (i in drops.indices) {
+                if (drops[i].age > drops[oldest].age) oldest = i
+            }
+            drops.removeAt(oldest)
+        }
+        drops.add(drop)
+    }
+
     private fun tickDrops(dt: Float) {
         val it = drops.iterator()
         while (it.hasNext()) {
             val d = it.next()
             d.age += dt
             if (d.age > 240f) { it.remove(); continue }
+            // Left far behind by fast flight: despawn instead of
+            // accumulating for the whole session (v1.14.0).
+            val farX = state.px - d.x
+            val farZ = state.pz - d.z
+            val despawn = ChunkPipeline.DROP_DESPAWN_DIST
+            if (farX * farX + farZ * farZ > despawn * despawn) {
+                it.remove()
+                continue
+            }
             val dx = state.px - d.x
             val dy = (state.py + 0.9f) - d.y
             val dz = state.pz - d.z
@@ -2586,8 +2634,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // the ground makes each drop easy to spot and judge.
         val shadowData = dropData
         shadowData.clear()
-        val cubeData = FloatList(4096)
-        val colorData = FloatList(4096)
+        val cubeData = dropCubeData
+        cubeData.clear()
+        val colorData = dropColorData
+        colorData.clear()
         for (d in drops) {
             val bob = sin(d.age * 3.4f) * 0.06f
             val cy = d.y + bob
@@ -2726,7 +2776,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val g = ((c shr 8) and 0xFF) / 255f
         val b = (c and 0xFF) / 255f
         repeat(count) {
-            if (particles.size > 420) return
+            if (particles.size >= ChunkPipeline.MAX_PARTICLES) return
             particles.add(
                 Particle(
                     bx + 0.2f + rnd.nextFloat() * 0.6f,
@@ -3021,27 +3071,37 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val radius = state.viewChunks.coerceIn(2, 7) + 1
         val nowMs = System.currentTimeMillis()
         var submits = 0
+        // Adaptive budget (v1.14.0): low measured fps shrinks the
+        // per-frame streaming work; recovery scales it back up.
+        val budget = ChunkPipeline.budgetFor(state.fps, state.fpsCap)
+        streamCenterX = ccx
+        streamCenterZ = ccz
+        streamRadius = radius
 
         // Unload far chunks (mesh VBOs + voxel data; edits are kept).
-        // Near chunks are never unloaded, whatever the race.
-        val unloadKeys = chunks.keys.filter { k ->
+        // Near chunks are never unloaded, whatever the race. In-place
+        // iterator removal: no per-frame list allocation.
+        val chunkIt = chunks.entries.iterator()
+        while (chunkIt.hasNext()) {
+            val entry = chunkIt.next()
+            val k = entry.key
             val cx = (k shr 32).toInt()
             val cz = k.toInt()
-            ChunkPipeline.shouldUnload(
-                ChunkPipeline.distance(cx, cz, ccx, ccz), radius
-            )
-        }
-        for (k in unloadKeys) {
-            val mesh = chunks.remove(k)
-            if (mesh != null) deleteMeshBuffers(mesh)
-            w.unloadChunk((k shr 32).toInt(), k.toInt())
+            if (ChunkPipeline.shouldUnload(
+                    ChunkPipeline.distance(cx, cz, ccx, ccz), radius
+                )
+            ) {
+                deleteMeshBuffers(entry.value)
+                chunkIt.remove()
+                w.unloadChunk(cx, cz)
+            }
         }
 
         // Install finished background generations (budgeted). Data is
         // installed even if an empty mesh record already exists — the
         // old code discarded the data in that case and left a void.
         var installed = 0
-        while (installed < ChunkPipeline.MAX_INSTALLS_PER_FRAME) {
+        while (installed < budget.installs) {
             val result = genResults.poll() ?: break
             genGate.release(key(result.cx, result.cz))
             if (result.world !== w || result.token != worldToken) continue
@@ -3085,12 +3145,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         if (pendingMeshUploads.isNotEmpty()) {
-            pendingMeshUploads.sortWith(
-                compareBy<MeshResult> { if (it.urgent) 0 else 1 }
-                    .thenBy {
-                        ChunkPipeline.distance(it.cx, it.cz, ccx, ccz)
-                    }
-            )
+            pendingMeshUploads.sortWith { a, b ->
+                val ua = if (a.urgent) 0 else 1
+                val ub = if (b.urgent) 0 else 1
+                if (ua != ub) {
+                    ua - ub
+                } else {
+                    ChunkPipeline.distance(a.cx, a.cz, ccx, ccz) -
+                        ChunkPipeline.distance(b.cx, b.cz, ccx, ccz)
+                }
+            }
             var uploads = 0
             var floats = 0
             val iterator = pendingMeshUploads.iterator()
@@ -3104,7 +3168,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     continue
                 }
                 if (!ChunkPipeline.canUpload(
-                        uploads, floats, result.mesh.totalFloats
+                        budget, uploads, floats, result.mesh.totalFloats
                     )
                 ) {
                     break
@@ -3127,10 +3191,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val cx = (k shr 32).toInt()
             val cz = k.toInt()
             val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
-            if (!ChunkPipeline.isNear(dist, radius)) continue
-            if (!w.isChunkLoaded(cx, cz)) continue
+            if (!ChunkPipeline.isNear(dist, radius) ||
+                !w.isChunkLoaded(cx, cz)
+            ) {
+                // Never drop an edit remesh (v1.14.0): flag the mesh
+                // record so the missing scan rebuilds it on return.
+                chunks[k]?.needsRemesh = true
+                continue
+            }
             chunks[k]?.meshedEmpty = false
-            if (submits >= ChunkPipeline.MAX_SUBMITS_PER_FRAME) {
+            if (submits >= budget.submits) {
                 synchronized(dirty) { dirty.add(k) }
                 continue
             }
@@ -3161,12 +3231,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             missingCache = candidates
         }
-        for ((cx, cz) in missingCache) {
-            if (submits >= ChunkPipeline.MAX_SUBMITS_PER_FRAME) break
+        for (candidate in missingCache) {
+            if (submits >= budget.submits) break
+            val cx = candidate[0]
+            val cz = candidate[1]
             val k = key(cx, cz)
             val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
             val mesh = chunks[k]
-            if (mesh != null && (mesh.opaqueCount > 0 ||
+            if (mesh != null && !mesh.needsRemesh &&
+                (mesh.opaqueCount > 0 ||
                     mesh.transCount > 0 || mesh.meshedEmpty)
             ) {
                 continue
@@ -3184,11 +3257,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val worldRef = w
             val token = worldToken
             submitChunkTask(ChunkPipeline.priority(dist, urgent = false)) {
-                try {
-                    val data = worldRef.generateChunkData(cx, cz)
-                    genResults.add(GenResult(worldRef, token, cx, cz, data))
-                } catch (e: Throwable) {
-                    genGate.fail(k, System.currentTimeMillis())
+                // Fast flight left this chunk behind (or the world
+                // switched): skip the work and free the gate slot
+                // for a near chunk instead of generating into void.
+                if (token != worldToken ||
+                    ChunkPipeline.distance(
+                        cx, cz, streamCenterX, streamCenterZ
+                    ) > streamRadius + 2
+                ) {
+                    genGate.release(k)
+                } else {
+                    try {
+                        val data = worldRef.generateChunkData(cx, cz)
+                        genResults.add(
+                            GenResult(worldRef, token, cx, cz, data)
+                        )
+                    } catch (e: Throwable) {
+                        genGate.fail(k, System.currentTimeMillis())
+                    }
                 }
             }
         }
@@ -3202,6 +3288,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         mesh.transVbo = 0
         mesh.opaqueCount = 0
         mesh.transCount = 0
+        mesh.opaqueCap = 0
+        mesh.transCap = 0
     }
 
     /**
@@ -3225,16 +3313,31 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val token = worldToken
         submitChunkTask(ChunkPipeline.priority(dist, urgent)) {
-            try {
-                val mesh = ChunkMesher.build(
-                    cx, cz, snapshot.topY,
-                    { x, y, z -> snapshot.get(x, y, z) },
-                    torches
-                )
-                meshResults.add(MeshResult(w, token, cx, cz, mesh, urgent))
-            } catch (e: Throwable) {
-                meshGate.fail(k, System.currentTimeMillis())
+            if (token != worldToken) {
+                meshGate.release(k)
+            } else if (!urgent &&
+                ChunkPipeline.distance(
+                    cx, cz, streamCenterX, streamCenterZ
+                ) > streamRadius + 2
+            ) {
+                // Left behind: free the slot; the missing scan
+                // re-queues it if the player comes back.
+                meshGate.release(k)
                 synchronized(dirty) { dirty.add(k) }
+            } else {
+                try {
+                    val mesh = ChunkMesher.build(
+                        cx, cz, snapshot.topY,
+                        { x, y, z -> snapshot.get(x, y, z) },
+                        torches
+                    )
+                    meshResults.add(
+                        MeshResult(w, token, cx, cz, mesh, urgent)
+                    )
+                } catch (e: Throwable) {
+                    meshGate.fail(k, System.currentTimeMillis())
+                    synchronized(dirty) { dirty.add(k) }
+                }
             }
         }
         return true
@@ -3244,13 +3347,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun collectTorches(w: World, cx: Int, cz: Int): List<FloatArray> {
         val torches = ArrayList<FloatArray>()
         for (dz in -1..1) for (dx in -1..1) {
-            val edits = synchronized(w.editsLock) {
-                w.editsByChunk[w.chunkKey(cx + dx, cz + dz)]?.let {
-                    HashMap(it)
+            // Read under the lock instead of copying the whole edit
+            // map on every mesh submission (v1.14.0 audit).
+            val torchIndices = synchronized(w.editsLock) {
+                val edits = w.editsByChunk[w.chunkKey(cx + dx, cz + dz)]
+                if (edits == null) {
+                    null
+                } else {
+                    val found = ArrayList<Int>()
+                    for ((index, block) in edits) {
+                        if (block == Blocks.TORCH) found.add(index)
+                    }
+                    found
                 }
             } ?: continue
-            for ((index, block) in edits) {
-                if (block != Blocks.TORCH) continue
+            for (index in torchIndices) {
                 val ty = index / (World.CHUNK * World.CHUNK)
                 val rem = index % (World.CHUNK * World.CHUNK)
                 val tz = rem / World.CHUNK
@@ -3285,8 +3396,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      */
     private fun uploadMesh(result: MeshResult): Boolean {
         val mesh = chunks.getOrPut(key(result.cx, result.cz)) { ChunkMesh() }
-        val opaqueVbo = upload(mesh.opaqueVbo, result.mesh.opaque)
-        val transVbo = upload(mesh.transVbo, result.mesh.trans)
+        val opaqueVbo = upload(mesh.opaqueVbo, mesh.opaqueCap, result.mesh.opaque)
+        mesh.opaqueCap = lastUploadCap
+        val transVbo = upload(mesh.transVbo, mesh.transCap, result.mesh.trans)
+        mesh.transCap = lastUploadCap
         val opaqueOk = result.mesh.opaque.isEmpty() || opaqueVbo != 0
         val transOk = result.mesh.trans.isEmpty() || transVbo != 0
         if (!opaqueOk || !transOk) {
@@ -3298,6 +3411,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         mesh.transVbo = transVbo
         mesh.transCount = result.mesh.trans.size / 6
         mesh.meshedEmpty = result.mesh.isEmpty
+        mesh.needsRemesh = false
         mesh.uploadedAtMs = System.currentTimeMillis()
         // Edited again while building: remesh with the fresh data.
         val k = key(result.cx, result.cz)
@@ -3306,21 +3420,42 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return true
     }
 
-    /** Upload vertex floats; returns the VBO id, or 0 on GL failure. */
-    private fun upload(oldVbo: Int, data: FloatArray): Int {
+    /** Capacity after the last [upload] call (GL thread only). */
+    private var lastUploadCap = 0
+
+    /**
+     * Upload vertex floats; returns the VBO id, or 0 on GL failure.
+     * When the existing allocation is big enough the data goes in
+     * with glBufferSubData instead of reallocating the GPU buffer
+     * on every remesh (v1.14.0); growth keeps headroom.
+     */
+    private fun upload(oldVbo: Int, oldCap: Int, data: FloatArray): Int {
         var vbo = oldVbo
         if (vbo == 0) {
             val ids = IntArray(1)
             GLES30.glGenBuffers(1, ids, 0)
             vbo = ids[0]
-            if (vbo == 0) return 0
+            if (vbo == 0) {
+                lastUploadCap = 0
+                return 0
+            }
         }
         val buf = directBuffer(max(1, data.size))
         buf.put(data).position(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
-        GLES30.glBufferData(
-            GLES30.GL_ARRAY_BUFFER, data.size * 4, buf, GLES30.GL_DYNAMIC_DRAW
-        )
+        if (oldVbo != 0 && data.size <= oldCap) {
+            GLES30.glBufferSubData(
+                GLES30.GL_ARRAY_BUFFER, 0, data.size * 4, buf
+            )
+            lastUploadCap = oldCap
+        } else {
+            val cap = max(data.size, oldCap + oldCap / 2)
+            GLES30.glBufferData(
+                GLES30.GL_ARRAY_BUFFER, cap * 4, buf,
+                GLES30.GL_DYNAMIC_DRAW
+            )
+            lastUploadCap = cap
+        }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         return vbo
     }

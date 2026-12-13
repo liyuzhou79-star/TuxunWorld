@@ -3,6 +3,7 @@ package com.tuxunworld.android
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -1326,21 +1327,91 @@ class MainActivity : Activity() {
      * filesDir/crash.log so a flash-crash can be reported with a
      * stack trace instead of a guess. The previous handler still runs.
      */
+    private fun crashLogFile(): File = File(filesDir, "crash.log")
+
     private fun installCrashLogger() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
-                val log = File(filesDir, "crash.log")
-                log.appendText(
-                    "\n=== " + java.util.Date() + " thread=" +
-                        thread.name + " ===\n" +
-                        error.stackTraceToString() + "\n"
+                val log = crashLogFile()
+                val existing = if (log.exists()) {
+                    log.readText()
+                } else {
+                    ""
+                }
+                // Capped (v1.14.0): the log can never grow without
+                // bound over a long install lifetime.
+                log.writeText(
+                    CrashLog.appendCapped(
+                        existing,
+                        "\n=== " + java.util.Date() + " thread=" +
+                            thread.name + " ===\n" +
+                            error.stackTraceToString() + "\n"
+                    )
                 )
             } catch (e: Throwable) {
                 // Logging must never mask the original crash.
             }
             previous?.uncaughtException(thread, error)
         }
+    }
+
+    /** Settings -> crash log: view (scrollable), share/export, clear. */
+    private fun showCrashLogDialog() {
+        val log = crashLogFile()
+        val text = try {
+            if (log.exists()) log.readText() else ""
+        } catch (e: Throwable) {
+            ""
+        }
+        val view = TextView(this)
+        view.text = CrashLog.viewText(text)
+        view.textSize = 12f
+        view.typeface = android.graphics.Typeface.MONOSPACE
+        view.setTextIsSelectable(true)
+        view.setPadding(dp(18), dp(12), dp(18), dp(12))
+        val scroll = ScrollView(this)
+        scroll.addView(view)
+        val hasLog = text.isNotBlank()
+        val builder = AlertDialog.Builder(this)
+            .setTitle("崩溃日志（" + CrashLog.summary(
+                if (log.exists()) log.length() else 0L
+            ) + "）")
+            .setView(scroll)
+            .setNegativeButton("关闭", null)
+        if (hasLog) {
+            builder.setPositiveButton("分享/导出") { _, _ ->
+                try {
+                    val send = Intent(Intent.ACTION_SEND)
+                    send.type = "text/plain"
+                    send.putExtra(
+                        Intent.EXTRA_SUBJECT, "TuxunWorld 崩溃日志"
+                    )
+                    send.putExtra(Intent.EXTRA_TEXT, text)
+                    startActivity(
+                        Intent.createChooser(send, "分享崩溃日志")
+                    )
+                } catch (e: Throwable) {
+                    showPickupToast("没有可用的分享应用")
+                }
+            }
+            builder.setNeutralButton("清空") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("清空崩溃日志？")
+                    .setMessage("清空后无法恢复。")
+                    .setPositiveButton("清空") { _, _ ->
+                        try {
+                            crashLogFile().delete()
+                        } catch (e: Throwable) {
+                            // Best effort.
+                        }
+                        showPickupToast("崩溃日志已清空")
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }
+        builder.show()
     }
 
     /** Migrate the old single save (world_save.bin + player prefs) once. */
@@ -1643,6 +1714,12 @@ class MainActivity : Activity() {
         }
         layoutButton.setOnClickListener { openLayoutEditor() }
         content.addView(layoutButton)
+        val crashButton = menuButton("崩溃日志")
+        crashButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+            topMargin = dp(10)
+        }
+        crashButton.setOnClickListener { showCrashLogDialog() }
+        content.addView(crashButton)
 
         val scrollContent = ScrollView(this)
         scrollContent.addView(content)
@@ -2134,6 +2211,18 @@ class MainActivity : Activity() {
                 )
                 rows.add(
                     NativeUi.PanelRow(
+                        type = NativeUi.ROW_BUTTON,
+                        dyn1 = dyn.add(
+                            "崩溃日志（" + CrashLog.summary(
+                                crashLogFile().let {
+                                    if (it.exists()) it.length() else 0L
+                                }
+                            ) + "）"
+                        )
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
                         type = NativeUi.ROW_TEXT,
                         dyn1 = dyn.add("高帧更耗电、更发热，发热明显时调低帧率上限")
                     )
@@ -2472,6 +2561,7 @@ class MainActivity : Activity() {
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
                     14 -> openLayoutEditor()
+                    15 -> showCrashLogDialog()
                 }
             }
             NativeUi.PANEL_INVENTORY -> {

@@ -31,7 +31,13 @@ object ChunkMesher {
             arr[size++] = v
         }
         fun toArray(): FloatArray = arr.copyOf(size)
+        fun reset() { size = 0 }
     }
+
+    // Worker-thread scratch (v1.14.0): meshing runs on a small pool,
+    // so per-thread lists avoid reallocating ~144KB per chunk mesh.
+    private val opaqueScratch = ThreadLocal.withInitial { FloatList(32768) }
+    private val transScratch = ThreadLocal.withInitial { FloatList(4096) }
 
     // Face corners per direction: +x, -x, +y, -y, +z, -z.
     private val DIRS = arrayOf(
@@ -91,8 +97,8 @@ object ChunkMesher {
         get: (Int, Int, Int) -> Byte,
         torches: List<FloatArray>
     ): MeshData {
-        val opaque = FloatList(32768)
-        val trans = FloatList(4096)
+        val opaque = opaqueScratch.get().apply { reset() }
+        val trans = transScratch.get().apply { reset() }
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
         fun lightAt(x: Int, y: Int, z: Int): Float {

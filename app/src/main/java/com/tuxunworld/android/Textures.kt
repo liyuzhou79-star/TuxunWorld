@@ -179,8 +179,16 @@ object Textures {
         val clamped = newStyle.coerceIn(0, 1)
         if (clamped == style && atlasCache != null) return
         style = clamped
+        // Recycle the old bitmaps instead of only dropping the
+        // references (v1.14.0 audit: repeated style switches leaked
+        // native bitmap memory). The GL texture holds its own copy
+        // and icons are rebuilt by the caller after a switch.
+        atlasCache?.recycle()
         atlasCache = null
-        synchronized(tileCache) { tileCache.clear() }
+        synchronized(tileCache) {
+            for ((_, bmp) in tileCache) bmp.recycle()
+            tileCache.clear()
+        }
         styleVersion++
     }
 
