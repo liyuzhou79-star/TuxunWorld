@@ -248,14 +248,101 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (edit.y !in 0 until World.HEIGHT) continue
             state.world.set(edit.x, edit.y, edit.z, edit.block.toByte())
             if (edit.block == Blocks.TORCH.toInt() ||
-                edit.block == Blocks.EMBER_BLOCK.toInt()
+                edit.block == Blocks.EMBER_BLOCK.toInt() ||
+                edit.block == Blocks.SIGNAL_LAMP_ON.toInt() ||
+                edit.block == Blocks.SIGNAL_LAMP.toInt()
             ) {
                 markDirtyAround(edit.x, edit.z)
             } else {
                 markDirtyAt(edit.x, edit.z)
             }
+            // A remote lever/plate/wire change re-evaluates the
+            // local circuit too (idempotent, v1.23.0).
+            if (Signal.isSignalBlock(edit.block.toByte())) {
+                recomputeSignal(edit.x, edit.y, edit.z)
+            }
         }
     }
+    // Star-glow signal state (v1.23.0): plates currently held down
+    // by the player or a monster, rescanned at 10Hz.
+    private data class CellPos(val x: Int, val y: Int, val z: Int)
+    private val pressedPlates = HashSet<CellPos>()
+    private var plateScanTimer = 0f
+
+    /**
+     * Re-evaluate the signal circuit touching a cell (v1.23.0).
+     * Changes go through editBlock so they save and sync over LAN
+     * like any other edit; lamps rebuild the 3x3 chunk ring for
+     * their light. Failures are logged, never crash the frame.
+     */
+    private fun recomputeSignal(x: Int, y: Int, z: Int) {
+        try {
+            Breadcrumbs.add("星辉机关重算")
+            Signal.recomputeAround(
+                { cx, cy, cz -> state.world.get(cx, cy, cz) },
+                x, y, z
+            ) { cx, cy, cz, next ->
+                editBlock(cx, cy, cz, next)
+                if (Signal.isLamp(next)) {
+                    markDirtyAround(cx, cz)
+                } else {
+                    markDirtyAt(cx, cz)
+                }
+            }
+        } catch (e: Throwable) {
+            onFrameError?.invoke(e)
+        }
+    }
+
+    /** Pressure plates (v1.23.0): player/monster feet at 10Hz. */
+    private fun tickSignalPlates(dt: Float) {
+        plateScanTimer -= dt
+        if (plateScanTimer > 0f) return
+        plateScanTimer = 0.1f
+        val w = state.world
+        val nowPressed = HashSet<CellPos>()
+        fun probe(px: Float, py: Float, pz: Float) {
+            val cell = CellPos(
+                floor(px).toInt(), floor(py + 0.05f).toInt(),
+                floor(pz).toInt()
+            )
+            if (Signal.isPlate(w.get(cell.x, cell.y, cell.z))) {
+                nowPressed.add(cell)
+            }
+        }
+        probe(state.px, state.py, state.pz)
+        for (m in monsters) probe(m.x, m.y, m.z)
+        var changed = false
+        for (cell in nowPressed) {
+            if (cell !in pressedPlates &&
+                w.get(cell.x, cell.y, cell.z) == Blocks.SIGNAL_PLATE
+            ) {
+                Breadcrumbs.add("星辉压力板踩下")
+                editBlock(cell.x, cell.y, cell.z, Blocks.SIGNAL_PLATE_ON)
+                markDirtyAt(cell.x, cell.z)
+                recomputeSignal(cell.x, cell.y, cell.z)
+                changed = true
+            }
+        }
+        val it = pressedPlates.iterator()
+        while (it.hasNext()) {
+            val cell = it.next()
+            if (cell !in nowPressed) {
+                it.remove()
+                if (w.get(cell.x, cell.y, cell.z) ==
+                    Blocks.SIGNAL_PLATE_ON
+                ) {
+                    editBlock(cell.x, cell.y, cell.z, Blocks.SIGNAL_PLATE)
+                    markDirtyAt(cell.x, cell.z)
+                    recomputeSignal(cell.x, cell.y, cell.z)
+                    changed = true
+                }
+            }
+        }
+        pressedPlates.addAll(nowPressed)
+        if (changed) onEdit?.invoke()
+    }
+
     /** Frame-loop failure report (v1.19.0 hotfix): logged, degraded. */
     var onFrameError: ((Throwable) -> Unit)? = null
 
@@ -618,6 +705,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         nameTextures.clear()
         remotePhase.clear()
         remotePrev.clear()
+        pressedPlates.clear()
     }
 
     fun markDirtyAt(x: Int, z: Int) {
@@ -1328,6 +1416,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         tickWaterFlow(dt)
         tickFarming(dt)
+        tickSignalPlates(dt)
         tickFishing(dt)
 
         state.lookDirInto(dirScratch)
@@ -3238,6 +3327,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             } else {
                 markDirtyAt(hit.x, hit.z)
             }
+            if (Signal.isSignalBlock(hit.block)) {
+                recomputeSignal(hit.x, hit.y, hit.z)
+            }
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 26)
             val dropItem = Drops.yieldFor(hit.block)
             if (dropItem != null) {
@@ -3456,6 +3548,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // over eating and the fishing rod, or aiming at a chest with
         // food selected never opens it.
         if (hit != null) {
+            if (Signal.isLever(hit.block)) {
+                placeCooldown = 0.35f
+                Breadcrumbs.add("星辉开关拨动")
+                val next = if (hit.block == Blocks.SIGNAL_LEVER_ON) {
+                    Blocks.SIGNAL_LEVER
+                } else {
+                    Blocks.SIGNAL_LEVER_ON
+                }
+                editBlock(hit.x, hit.y, hit.z, next)
+                markDirtyAt(hit.x, hit.z)
+                recomputeSignal(hit.x, hit.y, hit.z)
+                spawnParticles(hit.x, hit.y, hit.z, next, 8)
+                onPlace?.invoke()
+                onToast?.invoke(
+                    if (next == Blocks.SIGNAL_LEVER_ON) {
+                        "星辉开关：开"
+                    } else {
+                        "星辉开关：关"
+                    }
+                )
+                onEdit?.invoke()
+                return
+            }
             if (Blocks.isDoor(hit.block)) {
                 placeCooldown = 0.35f
                 val next = Blocks.toggledDoor(hit.block)
@@ -3693,6 +3808,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onToast?.invoke("星门已开启，走进去试试")
         }
         if (block == Blocks.TORCH) markDirtyAround(x, z) else markDirtyAt(x, z)
+        if (Signal.isSignalBlock(block)) recomputeSignal(x, y, z)
         queueWaterAround(x, y, z)
         placeCooldown = 0.22f
         onPlace?.invoke()
@@ -4859,7 +4975,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     val found = ArrayList<Int>()
                     for ((index, block) in edits) {
                         if (block == Blocks.TORCH ||
-                            block == Blocks.EMBER_BLOCK
+                            block == Blocks.EMBER_BLOCK ||
+                            block == Blocks.SIGNAL_LAMP_ON
                         ) {
                             found.add(index)
                         }
@@ -4897,7 +5014,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (w.isChunkLoaded(w.chunkXOf(lx), w.chunkZOf(lz))) {
                 val b = w.get(lx, ly, lz)
                 if (b != Blocks.TORCH && b != Blocks.CAMPFIRE &&
-                    b != Blocks.EMBER_BLOCK
+                    b != Blocks.EMBER_BLOCK &&
+                    b != Blocks.SIGNAL_LAMP_ON
                 ) continue
             }
             torches.add(light)

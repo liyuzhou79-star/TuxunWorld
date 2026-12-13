@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 7
+    const val ROWS = 8
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -87,6 +87,16 @@ object Textures {
     private const val T_EMBER_ORE = 53
     private const val T_LAVA = 54
     private const val T_EMBER_BLOCK = 55
+    // Star-glow signal tiles (v1.23.0); atlas row 8, tiles 56..63,
+    // original drawing in both art styles (tools/paint_v123_tiles.py).
+    private const val T_SIGNAL_WIRE = 56
+    private const val T_SIGNAL_WIRE_ON = 57
+    private const val T_SIGNAL_LEVER = 58
+    private const val T_SIGNAL_LEVER_ON = 59
+    private const val T_SIGNAL_PLATE = 60
+    private const val T_SIGNAL_PLATE_ON = 61
+    private const val T_SIGNAL_LAMP = 62
+    private const val T_SIGNAL_LAMP_ON = 63
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -160,6 +170,14 @@ object Textures {
         Blocks.EMBER_ORE -> T_EMBER_ORE
         Blocks.LAVA -> T_LAVA
         Blocks.EMBER_BLOCK -> T_EMBER_BLOCK
+        Blocks.SIGNAL_WIRE -> T_SIGNAL_WIRE
+        Blocks.SIGNAL_WIRE_ON -> T_SIGNAL_WIRE_ON
+        Blocks.SIGNAL_LEVER -> T_SIGNAL_LEVER
+        Blocks.SIGNAL_LEVER_ON -> T_SIGNAL_LEVER_ON
+        Blocks.SIGNAL_PLATE -> T_SIGNAL_PLATE
+        Blocks.SIGNAL_PLATE_ON -> T_SIGNAL_PLATE_ON
+        Blocks.SIGNAL_LAMP -> T_SIGNAL_LAMP
+        Blocks.SIGNAL_LAMP_ON -> T_SIGNAL_LAMP_ON
         else -> T_STONE
     }
 
@@ -1284,6 +1302,86 @@ object Textures {
                 c.set(x + 2, y + 2, argb(255, 226, 160))
             }
         }
+
+        // Star-glow signal tiles (v1.23.0), procedural fallback.
+        fun signalWire(id: Int, lit: Boolean) {
+            tile(id) { c, r ->
+                c.fill(argb(52, 44, 66))
+                c.speckle(r, 60, argb(70, 60, 88))
+                val trace = if (lit) argb(255, 196, 64) else argb(110, 92, 140)
+                for (i in 0 until PTILE) {
+                    for (j in 13..18) {
+                        c.set(i, j, trace)
+                        c.set(j, i, trace)
+                    }
+                }
+                for (y in 11..20) for (x in 11..20) {
+                    c.set(x, y, if (lit) argb(255, 236, 170) else argb(140, 122, 168))
+                }
+            }
+        }
+        signalWire(T_SIGNAL_WIRE, false)
+        signalWire(T_SIGNAL_WIRE_ON, true)
+        fun signalLever(id: Int, on: Boolean) {
+            tile(id) { c, r ->
+                c.fill(argb(86, 80, 92))
+                c.speckle(r, 70, argb(104, 98, 110))
+                for (y in 24..30) for (x in 4..27) c.set(x, y, argb(64, 60, 72))
+                val tipX = if (on) 23 else 8
+                for (i in 0..16) {
+                    val x = 16 + (tipX - 16) * i / 16
+                    val y = 25 - i
+                    c.set(x, y, argb(140, 96, 52))
+                    c.set(x + 1, y, argb(140, 96, 52))
+                }
+                for (dy in -3..3) for (dx in -3..3) {
+                    if (dx * dx + dy * dy <= 10) {
+                        c.set(
+                            tipX + dx, 7 + dy,
+                            if (on) argb(255, 196, 64) else argb(150, 140, 160)
+                        )
+                    }
+                }
+            }
+        }
+        signalLever(T_SIGNAL_LEVER, false)
+        signalLever(T_SIGNAL_LEVER_ON, true)
+        fun signalPlate(id: Int, pressed: Boolean) {
+            tile(id) { c, r ->
+                c.fill(argb(70, 66, 80))
+                c.speckle(r, 60, argb(88, 84, 98))
+                val face = if (pressed) argb(196, 148, 52) else argb(128, 122, 140)
+                val rim = if (pressed) argb(255, 214, 110) else argb(176, 170, 188)
+                for (y in 4..27) for (x in 4..27) c.set(x, y, face)
+                for (i in 4..27) {
+                    c.set(i, 4, rim); c.set(i, 27, rim)
+                    c.set(4, i, rim); c.set(27, i, rim)
+                }
+                for (y in 13..18) for (x in 13..18) c.set(x, y, rim)
+            }
+        }
+        signalPlate(T_SIGNAL_PLATE, false)
+        signalPlate(T_SIGNAL_PLATE_ON, true)
+        fun signalLamp(id: Int, lit: Boolean) {
+            tile(id) { c, r ->
+                c.fill(argb(58, 50, 70))
+                val core = if (lit) argb(255, 204, 92) else argb(92, 84, 104)
+                for (y in 4..27) for (x in 4..27) c.set(x, y, core)
+                c.speckle(r, 50, if (lit) argb(255, 230, 150) else argb(110, 102, 124))
+                for (i in 0 until PTILE) {
+                    c.set(15, i, argb(58, 50, 70))
+                    c.set(16, i, argb(58, 50, 70))
+                    c.set(i, 15, argb(58, 50, 70))
+                    c.set(i, 16, argb(58, 50, 70))
+                    c.set(i, 0, argb(150, 138, 168))
+                    c.set(i, PTILE - 1, argb(150, 138, 168))
+                    c.set(0, i, argb(150, 138, 168))
+                    c.set(PTILE - 1, i, argb(150, 138, 168))
+                }
+            }
+        }
+        signalLamp(T_SIGNAL_LAMP, false)
+        signalLamp(T_SIGNAL_LAMP_ON, true)
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bmp.setPixels(px, 0, w, 0, 0, w, h)

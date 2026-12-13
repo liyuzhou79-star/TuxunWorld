@@ -133,10 +133,10 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 
 // ---- label atlas -----------------------------------------------------------
 // Grid shared with NativeUi.kt: 6 columns, cell 256x96, 24 rows
-// (141 labels since v1.20.0) in a 1536x2304 atlas.
+// (145 labels since v1.23.0) in a 1536x2400 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 2304.0f;
+constexpr float kLabelCellH = 96.0f / 2400.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -231,7 +231,9 @@ enum Label {
     L_ENCHANT_TABLE, L_ENCHANT,
     // v1.20.0 star-sand dimension (134..)
     L_STAR_GATE, L_STAR_SAND, L_EMBER_ROCK, L_EMBER_ORE, L_LAVA,
-    L_EMBER_BLOCK, L_EMBER_CRYSTAL
+    L_EMBER_BLOCK, L_EMBER_CRYSTAL,
+    // v1.23.0 star-glow signal blocks (141..)
+    L_SIGNAL_WIRE, L_SIGNAL_LEVER, L_SIGNAL_PLATE, L_SIGNAL_LAMP
 };
 
 int itemLabel(int item) {
@@ -280,6 +282,10 @@ int itemLabel(int item) {
     if (item == 91) return L_EMBER_ORE;
     if (item == 92) return L_LAVA;
     if (item == 93) return L_EMBER_BLOCK;
+    if (item == 94 || item == 95) return L_SIGNAL_WIRE;
+    if (item == 96 || item == 97) return L_SIGNAL_LEVER;
+    if (item == 98 || item == 99) return L_SIGNAL_PLATE;
+    if (item == 100 || item == 101) return L_SIGNAL_LAMP;
     // Enchanted variant ids (v1.19.0) label as their plain tool.
     if (item >= 1000) item = 100 + (item - 1000) / 100;
     switch (item) {
@@ -309,7 +315,7 @@ int itemLabel(int item) {
 }
 
 // ---- block tiles -----------------------------------------------------------
-// Same tile numbers as Textures.kt (8x7 atlas).
+// Same tile numbers as Textures.kt (8x8 atlas).
 int tileTop(int block) {
     switch (block) {
         case 1: return 0;   // grass top
@@ -384,17 +390,25 @@ int tileSide(int block) {
         case 91: return 53;           // ember ore
         case 92: return 54;           // lava
         case 93: return 55;           // ember block
+        case 94: return 56;           // signal wire off
+        case 95: return 57;           // signal wire on
+        case 96: return 58;           // signal lever off
+        case 97: return 59;           // signal lever on
+        case 98: return 60;           // signal plate loose
+        case 99: return 61;           // signal plate pressed
+        case 100: return 62;          // signal lamp off
+        case 101: return 63;          // signal lamp on
         default: return 3;
     }
 }
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 896.0f;
+    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 1024.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
-    v0 = row / 7.0f + insetV;
-    v1 = (row + 1) / 7.0f - insetV;
+    v0 = row / 8.0f + insetV;
+    v1 = (row + 1) / 8.0f - insetV;
 }
 
 // Isometric cube: top face unshaded, left 0.72, right 0.88, dark outline.

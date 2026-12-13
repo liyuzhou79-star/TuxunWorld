@@ -89,7 +89,7 @@ class V118Test {
         assertFalse(Blocks.WATERFALL.toInt() in Blocks.PLACEABLE)
         assertEquals("瀑布水帘", Blocks.NAMES[Blocks.WATERFALL])
         assertEquals(48, Textures.tileFor(Blocks.WATERFALL, 4))
-        assertEquals(7, Textures.ROWS)
+        assertEquals(8, Textures.ROWS)
     }
 
     @Test

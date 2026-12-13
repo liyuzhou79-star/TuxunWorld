@@ -302,6 +302,26 @@ object Crafting {
             Blocks.EMBER_BLOCK.toInt(), 1,
             mapOf(Items.EMBER_CRYSTAL to 4)
         ),
+        // Star-glow signal contraptions (v1.23.0), original ratios.
+        Recipe(
+            Blocks.SIGNAL_WIRE.toInt(), 4,
+            mapOf(Blocks.CRYSTAL.toInt() to 1, Items.STICK to 2)
+        ),
+        Recipe(
+            Blocks.SIGNAL_LEVER.toInt(), 1,
+            mapOf(Items.STICK to 1, Blocks.STONE.toInt() to 2)
+        ),
+        Recipe(
+            Blocks.SIGNAL_PLATE.toInt(), 1,
+            mapOf(Blocks.STONE_BRICK.toInt() to 2, Blocks.PLANKS.toInt() to 2)
+        ),
+        Recipe(
+            Blocks.SIGNAL_LAMP.toInt(), 1,
+            mapOf(
+                Blocks.CRYSTAL.toInt() to 1, Blocks.GLASS.toInt() to 2,
+                Items.STICK to 1
+            )
+        ),
         // Enchanting table (v1.19.0), original ratio.
         Recipe(
             Blocks.ENCHANT_TABLE.toInt(), 1,

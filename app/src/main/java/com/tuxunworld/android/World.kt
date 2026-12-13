@@ -113,6 +113,15 @@ object Blocks {
     const val EMBER_ORE: Byte = 91
     const val LAVA: Byte = 92
     const val EMBER_BLOCK: Byte = 93
+    // Star-glow signal contraptions (v1.23.0): off/on state pairs.
+    const val SIGNAL_WIRE: Byte = 94
+    const val SIGNAL_WIRE_ON: Byte = 95
+    const val SIGNAL_LEVER: Byte = 96
+    const val SIGNAL_LEVER_ON: Byte = 97
+    const val SIGNAL_PLATE: Byte = 98
+    const val SIGNAL_PLATE_ON: Byte = 99
+    const val SIGNAL_LAMP: Byte = 100
+    const val SIGNAL_LAMP_ON: Byte = 101
 
     fun isStarGate(b: Byte): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -160,7 +169,11 @@ object Blocks {
         WATERFALL to "瀑布水帘", ENCHANT_TABLE to "附魔台",
         STAR_GATE to "星门", STAR_GATE_TOP to "星门",
         STAR_SAND to "星砂", EMBER_ROCK to "熔纹岩",
-        EMBER_ORE to "熔晶矿石", LAVA to "熔岩", EMBER_BLOCK to "熔晶块"
+        EMBER_ORE to "熔晶矿石", LAVA to "熔岩", EMBER_BLOCK to "熔晶块",
+        SIGNAL_WIRE to "星辉线", SIGNAL_WIRE_ON to "星辉线",
+        SIGNAL_LEVER to "星辉开关", SIGNAL_LEVER_ON to "星辉开关",
+        SIGNAL_PLATE to "星辉压力板", SIGNAL_PLATE_ON to "星辉压力板",
+        SIGNAL_LAMP to "星辉灯", SIGNAL_LAMP_ON to "星辉灯"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -179,7 +192,8 @@ object Blocks {
         BED_FOOT, (BED_FOOT + 1).toByte(), (BED_FOOT + 2).toByte(),
         (BED_FOOT + 3).toByte(), BED_HEAD, (BED_HEAD + 1).toByte(),
         (BED_HEAD + 2).toByte(), (BED_HEAD + 3).toByte(),
-        WATERFALL, STAR_GATE_TOP, LAVA
+        WATERFALL, STAR_GATE_TOP, LAVA,
+        SIGNAL_WIRE_ON, SIGNAL_LEVER_ON, SIGNAL_PLATE_ON, SIGNAL_LAMP_ON
     )
 
     /** Blocks shown in the bag (open door is a state, not an item). */
@@ -288,6 +302,7 @@ object Blocks {
         isDoor(b) -> DOOR_CLOSED.toInt()
         isBed(b) -> BED.toInt()
         b == CHEST_EMPTY -> CHEST.toInt()
+        Signal.isSignalBlock(b) -> Signal.baseItem(b)
         isStarGate(b) -> STAR_GATE.toInt()
         b == CAMPFIRE -> LOG.toInt()
         isFarmland(b) -> DIRT.toInt()
@@ -326,6 +341,9 @@ object Blocks {
         CHEST, CHEST_EMPTY, CAMPFIRE, ENCHANT_TABLE, STAR_GATE,
         STAR_GATE_TOP -> 0.7f
         STAR_SAND -> 0.35f
+        SIGNAL_WIRE, SIGNAL_WIRE_ON, SIGNAL_PLATE, SIGNAL_PLATE_ON -> 0.12f
+        SIGNAL_LEVER, SIGNAL_LEVER_ON -> 0.35f
+        SIGNAL_LAMP, SIGNAL_LAMP_ON -> 0.7f
         EMBER_ROCK, EMBER_BLOCK -> 1.1f
         EMBER_ORE -> 1.4f
         LAVA -> 0.3f
@@ -340,7 +358,9 @@ object Blocks {
     fun isSolid(b: Byte): Boolean =
         b != AIR && b != WATER && b != WATERFALL && b != TORCH &&
             b != LAVA && !isStarGate(b) &&
-            !isDoorOpen(b) && !isCrop(b) && !isGroundCover(b)
+            !isDoorOpen(b) && !isCrop(b) && !isGroundCover(b) &&
+            // Wire/lever/plate are stepped over, not collided with.
+            !Signal.isWire(b) && !Signal.isLever(b) && !Signal.isPlate(b)
 
     fun isTransparent(b: Byte): Boolean =
         b == AIR || b == WATER || b == WATERFALL || b == LAVA ||
@@ -348,14 +368,16 @@ object Blocks {
             b == ICE ||
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
-            isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b)
+            isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
+            Signal.isWire(b) || Signal.isLever(b) || Signal.isPlate(b)
 
     /** True for non-cube building blocks rendered from shape boxes. */
     fun isShape(b: Byte): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
-            isStarGate(b)
+            isStarGate(b) || Signal.isWire(b) || Signal.isLever(b) ||
+            Signal.isPlate(b)
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -409,6 +431,33 @@ object Blocks {
                 listOf(floatArrayOf(0.02f, 0f, 0.02f, 0.98f, 0.55f, 0.98f))
             isStarGate(b) ->
                 listOf(floatArrayOf(0.06f, 0f, 0.36f, 0.94f, 1f, 0.64f))
+            Signal.isWire(b) -> listOf(
+                // Flat cross traces on the ground.
+                floatArrayOf(0f, 0f, 0.40f, 1f, 0.07f, 0.60f),
+                floatArrayOf(0.40f, 0f, 0f, 0.60f, 0.07f, 1f),
+                floatArrayOf(0.36f, 0f, 0.36f, 0.64f, 0.12f, 0.64f)
+            )
+            Signal.isPlate(b) -> listOf(
+                floatArrayOf(
+                    0.06f, 0f, 0.06f, 0.94f,
+                    if (b == SIGNAL_PLATE_ON) 0.04f else 0.09f, 0.94f
+                )
+            )
+            Signal.isLever(b) -> {
+                // Base + arm leaning by state + knob.
+                val lean = if (b == SIGNAL_LEVER_ON) 0.16f else -0.16f
+                listOf(
+                    floatArrayOf(0.28f, 0f, 0.28f, 0.72f, 0.18f, 0.72f),
+                    floatArrayOf(
+                        0.44f + lean * 0.4f, 0.18f, 0.44f,
+                        0.56f + lean * 0.4f, 0.62f, 0.56f
+                    ),
+                    floatArrayOf(
+                        0.38f + lean, 0.62f, 0.38f,
+                        0.62f + lean, 0.86f, 0.62f
+                    )
+                )
+            }
             b == FLOWER -> listOf(
                 floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.4f, 0.54f),
                 floatArrayOf(0.32f, 0.4f, 0.32f, 0.68f, 0.66f, 0.68f)
@@ -467,7 +516,9 @@ object Blocks {
         b == CAMPFIRE -> 0.5f
         b == TORCH || b == AIR || b == WATER || b == WATERFALL ||
             b == LAVA || isStarGate(b) ||
-            isDoorOpen(b) || isCrop(b) || isGroundCover(b) -> 0f
+            isDoorOpen(b) || isCrop(b) || isGroundCover(b) ||
+            Signal.isWire(b) || Signal.isLever(b) ||
+            Signal.isPlate(b) -> 0f
         isFarmland(b) -> 0.94f
         else -> 1f
     }
@@ -540,6 +591,14 @@ object Blocks {
         EMBER_ORE -> 0xFFFF7A2E.toInt()
         LAVA -> 0xFFFF5A1E.toInt()
         EMBER_BLOCK -> 0xFFFF8A3A.toInt()
+        SIGNAL_WIRE -> 0xFF6E5C8C.toInt()
+        SIGNAL_WIRE_ON -> 0xFFFFC440.toInt()
+        SIGNAL_LEVER -> 0xFF8A7A9A.toInt()
+        SIGNAL_LEVER_ON -> 0xFFFFC440.toInt()
+        SIGNAL_PLATE -> 0xFF807A8C.toInt()
+        SIGNAL_PLATE_ON -> 0xFFC49434.toInt()
+        SIGNAL_LAMP -> 0xFF5C5468.toInt()
+        SIGNAL_LAMP_ON -> 0xFFFFCC5C.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
