@@ -38,6 +38,9 @@ object Textures {
     private const val T_STONE_BRICK = 17
     private const val T_GOLD = 18
     private const val T_WORKBENCH = 19
+    private const val T_CACTUS = 20
+    private const val T_SANDSTONE = 21
+    private const val T_ICE = 22
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -59,6 +62,9 @@ object Textures {
         Blocks.STONE_BRICK -> T_STONE_BRICK
         Blocks.GOLD -> T_GOLD
         Blocks.WORKBENCH -> T_WORKBENCH
+        Blocks.CACTUS -> T_CACTUS
+        Blocks.SANDSTONE -> T_SANDSTONE
+        Blocks.ICE -> T_ICE
         else -> T_STONE
     }
 
@@ -383,6 +389,46 @@ object Textures {
                 c.set(i, 16, argb(96, 66, 36))
             }
             c.speckle(r, 18, argb(150, 110, 60), 2)
+        }
+
+        tile(T_CACTUS) { c, r ->
+            // Deep green ribs with pale spines and a lighter crown band.
+            c.noisy(52, 128, 66, 9, r)
+            for (x in 0 until TILE step 6) {
+                for (y in 0 until TILE) c.set(x, y, argb(34, 94, 46))
+            }
+            for (x in 3 until TILE step 6) {
+                for (y in 0 until TILE step 4) c.set(x, y, argb(214, 240, 200))
+            }
+            for (x in 0 until TILE) {
+                c.set(x, 0, argb(96, 178, 104))
+                c.set(x, 1, argb(96, 178, 104))
+            }
+            c.speckle(r, 12, argb(240, 210, 120))
+        }
+        tile(T_SANDSTONE) { c, r ->
+            // Layered sandstone strata with a carved band.
+            c.noisy(220, 196, 146, 8, r)
+            for (x in 0 until TILE) {
+                c.set(x, 7, argb(196, 168, 116))
+                c.set(x, 8, argb(232, 212, 164))
+                c.set(x, 23, argb(196, 168, 116))
+                c.set(x, 24, argb(232, 212, 164))
+            }
+            for (i in 4 until TILE - 4 step 8) {
+                for (y in 13..18) c.set(i, y, argb(188, 158, 108))
+            }
+            c.speckle(r, 40, argb(204, 178, 128))
+        }
+        tile(T_ICE) { c, r ->
+            // Pale blue ice with white cracks and bubbles.
+            c.noisy(176, 222, 240, 7, r)
+            for (i in 0 until 22) {
+                c.set(4 + i, 6 + i / 2, argb(240, 250, 255))
+                c.set(26 - i, 20 + i / 3, argb(232, 246, 255))
+            }
+            c.speckle(r, 46, argb(226, 244, 252), 2)
+            c.speckle(r, 20, argb(150, 204, 232), 2)
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

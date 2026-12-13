@@ -134,6 +134,22 @@ class MainActivity : Activity() {
         renderer.onStep = { SoundFx.playStep() }
         renderer.onJump = { SoundFx.playJump() }
         renderer.onSplash = { SoundFx.playSplash() }
+        renderer.onHurt = {
+            SoundFx.playHurt()
+            runOnUiThread { glView.performHapticFeedback(1) }
+        }
+        renderer.onDeath = {
+            SoundFx.playDeath()
+            runOnUiThread {
+                showPickupToast("你倒下了，已回到出生点")
+                saveGame()
+            }
+        }
+        renderer.onMonsterHit = { SoundFx.playMonsterHit() }
+        renderer.onMonsterDie = {
+            SoundFx.playMonsterDie()
+            runOnUiThread { showPickupToast("打倒夜影怪！") }
+        }
         renderer.onPlaceDenied = { item ->
             SoundFx.playDenied()
             runOnUiThread {
@@ -540,6 +556,9 @@ class MainActivity : Activity() {
             挖掉的方块掉在地上，走过去自动捡进背包；生存模式放方块消耗数量，创造模式不消耗（背包里切换）。
             右上角「合成」做木板、木棍、工作台和工具；选中镐挖石头矿石更快，选中斧砍木头更快。
             世界无限大：一直往前走，地形一直生成，没有边界。地下有煤、金和水晶矿石，挖开岸边水会往低处流。
+            往远处走有沙漠（仙人掌、砂岩）和雪原（雪地、松树、结冰的湖面），高山上也是雪。
+            生存模式有血量（左上角红心）：从高处摔下来会扣血，头没在水里太久会溺水扣血（看气泡），安静一会儿会慢慢回血；血扣完回到出生点重生。创造模式不扣血。
+            夜里会刷出夜影怪追着你打，准星对准它按住「挖」就能打它，工具打得更疼；打倒有掉落，天亮它们会自己消散。
             主菜单「存档列表」里每个世界单独存档，可改名、载入、删除，最多 10000 个；「设置」里能调视距、灵敏度、音量和摇杆。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
@@ -562,7 +581,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v0.7.0\n\n" +
+                "TuxunWorld（图寻世界）v0.8.0\n\n" +
                     "一款方块沙盒游戏：程序生成的海岛世界，挖矿、盖房子、看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -1075,6 +1094,9 @@ class MainActivity : Activity() {
         state.inventory.creative = false
         state.hotbar = Blocks.HOTBAR.map { it.toInt() }
         state.timeOfDay = 0.08f
+        state.health = Survival.MAX_HEALTH
+        state.air = 1f
+        state.hurtFlash = 0f
         currentSaveId = saveStore.newId()
         currentSaveName = "世界" + (saveEntries.size + 1)
         renderer.markAllDirty()
@@ -1107,7 +1129,8 @@ class MainActivity : Activity() {
                 inventory = state.inventory.encode(),
                 creative = state.inventory.creative,
                 hotbar = Inventory.encodeHotbar(state.hotbar),
-                legacyPos = false
+                legacyPos = false,
+                health = state.health
             )
             saveStore.write(id, state.world.encodeEdits(), meta)
         } catch (e: Exception) {
@@ -1153,6 +1176,9 @@ class MainActivity : Activity() {
                 Blocks.HOTBAR.map { it.toInt() }
             )
             state.vx = 0f; state.vy = 0f; state.vz = 0f
+            state.health = meta.health.coerceIn(1, Survival.MAX_HEALTH)
+            state.air = 1f
+            state.hurtFlash = 0f
             renderer.markAllDirty()
             true
         } catch (e: Exception) {

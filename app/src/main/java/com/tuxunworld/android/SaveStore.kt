@@ -28,7 +28,9 @@ data class SaveMeta(
     var creative: Boolean = false,
     var hotbar: String = "",
     /** True when player position still uses pre-infinite island coordinates. */
-    var legacyPos: Boolean = false
+    var legacyPos: Boolean = false,
+    /** Survival health 0..20; old saves without the field load full. */
+    var health: Int = 20
 )
 
 /**
@@ -152,6 +154,7 @@ class SaveStore(private val dir: File) {
             appendLine("creative=${meta.creative}")
             appendLine("hotbar=${meta.hotbar}")
             appendLine("legacyPos=${meta.legacyPos}")
+            appendLine("health=${meta.health}")
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -177,6 +180,7 @@ class SaveStore(private val dir: File) {
             meta.creative = map["creative"] == "true"
             meta.hotbar = map["hotbar"] ?: ""
             meta.legacyPos = map["legacyPos"] == "true"
+            meta.health = (map["health"]?.toIntOrNull() ?: 20).coerceIn(1, 20)
             return meta
         }
     }

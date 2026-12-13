@@ -26,6 +26,10 @@ object SoundFx {
     fun playStep() = play(noiseBurst(0.05f, 500f, 0.16f))
     fun playJump() = play(tone(320f, 0.09f, 0.22f))
     fun playSplash() = play(noiseBurst(0.28f, 1400f, 0.4f))
+    fun playHurt() = play(tone(210f, 0.13f, 0.42f))
+    fun playMonsterHit() = play(noiseBurst(0.1f, 700f, 0.4f))
+    fun playMonsterDie() = play(tone(140f, 0.3f, 0.4f))
+    fun playDeath() = play(tone(110f, 0.55f, 0.45f))
 
     private fun noiseBurst(seconds: Float, cutoff: Float, volume: Float): ShortArray {
         val rate = 22050

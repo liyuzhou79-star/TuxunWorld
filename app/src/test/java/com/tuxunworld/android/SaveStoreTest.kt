@@ -78,6 +78,16 @@ class SaveStoreTest {
         assertEquals("a b", SaveStore.sanitizeName("a\nb"))
         assertTrue(SaveStore.sanitizeName("x".repeat(100)).length <= 40)
     }
+
+    @Test
+    fun healthRoundTripsAndOldSavesLoadFull() {
+        val meta = SaveMeta(name = "世界", health = 7)
+        val decoded = SaveStore.decodeMeta(SaveStore.encodeMeta(meta))
+        assertEquals(7, decoded.health)
+        // Pre-v0.8 meta without a health field defaults to full.
+        val old = SaveStore.decodeMeta("name=旧世界\nseed=1\n")
+        assertEquals(20, old.health)
+    }
 }
 
 class TouchTest {

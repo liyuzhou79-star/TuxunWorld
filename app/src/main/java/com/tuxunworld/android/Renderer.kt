@@ -126,6 +126,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onStep: (() -> Unit)? = null
     var onJump: (() -> Unit)? = null
     var onSplash: (() -> Unit)? = null
+    var onHurt: (() -> Unit)? = null
+    var onDeath: (() -> Unit)? = null
+    var onMonsterHit: (() -> Unit)? = null
+    var onMonsterDie: (() -> Unit)? = null
 
     private var program = 0
     private var lineProgram = 0
@@ -143,6 +147,33 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var stepTimer = 0f
     private var wasInWater = false
     private var flowTimer = 0f
+    // Survival state.
+    private var airLeft = Survival.AIR_SECONDS
+    private var drownTimer = 0f
+    private var regenTimer = 0f
+    private var sinceHurt = 99f
+    private var hurtCooldown = 0f
+    private var attackCooldown = 0f
+    private var knockX = 0f
+    private var knockZ = 0f
+    private var prevVy = 0f
+    private var wasOnGround = true
+    private var monsterSpawnTimer = 3f
+
+    /** Original night monster: blocky body, glowing eyes, simple AI. */
+    private class Monster(
+        var x: Float, var y: Float, var z: Float
+    ) {
+        var vy = 0f
+        var health = Survival.MONSTER_MAX_HEALTH
+        var attackCd = 0f
+        var walkPhase = 0f
+        var flash = 0f
+        var facing = 0f
+        var onGround = false
+    }
+
+    private val monsters = ArrayList<Monster>()
     private var flowBudget = 0
     private val flowQueue = ArrayDeque<IntArray>()
     private val flowQueued = HashSet<Long>()
@@ -205,6 +236,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drops.clear()
         flowQueue.clear()
         flowQueued.clear()
+        monsters.clear()
         genResults.clear()
         synchronized(genInFlight) { genInFlight.clear() }
         missingCenterX = Int.MIN_VALUE
@@ -371,6 +403,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (state.playing) state.hit?.let { drawHighlight(it) }
         drawParticles()
         drawDrops()
+        drawMonsters()
         drawNativeUi()
     }
 
@@ -497,8 +530,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var wishZ = fz * state.joyForward + rz * state.joyX
         val len = kotlin.math.sqrt(wishX * wishX + wishZ * wishZ)
         if (len > 1f) { wishX /= len; wishZ /= len }
-        state.vx = wishX * speed
-        state.vz = wishZ * speed
+        state.vx = wishX * speed + knockX
+        state.vz = wishZ * speed + knockZ
+        knockX *= max(0f, 1f - dt * 7f)
+        knockZ *= max(0f, 1f - dt * 7f)
 
         if (state.fly) {
             state.vy = when {
@@ -550,14 +585,378 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 onStep?.invoke()
             }
         }
+        tickSurvival(dt, inWater)
         tickWaterFlow(dt)
 
         val dir = state.lookDir()
         val hit = w.raycast(state.px, state.eyeY(), state.pz, dir[0], dir[1], dir[2], 7f)
         state.hit = hit
+        tickAttack(dt, hit)
         tickDig(dt, hit)
         tickPlace(dt, hit)
     }
+
+    // ---- survival: health, drowning, monsters ---------------------------
+
+    private fun hurtPlayer(damage: Int, fromX: Float, fromZ: Float) {
+        if (damage <= 0 || state.inventory.creative) return
+        if (hurtCooldown > 0f) return
+        hurtCooldown = 0.5f
+        sinceHurt = 0f
+        regenTimer = 0f
+        state.health = max(0, state.health - damage)
+        state.hurtFlash = 1f
+        val dx = state.px - fromX
+        val dz = state.pz - fromZ
+        val len = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
+        knockX = dx / len * 6f
+        knockZ = dz / len * 6f
+        onHurt?.invoke()
+        if (state.health <= 0) {
+            // Death: respawn at spawn with full health, monsters cleared.
+            val w = state.world
+            state.px = w.spawnX()
+            state.pz = w.spawnZ()
+            state.py = w.spawnY()
+            state.vx = 0f; state.vy = 0f; state.vz = 0f
+            state.health = Survival.MAX_HEALTH
+            airLeft = Survival.AIR_SECONDS
+            monsters.clear()
+            onDeath?.invoke()
+        }
+    }
+
+    private fun tickSurvival(dt: Float, inWater: Boolean) {
+        val creative = state.inventory.creative
+        if (state.hurtFlash > 0f) {
+            state.hurtFlash = max(0f, state.hurtFlash - dt * 2.2f)
+        }
+        hurtCooldown = max(0f, hurtCooldown - dt)
+        attackCooldown = max(0f, attackCooldown - dt)
+        sinceHurt += dt
+
+        // Fall damage on landing (not in water, not flying, not creative).
+        if (!wasOnGround && state.onGround && !inWater && !state.fly) {
+            val damage = Survival.fallDamage(prevVy)
+            if (damage > 0) hurtPlayer(damage, state.px, state.pz + 0.1f)
+        }
+        wasOnGround = state.onGround
+        prevVy = state.vy
+
+        if (creative) {
+            state.health = Survival.MAX_HEALTH
+            state.air = 1f
+            airLeft = Survival.AIR_SECONDS
+            if (monsters.isNotEmpty()) monsters.clear()
+            return
+        }
+
+        // Drowning: air drains with the head underwater.
+        val headInWater = state.world.get(
+            floor(state.px).toInt(), floor(state.eyeY()).toInt(),
+            floor(state.pz).toInt()
+        ) == Blocks.WATER
+        if (headInWater) {
+            airLeft -= dt
+            if (airLeft <= 0f) {
+                airLeft = 0f
+                drownTimer -= dt
+                if (drownTimer <= 0f) {
+                    drownTimer = Survival.DROWN_TICK_SECONDS
+                    hurtCooldown = 0f
+                    hurtPlayer(
+                        Survival.DROWN_DAMAGE, state.px, state.pz + 0.1f
+                    )
+                }
+            }
+        } else {
+            airLeft = min(Survival.AIR_SECONDS, airLeft + dt * 4f)
+            drownTimer = 0f
+        }
+        state.air = (airLeft / Survival.AIR_SECONDS).coerceIn(0f, 1f)
+
+        // Slow regeneration once things have been quiet a while.
+        if (state.health in 1 until Survival.MAX_HEALTH &&
+            sinceHurt > Survival.REGEN_DELAY_SECONDS
+        ) {
+            regenTimer += dt
+            if (regenTimer >= Survival.REGEN_INTERVAL_SECONDS) {
+                regenTimer = 0f
+                state.health += 1
+            }
+        }
+
+        tickMonsters(dt)
+    }
+
+    private fun tickMonsters(dt: Float) {
+        val w = state.world
+        // Spawn at night on the surface around the player.
+        monsterSpawnTimer -= dt
+        if (Survival.isNight(state.timeOfDay) &&
+            monsters.size < Survival.MAX_MONSTERS &&
+            monsterSpawnTimer <= 0f
+        ) {
+            monsterSpawnTimer = 4f
+            val angle = rnd.nextFloat() * Math.PI.toFloat() * 2f
+            val dist = 14f + rnd.nextFloat() * 10f
+            val mx = floor(state.px + cos(angle) * dist).toInt()
+            val mz = floor(state.pz + sin(angle) * dist).toInt()
+            if (w.isChunkLoaded(w.chunkXOf(mx), w.chunkZOf(mz))) {
+                val groundY = w.heightAt(mx, mz)
+                val surface = w.get(mx, groundY, mz)
+                if (groundY > World.SEA && Blocks.isSolid(surface) &&
+                    surface != Blocks.WATER
+                ) {
+                    monsters.add(
+                        Monster(mx + 0.5f, groundY + 1.01f, mz + 0.5f)
+                    )
+                }
+            }
+        }
+
+        val it = monsters.iterator()
+        while (it.hasNext()) {
+            val m = it.next()
+            m.flash = max(0f, m.flash - dt * 5f)
+            m.attackCd = max(0f, m.attackCd - dt)
+            val dx = state.px - m.x
+            val dz = state.pz - m.z
+            val distSq = dx * dx + dz * dz
+            if (distSq > 48f * 48f) {
+                it.remove()
+                continue
+            }
+            if (Survival.isDaytime(state.timeOfDay)) {
+                // Daylight burns night monsters away.
+                m.health -= (dt * 6f).toInt().coerceAtLeast(0)
+                if (rnd.nextFloat() < dt * 8f) {
+                    spawnParticles(
+                        floor(m.x).toInt(), floor(m.y + 1f).toInt(),
+                        floor(m.z).toInt(), Blocks.COAL, 4
+                    )
+                }
+                if (m.health <= 0) {
+                    spawnParticles(
+                        floor(m.x).toInt(), floor(m.y + 1f).toInt(),
+                        floor(m.z).toInt(), Blocks.COAL, 18
+                    )
+                    it.remove()
+                    continue
+                }
+            }
+            val dist = kotlin.math.sqrt(distSq).coerceAtLeast(0.01f)
+            m.facing = kotlin.math.atan2(dx, dz)
+            // Chase the player; hop when blocked.
+            var moveX = 0f
+            var moveZ = 0f
+            if (dist > 1.1f) {
+                moveX = dx / dist * Survival.MONSTER_SPEED * dt
+                moveZ = dz / dist * Survival.MONSTER_SPEED * dt
+                m.walkPhase += dt * 9f
+            }
+            m.vy -= 26f * dt
+            if (m.vy < -40f) m.vy = -40f
+            val oldX = m.x
+            val oldZ = m.z
+            m.x += moveX
+            if (monsterCollides(m)) {
+                m.x = oldX
+                if (m.onGround) m.vy = 8.6f
+            }
+            m.z += moveZ
+            if (monsterCollides(m)) {
+                m.z = oldZ
+                if (m.onGround) m.vy = 8.6f
+            }
+            val oldY = m.y
+            m.y += m.vy * dt
+            m.onGround = false
+            if (monsterCollides(m)) {
+                m.y = oldY
+                if (m.vy < 0f) m.onGround = true
+                m.vy = 0f
+            }
+            if (m.y < 1f) {
+                it.remove()
+                continue
+            }
+            // Attack when close.
+            val dy = (state.py + 0.9f) - (m.y + 0.9f)
+            if (dist < 1.7f && abs(dy) < 1.8f && m.attackCd <= 0f) {
+                m.attackCd = Survival.MONSTER_ATTACK_COOLDOWN
+                hurtPlayer(Survival.MONSTER_DAMAGE, m.x, m.z)
+            }
+        }
+    }
+
+    private fun monsterCollides(m: Monster): Boolean {
+        val half = 0.34f
+        val minX = floor(m.x - half).toInt()
+        val maxX = floor(m.x + half).toInt()
+        val minY = floor(m.y).toInt()
+        val maxY = floor(m.y + 1.7f).toInt()
+        val minZ = floor(m.z - half).toInt()
+        val maxZ = floor(m.z + half).toInt()
+        for (y in minY..maxY) for (z in minZ..maxZ) for (x in minX..maxX) {
+            if (!state.world.solidAt(x, y, z)) continue
+            val overlapX = x + 1 > m.x - half && x < m.x + half
+            val overlapY = y + 1 > m.y && y < m.y + 1.7f
+            val overlapZ = z + 1 > m.z - half && z < m.z + half
+            if (overlapX && overlapY && overlapZ) return true
+        }
+        return false
+    }
+
+    /** Nearest monster along the look ray, or null. */
+    private fun aimedMonster(dir: FloatArray): Monster? {
+        var best: Monster? = null
+        var bestT = 4.6f
+        for (m in monsters) {
+            val cx = m.x - state.px
+            val cy = (m.y + 0.95f) - state.eyeY()
+            val cz = m.z - state.pz
+            val t = cx * dir[0] + cy * dir[1] + cz * dir[2]
+            if (t < 0.4f || t > bestT) continue
+            val px = cx - dir[0] * t
+            val py = cy - dir[1] * t
+            val pz = cz - dir[2] * t
+            val perpSq = px * px + py * py + pz * pz
+            if (perpSq < 0.75f * 0.75f) {
+                best = m
+                bestT = t
+            }
+        }
+        return best
+    }
+
+    private fun tickAttack(dt: Float, hit: Hit?) {
+        if (!state.digHeld || attackCooldown > 0f) return
+        val dir = state.lookDir()
+        val m = aimedMonster(dir) ?: return
+        // A block much closer than the monster blocks the swing.
+        val mDist = kotlin.math.sqrt(
+            (m.x - state.px) * (m.x - state.px) +
+                (m.z - state.pz) * (m.z - state.pz)
+        )
+        if (hit != null && hit.dist < mDist - 0.6f) return
+        attackCooldown = 0.38f
+        val heldItem = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
+        m.health -= Survival.attackDamage(heldItem)
+        m.flash = 1f
+        // Knock the monster back.
+        val dx = m.x - state.px
+        val dz = m.z - state.pz
+        val len = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
+        val nx = m.x + dx / len * 0.7f
+        val nz = m.z + dz / len * 0.7f
+        val oldX = m.x
+        val oldZ = m.z
+        m.x = nx
+        if (monsterCollides(m)) m.x = oldX
+        m.z = nz
+        if (monsterCollides(m)) m.z = oldZ
+        m.vy = max(m.vy, 3.2f)
+        onMonsterHit?.invoke()
+        spawnParticles(
+            floor(m.x).toInt(), floor(m.y + 1f).toInt(),
+            floor(m.z).toInt(), Blocks.CRYSTAL, 8
+        )
+        if (m.health <= 0) {
+            monsters.remove(m)
+            spawnParticles(
+                floor(m.x).toInt(), floor(m.y + 1f).toInt(),
+                floor(m.z).toInt(), Blocks.CRYSTAL, 26
+            )
+            val loot = when (rnd.nextInt(3)) {
+                0 -> Blocks.COAL.toInt()
+                1 -> Blocks.GOLD.toInt()
+                else -> Items.STICK
+            }
+            drops.add(
+                DropItem(m.x, m.y + 0.6f, m.z, 0f, 3.4f, 0f, loot)
+            )
+            onMonsterDie?.invoke()
+        }
+    }
+
+    private fun drawMonsters() {
+        if (monsters.isEmpty()) return
+        dropData.clear()
+        val data = dropData
+        for (m in monsters) {
+            val flash = m.flash
+            fun mix(base: Float): Float = base + (1f - base) * flash
+            val swing = sin(m.walkPhase) * 0.16f
+            // Body (deep teal), head, glowing eyes, arms, legs.
+            emitBox(data, m, 0f, 0.55f, 0f, 0.34f, 0.42f, 0.22f,
+                mix(0.13f), mix(0.38f), mix(0.40f))
+            emitBox(data, m, 0f, 1.28f, 0f, 0.36f, 0.34f, 0.34f,
+                mix(0.16f), mix(0.46f), mix(0.48f))
+            // Eyes on the facing side.
+            emitBox(data, m, -0.15f, 1.34f, 0.35f, 0.07f, 0.07f, 0.03f,
+                1f, 0.85f, 0.25f)
+            emitBox(data, m, 0.15f, 1.34f, 0.35f, 0.07f, 0.07f, 0.03f,
+                1f, 0.85f, 0.25f)
+            // Mouth.
+            emitBox(data, m, 0f, 1.12f, 0.35f, 0.16f, 0.04f, 0.03f,
+                mix(0.05f), mix(0.10f), mix(0.12f))
+            // Arms swinging opposite each other.
+            emitBox(data, m, -0.46f, 0.62f, swing, 0.11f, 0.40f, 0.13f,
+                mix(0.11f), mix(0.32f), mix(0.34f))
+            emitBox(data, m, 0.46f, 0.62f, -swing, 0.11f, 0.40f, 0.13f,
+                mix(0.11f), mix(0.32f), mix(0.34f))
+            // Legs.
+            emitBox(data, m, -0.17f, 0.16f, -swing * 0.7f, 0.14f, 0.18f, 0.16f,
+                mix(0.09f), mix(0.26f), mix(0.28f))
+            emitBox(data, m, 0.17f, 0.16f, swing * 0.7f, 0.14f, 0.18f, 0.16f,
+                mix(0.09f), mix(0.26f), mix(0.28f))
+        }
+        GLES30.glUseProgram(lineProgram)
+        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+    }
+
+    /** Axis-aligned box in monster-local space, rotated to its facing. */
+    private fun emitBox(
+        out: FloatList, m: Monster,
+        cx: Float, cy: Float, cz: Float,
+        hx: Float, hy: Float, hz: Float,
+        r: Float, g: Float, b: Float
+    ) {
+        val sinF = sin(m.facing)
+        val cosF = cos(m.facing)
+        // Local corners; facing rotates +Z toward the player direction.
+        val xs = floatArrayOf(-hx, hx, hx, -hx, -hx, hx, hx, -hx)
+        val ys = floatArrayOf(-hy, -hy, -hy, -hy, hy, hy, hy, hy)
+        val zs = floatArrayOf(-hz, -hz, hz, hz, -hz, -hz, hz, hz)
+        val faces = arrayOf(
+            intArrayOf(4, 5, 6, 7), // top
+            intArrayOf(1, 0, 3, 2), // bottom
+            intArrayOf(3, 2, 6, 7), // front (+z)
+            intArrayOf(1, 0, 4, 5), // back
+            intArrayOf(2, 1, 5, 6), // right
+            intArrayOf(0, 3, 7, 4)  // left
+        )
+        val shades = floatArrayOf(1f, 0.55f, 0.85f, 0.65f, 0.75f, 0.75f)
+        for (f in faces.indices) {
+            val face = faces[f]
+            val shade = shades[f]
+            for (idx in intArrayOf(0, 1, 2, 0, 2, 3)) {
+                val c = face[idx]
+                val lx = cx + xs[c]
+                val lz = cz + zs[c]
+                val wx = m.x + lx * cosF + lz * sinF
+                val wz = m.z - lx * sinF + lz * cosF
+                out.add(wx)
+                out.add(m.y + cy + ys[c])
+                out.add(wz)
+                out.add(r * shade)
+                out.add(g * shade)
+                out.add(b * shade)
+            }
+        }
+    }
+
 
     private fun tickDig(dt: Float, hit: Hit?) {
         if (!state.digHeld || hit == null || hit.block == Blocks.BEDROCK) {

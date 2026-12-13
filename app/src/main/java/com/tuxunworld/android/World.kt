@@ -27,21 +27,25 @@ object Blocks {
     const val STONE_BRICK: Byte = 16
     const val GOLD: Byte = 17
     const val WORKBENCH: Byte = 18
+    const val CACTUS: Byte = 19
+    const val SANDSTONE: Byte = 20
+    const val ICE: Byte = 21
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
         LOG to "原木", LEAVES to "树叶", PLANKS to "木板", GLASS to "玻璃",
         BRICK to "砖块", WATER to "水", COAL to "煤矿石", CRYSTAL to "水晶矿石",
         BEDROCK to "基岩", GRAVEL to "沙砾", SNOW to "雪块",
-        STONE_BRICK to "石砖", GOLD to "金矿石", WORKBENCH to "工作台"
+        STONE_BRICK to "石砖", GOLD to "金矿石", WORKBENCH to "工作台",
+        CACTUS to "仙人掌", SANDSTONE to "砂岩", ICE to "冰块"
     )
 
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when (b) {
         LEAVES, GLASS -> 0.12f
         GRASS, DIRT, SAND, GRAVEL, SNOW -> 0.35f
-        PLANKS, LOG, WORKBENCH -> 0.7f
-        STONE, BRICK, STONE_BRICK -> 1.1f
+        PLANKS, LOG, WORKBENCH, CACTUS -> 0.7f
+        STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
         COAL, GOLD -> 1.4f
         CRYSTAL -> 1.8f
         BEDROCK -> Float.MAX_VALUE
@@ -49,7 +53,8 @@ object Blocks {
     }
 
     fun isSolid(b: Byte): Boolean = b != AIR && b != WATER
-    fun isTransparent(b: Byte): Boolean = b == AIR || b == WATER || b == GLASS
+    fun isTransparent(b: Byte): Boolean =
+        b == AIR || b == WATER || b == GLASS || b == ICE
 
     /** Hotbar / particle colour, ARGB. */
     fun color(b: Byte): Int = when (b) {
@@ -71,6 +76,9 @@ object Blocks {
         STONE_BRICK -> 0xFF8B8B92.toInt()
         GOLD -> 0xFFF2C230.toInt()
         WORKBENCH -> 0xFFA97C46.toInt()
+        CACTUS -> 0xFF3E8A4A.toInt()
+        SANDSTONE -> 0xFFDCC794.toInt()
+        ICE -> 0xFFBFE4F2.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -266,6 +274,13 @@ class World(val seed: Long) {
      * from low-frequency noise, hills from higher frequencies; no island
      * falloff and no border — the same formula works at any coordinate.
      */
+    /** Low-frequency temperature 0..1 driving biome bands. */
+    fun temperatureAt(x: Int, z: Int): Float =
+        fbm(x * 0.0028f + 700f, z * 0.0028f + 700f).coerceIn(0f, 1f)
+
+    fun biomeAt(x: Int, z: Int): Survival.Biome =
+        Survival.biomeFor(temperatureAt(x, z), terrainHeight(x, z), SEA)
+
     fun terrainHeight(x: Int, z: Int): Int {
         val continent = fbm(x * 0.0045f + 300f, z * 0.0045f + 300f)
         val hills = fbm(x * 0.035f, z * 0.035f)
@@ -295,15 +310,23 @@ class World(val seed: Long) {
                 val z = baseZ + lz
                 val hi = terrainHeight(x, z)
                 heights[lz * CHUNK + lx] = hi
+                val biome = Survival.biomeFor(temperatureAt(x, z), hi, SEA)
                 for (y in 0..hi) {
                     val b: Byte = when {
                         y == 0 -> Blocks.BEDROCK
                         y == hi -> when {
                             hi <= SEA + 1 -> Blocks.SAND
-                            hi >= 30 -> Blocks.SNOW
+                            biome == Survival.Biome.DESERT -> Blocks.SAND
+                            biome == Survival.Biome.SNOW -> Blocks.SNOW
                             else -> Blocks.GRASS
                         }
-                        y >= hi - 3 -> if (hi <= SEA + 1) Blocks.SAND else Blocks.DIRT
+                        y >= hi - 3 -> when {
+                            hi <= SEA + 1 -> Blocks.SAND
+                            biome == Survival.Biome.DESERT ->
+                                if (y >= hi - 1) Blocks.SAND else Blocks.SANDSTONE
+                            biome == Survival.Biome.SNOW -> Blocks.DIRT
+                            else -> Blocks.DIRT
+                        }
                         else -> Blocks.STONE
                     }
                     data[idx(lx, y, lz)] = b
@@ -311,6 +334,22 @@ class World(val seed: Long) {
                 if (hi < SEA) {
                     for (y in hi + 1..SEA) data[idx(lx, y, lz)] = Blocks.WATER
                     if (hash2(x * 7, z * 7) < 0.25f) data[idx(lx, hi, lz)] = Blocks.GRAVEL
+                    // Frozen lakes in cold country: ice sheet on the surface.
+                    if (temperatureAt(x, z) < 0.32f) {
+                        data[idx(lx, SEA, lz)] = Blocks.ICE
+                    }
+                }
+                // Desert cacti: sparse, 2-3 blocks tall, away from spawn.
+                if (biome == Survival.Biome.DESERT && hi > SEA + 1) {
+                    val spawn = spawnBlock()
+                    if ((abs(x - spawn[0]) >= 4 || abs(z - spawn[2]) >= 4) &&
+                        hash2(x * 17 + 3, z * 17 + 11) > 0.994f
+                    ) {
+                        val tall = 2 + (hash2(x, z) * 2f).toInt()
+                        for (dy in 1..tall) {
+                            if (hi + dy < SY) data[idx(lx, hi + dy, lz)] = Blocks.CACTUS
+                        }
+                    }
                 }
                 // Ores and caves underground.
                 for (y in 2 until max(3, hi - 3)) {
@@ -333,9 +372,14 @@ class World(val seed: Long) {
             for (gx in baseX - 2 until baseX + CHUNK + 2) {
                 val hi = terrainHeight(gx, gz)
                 if (hi <= SEA + 1 || hi >= 30) continue
+                val biome = Survival.biomeFor(temperatureAt(gx, gz), hi, SEA)
+                if (biome == Survival.Biome.DESERT) continue
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
                 if (hash2(gx * 13 + 5, gz * 13 + 9) > 0.012f) continue
-                plantTree(data, baseX, baseZ, gx, hi + 1, gz)
+                plantTree(
+                    data, baseX, baseZ, gx, hi + 1, gz,
+                    pine = biome == Survival.Biome.SNOW
+                )
             }
         }
         return data
@@ -343,7 +387,7 @@ class World(val seed: Long) {
 
     private fun plantTree(
         data: ByteArray, baseX: Int, baseZ: Int,
-        x: Int, baseY: Int, z: Int
+        x: Int, baseY: Int, z: Int, pine: Boolean = false
     ) {
         fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
             val lx = px - baseX
@@ -354,7 +398,7 @@ class World(val seed: Long) {
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
         }
-        val trunk = 4 + (hash2(x, z) * 2f).toInt()
+        val trunk = (if (pine) 6 else 4) + (hash2(x, z) * 2f).toInt()
         for (dy in trunk - 2..trunk + 1) {
             val r = if (dy >= trunk) 1 else 2
             for (dx in -r..r) {
@@ -363,7 +407,11 @@ class World(val seed: Long) {
                     if (abs(dx) == r && abs(dz) == r &&
                         hash3(x + dx, baseY + dy, z + dz) < 0.6f
                     ) continue
-                    put(x + dx, baseY + dy, z + dz, Blocks.LEAVES, onlyAir = true)
+                    // Pines carry a dusting of snow on the canopy.
+                    val leaf = if (pine && dy == trunk + 1 &&
+                        hash3(x + dx, baseY + dy, z + dz) > 0.45f
+                    ) Blocks.SNOW else Blocks.LEAVES
+                    put(x + dx, baseY + dy, z + dz, leaf, onlyAir = true)
                 }
             }
         }

@@ -323,6 +323,57 @@ class HudView(
         )
         drawButton(canvas, TouchRole.PAUSE, "暂停", 0xCC1E3A4A.toInt())
         drawHotbar(canvas)
+        drawSurvival(canvas)
+    }
+
+    /** Fallback hearts / air bubbles / hurt flash (native HUD has its own). */
+    private fun drawSurvival(canvas: Canvas) {
+        if (state.hurtFlash > 0.01f) {
+            paint.style = Paint.Style.FILL
+            paint.color = android.graphics.Color.argb(
+                (state.hurtFlash * 82).toInt(), 200, 30, 30
+            )
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        }
+        if (state.inventory.creative) return
+        val startX = dp(24f)
+        val cy = dp(64f)
+        val hs = dp(15f)
+        for (i in 0 until 10) {
+            val cx = startX + i * dp(30f)
+            val points = state.health - i * 2
+            fun heart(color: Int, leftHalfOnly: Boolean) {
+                paint.style = Paint.Style.FILL
+                paint.color = color
+                canvas.drawCircle(cx - hs * 0.42f, cy - hs * 0.25f, hs * 0.52f, paint)
+                if (!leftHalfOnly) {
+                    canvas.drawCircle(cx + hs * 0.42f, cy - hs * 0.25f, hs * 0.52f, paint)
+                }
+                val path = android.graphics.Path()
+                path.moveTo(cx - hs * 0.9f, cy - hs * 0.05f)
+                path.lineTo(if (leftHalfOnly) cx else cx + hs * 0.9f, cy - hs * 0.05f)
+                path.lineTo(cx, cy + hs * 1.05f)
+                path.close()
+                canvas.drawPath(path, paint)
+            }
+            heart(0xAA2A2A30.toInt(), false)
+            if (points >= 2) heart(0xFFE63A3A.toInt(), false)
+            else if (points == 1) heart(0xFFE63A3A.toInt(), true)
+        }
+        if (state.air < 0.999f) {
+            val bubbles = kotlin.math.ceil(state.air * 10f).toInt()
+            for (i in 0 until 10) {
+                val cx = startX + i * dp(30f)
+                val by = cy - dp(30f)
+                paint.style = Paint.Style.FILL
+                paint.color = if (i < bubbles) {
+                    0xCC7FD4F2.toInt()
+                } else {
+                    0x667FD4F2
+                }
+                canvas.drawCircle(cx, by, dp(8f), paint)
+            }
+        }
     }
 
     /** Pixel-bevel panel: dark translucent fill, light top edge, dark bottom edge. */
