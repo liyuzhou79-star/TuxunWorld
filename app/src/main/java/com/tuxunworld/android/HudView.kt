@@ -71,49 +71,59 @@ class HudView(
 
     // ---- layout ------------------------------------------------------------
 
-    private fun joyRadius(): Float = dp(72f) * joyScale
-    private fun joyCenterX(): Float = dp(20f) + joyRadius()
-    private fun joyCenterY(): Float = height - dp(76f) - joyRadius()
+    private fun joyRadius(): Float = dp(64f) * joyScale
+    private fun joyCenterX(): Float = dp(18f) + joyRadius()
+    private fun joyCenterY(): Float = height - dp(64f) - joyRadius()
 
     private fun buttonRect(role: TouchRole): RectF {
+        // v1.1.0 minimal sizes, mirroring the C++ HUD.
         val w = width.toFloat()
         val h = height.toFloat()
+        val s = HudLayout.clampButtonScale(state.buttonScale)
+        fun btn(right: Float, bottom: Float, size: Float): RectF {
+            val sz = dp(size) * s
+            return RectF(w - dp(right) - sz, h - dp(bottom) - sz, w - dp(right), h - dp(bottom))
+        }
+        fun top(right: Float, size: Float): RectF {
+            val sz = dp(size) * s
+            return RectF(w - dp(right) - sz, dp(8f), w - dp(right), dp(8f) + sz)
+        }
         return when (role) {
-            TouchRole.JUMP -> RectF(w - dp(108f), h - dp(168f), w - dp(20f), h - dp(80f))
-            TouchRole.DIG -> RectF(w - dp(196f), h - dp(212f), w - dp(118f), h - dp(134f))
-            TouchRole.PLACE -> RectF(w - dp(206f), h - dp(116f), w - dp(128f), h - dp(38f))
-            TouchRole.DOWN -> RectF(w - dp(96f), h - dp(248f), w - dp(32f), h - dp(184f))
-            TouchRole.CRAFT -> RectF(w - dp(268f), dp(10f), w - dp(208f), dp(70f))
-            TouchRole.BAG -> RectF(w - dp(198f), dp(10f), w - dp(138f), dp(70f))
-            TouchRole.FLY -> RectF(w - dp(128f), dp(10f), w - dp(68f), dp(70f))
-            TouchRole.PAUSE -> RectF(w - dp(58f), dp(10f), w - dp(8f), dp(70f))
+            TouchRole.JUMP -> btn(14f, 14f, 68f)
+            TouchRole.DIG -> btn(92f, 96f, 60f)
+            TouchRole.PLACE -> btn(96f, 22f, 60f)
+            TouchRole.DOWN -> btn(20f, 92f, 50f)
+            TouchRole.CRAFT -> top(168f, 48f)
+            TouchRole.BAG -> top(112f, 48f)
+            TouchRole.FLY -> top(56f, 48f)
+            TouchRole.PAUSE -> top(8f, 44f)
             else -> RectF()
         }
     }
 
     private fun hotbarSlotSize(): Float {
         val count = state.hotbar.size.coerceAtLeast(1)
-        val available = width * 0.62f
-        return min(dp(50f), available / count)
+        val available = width * 0.56f
+        return min(dp(42f), available / count)
     }
 
     private fun hotbarRect(index: Int): RectF {
         val size = hotbarSlotSize()
         val total = size * state.hotbar.size
         val startX = (width - total) / 2f
-        val top = height - dp(10f) - size * 1.18f
+        val top = height - dp(4f) - size * 1.08f
         val selected = index == state.selected
-        val raise = if (selected) dp(7f) else 0f
-        val grow = if (selected) size * 0.07f else 0f
+        val raise = if (selected) dp(3f) else 0f
+        val grow = if (selected) size * 0.04f else 0f
         return RectF(
             startX + index * size - grow, top - raise - grow,
-            startX + (index + 1) * size + grow, top + size * 1.18f - raise + grow
+            startX + (index + 1) * size + grow, top + size * 1.08f - raise + grow
         )
     }
 
     private fun minimapRect(): RectF {
         val size = if (state.minimapMode == 2) dp(190f) else dp(108f)
-        return RectF(width - dp(10f) - size, dp(80f), width - dp(10f), dp(80f) + size)
+        return RectF(width - dp(10f) - size, dp(64f), width - dp(10f), dp(64f) + size)
     }
 
     private fun hitRole(x: Float, y: Float): TouchRole {
@@ -139,6 +149,7 @@ class HudView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!state.playing || state.frozen) return false
+        state.lastTouchMs = System.currentTimeMillis()
         if (NativeUi.ready) return onTouchNative(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -513,12 +524,22 @@ class HudView(
     private fun drawButton(canvas: Canvas, role: TouchRole, label: String, fill: Int) {
         val rect = buttonRect(role)
         val pressed = tracker.hasRole(role)
-        bevelPanel(canvas, rect, fill, pressed)
+        // Minimal round translucent button (mirrors C++ HUD).
+        paint.style = Paint.Style.FILL
+        paint.color = fill
+        paint.alpha = if (pressed) 158 else 107
+        canvas.drawCircle(rect.centerX(), rect.centerY(), rect.width() / 2f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = dp(1.5f)
+        paint.color = Color.WHITE
+        paint.alpha = if (pressed) 140 else 77
+        canvas.drawCircle(rect.centerX(), rect.centerY(), rect.width() / 2f, paint)
+        paint.alpha = 255
         val cx = rect.centerX()
         val iconCy = rect.top + rect.height() * 0.40f + if (pressed) dp(3f) else 0f
         val s = min(rect.width(), rect.height()) * 0.20f
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = dp(3.5f)
+        paint.strokeWidth = dp(3f)
         paint.strokeCap = Paint.Cap.ROUND
         paint.color = Color.WHITE
         val path = Path()
@@ -587,7 +608,7 @@ class HudView(
         }
         canvas.drawPath(path, paint)
         paint.style = Paint.Style.FILL
-        textPaint.textSize = dp(if (label.length > 1) 13f else 16f)
+        textPaint.textSize = dp(if (label.length > 1) 11f else 13f)
         canvas.drawText(
             label, cx,
             rect.bottom - dp(9f) + if (pressed) dp(3f) else 0f,
@@ -596,48 +617,43 @@ class HudView(
     }
 
     private fun drawJoystick(canvas: Canvas) {
+        // Minimal: thin ring + small round knob, no decoration.
         val cx = joyCenterX()
         val cy = joyCenterY()
         val r = joyRadius()
         val sprinting = state.sprintHeld
         paint.style = Paint.Style.FILL
-        paint.color = Color.argb((joyAlpha * 90).toInt(), 0, 0, 0)
+        paint.color = Color.argb((joyAlpha * 31).toInt(), 16, 34, 46)
         canvas.drawCircle(cx, cy, r, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = dp(3f)
+        paint.strokeWidth = dp(2f)
         paint.color = if (sprinting) {
-            Color.argb((joyAlpha * 255).toInt(), 255, 150, 40)
+            Color.argb((joyAlpha * 204).toInt(), 255, 138, 60)
         } else {
-            Color.argb((joyAlpha * 170).toInt(), 255, 255, 255)
+            Color.argb((joyAlpha * 89).toInt(), 255, 255, 255)
         }
         canvas.drawCircle(cx, cy, r, paint)
-        // Direction ticks.
-        paint.strokeWidth = dp(2.5f)
-        for (angle in 0..3) {
-            val a = angle * Math.PI / 2
-            val x1 = cx + kotlin.math.cos(a).toFloat() * r * 0.78f
-            val y1 = cy + kotlin.math.sin(a).toFloat() * r * 0.78f
-            val x2 = cx + kotlin.math.cos(a).toFloat() * r * 0.92f
-            val y2 = cy + kotlin.math.sin(a).toFloat() * r * 0.92f
-            canvas.drawLine(x1, y1, x2, y2, paint)
+        val knobR = r * 0.30f
+        val kx = cx + joyKnobX * r * 0.62f
+        val ky = cy + joyKnobY * r * 0.62f
+        paint.style = Paint.Style.FILL
+        paint.color = if (sprinting) {
+            Color.argb((joyAlpha * 140).toInt(), 255, 138, 60)
+        } else {
+            Color.argb((joyAlpha * 115).toInt(), 255, 255, 255)
         }
-        // Knob: bevelled square, orange when sprinting.
-        val knobR = r * 0.40f
-        val kx = cx + joyKnobX * r * 0.58f
-        val ky = cy + joyKnobY * r * 0.58f
-        val knob = RectF(kx - knobR, ky - knobR, kx + knobR, ky + knobR)
-        bevelPanel(
-            canvas, knob,
-            if (sprinting) 0xE6E08A2E.toInt() else 0xCC3A4A56.toInt(),
-            tracker.hasRole(TouchRole.JOYSTICK)
-        )
+        canvas.drawCircle(kx, ky, knobR, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = dp(1.5f)
+        paint.color = Color.argb((joyAlpha * 89).toInt(), 255, 255, 255)
+        canvas.drawCircle(kx, ky, knobR, paint)
+        paint.style = Paint.Style.FILL
         if (sprinting) {
-            textPaint.textSize = dp(14f)
+            textPaint.textSize = dp(13f)
             textPaint.color = 0xFFFFC46B.toInt()
-            canvas.drawText("疾跑", cx, cy - r - dp(10f), textPaint)
+            canvas.drawText("疾跑", cx, cy - r - dp(8f), textPaint)
             textPaint.color = Color.WHITE
         }
-        paint.style = Paint.Style.FILL
     }
 
     private fun drawHotbar(canvas: Canvas) {
@@ -646,20 +662,32 @@ class HudView(
         val first = hotbarRect(0)
         val last = hotbarRect(state.hotbar.size - 1)
         val panel = RectF(
-            first.left - dp(7f), height - dp(6f) - size * 1.18f - dp(7f),
-            last.right + dp(7f), height - dp(4f)
+            first.left - dp(4f), height - dp(4f) - size * 1.08f - dp(4f),
+            last.right + dp(4f), height.toFloat()
         )
-        bevelPanel(canvas, panel, 0x99000000.toInt(), pressed = false)
+        val idle = HudLayout.idleAlpha(
+            (System.currentTimeMillis() - state.lastTouchMs) / 1000f
+        )
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb((64 * idle).toInt(), 10, 22, 32)
+        canvas.drawRect(panel, paint)
         for ((index, item) in state.hotbar.withIndex()) {
             val rect = hotbarRect(index)
             val selected = index == state.selected
             val have = state.inventory.count(item)
             val dimmed = !state.inventory.creative && have == 0
+            paint.style = Paint.Style.FILL
+            paint.color = if (selected) {
+                Color.argb((115 * idle).toInt(), 46, 90, 62)
+            } else {
+                Color.argb((56 * idle).toInt(), 22, 38, 46)
+            }
+            canvas.drawRect(rect, paint)
             if (selected) {
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = dp(3f)
-                paint.color = Color.WHITE
-                canvas.drawRoundRect(rect, dp(9f), dp(9f), paint)
+                paint.strokeWidth = dp(2f)
+                paint.color = Color.argb((230 * idle).toInt(), 255, 255, 255)
+                canvas.drawRect(rect, paint)
                 paint.style = Paint.Style.FILL
             }
             val iconRect = RectF(
@@ -668,7 +696,7 @@ class HudView(
                 rect.right - rect.width() * 0.10f,
                 rect.top + rect.height() * 0.78f
             )
-            val alpha = if (dimmed) 110 else 255
+            val alpha = ((if (dimmed) 110 else 255) * idle).toInt()
             paint.alpha = alpha
             Textures.drawBlockIcon(canvas, iconRect, item, paint)
             paint.alpha = 255

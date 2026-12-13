@@ -84,6 +84,10 @@ class GameState(var world: World) {
     @Volatile var sleepFade = 0f
     /** Hunger 0..20 (v1.0.0); old saves load full. */
     @Volatile var hunger = 20f
+    /** HUD button size scale 0.7..1.3 (v1.1.0, default = new smaller base). */
+    @Volatile var buttonScale = 1f
+    /** Last HUD touch time (ms), for hotbar idle fade. */
+    @Volatile var lastTouchMs = System.currentTimeMillis()
     /** UI coordinate space (view pixels), independent of render scale. */
     @Volatile var uiWidth = 0
     @Volatile var uiHeight = 0
@@ -492,7 +496,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     durs, minimapColors,
                     if (state.showMinimap) state.minimapMode else 0,
                     state.yaw, markerX - state.px, markerZ - state.pz,
-                    state.sleepFade, Hunger.displayPoints(state.hunger)
+                    state.sleepFade, Hunger.displayPoints(state.hunger),
+                    state.buttonScale,
+                    HudLayout.idleAlpha(
+                        (System.currentTimeMillis() - state.lastTouchMs) / 1000f
+                    )
                 )
             } else {
                 NativeUi.nativeDrawMenu(state.hasSaveUi)

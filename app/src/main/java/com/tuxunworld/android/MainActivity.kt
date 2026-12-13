@@ -613,7 +613,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.0.0\n\n" +
+                "TuxunWorld（图寻世界）v1.1.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -1303,6 +1303,9 @@ class MainActivity : Activity() {
         settingMuted = prefs.getBoolean("muted", false)
         state.showFps = prefs.getBoolean("showFps", true)
         state.showMinimap = prefs.getBoolean("showMinimap", true)
+        state.buttonScale = HudLayout.clampButtonScale(
+            prefs.getFloat("buttonScale", 1f)
+        )
         state.fpsCap = prefs.getInt("fpsCap", 144)
         if (state.fpsCap !in Perf.FPS_CAPS) state.fpsCap = 144
         state.renderScaleIndex = prefs.getInt("renderScaleIndex", 1)
@@ -1322,6 +1325,7 @@ class MainActivity : Activity() {
             .putBoolean("muted", settingMuted)
             .putBoolean("showFps", state.showFps)
             .putBoolean("showMinimap", state.showMinimap)
+            .putFloat("buttonScale", state.buttonScale)
             .putFloat("joyScale", hudView.joyScale)
             .putFloat("joyAlpha", hudView.joyAlpha)
             .putInt("fpsCap", state.fpsCap)
@@ -1403,6 +1407,12 @@ class MainActivity : Activity() {
             { (hudView.joyAlpha * 100).toInt().toString() + "%" }, 70,
             ((hudView.joyAlpha - 0.3f) * 100).toInt()) {
             hudView.joyAlpha = 0.3f + it / 100f
+            hudView.invalidate()
+        }
+        settingRow(content, "按钮大小",
+            { (state.buttonScale * 100).toInt().toString() + "%" }, 60,
+            ((state.buttonScale - 0.7f) * 100).toInt()) {
+            state.buttonScale = 0.7f + it / 100f
             hudView.invalidate()
         }
         val fpsCapButton = menuButton(
@@ -1895,6 +1905,7 @@ class MainActivity : Activity() {
                 slider("音量", 0f, 100f, settingVolume * 100f, 8)
                 slider("摇杆大小", 0.7f, 1.4f, state.joyScale, 16)
                 slider("摇杆透明度", 30f, 100f, state.joyAlpha * 100f, 8)
+                slider("按钮大小", 70f, 130f, state.buttonScale * 100f, 8)
                 rows.add(
                     NativeUi.PanelRow(
                         type = NativeUi.ROW_CYCLE,
@@ -2160,6 +2171,9 @@ class MainActivity : Activity() {
                 )
             4 -> state.joyAlpha =
                 PanelLogic.sliderToValue(fraction, 0.3f, 1f)
+            5 -> state.buttonScale = HudLayout.clampButtonScale(
+                PanelLogic.sliderToValue(fraction, 0.7f, 1.3f)
+            )
         }
         if (persist) persistSettings()
     }
@@ -2220,31 +2234,31 @@ class MainActivity : Activity() {
             NativeUi.PANEL_SETTINGS -> {
                 SoundFx.playClick()
                 when (row) {
-                    5 -> {
+                    6 -> {
                         state.fpsCap = Perf.nextFpsCap(state.fpsCap)
                         persistSettings()
                         applyDisplayMode()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    6 -> {
+                    7 -> {
                         state.renderScaleIndex =
                             Perf.nextRenderScaleIndex(state.renderScaleIndex)
                         persistSettings()
                         applyRenderScale()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    7 -> {
+                    8 -> {
                         settingMuted = !settingMuted
                         applyVolume()
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    8 -> {
+                    9 -> {
                         state.showFps = !state.showFps
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    9 -> {
+                    10 -> {
                         state.showMinimap = !state.showMinimap
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())

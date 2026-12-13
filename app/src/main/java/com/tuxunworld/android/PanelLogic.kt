@@ -65,3 +65,24 @@ object PanelLogic {
         return min(64, max(1, (viewportPx / rowPx).toInt() + 2))
     }
 }
+
+/** Minimal HUD sizing / idle-fade maths (v1.1.0, unit tested). */
+object HudLayout {
+    const val BUTTON_SCALE_MIN = 0.7f
+    const val BUTTON_SCALE_MAX = 1.3f
+    const val IDLE_FADE_START_SECONDS = 4f
+    const val IDLE_ALPHA = 0.45f
+
+    fun clampButtonScale(scale: Float): Float =
+        scale.coerceIn(BUTTON_SCALE_MIN, BUTTON_SCALE_MAX)
+
+    fun buttonSize(baseDp: Float, scale: Float): Float =
+        baseDp * clampButtonScale(scale)
+
+    /** Hotbar alpha: full while touched, fades after idle time. */
+    fun idleAlpha(idleSeconds: Float): Float {
+        if (idleSeconds <= IDLE_FADE_START_SECONDS) return 1f
+        val t = (idleSeconds - IDLE_FADE_START_SECONDS).coerceIn(0f, 1f)
+        return 1f - (1f - IDLE_ALPHA) * t
+    }
+}

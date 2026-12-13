@@ -373,43 +373,55 @@ enum Role {
 
 float gJoyScale = 1.0f;
 float gJoyAlpha = 0.85f;
+float gButtonScale = 1.0f;
+float gHotbarAlpha = 1.0f;
 int gHotbarCount = 12;
 
-float joyRadius() { return dp(72) * gJoyScale; }
-float joyCenterX() { return dp(20) + joyRadius(); }
-float joyCenterY() { return gHeight - dp(76) - joyRadius(); }
+float joyRadius() { return dp(64) * gJoyScale; }
+float joyCenterX() { return dp(18) + joyRadius(); }
+float joyCenterY() { return gHeight - dp(64) - joyRadius(); }
 
 RectF buttonRect(int role) {
+    // v1.1.0 minimal HUD: smaller, tighter, scaled by the setting.
     float w = (float) gWidth, h = (float) gHeight;
+    float s = gButtonScale;
+    auto btn = [&](float right, float bottom, float size) {
+        float sz = dp(size) * s;
+        return RectF{w - dp(right) - sz, h - dp(bottom) - sz, sz, sz};
+    };
+    auto top = [&](float right, float size) {
+        float sz = dp(size) * s;
+        return RectF{w - dp(right) - sz, dp(8), sz, sz};
+    };
     switch (role) {
-        case ROLE_JUMP: return {w - dp(108), h - dp(168), dp(88), dp(88)};
-        case ROLE_DIG: return {w - dp(196), h - dp(212), dp(78), dp(78)};
-        case ROLE_PLACE: return {w - dp(206), h - dp(116), dp(78), dp(78)};
-        case ROLE_DOWN: return {w - dp(96), h - dp(248), dp(64), dp(64)};
-        case ROLE_CRAFT: return {w - dp(268), dp(10), dp(60), dp(60)};
-        case ROLE_BAG: return {w - dp(198), dp(10), dp(60), dp(60)};
-        case ROLE_FLY: return {w - dp(128), dp(10), dp(60), dp(60)};
-        case ROLE_PAUSE: return {w - dp(58), dp(10), dp(50), dp(60)};
+        case ROLE_JUMP: return btn(14, 14, 68);
+        case ROLE_DIG: return btn(92, 96, 60);
+        case ROLE_PLACE: return btn(96, 22, 60);
+        case ROLE_DOWN: return btn(20, 92, 50);
+        case ROLE_CRAFT: return top(168, 48);
+        case ROLE_BAG: return top(112, 48);
+        case ROLE_FLY: return top(56, 48);
+        case ROLE_PAUSE: return top(8, 44);
         default: return {0, 0, 0, 0};
     }
 }
 
 float hotbarSlotSize() {
-    float available = gWidth * 0.62f;
+    float available = gWidth * 0.56f;
     float byWidth = available / (gHotbarCount > 0 ? gHotbarCount : 1);
-    return std::min(dp(50), byWidth);
+    return std::min(dp(42), byWidth);
 }
 
 RectF hotbarRect(int index, int selected) {
     float size = hotbarSlotSize();
     float total = size * gHotbarCount;
     float startX = (gWidth - total) * 0.5f;
-    float top = gHeight - dp(10) - size * 1.18f;
+    float top = gHeight - dp(4) - size * 1.08f;
     bool sel = index == selected;
-    float raise = sel ? dp(7) : 0.0f;
-    float grow = sel ? size * 0.07f : 0.0f;
+    float raise = sel ? dp(3) : 0.0f;
+    float grow = sel ? size * 0.04f : 0.0f;
     return {startX + index * size - grow, top - raise - grow,
-            size + grow * 2, size * 1.18f + grow * 2};
+            size + grow * 2, size * 1.08f + grow * 2};
 }
 
 // ---- minimap (v0.9.0) -------------------------------------------------------
@@ -420,7 +432,7 @@ int gMinimapMode = 1;
 
 RectF minimapRect() {
     float size = (gMinimapMode == 2) ? dp(190) : dp(108);
-    return {(float) gWidth - dp(10) - size, dp(80), size, size};
+    return {(float) gWidth - dp(10) - size, dp(64), size, size};
 }
 
 // Durability bar: green -> yellow -> red as the fraction drops.
@@ -658,8 +670,9 @@ void endUi() {
 // ---- HUD drawing -----------------------------------------------------------
 
 void drawIcon(int role, float cx, float cy, float s) {
-    Color white = argb(0xFFFFFFFF);
-    float t = dp(5);
+    // v1.1.0: clean line icons, one stroke width, one colour.
+    Color white = argb(0xFFFFFFFF, 0.92f);
+    float t = dp(3);
     switch (role) {
         case ROLE_JUMP:
             seg(cx - s * 0.3f, cy + s * 0.12f, cx, cy - s * 0.28f, t, white);
@@ -678,31 +691,31 @@ void drawIcon(int role, float cx, float cy, float s) {
                     t, white);
             }
             seg(cx, cy - s * 0.18f, cx + s * 0.16f, cy + s * 0.34f, t,
-                argb(0xFFD8B98A));
+                white);
             break;
         }
         case ROLE_PLACE: {
             float hw = s * 0.3f, hh = s * 0.15f;
-            seg(cx, cy - hh * 2, cx + hw, cy - hh, dp(3.5f), white);
-            seg(cx + hw, cy - hh, cx + hw, cy + hh, dp(3.5f), white);
-            seg(cx + hw, cy + hh, cx, cy + hh * 2, dp(3.5f), white);
-            seg(cx, cy + hh * 2, cx - hw, cy + hh, dp(3.5f), white);
-            seg(cx - hw, cy + hh, cx - hw, cy - hh, dp(3.5f), white);
-            seg(cx - hw, cy - hh, cx, cy - hh * 2, dp(3.5f), white);
-            seg(cx - hw, cy - hh, cx, cy, dp(3.5f), white);
-            seg(cx + hw, cy - hh, cx, cy, dp(3.5f), white);
-            seg(cx, cy, cx, cy + hh * 2, dp(3.5f), white);
+            seg(cx, cy - hh * 2, cx + hw, cy - hh, t, white);
+            seg(cx + hw, cy - hh, cx + hw, cy + hh, t, white);
+            seg(cx + hw, cy + hh, cx, cy + hh * 2, t, white);
+            seg(cx, cy + hh * 2, cx - hw, cy + hh, t, white);
+            seg(cx - hw, cy + hh, cx - hw, cy - hh, t, white);
+            seg(cx - hw, cy - hh, cx, cy - hh * 2, t, white);
+            seg(cx - hw, cy - hh, cx, cy, t, white);
+            seg(cx + hw, cy - hh, cx, cy, t, white);
+            seg(cx, cy, cx, cy + hh * 2, t, white);
             break;
         }
         case ROLE_FLY: {
-            // Two wings.
-            pushTri(gAtlasBatch, cx, cy - s * 0.05f, -1, -1,
-                    cx - s * 0.42f, cy - s * 0.3f, -1, -1,
-                    cx - s * 0.34f, cy + s * 0.16f, -1, -1, white);
-            pushTri(gAtlasBatch, cx, cy - s * 0.05f, -1, -1,
-                    cx + s * 0.42f, cy - s * 0.3f, -1, -1,
-                    cx + s * 0.34f, cy + s * 0.16f, -1, -1, white);
-            circle(cx, cy, s * 0.09f, white, 16);
+            // Two clean wing arcs + body line.
+            seg(cx, cy - s * 0.30f, cx, cy + s * 0.32f, t, white);
+            seg(cx, cy - s * 0.12f, cx - s * 0.40f, cy - s * 0.34f, t, white);
+            seg(cx - s * 0.40f, cy - s * 0.34f, cx - s * 0.34f,
+                cy + s * 0.10f, t, white);
+            seg(cx, cy - s * 0.12f, cx + s * 0.40f, cy - s * 0.34f, t, white);
+            seg(cx + s * 0.40f, cy - s * 0.34f, cx + s * 0.34f,
+                cy + s * 0.10f, t, white);
             break;
         }
         case ROLE_PAUSE:
@@ -711,19 +724,19 @@ void drawIcon(int role, float cx, float cy, float s) {
             break;
         case ROLE_BAG:
             frame(cx - s * 0.26f, cy - s * 0.18f, s * 0.52f, s * 0.48f,
-                  dp(4), white);
+                  t, white);
             seg(cx - s * 0.14f, cy - s * 0.18f, cx - s * 0.14f,
-                cy - s * 0.34f, dp(4), white);
+                cy - s * 0.34f, t, white);
             seg(cx + s * 0.14f, cy - s * 0.18f, cx + s * 0.14f,
-                cy - s * 0.34f, dp(4), white);
+                cy - s * 0.34f, t, white);
             seg(cx - s * 0.14f, cy - s * 0.34f, cx + s * 0.14f,
-                cy - s * 0.34f, dp(4), white);
+                cy - s * 0.34f, t, white);
             break;
         case ROLE_CRAFT:
             seg(cx - s * 0.3f, cy + s * 0.32f, cx + s * 0.14f,
-                cy - s * 0.12f, dp(5), argb(0xFFD8B98A));
-            seg(cx - s * 0.05f, cy - s * 0.36f, cx + s * 0.36f,
-                cy - s * 0.05f, dp(9), white);
+                cy - s * 0.12f, t, white);
+            seg(cx - s * 0.08f, cy - s * 0.34f, cx + s * 0.34f,
+                cy - s * 0.08f, t * 1.6f, white);
             break;
         default:
             break;
@@ -731,13 +744,16 @@ void drawIcon(int role, float cx, float cy, float s) {
 }
 
 void drawButton(int role, int labelIndex, uint32_t fill, bool pressed) {
+    // Minimal round translucent button: soft fill + thin ring.
     RectF r = buttonRect(role);
-    float off = pressed ? dp(2) : 0.0f;
-    bevel(r.x, r.y, r.w, r.h, argb(fill), pressed);
-    drawIcon(role, r.x + r.w * 0.5f, r.y + off + r.h * 0.4f,
-             std::min(r.w, r.h));
-    label(labelIndex, r.x + r.w * 0.5f, r.y + off + r.h * 0.82f,
-          dp(17), argb(0xFFFFFFFF));
+    float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
+    float radius = std::min(r.w, r.h) * 0.5f;
+    circle(cx, cy, radius, argb(fill, pressed ? 0.62f : 0.42f), 40);
+    ring(cx, cy, radius, dp(1.5f),
+         argb(0xFFFFFFFF, pressed ? 0.55f : 0.30f), 40);
+    drawIcon(role, cx, cy - r.h * 0.10f, std::min(r.w, r.h) * 0.92f);
+    label(labelIndex, cx, cy + r.h * 0.34f, dp(14),
+          argb(0xFFFFFFFF, 0.92f));
 }
 
 void drawCount(int count, bool creative, float right, float top, float size) {
@@ -1014,7 +1030,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
     switch (row.type) {
         case ROW_BUTTON: {
             bevel(r.x, r.y, r.w, r.h,
-                  argb(primary ? 0xE63E8E41 : 0xCC1E3A4A, alpha), pressed);
+                  argb(primary ? 0xFF2E7A3E : 0xFF16262E, alpha), pressed);
             float off = pressed ? dp(2) : 0.0f;
             if (row.dyn1 >= 0) {
                 dynTextCenter(row.dyn1, r.x + r.w * 0.5f, r.y + off + r.h * 0.5f,
@@ -1064,7 +1080,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             float pillX = r.x + r.w - pillW - dp(14);
             float pillY = r.y + (r.h - pillH) * 0.5f;
             bevel(pillX, pillY, pillW, pillH,
-                  argb(on ? 0xE63E8E41 : 0xAA33424E, alpha), false);
+                  argb(on ? 0xFF2E7A3E : 0xAA33424E, alpha), false);
             label(on ? L_ON : L_OFF, pillX + pillW * 0.5f, pillY + pillH * 0.5f,
                   dp(24), white);
             break;
@@ -1121,7 +1137,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             float btnX = r.x + r.w - btnW - dp(14);
             float btnY = r.y + (r.h - btnH) * 0.5f;
             bevel(btnX, btnY, btnW, btnH,
-                  argb(enabled ? 0xE63E8E41 : 0x88666666), pressed && enabled);
+                  argb(enabled ? 0xFF2E7A3E : 0x88666666), pressed && enabled);
             label(enabled ? L_CRAFT_FULL : L_NOT_ENOUGH,
                   btnX + btnW * 0.5f, btnY + btnH * 0.5f, dp(24), white);
             break;
@@ -1138,7 +1154,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             float delX = r.x + r.w - btnW - dp(12);
             float renX = delX - btnW - dp(10);
             float btnY = r.y + (r.h - btnH) * 0.5f;
-            bevel(renX, btnY, btnW, btnH, argb(0xCC1E3A4A), false);
+            bevel(renX, btnY, btnW, btnH, argb(0xFF16262E), false);
             label(L_RENAME, renX + btnW * 0.5f, btnY + btnH * 0.5f, dp(24), white);
             bevel(delX, btnY, btnW, btnH, argb(0xCC8A3324), false);
             label(L_DELETE, delX + btnW * 0.5f, btnY + btnH * 0.5f, dp(24), white);
@@ -1199,7 +1215,7 @@ void drawPanel() {
         RectF r = panelFooterRect(L, i);
         bool pressed = gPanelPressedFooter == i;
         bevel(r.x, r.y, r.w, r.h,
-              argb(i == 0 ? 0xE63E8E41 : 0xCC1E3A4A), pressed);
+              argb(i == 0 ? 0xFF2E7A3E : 0xFF16262E), pressed);
         float off = pressed ? dp(2) : 0.0f;
         label(gPanelFooter[i], r.x + r.w * 0.5f, r.y + off + r.h * 0.5f,
               dp(28), argb(0xFFFFFFFF));
@@ -1283,7 +1299,7 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         jint health, jfloat air, jfloat hurtFlash,
         jfloatArray durability, jintArray minimapColors, jint minimapMode,
         jfloat yaw, jfloat markerDx, jfloat markerDz, jfloat sleepFade,
-        jint hunger) {
+        jint hunger, jfloat buttonScale, jfloat hotbarAlpha) {
     if (gWidth == 0 || gHeight == 0) return;
     gJoyScale = joyScale;
     gJoyAlpha = joyAlpha;
@@ -1299,60 +1315,62 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         env->GetFloatArrayRegion(durability, 0, count, durVec.data());
     }
     gMinimapMode = minimapMode;
+    gButtonScale = buttonScale;
+    gHotbarAlpha = hotbarAlpha;
 
     beginUi();
 
-    // Joystick.
+    // Joystick (v1.1.0 minimal): thin ring + small round knob, no decor.
     float jr = joyRadius(), jcx = joyCenterX(), jcy = joyCenterY();
-    circle(jcx, jcy, jr, argb(0xFF10222E, 0.45f * gJoyAlpha));
-    ring(jcx, jcy, jr, dp(3),
-         sprint ? argb(0xFFFF8A3C, gJoyAlpha) : argb(0xFFBFE3F2, 0.7f * gJoyAlpha));
-    for (int i = 0; i < 4; i++) {
-        float a = i * 1.5707963f;
-        circle(jcx + std::cos(a) * jr * 0.82f, jcy + std::sin(a) * jr * 0.82f,
-               dp(3), argb(0xFFBFE3F2, 0.8f * gJoyAlpha), 12);
-    }
-    float knobR = jr * 0.42f;
-    float kx = jcx + joyX * jr * 0.58f;
-    float ky = jcy - joyForward * jr * 0.58f;
-    bevel(kx - knobR, ky - knobR, knobR * 2, knobR * 2,
-          sprint ? argb(0xE6E8710C, gJoyAlpha) : argb(0xD91E3A4A, gJoyAlpha),
-          false);
+    circle(jcx, jcy, jr, argb(0xFF10222E, 0.12f * gJoyAlpha), 48);
+    ring(jcx, jcy, jr, dp(2),
+         sprint ? argb(0xFFFF8A3C, 0.8f * gJoyAlpha)
+                : argb(0xFFFFFFFF, 0.35f * gJoyAlpha), 48);
+    float knobR = jr * 0.30f;
+    float kx = jcx + joyX * jr * 0.62f;
+    float ky = jcy - joyForward * jr * 0.62f;
+    circle(kx, ky, knobR,
+           sprint ? argb(0xFFFF8A3C, 0.55f * gJoyAlpha)
+                  : argb(0xFFFFFFFF, 0.45f * gJoyAlpha), 36);
+    ring(kx, ky, knobR, dp(1.5f), argb(0xFFFFFFFF, 0.35f * gJoyAlpha), 36);
     if (sprint) {
         label(L_SPRINT, jcx, jcy - jr - dp(16), dp(20), argb(0xFFFFB74D));
     }
 
     // Action buttons.
-    drawButton(ROLE_JUMP, L_JUMP, 0xCC3E8E41, (pressedMask & 1) != 0);
-    drawButton(ROLE_DIG, L_DIG, 0xCC8A5A33, (pressedMask & 2) != 0);
-    drawButton(ROLE_PLACE, L_PLACE, 0xCC2E6FD8, (pressedMask & 4) != 0);
-    drawButton(ROLE_DOWN, L_DOWN, 0xCC1E3A4A, (pressedMask & 8) != 0);
-    drawButton(ROLE_CRAFT, L_CRAFT_FULL, 0xCC2E7A6F, false);
-    drawButton(ROLE_BAG, L_BAG_FULL, 0xCC8A5A33, false);
+    drawButton(ROLE_JUMP, L_JUMP, 0xFF2E5A3E, (pressedMask & 1) != 0);
+    drawButton(ROLE_DIG, L_DIG, 0xFF5A4028, (pressedMask & 2) != 0);
+    drawButton(ROLE_PLACE, L_PLACE, 0xFF24486E, (pressedMask & 4) != 0);
+    drawButton(ROLE_DOWN, L_DOWN, 0xFF16262E, (pressedMask & 8) != 0);
+    drawButton(ROLE_CRAFT, L_CRAFT_FULL, 0xFF1E4A44, false);
+    drawButton(ROLE_BAG, L_BAG_FULL, 0xFF5A4028, false);
     drawButton(ROLE_FLY, fly ? L_FLY_ON : L_FLY,
-               fly ? 0xE63E8E41 : 0xCC1E3A4A, false);
-    drawButton(ROLE_PAUSE, L_PAUSE_FULL, 0xCC1E3A4A, false);
+               fly ? 0xFF2E7A3E : 0xFF16262E, false);
+    drawButton(ROLE_PAUSE, L_PAUSE_FULL, 0xFF16262E, false);
 
     // Hotbar backing + slots.
     float slot = hotbarSlotSize();
     float total = slot * count;
     float startX = (gWidth - total) * 0.5f;
-    float top = gHeight - dp(10) - slot * 1.18f;
-    bevel(startX - dp(6), top - dp(6), total + dp(12), slot * 1.18f + dp(12),
-          argb(0x9910222E), false);
+    float top = gHeight - dp(4) - slot * 1.08f;
+    float ha = gHotbarAlpha;
+    rect(startX - dp(4), top - dp(4), total + dp(8), slot * 1.08f + dp(8),
+         argb(0xFF0A1620, 0.25f * ha));
     for (int i = 0; i < count; i++) {
         RectF r = hotbarRect(i, selected);
         bool sel = i == selected;
-        bevel(r.x, r.y, r.w, r.h,
-              sel ? argb(0xE62E5A3E) : argb(0xB31E3A4A), false);
-        if (sel) frame(r.x, r.y, r.w, r.h, dp(3), argb(0xFFFFFFFF));
+        rect(r.x, r.y, r.w, r.h,
+             argb(sel ? 0xFF2E5A3E : 0xFF16262E,
+                  (sel ? 0.45f : 0.22f) * ha));
+        if (sel) frame(r.x, r.y, r.w, r.h, dp(2),
+                       argb(0xFFFFFFFF, 0.9f * ha));
         int item = itemVec[i];
         int cnt = countVec[i];
-        float alpha = (!creative && cnt == 0) ? 0.35f : 1.0f;
-        drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.42f, slot * 0.78f,
+        float alpha = ((!creative && cnt == 0) ? 0.35f : 1.0f) * ha;
+        drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.42f, slot * 0.74f,
                  item, alpha);
         label(itemLabel(item), r.x + r.w * 0.5f, r.y + r.h * 0.88f,
-              dp(13), argb(0xFFFFFFFF, alpha));
+              dp(11), argb(0xFFFFFFFF, alpha));
         drawCount(cnt, creative, r.x + r.w - dp(2), r.y + dp(2), slot);
         if (!creative) {
             durabilityBar(r.x + dp(4), r.y + r.h - dp(6), r.w - dp(8),
@@ -1528,7 +1546,7 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawMenu(JNIEnv *, jobject,
     for (int i = 0; i < 6; i++) {
         RectF r = m.buttons[i];
         bool enabled = i != 0 || hasSave;
-        uint32_t fill = i == 0 ? 0xE63E8E41 : 0xCC1E3A4A;
+        uint32_t fill = i == 0 ? 0xFF2E7A3E : 0xFF16262E;
         bevel(r.x, r.y, r.w, r.h, argb(fill, enabled ? 1.0f : 0.45f),
               gMenuPressed == i);
         float off = gMenuPressed == i ? dp(2) : 0.0f;
