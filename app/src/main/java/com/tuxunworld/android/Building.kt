@@ -22,10 +22,15 @@ package com.tuxunworld.android
  * (211/212 closed axis 0/1, 213/214 open axis 0/1), chimney brick
  * (215, opaque full cube), cyan/pink glass (216/217, transparent
  * full cubes). Bag items 143..148.
+ *
+ * v1.38.0 adds 218..228: bookshelf (218..221 facing, opaque full
+ * cube), picture frame (222/223 axis, thin shape), flower pot
+ * (224, shape, needs support), brick stairs (225..228 facing,
+ * shape). Bag items 149..152.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 24
+    const val COUNT = 35
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -45,11 +50,17 @@ object Building {
     const val CHIMNEY_BRICK = 13
     const val GLASS_CYAN = 14
     const val GLASS_PINK = 15
+    // v1.38.0 kinds.
+    const val BOOKSHELF = 16
+    const val FRAME = 17
+    const val FLOWER_POT = 18
+    const val BRICK_STAIRS = 19
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
         "瓦顶楼梯", "木窗", "石柱", "木梁", "灯笼",
-        "红地毯", "蓝地毯", "篱笆门", "烟囱砖", "青玻璃", "粉玻璃"
+        "红地毯", "蓝地毯", "篱笆门", "烟囱砖", "青玻璃", "粉玻璃",
+        "书架", "画框", "花盆", "砖楼梯"
     )
 
     private fun id(unsigned: Int): Byte = unsigned.toByte()
@@ -83,6 +94,10 @@ object Building {
             215 -> CHIMNEY_BRICK
             216 -> GLASS_CYAN
             217 -> GLASS_PINK
+            in 218..221 -> BOOKSHELF
+            222, 223 -> FRAME
+            224 -> FLOWER_POT
+            in 225..228 -> BRICK_STAIRS
             else -> -1
         }
     }
@@ -101,6 +116,13 @@ object Building {
     fun isChimneyBrick(b: Byte): Boolean = kindOf(b) == CHIMNEY_BRICK
     fun isColoredGlass(b: Byte): Boolean =
         kindOf(b) == GLASS_CYAN || kindOf(b) == GLASS_PINK
+    fun isBookshelf(b: Byte): Boolean = kindOf(b) == BOOKSHELF
+    fun isFrame(b: Byte): Boolean = kindOf(b) == FRAME
+    fun isFlowerPot(b: Byte): Boolean = kindOf(b) == FLOWER_POT
+    fun isBrickStairs(b: Byte): Boolean = kindOf(b) == BRICK_STAIRS
+    /** Stairs-profile building variants (roof + brick). */
+    fun isBuildingStairs(b: Byte): Boolean =
+        isRoofStairs(b) || isBrickStairs(b)
 
     /** Same gate with open state flipped (axis kept). */
     fun toggledGate(b: Byte): Byte {
@@ -112,28 +134,41 @@ object Building {
         }
     }
 
-    /** Carpet/gate need a solid block underneath (v1.36.0). */
-    fun needsSupport(b: Byte): Boolean = isCarpet(b) || isFenceGate(b)
+    /**
+     * Carpet/gate need a solid block underneath (v1.36.0); the
+     * picture frame stands on the floor and the flower pot sits
+     * on a surface too (v1.38.0).
+     */
+    fun needsSupport(b: Byte): Boolean =
+        isCarpet(b) || isFenceGate(b) || isFrame(b) || isFlowerPot(b)
 
     /** Shape-box kinds (everything except the full cubes). */
     fun isShape(b: Byte): Boolean = when (kindOf(b)) {
         ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN,
-        CARPET_RED, CARPET_BLUE, FENCE_GATE -> true
+        CARPET_RED, CARPET_BLUE, FENCE_GATE,
+        FRAME, FLOWER_POT, BRICK_STAIRS -> true
         else -> false
     }
 
     /** Full opaque cubes: these eat the greedy face merge. */
     fun isFullCube(b: Byte): Boolean =
         isWool(b) || kindOf(b) == ROOF_TILE ||
-            kindOf(b) == CHIMNEY_BRICK
+            kindOf(b) == CHIMNEY_BRICK || kindOf(b) == BOOKSHELF
 
-    /** Facing 0..3 of a roof-stairs variant, 0 otherwise. */
-    fun stairsFacing(b: Byte): Int =
-        if (isRoofStairs(b)) (b.toInt() and 0xFF) - 199 else 0
+    /** Facing 0..3 of a building-stairs variant, 0 otherwise. */
+    fun stairsFacing(b: Byte): Int = when {
+        isRoofStairs(b) -> (b.toInt() and 0xFF) - 199
+        isBrickStairs(b) -> (b.toInt() and 0xFF) - 225
+        else -> 0
+    }
+
+    /** Facing 0..3 of a bookshelf variant, 0 otherwise. */
+    fun bookshelfFacing(b: Byte): Int =
+        if (isBookshelf(b)) (b.toInt() and 0xFF) - 218 else 0
 
     /** Axis of a window/beam variant: 0 = thin-z / long-z, 1 = x. */
     fun axisOf(b: Byte): Int = when (b.toInt() and 0xFF) {
-        204, 206, 212, 214 -> 1
+        204, 206, 212, 214, 223 -> 1
         else -> 0
     }
 
@@ -165,6 +200,12 @@ object Building {
             Items.CHIMNEY_BRICK -> id(215)
             Items.GLASS_CYAN -> id(216)
             Items.GLASS_PINK -> id(217)
+            // Bookshelf front and brick stairs keep full facing;
+            // the frame panel sits across the look direction.
+            Items.BOOKSHELF -> id(218 + f)
+            Items.FRAME -> id(if (f == 1 || f == 3) 223 else 222)
+            Items.FLOWER_POT -> id(224)
+            Items.BRICK_STAIRS -> id(225 + f)
             else -> Blocks.AIR
         }
     }
@@ -173,7 +214,7 @@ object Building {
     fun iconBlock(item: Int): Byte = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.GLASS_PINK
+        item in Items.WOOL_RED..Items.BRICK_STAIRS
 
     /** Bag item a variant drops as. */
     fun itemOf(b: Byte): Int = when (kindOf(b)) {
@@ -193,6 +234,10 @@ object Building {
         CHIMNEY_BRICK -> Items.CHIMNEY_BRICK
         GLASS_CYAN -> Items.GLASS_CYAN
         GLASS_PINK -> Items.GLASS_PINK
+        BOOKSHELF -> Items.BOOKSHELF
+        FRAME -> Items.FRAME
+        FLOWER_POT -> Items.FLOWER_POT
+        BRICK_STAIRS -> Items.BRICK_STAIRS
         else -> b.toInt()
     }
 
@@ -206,18 +251,21 @@ object Building {
         WINDOW, BEAM, FENCE_GATE -> 1.6f
         LANTERN -> 0.8f
         CARPET_RED, CARPET_BLUE -> 0.12f
-        CHIMNEY_BRICK -> 2.6f
+        CHIMNEY_BRICK, BRICK_STAIRS -> 2.6f
         GLASS_CYAN, GLASS_PINK -> 0.25f
+        BOOKSHELF, FRAME -> 1.6f
+        FLOWER_POT -> 0.5f
         else -> 1.2f
     }
 
     fun isStoneLike(b: Byte): Boolean = when (kindOf(b)) {
-        ROOF_TILE, ROOF_STAIRS, PILLAR, CHIMNEY_BRICK -> true
+        ROOF_TILE, ROOF_STAIRS, PILLAR, CHIMNEY_BRICK,
+        BRICK_STAIRS -> true
         else -> false
     }
 
     fun isWoodLike(b: Byte): Boolean = when (kindOf(b)) {
-        WINDOW, BEAM, FENCE_GATE -> true
+        WINDOW, BEAM, FENCE_GATE, BOOKSHELF, FRAME -> true
         else -> false
     }
 
@@ -238,6 +286,10 @@ object Building {
         CHIMNEY_BRICK -> 0xFF8A4A3A.toInt()
         GLASS_CYAN -> 0xFF7AD8E8.toInt()
         GLASS_PINK -> 0xFFF2A8C8.toInt()
+        BOOKSHELF -> 0xFF9A6A42.toInt()
+        FRAME -> 0xFFC8A86A.toInt()
+        FLOWER_POT -> 0xFFB85A3A.toInt()
+        BRICK_STAIRS -> 0xFF8A4A3A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -251,7 +303,7 @@ object Building {
      * its axis. Lantern: cap, glowing body, base, hanging loop.
      */
     fun shapeBoxes(b: Byte): List<FloatArray> = when (kindOf(b)) {
-        ROOF_STAIRS -> listOf(
+        ROOF_STAIRS, BRICK_STAIRS -> listOf(
             floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f),
             floatArrayOf(0f, 0.5f, 0.5f, 1f, 1f, 1f)
         )
@@ -315,6 +367,34 @@ object Building {
                 floatArrayOf(it[2], it[1], it[0], it[5], it[4], it[3])
             }
         }
+        FRAME -> {
+            // Standing picture frame: four rails, canvas panel
+            // and a raised hill-and-sun relief on the front.
+            val thin = listOf(
+                floatArrayOf(0.06f, 0.06f, 0.42f, 0.94f, 0.18f, 0.58f),
+                floatArrayOf(0.06f, 0.82f, 0.42f, 0.94f, 0.94f, 0.58f),
+                floatArrayOf(0.06f, 0.18f, 0.42f, 0.18f, 0.82f, 0.58f),
+                floatArrayOf(0.82f, 0.18f, 0.42f, 0.94f, 0.82f, 0.58f),
+                floatArrayOf(0.18f, 0.18f, 0.46f, 0.82f, 0.82f, 0.54f),
+                floatArrayOf(0.24f, 0.24f, 0.54f, 0.58f, 0.48f, 0.60f),
+                floatArrayOf(0.62f, 0.58f, 0.54f, 0.76f, 0.72f, 0.60f)
+            )
+            if (axisOf(b) == 0) thin else thin.map {
+                floatArrayOf(it[2], it[1], it[0], it[5], it[4], it[3])
+            }
+        }
+        FLOWER_POT -> listOf(
+            // Terracotta pot, soil, stem, leaves and a bloom.
+            floatArrayOf(0.30f, 0f, 0.30f, 0.70f, 0.10f, 0.70f),
+            floatArrayOf(0.26f, 0.10f, 0.26f, 0.74f, 0.38f, 0.74f),
+            floatArrayOf(0.22f, 0.38f, 0.22f, 0.78f, 0.48f, 0.78f),
+            floatArrayOf(0.30f, 0.44f, 0.30f, 0.70f, 0.50f, 0.70f),
+            floatArrayOf(0.46f, 0.50f, 0.46f, 0.54f, 0.74f, 0.54f),
+            floatArrayOf(0.32f, 0.58f, 0.44f, 0.48f, 0.66f, 0.56f),
+            floatArrayOf(0.52f, 0.64f, 0.44f, 0.68f, 0.72f, 0.56f),
+            floatArrayOf(0.38f, 0.74f, 0.38f, 0.62f, 0.90f, 0.62f),
+            floatArrayOf(0.46f, 0.82f, 0.46f, 0.54f, 0.96f, 0.54f)
+        )
         else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
     }
 }

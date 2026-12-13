@@ -59,6 +59,12 @@ object Items {
     const val CHIMNEY_BRICK = 146
     const val GLASS_CYAN = 147
     const val GLASS_PINK = 148
+    // Building expansion III (v1.38.0): bookshelf, picture frame,
+    // flower pot, brick stairs (see Building.kt).
+    const val BOOKSHELF = 149
+    const val FRAME = 150
+    const val FLOWER_POT = 151
+    const val BRICK_STAIRS = 152
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -69,7 +75,8 @@ object Items {
         WOOL_RED, WOOL_BLUE, WOOL_YELLOW, WOOL_GREEN,
         ROOF_TILE, ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN,
         CARPET_RED, CARPET_BLUE, FENCE_GATE, CHIMNEY_BRICK,
-        GLASS_CYAN, GLASS_PINK
+        GLASS_CYAN, GLASS_PINK,
+        BOOKSHELF, FRAME, FLOWER_POT, BRICK_STAIRS
     )
 
     val NAMES = mapOf(
@@ -114,7 +121,11 @@ object Items {
         FENCE_GATE to "篱笆门",
         CHIMNEY_BRICK to "烟囱砖",
         GLASS_CYAN to "青玻璃",
-        GLASS_PINK to "粉玻璃"
+        GLASS_PINK to "粉玻璃",
+        BOOKSHELF to "书架",
+        FRAME to "画框",
+        FLOWER_POT to "花盆",
+        BRICK_STAIRS to "砖楼梯"
     )
 
     fun name(item: Int): String = when {
@@ -164,6 +175,10 @@ object Items {
         CHIMNEY_BRICK -> 0xFF8A4A3A.toInt()
         GLASS_CYAN -> 0xFF7AD8E8.toInt()
         GLASS_PINK -> 0xFFF2A8C8.toInt()
+        BOOKSHELF -> 0xFF9A6A42.toInt()
+        FRAME -> 0xFFC8A86A.toInt()
+        FLOWER_POT -> 0xFFB85A3A.toInt()
+        BRICK_STAIRS -> 0xFF8A4A3A.toInt()
         else -> Blocks.color(item.toByte())
     }
 
@@ -323,6 +338,14 @@ object Items {
                 "方块 · 烟囱砖，砌烟囱和壁炉"
             base == GLASS_CYAN || base == GLASS_PINK ->
                 "方块 · 彩色玻璃，透光，装窗户好看"
+            base == BOOKSHELF ->
+                "方块 · 书架，正面朝放置方向，装书房好看"
+            base == FRAME ->
+                "方块 · 画框，立在地上，朝向看放置方向"
+            base == FLOWER_POT ->
+                "方块 · 花盆，摆在地上或桌上添点绿"
+            base == BRICK_STAIRS ->
+                "方块 · 砖楼梯，朝向看放置方向，砌台阶门廊"
             base in 1..127 -> {
                 val h = Blocks.hardness(base.toByte())
                 when {
@@ -582,6 +605,26 @@ object Crafting {
         Recipe(
             Items.GLASS_PINK, 2,
             mapOf(Blocks.GLASS.toInt() to 2, Items.BERRY to 1)
+        ),
+        // Building expansion III (v1.38.0), original ratios.
+        Recipe(
+            Items.BOOKSHELF, 1,
+            mapOf(Blocks.PLANKS.toInt() to 4, Items.BERRY to 2)
+        ),
+        Recipe(
+            Items.FRAME, 2,
+            mapOf(Items.STICK to 4, Blocks.WOOL.toInt() to 1)
+        ),
+        Recipe(
+            Items.FLOWER_POT, 1,
+            mapOf(
+                Blocks.BRICK.toInt() to 2,
+                Blocks.FLOWER_YELLOW.toInt() to 1
+            )
+        ),
+        Recipe(
+            Items.BRICK_STAIRS, 4,
+            mapOf(Items.CHIMNEY_BRICK to 6)
         ),
         // Enchanting table (v1.19.0), original ratio.
         Recipe(

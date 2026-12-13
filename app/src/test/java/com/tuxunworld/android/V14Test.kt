@@ -75,7 +75,7 @@ class V14Test {
         // volcano/cave/reef stay empty.
         assertTrue(Animals.canSpawnIn(Survival.Biome.DESERT))
         assertTrue(Animals.canSpawnIn(Survival.Biome.SNOW))
-        assertFalse(Animals.canSpawnIn(Survival.Biome.VOLCANO))
+        assertTrue(Animals.canSpawnIn(Survival.Biome.VOLCANO)) // v1.38.0 lava beast
         assertTrue(Animals.spawnWindow(0.2f))
         assertFalse(Animals.spawnWindow(0.7f)) // monster night
     }

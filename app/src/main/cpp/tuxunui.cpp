@@ -132,11 +132,11 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 29 rows
-// (173 labels since v1.36.0) in a 1536x2784 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 30 rows
+// (177 labels since v1.38.0) in a 1536x2880 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 2784.0f;
+constexpr float kLabelCellH = 96.0f / 2880.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -246,7 +246,9 @@ enum Label {
     L_ROOF_STAIRS, L_WINDOW, L_PILLAR, L_BEAM, L_LANTERN,
     // v1.36.0 building blocks II (167..)
     L_CARPET_RED, L_CARPET_BLUE, L_FENCE_GATE, L_CHIMNEY_BRICK,
-    L_GLASS_CYAN, L_GLASS_PINK
+    L_GLASS_CYAN, L_GLASS_PINK,
+    // v1.38.0 building blocks III (173..)
+    L_BOOKSHELF, L_FRAME, L_FLOWER_POT, L_BRICK_STAIRS
 };
 
 int itemLabel(int item) {
@@ -326,6 +328,10 @@ int itemLabel(int item) {
     if (item == 146) return L_CHIMNEY_BRICK;
     if (item == 147) return L_GLASS_CYAN;
     if (item == 148) return L_GLASS_PINK;
+    if (item == 149) return L_BOOKSHELF;
+    if (item == 150) return L_FRAME;
+    if (item == 151) return L_FLOWER_POT;
+    if (item == 152) return L_BRICK_STAIRS;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -384,6 +390,10 @@ int tileTop(int block) {
         case 146: return 106; // chimney brick
         case 147: return 107; // cyan glass
         case 148: return 108; // pink glass
+        case 149: return 109; // bookshelf front
+        case 150: return 110; // picture frame
+        case 151: return 111; // flower pot
+        case 152: return 106; // brick stairs (chimney brick tile)
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -487,6 +497,10 @@ int tileSide(int block) {
         case 146: return 106;         // chimney brick
         case 147: return 107;         // cyan glass
         case 148: return 108;         // pink glass
+        case 149: return 109;         // bookshelf front
+        case 150: return 110;         // picture frame
+        case 151: return 111;         // flower pot
+        case 152: return 106;         // brick stairs (chimney tile)
         default: return 3;
     }
 }

@@ -281,7 +281,7 @@ class V125Test {
         }
         assertTrue(Blocks.PLACEABLE.contains(Blocks.CHERRY_LEAVES.toInt()))
         assertTrue(Blocks.PLACEABLE.contains(Blocks.BAMBOO.toInt()))
-        assertEquals(173, NativeUi.LABELS.size)
+        assertEquals(177, NativeUi.LABELS.size)
     }
 
     @Test
@@ -367,7 +367,7 @@ class V125Test {
             Animals.PARROT,
             Animals.kindFor(Survival.Biome.RAINFOREST, 0.2f)
         )
-        assertFalse(Animals.canSpawnIn(Survival.Biome.VOLCANO))
+        assertTrue(Animals.canSpawnIn(Survival.Biome.VOLCANO)) // v1.38.0 lava beast
         assertTrue(Animals.canSpawnIn(Survival.Biome.DESERT))
         assertTrue(Animals.canSpawnIn(Survival.Biome.SNOW))
         assertTrue(Animals.herdSize(Animals.SHEEP, 0.1f) >= 3)

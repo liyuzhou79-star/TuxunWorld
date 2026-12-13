@@ -253,7 +253,7 @@ object Blocks {
         NAMES.keys.filter { it !in VARIANTS }.map { it.toInt() }.sorted()
 
     fun isStairs(b: Byte): Boolean = b == STAIRS || b in STAIRS_E..STAIRS_W ||
-        b in STONE_STAIRS..STONE_STAIRS_W || Building.isRoofStairs(b)
+        b in STONE_STAIRS..STONE_STAIRS_W || Building.isBuildingStairs(b)
 
     fun isDoor(b: Byte): Boolean = b in DOOR_CLOSED..DOOR_OPEN ||
         b in DOOR_CLOSED_E..DOOR_TOP_OPEN_W
@@ -635,9 +635,13 @@ object Blocks {
             Building.isShape(b) -> Building.shapeBoxes(b)
             else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
         }
+        // Building stairs carry their facing in the variant id;
+        // check them before the plain-stairs branch, which would
+        // read facing 0 for every variant (fixed v1.38.0: roof
+        // stairs now render/collide in their placed direction).
         val turns = when {
+            Building.isBuildingStairs(b) -> Building.stairsFacing(b)
             isStairs(b) || isDoor(b) -> facingOf(b)
-            Building.isRoofStairs(b) -> Building.stairsFacing(b)
             else -> 0
         }
         return if (turns == 0) base else base.map { rotateBox(it, turns) }
@@ -652,6 +656,8 @@ object Blocks {
         Building.isCarpet(b) -> 0.08f
         Building.isFenceGate(b) ->
             if (Building.isGateOpen(b)) 0f else 1.5f
+        // Flower pot is stepped over; frame blocks like a panel.
+        Building.isFlowerPot(b) -> 0.45f
         b == CAMPFIRE -> 0.5f
         b == TORCH || b == AIR || b == WATER || b == WATERFALL ||
             b == LAVA || isStarGate(b) ||

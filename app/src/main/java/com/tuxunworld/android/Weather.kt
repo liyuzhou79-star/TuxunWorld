@@ -380,6 +380,10 @@ object Animals {
     const val BIRD = 7
     const val LIZARD = 8
     const val FOX = 9
+    // v1.38.0 ecosystem additions.
+    const val BAMBOO_BEAR = 10
+    const val REEF_FISH = 11
+    const val LAVA_BEAST = 12
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -400,14 +404,25 @@ object Animals {
     const val FLEE_SECONDS = 2.5f
 
     /**
-     * Animals spawn almost everywhere now (v1.25.0 density pass):
-     * only volcano/cave/stalactite/reef-open-water stay empty.
+     * Animals spawn almost everywhere now (v1.25.0 density pass);
+     * v1.38.0 gives the volcano its lava beast and the reef its
+     * fish, so only the unlit cave biomes stay empty.
      */
     fun canSpawnIn(biome: Survival.Biome): Boolean =
-        biome != Survival.Biome.VOLCANO &&
-            biome != Survival.Biome.CAVE &&
-            biome != Survival.Biome.STALACTITE &&
-            biome != Survival.Biome.REEF
+        biome != Survival.Biome.CAVE &&
+            biome != Survival.Biome.STALACTITE
+
+    /** Reef fish live in water; everything else walks on land. */
+    fun isSwimmer(kind: Int): Boolean = kind == REEF_FISH
+
+    /**
+     * Pure water check for a reef-fish spawn column (v1.38.0):
+     * the fish cell and the cell below must both be water, so a
+     * school never appears on a beach or inside coral rock.
+     */
+    fun fishWaterOk(atFish: Byte, below: Byte): Boolean =
+        (atFish == Blocks.WATER || WaterFlow.isFlowing(atFish)) &&
+            (below == Blocks.WATER || WaterFlow.isFlowing(below))
 
     /** Biome fauna table: which kind a [roll] in 0..1 produces. */
     fun kindFor(biome: Survival.Biome, roll: Float): Int = when (biome) {
@@ -440,8 +455,15 @@ object Animals {
         Survival.Biome.CANYON -> if (roll < 0.5f) GOAT else LIZARD
         Survival.Biome.MUSHROOM_ISLE ->
             if (roll < 0.6f) CHICKEN else FROG
-        Survival.Biome.BAMBOO ->
-            if (roll < 0.5f) CHICKEN else RABBIT
+        // Bamboo bear (v1.38.0) owns the bamboo grove.
+        Survival.Biome.BAMBOO -> when {
+            roll < 0.55f -> BAMBOO_BEAR
+            roll < 0.80f -> CHICKEN
+            else -> RABBIT
+        }
+        // Reef fish and lava beast are their biomes' only fauna.
+        Survival.Biome.REEF -> REEF_FISH
+        Survival.Biome.VOLCANO -> LAVA_BEAST
         // Cherry songbirds (v1.32.0), fewer in maple woods.
         Survival.Biome.CHERRY -> when {
             roll < 0.55f -> BIRD
@@ -469,6 +491,12 @@ object Animals {
             else -> 2
         }
         BIRD -> when {
+            roll < 0.30f -> 5
+            roll < 0.60f -> 4
+            roll < 0.85f -> 3
+            else -> 2
+        }
+        REEF_FISH -> when {
             roll < 0.30f -> 5
             roll < 0.60f -> 4
             roll < 0.85f -> 3
@@ -510,6 +538,9 @@ object Animals {
         SHEEP, GOAT, FOX -> Blocks.WOOL.toInt()
         PARROT -> Blocks.RAIN_FLOWER.toInt()
         BIRD -> Items.BERRY_SEEDS
+        BAMBOO_BEAR -> Blocks.BAMBOO.toInt()
+        REEF_FISH -> Items.RAW_FISH
+        LAVA_BEAST -> Items.EMBER_CRYSTAL
         else -> Items.BERRY
     }
 
@@ -517,7 +548,9 @@ object Animals {
     fun healthFor(kind: Int): Int = when (kind) {
         SHEEP, GOAT -> SHEEP_HEALTH
         FOX -> 6
-        BIRD -> 3
+        BIRD, REEF_FISH -> 3
+        BAMBOO_BEAR -> 12
+        LAVA_BEAST -> 14
         else -> CHICKEN_HEALTH
     }
 
@@ -526,6 +559,9 @@ object Animals {
         LIZARD -> 2.1f
         BIRD -> 1.6f
         FOX -> 1.5f
+        REEF_FISH -> 1.4f
+        LAVA_BEAST -> 0.9f
+        BAMBOO_BEAR -> 0.8f
         else -> WANDER_SPEED
     }
 
@@ -534,6 +570,9 @@ object Animals {
         BIRD -> 5.2f
         LIZARD -> 4.6f
         FOX -> 4.4f
+        REEF_FISH -> 4.8f
+        LAVA_BEAST -> 3.2f
+        BAMBOO_BEAR -> 3.0f
         else -> FLEE_SPEED
     }
 }

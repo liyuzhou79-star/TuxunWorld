@@ -1091,6 +1091,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var fleeTimer = 0f
         var fleeX = 0f
         var fleeZ = 0f
+        // Colour variant fixed at spawn (reef fish, v1.38.0).
+        var variant = 0
     }
 
     private val animals = ArrayList<Animal>()
@@ -3226,6 +3228,43 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 val biome = w.biomeAt(mx, mz)
                 if (!Animals.canSpawnIn(biome)) continue
+                // Reef fish (v1.38.0): spawn as a school in open
+                // water just under the surface, never on land.
+                if (biome == Survival.Biome.REEF) {
+                    val fishY = World.SEA - 1
+                    if (!Animals.fishWaterOk(
+                            w.get(mx, fishY, mz),
+                            w.get(mx, fishY - 1, mz)
+                        )
+                    ) {
+                        continue
+                    }
+                    val school = Animals.herdSize(
+                        Animals.REEF_FISH, rnd.nextFloat()
+                    )
+                    for (n in 0 until school) {
+                        if (animals.size >= Animals.MAX_ANIMALS) break
+                        val hx = mx + (n % 3) - 1
+                        val hz = mz + (n / 3) * 2 - 1
+                        if (!Animals.fishWaterOk(
+                                w.get(hx, fishY, hz),
+                                w.get(hx, fishY - 1, hz)
+                            )
+                        ) {
+                            continue
+                        }
+                        val fish = Animal(
+                            hx + 0.5f, fishY + 0.35f, hz + 0.5f,
+                            Animals.REEF_FISH
+                        )
+                        fish.variant = rnd.nextInt(3)
+                        fish.dirX = sin(n * 1.7f)
+                        fish.dirZ = cos(n * 1.7f)
+                        animals.add(fish)
+                    }
+                    spawned = true
+                    continue
+                }
                 val groundY = w.heightAt(mx, mz)
                 val surface = w.get(mx, groundY, mz)
                 val groundOk = groundY >= World.SEA && (
@@ -3238,7 +3277,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         surface == Blocks.DIRT ||
                         surface == Blocks.GRAVEL ||
                         surface == Blocks.STONE ||
-                        surface == Blocks.MANGROVE_ROOT
+                        surface == Blocks.MANGROVE_ROOT ||
+                        // Volcano ground for the lava beast.
+                        surface == Blocks.BASALT ||
+                        surface == Blocks.EMBER_ROCK
                     )
                 if (!groundOk) continue
                 val kind = Animals.kindFor(biome, rnd.nextFloat())
@@ -3331,8 +3373,31 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     a.walkPhase += adt * 7f
                 }
             }
-            a.vy -= 26f * adt
-            if (a.vy < -40f) a.vy = -40f
+            // Reef fish swim (v1.38.0): in water they hold depth
+            // with a gentle bob instead of falling; out of water
+            // they flop under normal gravity.
+            val swimming = Animals.isSwimmer(a.kind) &&
+                (w.get(
+                    floor(a.x).toInt(), floor(a.y + 0.3f).toInt(),
+                    floor(a.z).toInt()
+                ) == Blocks.WATER ||
+                    WaterFlow.isFlowing(
+                        w.get(
+                            floor(a.x).toInt(),
+                            floor(a.y + 0.3f).toInt(),
+                            floor(a.z).toInt()
+                        )
+                    ))
+            if (swimming) {
+                a.walkPhase += adt * 9f
+                val bob = sin(a.walkPhase * 0.45f) * 0.55f
+                a.vy += (bob - a.vy) * min(1f, adt * 3.5f)
+                // Keep the school below the surface skin.
+                if (a.y > World.SEA - 0.25f && a.vy > 0f) a.vy = 0f
+            } else {
+                a.vy -= 26f * adt
+                if (a.vy < -40f) a.vy = -40f
+            }
             // Songbirds glide down instead of dropping (v1.32.0).
             if (a.kind == Animals.BIRD && a.vy < -2.4f) a.vy = -2.4f
             val oldX = a.x
@@ -4090,6 +4155,98 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     val ph = if (leg == 0 || leg == 3) swing else -swing
                     emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.15f, lz + ph,
                         0.08f, 0.15f, 0.08f, mixFlash(0.42f, flash), mixFlash(0.44f, flash), mixFlash(0.48f, flash))
+                }
+            } else if (a.kind == Animals.BAMBOO_BEAR) {
+                // Bamboo bear: round white body, black ears, eye
+                // patches and limbs, sits to gnaw bamboo.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.42f, 0f,
+                    0.38f, 0.36f, 0.42f, mixFlash(0.95f, flash), mixFlash(0.94f, flash), mixFlash(0.90f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.72f - graze, 0.40f,
+                    0.30f, 0.28f, 0.28f, mixFlash(0.97f, flash), mixFlash(0.96f, flash), mixFlash(0.93f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.26f, 1.02f - graze, 0.34f,
+                    0.11f, 0.11f, 0.08f, mixFlash(0.16f, flash), mixFlash(0.15f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.26f, 1.02f - graze, 0.34f,
+                    0.11f, 0.11f, 0.08f, mixFlash(0.16f, flash), mixFlash(0.15f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.14f, 0.78f - graze, 0.66f,
+                    0.08f, 0.11f, 0.04f, mixFlash(0.18f, flash), mixFlash(0.17f, flash), mixFlash(0.18f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.14f, 0.78f - graze, 0.66f,
+                    0.08f, 0.11f, 0.04f, mixFlash(0.18f, flash), mixFlash(0.17f, flash), mixFlash(0.18f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.62f - graze, 0.68f,
+                    0.07f, 0.05f, 0.04f, mixFlash(0.20f, flash), mixFlash(0.18f, flash), mixFlash(0.18f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.44f, 0.44f, 0.18f + swing,
+                    0.12f, 0.30f, 0.14f, mixFlash(0.20f, flash), mixFlash(0.19f, flash), mixFlash(0.20f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.44f, 0.44f, 0.18f - swing,
+                    0.12f, 0.30f, 0.14f, mixFlash(0.20f, flash), mixFlash(0.19f, flash), mixFlash(0.20f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.24f, 0.12f, 0.30f - swing,
+                    0.14f, 0.12f, 0.22f, mixFlash(0.22f, flash), mixFlash(0.21f, flash), mixFlash(0.22f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.24f, 0.12f, 0.30f + swing,
+                    0.14f, 0.12f, 0.22f, mixFlash(0.22f, flash), mixFlash(0.21f, flash), mixFlash(0.22f, flash))
+            } else if (a.kind == Animals.REEF_FISH) {
+                // Reef fish: bright body, white bands, forked tail
+                // sweeping side to side; three spawn colours.
+                val tail = sin(a.walkPhase * 1.6f) * 0.10f
+                val bodyR = when (a.variant) {
+                    1 -> 0.24f
+                    2 -> 0.96f
+                    else -> 0.98f
+                }
+                val bodyG = when (a.variant) {
+                    1 -> 0.58f
+                    2 -> 0.48f
+                    else -> 0.56f
+                }
+                val bodyB = when (a.variant) {
+                    1 -> 0.94f
+                    2 -> 0.72f
+                    else -> 0.18f
+                }
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, 0.02f,
+                    0.13f, 0.20f, 0.34f, mixFlash(bodyR, flash), mixFlash(bodyG, flash), mixFlash(bodyB, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, 0.14f,
+                    0.145f, 0.215f, 0.07f, mixFlash(0.98f, flash), mixFlash(0.97f, flash), mixFlash(0.94f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, -0.16f,
+                    0.145f, 0.215f, 0.07f, mixFlash(0.98f, flash), mixFlash(0.97f, flash), mixFlash(0.94f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.52f, -0.02f,
+                    0.05f, 0.10f, 0.22f, mixFlash(bodyR * 0.85f, flash), mixFlash(bodyG * 0.85f, flash), mixFlash(bodyB * 0.85f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, tail, 0.38f, -0.48f,
+                    0.04f, 0.16f, 0.18f, mixFlash(bodyR, flash), mixFlash(bodyG, flash), mixFlash(bodyB, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, tail, 0.16f, -0.48f,
+                    0.04f, 0.14f, 0.18f, mixFlash(bodyR, flash), mixFlash(bodyG, flash), mixFlash(bodyB, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.16f, 0.22f, 0.10f,
+                    0.10f, 0.04f, 0.16f, mixFlash(0.98f, flash), mixFlash(0.90f, flash), mixFlash(0.70f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.16f, 0.22f, 0.10f,
+                    0.10f, 0.04f, 0.16f, mixFlash(0.98f, flash), mixFlash(0.90f, flash), mixFlash(0.70f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.36f, 0.38f,
+                    0.10f, 0.08f, 0.06f, mixFlash(0.16f, flash), mixFlash(0.14f, flash), mixFlash(0.16f, flash))
+            } else if (a.kind == Animals.LAVA_BEAST) {
+                // Ember beast: dark rock hide, glowing orange cracks
+                // and belly, stubby horns, heavy slow legs.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.52f, 0f,
+                    0.40f, 0.38f, 0.52f, mixFlash(0.24f, flash), mixFlash(0.22f, flash), mixFlash(0.24f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, 0.06f,
+                    0.34f, 0.14f, 0.42f, mixFlash(0.98f, flash), mixFlash(0.44f, flash), mixFlash(0.12f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.20f, 0.78f, -0.10f,
+                    0.08f, 0.06f, 0.34f, mixFlash(1f, flash), mixFlash(0.52f, flash), mixFlash(0.14f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.18f, 0.80f, 0.14f,
+                    0.07f, 0.06f, 0.26f, mixFlash(1f, flash), mixFlash(0.58f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.62f - graze, 0.58f,
+                    0.30f, 0.28f, 0.30f, mixFlash(0.28f, flash), mixFlash(0.25f, flash), mixFlash(0.27f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.50f - graze, 0.86f,
+                    0.18f, 0.14f, 0.12f, mixFlash(0.34f, flash), mixFlash(0.30f, flash), mixFlash(0.32f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.13f, 0.68f - graze, 0.90f,
+                    0.06f, 0.06f, 0.04f, mixFlash(1f, flash), mixFlash(0.62f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.13f, 0.68f - graze, 0.90f,
+                    0.06f, 0.06f, 0.04f, mixFlash(1f, flash), mixFlash(0.62f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.30f, 0.88f - graze, 0.48f,
+                    0.08f, 0.20f, 0.08f, mixFlash(0.52f, flash), mixFlash(0.48f, flash), mixFlash(0.46f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.30f, 0.88f - graze, 0.48f,
+                    0.08f, 0.20f, 0.08f, mixFlash(0.52f, flash), mixFlash(0.48f, flash), mixFlash(0.46f, flash))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.26f else 0.26f
+                    val lz = if (leg < 2) 0.34f else -0.34f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.16f, lz + ph,
+                        0.13f, 0.16f, 0.13f, mixFlash(0.30f, flash), mixFlash(0.27f, flash), mixFlash(0.29f, flash))
                 }
             } else {
                 // Chicken: white body, orange beak, red comb, tail up.

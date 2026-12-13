@@ -155,6 +155,12 @@ object Textures {
     private const val T_CHIMNEY_BRICK = 106
     private const val T_GLASS_CYAN = 107
     private const val T_GLASS_PINK = 108
+    // Building tiles III (v1.38.0); last three atlas slots
+    // 109..111, original drawing in both art styles
+    // (tools/paint_v138_tiles.py).
+    private const val T_BOOKSHELF = 109
+    private const val T_FRAME = 110
+    private const val T_FLOWER_POT = 111
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int {
@@ -184,7 +190,21 @@ object Textures {
                 Building.FENCE_GATE -> T_FENCE_GATE
                 Building.CHIMNEY_BRICK -> T_CHIMNEY_BRICK
                 Building.GLASS_CYAN -> T_GLASS_CYAN
-                else -> T_GLASS_PINK
+                Building.GLASS_PINK -> T_GLASS_PINK
+                Building.BOOKSHELF -> {
+                    // Book spines on the facing side only; plank
+                    // sides, top and back.
+                    val front = when (Building.bookshelfFacing(block)) {
+                        0 -> 4
+                        1 -> 0
+                        2 -> 5
+                        else -> 1
+                    }
+                    if (dir == front) T_BOOKSHELF else T_PLANKS
+                }
+                Building.FRAME -> T_FRAME
+                Building.FLOWER_POT -> T_FLOWER_POT
+                else -> T_CHIMNEY_BRICK
             }
         }
         if (Rail.isRail(block)) {
@@ -2199,6 +2219,82 @@ object Textures {
             T_GLASS_PINK, intArrayOf(242, 168, 200),
             intArrayOf(255, 230, 242)
         )
+
+        // Building tiles III (v1.38.0), procedural fallback:
+        // bookshelf spines, framed hill painting, flower pot.
+        tile(T_BOOKSHELF) { c, r ->
+            c.noisy(122, 82, 48, 8, r)
+            val spine = arrayOf(
+                intArrayOf(168, 52, 52), intArrayOf(52, 92, 168),
+                intArrayOf(62, 140, 74), intArrayOf(196, 150, 52),
+                intArrayOf(128, 74, 150), intArrayOf(210, 196, 170)
+            )
+            for (shelf in 0 until 3) {
+                val y0 = 2 + shelf * 10
+                var x = 2
+                var i = shelf * 3
+                while (x < PTILE - 4) {
+                    val w = 2 + (i * 7) % 3
+                    val col = spine[i % spine.size]
+                    for (yy in y0 until y0 + 7) {
+                        for (xx in x until minOf(x + w, PTILE - 2)) {
+                            c.set(xx, yy, argb(col[0], col[1], col[2]))
+                        }
+                    }
+                    c.set(x, y0 + 1, argb(240, 226, 190))
+                    x += w + 1
+                    i++
+                }
+                for (xx in 0 until PTILE) {
+                    c.set(xx, y0 + 7, argb(92, 60, 34))
+                    c.set(xx, y0 + 8, argb(140, 98, 58))
+                }
+            }
+        }
+        tile(T_FRAME) { c, r ->
+            c.noisy(196, 168, 106, 7, r)
+            for (y in 4 until PTILE - 4) for (x in 4 until PTILE - 4) {
+                c.set(x, y, argb(168, 206, 226))
+            }
+            for (y in 0 until PTILE) for (x in 0 until PTILE) {
+                val hill = y > PTILE - 8 - (x * 8) / PTILE
+                if (hill && x in 4 until PTILE - 4 &&
+                    y in 4 until PTILE - 4
+                ) {
+                    c.set(x, y, argb(86, 148, 78))
+                }
+            }
+            for (dy in -3..3) for (dx in -3..3) {
+                if (dx * dx + dy * dy <= 10) {
+                    c.set(22 + dx, 10 + dy, argb(248, 208, 84))
+                }
+            }
+            for (i in 0 until PTILE) {
+                for (t in intArrayOf(0, 1, 2, PTILE - 3, PTILE - 2,
+                    PTILE - 1)) {
+                    c.set(i, t, argb(150, 112, 62))
+                    c.set(t, i, argb(150, 112, 62))
+                }
+            }
+        }
+        tile(T_FLOWER_POT) { c, r ->
+            c.noisy(184, 90, 58, 8, r)
+            for (y in 0 until 14) for (x in 0 until PTILE) {
+                c.set(x, y, argb(96, 148, 72))
+            }
+            for (dy in -4..4) for (dx in -4..4) {
+                if (kotlin.math.abs(dx) + kotlin.math.abs(dy) <= 5) {
+                    c.set(16 + dx, 7 + dy, argb(232, 92, 120))
+                }
+            }
+            c.set(16, 7, argb(250, 220, 110))
+            for (x in 0 until PTILE) {
+                c.set(x, 14, argb(140, 62, 40))
+                c.set(x, 15, argb(204, 112, 74))
+                c.set(x, PTILE - 2, argb(140, 62, 40))
+            }
+            c.speckle(r, 36, argb(150, 70, 46), 2)
+        }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bmp.setPixels(px, 0, w, 0, 0, w, h)
