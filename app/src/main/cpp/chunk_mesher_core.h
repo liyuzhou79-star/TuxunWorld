@@ -65,6 +65,85 @@ struct Result {
     std::vector<float> trans;
 };
 
+// Word-parallel validation helpers (v1.48.0): build() runs
+// these checks for every chunk, and the scalar forms read
+// more cells than the meshing scan itself (18x18x(topY+3)
+// block ids plus 1024x6 tiles plus every shape/uv float).
+// Each helper rejects exactly what the scalar loop rejected;
+// non-power-of-two bounds keep the scalar path.
+
+// True when every value is < bound (bound a power of two):
+// a value is out of range iff any bit above the bound is set,
+// negatives included, so four uint16 lanes OR into one mask.
+inline bool allBelowPow2(const uint16_t* values, size_t count,
+                         size_t bound) {
+    const uint64_t laneMask =
+        static_cast<uint64_t>(~(bound - 1)) & 0xFFFFu;
+    const uint64_t mask = laneMask | (laneMask << 16) |
+                          (laneMask << 32) | (laneMask << 48);
+    uint64_t acc = 0;
+    size_t i = 0;
+    for (; i + 4 <= count; i += 4) {
+        uint64_t word;
+        std::memcpy(&word, values + i, sizeof(word));
+        acc |= word & mask;
+    }
+    if (acc != 0) return false;
+    for (; i < count; i++) {
+        if (values[i] >= bound) return false;
+    }
+    return true;
+}
+
+// Same check for int32 lanes (tile indices), two per word.
+inline bool allBelowPow2(const int32_t* values, size_t count,
+                         size_t bound) {
+    const uint64_t laneMask =
+        static_cast<uint64_t>(
+            static_cast<uint32_t>(~(bound - 1)));
+    const uint64_t mask = laneMask | (laneMask << 32);
+    uint64_t acc = 0;
+    size_t i = 0;
+    for (; i + 2 <= count; i += 2) {
+        uint64_t word;
+        std::memcpy(&word, values + i, sizeof(word));
+        acc |= word & mask;
+    }
+    if (acc != 0) return false;
+    for (; i < count; i++) {
+        if (values[i] < 0 ||
+            static_cast<size_t>(values[i]) >= bound) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// True when every float is finite: NaN/Inf are exactly the
+// values whose exponent field is all ones. Adding one
+// exponent step carries that case into the sign bit; the low
+// lane cannot carry into the high lane (its masked value plus
+// the step stays below 2^32).
+inline bool allFinite(const float* values, size_t count) {
+    constexpr uint64_t kExpMask = 0x7F8000007F800000ull;
+    constexpr uint64_t kExpStep = 0x0080000000800000ull;
+    constexpr uint64_t kSignMask = 0x8000000080000000ull;
+    size_t i = 0;
+    for (; i + 2 <= count; i += 2) {
+        uint64_t word;
+        std::memcpy(&word, values + i, sizeof(word));
+        if (((word & kExpMask) + kExpStep) & kSignMask) {
+            return false;
+        }
+    }
+    for (; i < count; i++) {
+        if (!std::isfinite(values[i])) return false;
+    }
+    return true;
+}
+
+inline bool isPow2(size_t v) { return v != 0 && (v & (v - 1)) == 0; }
+
 inline bool tablesValid(const Tables& t) {
     if (t.tiles == nullptr || t.flags == nullptr ||
         t.shapeOffsets == nullptr || t.uv == nullptr) {
@@ -80,9 +159,16 @@ inline bool tablesValid(const Tables& t) {
     if (t.shapeOffsets[0] != 0) return false;
     for (size_t i = 0; i < ids; i++) {
         if (t.shapeOffsets[i + 1] < t.shapeOffsets[i]) return false;
-        for (int dir = 0; dir < 6; dir++) {
-            const int32_t tile = t.tiles[i * 6 + dir];
-            if (tile < 0 || static_cast<size_t>(tile) >= t.uvCount) {
+    }
+    if (isPow2(t.uvCount)) {
+        if (!allBelowPow2(t.tiles, ids * 6, t.uvCount)) {
+            return false;
+        }
+    } else {
+        for (size_t i = 0; i < ids * 6; i++) {
+            const int32_t tile = t.tiles[i];
+            if (tile < 0 ||
+                static_cast<size_t>(tile) >= t.uvCount) {
                 return false;
             }
         }
@@ -90,12 +176,8 @@ inline bool tablesValid(const Tables& t) {
     const size_t boxes =
         static_cast<size_t>(t.shapeOffsets[ids]);
     if (boxes * 6 != t.shapeBoxFloats) return false;
-    for (size_t i = 0; i < t.shapeBoxFloats; i++) {
-        if (!std::isfinite(t.shapeBoxes[i])) return false;
-    }
-    for (size_t i = 0; i < t.uvCount * 4; i++) {
-        if (!std::isfinite(t.uv[i])) return false;
-    }
+    if (!allFinite(t.shapeBoxes, t.shapeBoxFloats)) return false;
+    if (!allFinite(t.uv, t.uvCount * 4)) return false;
     return true;
 }
 
@@ -143,8 +225,16 @@ inline bool build(int cx, int cz, int topY,
     if (!tablesValid(tables)) return false;
     // Every cell must name a table row (v1.47.0): a malformed
     // snapshot rejects whole instead of reading past the tables.
-    for (size_t i = 0; i < blockCount; i++) {
-        if (blocks[i] >= tables.flagCount) return false;
+    // Word-parallel when the table size allows (v1.48.0, the
+    // production 1024 always does); same rejection either way.
+    if (isPow2(tables.flagCount)) {
+        if (!allBelowPow2(blocks, blockCount, tables.flagCount)) {
+            return false;
+        }
+    } else {
+        for (size_t i = 0; i < blockCount; i++) {
+            if (blocks[i] >= tables.flagCount) return false;
+        }
     }
 
     static const int kDirs[6][3] = {

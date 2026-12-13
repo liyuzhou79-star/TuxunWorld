@@ -349,6 +349,57 @@ int main() {
               "id past tables rejected");
     }
 
+    // Word-parallel validation rejects exactly what the scalar
+    // checks rejected (v1.48.0): bad id in every lane position
+    // and at the tail, tile past the atlas (and negative),
+    // NaN shape box, Inf uv.
+    {
+        const int topY = 2;
+        std::vector<uint16_t> flat(
+            static_cast<size_t>(18 * (topY + 3) * 18), 3);
+        tuxun_mesher::Result r;
+        for (size_t at : {size_t{1}, size_t{2}, size_t{3},
+                          flat.size() - 1}) {
+            std::vector<uint16_t> badFlat = flat;
+            badFlat[at] = 1024;
+            check(!tuxun_mesher::build(0, 0, topY, badFlat.data(),
+                                       badFlat.size(), nullptr, 0,
+                                       tables, r),
+                  "bad id lane rejected");
+        }
+        FixtureTables badTile;
+        badTile.tiles[5000] = 1;  // fixture uvCount is 1
+        check(!tuxun_mesher::build(0, 0, topY, flat.data(),
+                                   flat.size(), nullptr, 0,
+                                   badTile.get(), r),
+              "tile past atlas rejected");
+        FixtureTables negTile;
+        negTile.tiles[5001] = -1;
+        check(!tuxun_mesher::build(0, 0, topY, flat.data(),
+                                   flat.size(), nullptr, 0,
+                                   negTile.get(), r),
+              "negative tile rejected");
+        FixtureTables nanBox;
+        nanBox.boxes[0] = NAN;
+        check(!tuxun_mesher::build(0, 0, topY, flat.data(),
+                                   flat.size(), nullptr, 0,
+                                   nanBox.get(), r),
+              "NaN shape box rejected");
+        FixtureTables infUv;
+        infUv.uv[1] = INFINITY;
+        check(!tuxun_mesher::build(0, 0, topY, flat.data(),
+                                   flat.size(), nullptr, 0,
+                                   infUv.get(), r),
+              "Inf uv rejected");
+        // Largest finite floats still pass the finite check.
+        FixtureTables bigUv;
+        bigUv.uv[0] = 3.0e38f;
+        check(tuxun_mesher::build(0, 0, topY, flat.data(),
+                                  flat.size(), nullptr, 0,
+                                  bigUv.get(), r),
+              "large finite uv accepted");
+    }
+
     // Benchmark: 16x64x16 heightfield chunk, mirrored in V116Test.
     const int topY = 63;
     std::vector<uint16_t> big(18 * (topY + 3) * 18, 0);

@@ -1102,6 +1102,21 @@ class ChunkColumn {
             highestSection * World.SECTION + World.SECTION - 1
         }
 
+    /**
+     * Highest non-air y in the whole column, or -1 when empty
+     * (v1.48.0). Meshing snapshots used [topY], so up to 15
+     * layers of pure air rode along in every snapshot: zeroing,
+     * JNI length, native validation scan and the mesher y loop
+     * all paid for the section rounding (probe: snapshots
+     * averaged 4-6KB of air, 8-23%). The 256-entry column-top
+     * scan here is far cheaper than one air layer (324 cells).
+     */
+    fun actualTopY(): Int {
+        var top = -1
+        for (t in columnTops) if (t > top) top = t
+        return top
+    }
+
     /** Deep copy for background meshing (v1.9.0): edits after the copy
      *  never leak into a mesh that is already being built. */
     fun copy(): ChunkColumn {
@@ -1127,7 +1142,10 @@ class ChunkSnapshot(
     private val centre: ChunkColumn,
     private val neighbours: Map<Long, ChunkColumn>
 ) {
-    val topY: Int get() = centre.topY()
+    // Actual highest block, not the section-rounded top
+    // (v1.48.0): same value the flat snapshot uses, so both
+    // snapshot paths export identical arrays.
+    val topY: Int get() = centre.actualTopY()
 
     fun get(x: Int, y: Int, z: Int): Int {
         if (y !in 0 until World.HEIGHT) return Blocks.AIR
@@ -1536,7 +1554,11 @@ class World(
      */
     fun chunkFlatSnapshot(cx: Int, cz: Int): FlatChunkSnapshot? {
         val centre = chunks[chunkKey(cx, cz)] ?: return null
-        val topY = centre.topY()
+        // Actual top, not section-rounded (v1.48.0): see
+        // ChunkColumn.actualTopY. Border columns below copy
+        // one layer past it, which AO occlusion and top-face
+        // neighbours read; the centre itself is air there.
+        val topY = centre.actualTopY()
         val out = ShortArray(18 * (topY + 3) * 18)
         fun copyColumn(
             column: ChunkColumn, srcLx: Int, srcLz: Int,
@@ -1548,7 +1570,14 @@ class World(
                 if (baseY > topY) continue
                 for (ly in 0 until SECTION) {
                     val y = baseY + ly
-                    if (y > topY) break
+                    // Border reaches topY + 1 (v1.48.0): a
+                    // neighbour block one above the centre top
+                    // still occludes AO corners. The old
+                    // section-rounded top usually covered it,
+                    // except exactly on a section boundary,
+                    // where the flat snapshot disagreed with
+                    // ChunkSnapshot.exportFlat.
+                    if (y > topY + 1) break
                     out[((y + 1) * 18 + (dstLz + 1)) * 18 + (dstLx + 1)] =
                         section[(ly * CHUNK + srcLz) * CHUNK + srcLx]
                 }
@@ -1927,7 +1956,7 @@ class World(
 
     private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
 
-    private fun valueNoise(xIn: Float, zIn: Float): Float {
+    internal fun valueNoise(xIn: Float, zIn: Float): Float {
         // v10: every noise field is domain-shifted by a
         // seed-derived offset, so continents, temperature,
         // humidity and ecosystem districts all move with the
@@ -1943,6 +1972,79 @@ class World(
         val c = hash2(xi, zi + 1)
         val d = hash2(xi + 1, zi + 1)
         return a + (b - a) * xf + (c - a) * zf + (a - b - c + d) * xf * zf
+    }
+
+    /**
+     * Exact `valueNoise(x, z) > threshold` with early rejection
+     * (v1.48.0): cave/cavern carving compared the full 4-hash
+     * noise against a high threshold for every underground row
+     * (tens of thousands per peak chunk). The interpolation is
+     * a convex combination of the four corner hashes, so the
+     * corners computed so far plus the remaining weight (every
+     * uncomputed hash is at most 1) bound the result from
+     * above; corners run heaviest-weight first and the check
+     * stops as soon as that bound cannot reach the threshold.
+     * The safety margin dwarfs float rounding in the bound, so
+     * a rejection is exact; otherwise the value is computed
+     * with the original formula and compared directly. Terrain
+     * is bit-identical (goldens guard this).
+     */
+    internal fun valueNoiseAbove(
+        xIn: Float, zIn: Float, threshold: Float
+    ): Boolean {
+        val x = if (generatorVersion >= 10) xIn + noiseOffsetX else xIn
+        val z = if (generatorVersion >= 10) zIn + noiseOffsetZ else zIn
+        val xi = floor(x).toInt()
+        val zi = floor(z).toInt()
+        val xf = smooth(x - xi)
+        val zf = smooth(z - zi)
+        // Corner weights in a/b/c/d order.
+        var w0 = (1f - xf) * (1f - zf)
+        var w1 = xf * (1f - zf)
+        var w2 = (1f - xf) * zf
+        var w3 = xf * zf
+        var i0 = 0
+        var i1 = 1
+        var i2 = 2
+        var i3 = 3
+        // Sorting network: heaviest corner first.
+        if (w0 < w1) { val tw = w0; w0 = w1; w1 = tw
+            val ti = i0; i0 = i1; i1 = ti }
+        if (w2 < w3) { val tw = w2; w2 = w3; w3 = tw
+            val ti = i2; i2 = i3; i3 = ti }
+        if (w0 < w2) { val tw = w0; w0 = w2; w2 = tw
+            val ti = i0; i0 = i2; i2 = ti }
+        if (w1 < w3) { val tw = w1; w1 = w3; w3 = tw
+            val ti = i1; i1 = i3; i3 = ti }
+        if (w1 < w2) { val tw = w1; w1 = w2; w2 = tw
+            val ti = i1; i1 = i2; i2 = ti }
+        var a = 0f
+        var b = 0f
+        var c = 0f
+        var d = 0f
+        var known = 0f
+        var remaining = 1f
+        // One corner step; true when the bound already proves
+        // the value cannot reach the threshold. No arrays or
+        // lambdas: this runs per underground row.
+        fun step(index: Int, weight: Float): Boolean {
+            val corner = when (index) {
+                0 -> hash2(xi, zi).also { a = it }
+                1 -> hash2(xi + 1, zi).also { b = it }
+                2 -> hash2(xi, zi + 1).also { c = it }
+                else -> hash2(xi + 1, zi + 1).also { d = it }
+            }
+            known += weight * corner
+            remaining -= weight
+            return known + remaining < threshold - 0.0001f
+        }
+        if (step(i0, w0)) return false
+        if (step(i1, w1)) return false
+        if (step(i2, w2)) return false
+        if (step(i3, w3)) return false
+        val value = a + (b - a) * xf + (c - a) * zf +
+            (a - b - c + d) * xf * zf
+        return value > threshold
     }
 
     private fun fbm(x: Float, z: Float): Float {
@@ -3303,19 +3405,27 @@ class World(
                     // rows outside 4 until hi-5 computed the full
                     // 4-hash valueNoise and discarded it.
                     if (y in 4 until hi - 5) {
-                        val cave = valueNoise(
-                            x * 0.11f + y * 0.37f, z * 0.11f - y * 0.23f
-                        )
-                        if (cave > caveThreshold) {
+                        // Early-rejecting exact compare
+                        // (v1.48.0): most rows never reach the
+                        // high cave threshold and skip most of
+                        // the four corner hashes.
+                        if (valueNoiseAbove(
+                                x * 0.11f + y * 0.37f,
+                                z * 0.11f - y * 0.23f,
+                                caveThreshold
+                            )
+                        ) {
                             data.setLocal(lx, y, lz, Blocks.AIR)
                         }
                     }
                     // Large caverns deep under exaggerated terrain.
                     if (exaggerated && y in 4 until hi - 10) {
-                        val cavern = valueNoise(
-                            x * 0.045f + y * 0.16f, z * 0.045f - y * 0.11f
-                        )
-                        if (cavern > cavernThreshold) {
+                        if (valueNoiseAbove(
+                                x * 0.045f + y * 0.16f,
+                                z * 0.045f - y * 0.11f,
+                                cavernThreshold
+                            )
+                        ) {
                             data.setLocal(lx, y, lz, Blocks.AIR)
                         }
                     }
