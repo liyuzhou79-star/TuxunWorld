@@ -211,6 +211,9 @@ private class ChunkMesh {
     var uploadedAtMs = 0L
     /** Highest meshed y, for frustum culling bounds. */
     var topY = 0
+    /** Chunk coordinates (v1.35.0 snapshot draw, no key decode). */
+    var cx = 0
+    var cz = 0
 }
 
 /** Simplified far-terrain mesh for one chunk (v1.16.0). */
@@ -225,6 +228,9 @@ private class FarMesh {
     var maxY = 0f
     /** Quad edge this mesh was built with (LOD step, v1.26.0). */
     var step = FarTerrain.STEP
+    /** Chunk coordinates (v1.35.0 snapshot draw). */
+    var cx = 0
+    var cz = 0
 }
 
 private class DropItem(
@@ -858,13 +864,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 0f, 0.70f, 0.38f, 0.44f, 0.035f, 0.07f, 0.62f, 0.65f, 0.70f)
             emitBox(data, cart.x, cart.y, cart.z, f,
                 0f, 0.70f, -0.38f, 0.44f, 0.035f, 0.07f, 0.62f, 0.65f, 0.70f)
-            // Wheels.
-            for (wx in floatArrayOf(-0.30f, 0.30f)) {
-                for (wz in floatArrayOf(-0.30f, 0.30f)) {
-                    emitBox(data, cart.x, cart.y, cart.z, f,
-                        wx, 0.10f, wz, 0.07f, 0.10f, 0.10f,
-                        0.16f, 0.17f, 0.20f)
-                }
+            // Wheels (scalar offsets, v1.35.0: was two
+            // floatArrayOf allocations per cart per frame).
+            for (wi in 0 until 4) {
+                val wx = if (wi < 2) -0.30f else 0.30f
+                val wz = if (wi % 2 == 0) -0.30f else 0.30f
+                emitBox(data, cart.x, cart.y, cart.z, f,
+                    wx, 0.10f, wz, 0.07f, 0.10f, 0.10f,
+                    0.16f, 0.17f, 0.20f)
             }
         }
         if (data.size == 0) return
@@ -935,6 +942,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var uploadedStyleVersion = -1
     private val chunks = HashMap<Long, ChunkMesh>()
     private val dirty = HashSet<Long>()
+    private val dirtyScratch = ArrayList<Long>()
     private val particles = ArrayList<Particle>()
     private val drops = ArrayList<DropItem>()
     private val rnd = Random(42)
@@ -1181,6 +1189,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var minimapSampleX = Int.MIN_VALUE
     private var minimapSampleZ = Int.MIN_VALUE
     private var minimapTimer = 0f
+    // Row-sliced refresh (v1.35.0): a full 65x65 resample on
+    // the GL thread measured tens of ms on the host when most
+    // cells were unloaded (height+biome per cell) — a frame
+    // spike every 0.3s. Rows now spread over a few frames;
+    // colours are the same values, centre fixed at refresh
+    // start.
+    private var minimapRow = Minimap.SIZE
+    private var minimapCenterX = 0
+    private var minimapCenterZ = 0
     private val eyeScratch = FloatArray(3)
     private val sunDirScratch = FloatArray(3)
     private val dirScratch = FloatArray(3)
@@ -1209,6 +1226,51 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      */
     private val visibleBandMeshes = ArrayList<ChunkMesh>(512)
     private val visibleBandList = ArrayList<ChunkMesh.Band>(512)
+    /**
+     * Draw snapshots (v1.35.0): the draw loop walked both
+     * HashMaps every frame — at view radius 32 that is ~3.4k
+     * entries of key decoding and pointer chasing before any
+     * culling ran, worst exactly at large radius / high
+     * altitude. Meshes are mirrored into flat arrays rebuilt
+     * only when a map changes (upload of a new chunk, unload,
+     * clear); remeshes update the same object in place, so a
+     * snapshot never goes stale on content.
+     */
+    private var chunkSnapshot = arrayOfNulls<ChunkMesh>(512)
+    private var chunkSnapshotCount = 0
+    private var chunkSnapshotDirty = true
+    private var farSnapshot = arrayOfNulls<FarMesh>(512)
+    private var farSnapshotCount = 0
+    private var farSnapshotDirty = true
+
+    private fun refreshSnapshots() {
+        if (chunkSnapshotDirty ||
+            chunkSnapshotCount != chunks.size
+        ) {
+            if (chunkSnapshot.size < chunks.size) {
+                chunkSnapshot = arrayOfNulls(
+                    max(chunks.size, chunkSnapshot.size * 2)
+                )
+            }
+            var i = 0
+            for (mesh in chunks.values) chunkSnapshot[i++] = mesh
+            chunkSnapshotCount = i
+            chunkSnapshotDirty = false
+        }
+        if (farSnapshotDirty ||
+            farSnapshotCount != farChunks.size
+        ) {
+            if (farSnapshot.size < farChunks.size) {
+                farSnapshot = arrayOfNulls(
+                    max(farChunks.size, farSnapshot.size * 2)
+                )
+            }
+            var i = 0
+            for (far in farChunks.values) farSnapshot[i++] = far
+            farSnapshotCount = i
+            farSnapshotDirty = false
+        }
+    }
     /** Shared quad index buffer (v1.28.0): face f = vertices
      * 4f..4f+3, triangles 0,1,2 / 0,2,3. Grows on demand;
      * VAOs created earlier keep referencing the older buffer
@@ -1385,6 +1447,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         minimapSampleX = Int.MIN_VALUE
         minimapSampleZ = Int.MIN_VALUE
         minimapTimer = 0f
+        minimapRow = Minimap.SIZE
         minimapColors.fill(0)
         structureLightCache.clear()
         portalCooldown = 3f
@@ -1752,14 +1815,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // centre at player height) kept almost everything, so the
         // GPU drew chunks behind and beside the camera every frame.
         Perf.frustumPlanes(mvp, frustumPlanes)
+        refreshSnapshots()
         visibleBandMeshes.clear()
         visibleBandList.clear()
-        for ((k, mesh) in chunks) {
+        for (mi in 0 until chunkSnapshotCount) {
+            val mesh = chunkSnapshot[mi]!!
             if (mesh.opaqueCount == 0 && mesh.transCount == 0) continue
-            val cx = (k shr 32).toInt()
-            val cz = k.toInt()
-            val minX = cx * World.CHUNK.toFloat()
-            val minZ = cz * World.CHUNK.toFloat()
+            val minX = mesh.cx * World.CHUNK.toFloat()
+            val minZ = mesh.cz * World.CHUNK.toFloat()
             // Fog-end culling (v1.31.0): past the fog end the
             // shader's ring term is 1 and the chunk is flat fog
             // colour; the square stream area's corners were
@@ -1812,41 +1875,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // bind + one indexed draw, vertices 4 per face. Chunk
         // bands use the tile-local-UV program (v1.29.0); far
         // terrain keeps the atlas-UV program.
-        var lastFade = -1f
+        // Member drawBandPass (v1.35.0): the capturing local
+        // fun allocated a closure object every frame.
+        bandFadeCache = -1f
         val nowMs = System.currentTimeMillis()
-        fun drawPass(trans: Boolean) {
-            for (i in visibleBandList.indices) {
-                val band = visibleBandList[i]
-                val vao = if (trans) band.transVao else band.opaqueVao
-                val count = if (trans) {
-                    band.transCount
-                } else {
-                    band.opaqueCount
-                }
-                if (vao == 0 || count == 0) continue
-                val fade = chunkFade(visibleBandMeshes[i], nowMs)
-                if (fade != lastFade) {
-                    GLES30.glUniform1f(cuChunkFade, fade)
-                    lastFade = fade
-                }
-                GLES30.glBindVertexArray(vao)
-                GLES30.glDrawElements(
-                    GLES30.GL_TRIANGLES, count,
-                    GLES30.GL_UNSIGNED_INT, 0
-                )
-            }
-        }
         // Far simplified terrain first (depth-tested, no fade).
         // Uniforms were set once above (v1.31.0): they persist
         // per program, the line program in between does not
         // disturb them, so the old second set was pure waste.
         GLES30.glUseProgram(program)
-        if (farChunks.isNotEmpty()) {
+        if (farSnapshotCount > 0) {
             GLES30.glUniform1f(uChunkFade, 1f)
-            for ((k, far) in farChunks) {
+            for (fi in 0 until farSnapshotCount) {
+                val far = farSnapshot[fi]!!
                 if (far.count == 0) continue
-                val cx = (k shr 32).toInt()
-                val cz = k.toInt()
+                val cx = far.cx
+                val cz = far.cz
                 // Full-detail chunks cover the near field; far mesh
                 // under them would only z-fight at the seam.
                 if (ChunkPipeline.distance(cx, cz, streamCenterX, streamCenterZ) <=
@@ -1880,12 +1924,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         GLES30.glUseProgram(chunkProgram)
-        drawPass(trans = false)
+        drawBandPass(trans = false, nowMs)
 
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
-        drawPass(trans = true)
+        drawBandPass(trans = true, nowMs)
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
 
@@ -1915,6 +1959,33 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             drawNativeUi()
         } catch (e: Throwable) {
             onFrameError?.invoke(e)
+        }
+    }
+
+    /** Last chunk fade uniform sent this frame (v1.35.0). */
+    private var bandFadeCache = -1f
+
+    /** One visible-band pass: bind + indexed draw per band. */
+    private fun drawBandPass(trans: Boolean, nowMs: Long) {
+        for (i in visibleBandList.indices) {
+            val band = visibleBandList[i]
+            val vao = if (trans) band.transVao else band.opaqueVao
+            val count = if (trans) {
+                band.transCount
+            } else {
+                band.opaqueCount
+            }
+            if (vao == 0 || count == 0) continue
+            val fade = chunkFade(visibleBandMeshes[i], nowMs)
+            if (fade != bandFadeCache) {
+                GLES30.glUniform1f(cuChunkFade, fade)
+                bandFadeCache = fade
+            }
+            GLES30.glBindVertexArray(vao)
+            GLES30.glDrawElements(
+                GLES30.GL_TRIANGLES, count,
+                GLES30.GL_UNSIGNED_INT, 0
+            )
         }
     }
 
@@ -3068,13 +3139,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // drop, ~11k allocations/frame at full rain.
             val slant = if (snow) 0f else -0.08f
             for (ci in 0 until 6) {
-                val cornerX = when (ci) {
-                    0, 3 -> -halfW
-                    1 -> halfW
-                    2, 4 -> halfW + slant
-                    else -> -halfW + slant
-                }
-                val cornerY = if (ci < 2 || ci == 3) -halfH else halfH
+                val cornerX = QUAD_X_SIGN[ci] * halfW +
+                    QUAD_SLANT[ci] * slant
+                val cornerY = QUAD_Y_SIGN[ci] * halfH
                 precipData[o++] = wx + rx * cornerX
                 precipData[o++] = wy + cornerY
                 precipData[o++] = wz + rz * cornerX
@@ -4390,22 +4457,32 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (!state.showMinimap) return
         val bx = floor(state.px).toInt()
         val bz = floor(state.pz).toInt()
-        val moved = abs(bx - minimapSampleX) >= 3 ||
-            abs(bz - minimapSampleZ) >= 3
-        if (!moved && minimapTimer > 0f) return
-        minimapTimer = 0.3f
-        minimapSampleX = bx
-        minimapSampleZ = bz
+        if (minimapRow >= Minimap.SIZE) {
+            val moved = abs(bx - minimapSampleX) >= 3 ||
+                abs(bz - minimapSampleZ) >= 3
+            if (!moved && minimapTimer > 0f) return
+            minimapTimer = 0.3f
+            minimapSampleX = bx
+            minimapSampleZ = bz
+            minimapCenterX = bx
+            minimapCenterZ = bz
+            minimapRow = 0
+        }
         val w = state.world
-        for (dz in -Minimap.RADIUS..Minimap.RADIUS) {
+        // ~11 rows a frame: full refresh in about 6 frames.
+        val rowEnd = min(Minimap.SIZE, minimapRow + 11)
+        while (minimapRow < rowEnd) {
+            val dz = minimapRow - Minimap.RADIUS
             for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
-                val x = bx + dx * Minimap.STEP
-                val z = bz + dz * Minimap.STEP
-                val cell = (dz + Minimap.RADIUS) * Minimap.SIZE +
+                val x = minimapCenterX + dx * Minimap.STEP
+                val z = minimapCenterZ + dz * Minimap.STEP
+                val cell = minimapRow * Minimap.SIZE +
                     (dx + Minimap.RADIUS)
                 minimapColors[cell] = minimapColorAt(w, x, z)
             }
+            minimapRow++
         }
+        if (minimapRow < Minimap.SIZE) return
         // Remember explored chunks for the fullscreen map.
         val pcx = w.chunkXOf(bx)
         val pcz = w.chunkZOf(bz)
@@ -4436,7 +4513,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val h = w.terrainHeight(x, z)
         if (h < World.SEA) return Blocks.color(Blocks.WATER)
         if (h <= World.SEA + 1) return Blocks.color(Blocks.SAND)
-        return when (w.biomeAt(x, z)) {
+        // Height already known (v1.35.0): biomeAt recomputed it.
+        return when (w.biomeAtHeight(x, z, h)) {
             Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
             Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
             Survival.Biome.RAINFOREST -> Blocks.color(Blocks.RAIN_GRASS)
@@ -6207,13 +6285,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val wy = state.py + leafPool[i * 4 + 1] + bob
             val wz = state.pz + z
             for (ci in 0 until 6) {
-                val cornerX = when (ci) {
-                    0, 3 -> -half
-                    1 -> half
-                    else -> half
-                }
-                val cx2 = if (ci == 5) -half else cornerX
-                val cornerY = if (ci < 2 || ci == 3) -half else half
+                val cx2 = QUAD_X_SIGN[ci] * half
+                val cornerY = QUAD_Y_SIGN[ci] * half
                 leafData[o++] = wx + rx * cx2
                 leafData[o++] = wy + cornerY
                 leafData[o++] = wz + rz * cx2
@@ -6407,10 +6480,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // fps shrinks the slice but never to zero and the next frame
         // re-judges, so streaming cannot lock fps into a low gear.
         val budget = ChunkPipeline.budgetFor(state.fps, state.fpsCap)
-        val sliceStartNs = System.nanoTime()
-        val sliceNs = (budget.sliceMs * 1_000_000f).toLong()
-        fun sliceLeft(): Boolean =
-            System.nanoTime() - sliceStartNs < sliceNs
+        // Deadline instead of a capturing closure (v1.35.0):
+        // same time-slice judgement, no per-frame closure
+        // object passed into streamFarTerrain.
+        val sliceDeadlineNs = System.nanoTime() +
+            (budget.sliceMs * 1_000_000f).toLong()
         streamCenterX = ccx
         streamCenterZ = ccz
         streamRadius = radius
@@ -6438,6 +6512,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ) {
                     deleteMeshBuffers(entry.value)
                     chunkIt.remove()
+                    chunkSnapshotDirty = true
                     w.unloadChunk(cx, cz)
                 }
             }
@@ -6448,7 +6523,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // old code discarded the data in that case and left a void.
         var installed = 0
         while (installed < budget.installs &&
-            (installed == 0 || sliceLeft())
+            (installed == 0 || System.nanoTime() < sliceDeadlineNs)
         ) {
             val result = genResults.poll() ?: break
             genGate.release(key(result.cx, result.cz))
@@ -6525,7 +6600,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 if (!ChunkPipeline.canUpload(
                         budget, uploads, floats, result.uploadFloats
-                    ) || (uploads > 0 && !sliceLeft())
+                    ) || (uploads > 0 && System.nanoTime() >= sliceDeadlineNs)
                 ) {
                     break
                 }
@@ -6537,12 +6612,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
 
-        // Edited chunks remesh first (urgent), a few submissions a frame.
-        val dirtyNow = synchronized(dirty) {
-            val copy = dirty.toList()
+        // Edited chunks remesh first (urgent), a few submissions
+        // a frame. Reused scratch (v1.35.0): dirty.toList()
+        // allocated a fresh list every frame, empty or not.
+        dirtyScratch.clear()
+        synchronized(dirty) {
+            dirtyScratch.addAll(dirty)
             dirty.clear()
-            copy
         }
+        val dirtyNow = dirtyScratch
         for (k in dirtyNow) {
             val cx = (k shr 32).toInt()
             val cz = k.toInt()
@@ -6616,7 +6694,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 missingScanComplete = false
                 break
             }
-            if (submits > 0 && !sliceLeft()) {
+            if (submits > 0 && System.nanoTime() >= sliceDeadlineNs) {
                 missingScanComplete = false
                 break
             }
@@ -6673,8 +6751,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             missingScanCooldown = 15
         }
         streamFarTerrain(
-            w, ccx, ccz, viewRadius, detailRadius, nowMs
-        ) { sliceLeft() }
+            w, ccx, ccz, viewRadius, detailRadius, nowMs,
+            sliceDeadlineNs
+        )
     }
 
     /**
@@ -6685,7 +6764,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      */
     private fun streamFarTerrain(
         w: World, ccx: Int, ccz: Int, viewRadius: Int,
-        detail: Int, nowMs: Long, sliceLeft: () -> Boolean
+        detail: Int, nowMs: Long, sliceDeadlineNs: Long
     ) {
         // Far quads merge coarser while altitude simplification
         // is active (v1.26.0): 4-block quads, quarter the faces.
@@ -6698,6 +6777,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (farChunks.isNotEmpty()) {
                 for ((_, far) in farChunks) deleteFarBuffers(far)
                 farChunks.clear()
+                farSnapshotDirty = true
             }
             return
         }
@@ -6720,6 +6800,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ) {
                     deleteFarBuffers(entry.value)
                     it.remove()
+                    farSnapshotDirty = true
                 }
             }
             farCenterX = ccx
@@ -6756,15 +6837,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             ) {
                 continue
             }
-            if (farUploads > 0 && !sliceLeft()) {
+            if (farUploads > 0 && System.nanoTime() >= sliceDeadlineNs) {
                 // Put it back for the next frame via the gate retry:
                 // simplest correct route is re-queue the result.
                 farResults.add(result)
                 break
             }
-            val far = farChunks.getOrPut(key(result.cx, result.cz)) {
+            val farKey = key(result.cx, result.cz)
+            val far = farChunks.getOrPut(farKey) {
+                farSnapshotDirty = true
                 FarMesh()
             }
+            far.cx = result.cx
+            far.cz = result.cz
             val vbo = upload(far.vbo, far.cap, result.data.vertices)
             far.cap = lastUploadCap
             if (vbo != 0) {
@@ -6798,7 +6883,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 farScanComplete = false
                 break
             }
-            if (!sliceLeft()) {
+            if (System.nanoTime() >= sliceDeadlineNs) {
                 farScanComplete = false
                 break
             }
@@ -6984,12 +7069,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * that blocks the chunk forever.
      */
     private fun uploadMesh(result: MeshResult): Boolean {
-        val mesh = chunks.getOrPut(key(result.cx, result.cz)) { ChunkMesh() }
+        val meshKey = key(result.cx, result.cz)
+        val mesh = chunks.getOrPut(meshKey) {
+            chunkSnapshotDirty = true
+            ChunkMesh()
+        }
+        mesh.cx = result.cx
+        mesh.cz = result.cz
         // Upload band by band (v1.26.0), reusing band VBOs by
         // index; surplus bands from a taller previous mesh are
         // deleted so GPU memory tracks the current mesh.
         var ok = true
-        for ((index, bandData) in result.bands.withIndex()) {
+        for (index in result.bands.indices) {
+            val bandData = result.bands[index]
             while (mesh.bands.size <= index) {
                 mesh.bands.add(ChunkMesh.Band())
             }
@@ -7413,6 +7505,18 @@ void main() {
             -1f, -1f, 1f, -1f, 1f, 1f, -1f, 1f
         )
         private val BILLBOARD_ORDER = intArrayOf(0, 1, 2, 0, 2, 3)
+        // Precipitation / wind-leaf quad corners (v1.35.0):
+        // sign tables replace a per-corner when branch inside
+        // the 1600-drop / 220-leaf loops. Values identical.
+        private val QUAD_X_SIGN = floatArrayOf(
+            -1f, 1f, 1f, -1f, 1f, -1f
+        )
+        private val QUAD_Y_SIGN = floatArrayOf(
+            -1f, -1f, 1f, -1f, 1f, 1f
+        )
+        private val QUAD_SLANT = floatArrayOf(
+            0f, 0f, 1f, 0f, 1f, 1f
+        )
         // Entity box tables (v1.28.0, see emitBox): corner signs,
         // face corner indices (top/bottom/front/back/right/left)
         // and per-face shades, identical to the old literals.

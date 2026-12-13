@@ -158,6 +158,12 @@ object Enchants {
         }
     }
 
+    // Scalar type check (v1.35.0): TYPES is exactly 1..6, and
+    // `t in TYPES` boxed the Int and scanned the list on every
+    // call — breath drain and hotbar diamonds ask per frame.
+    private fun isType(type: Int): Boolean =
+        type in SWIFT..BREATH
+
     fun isDual(item: Int): Boolean {
         if (item < 10000) return false
         val rest = (item - 10000) % 10000
@@ -165,10 +171,11 @@ object Enchants {
         val l1 = rest % 1000 / 100
         val t2 = rest % 100 / 10
         val l2 = rest % 10
-        return Items.isTool(baseItem(item)) && t1 in TYPES &&
-            t2 in TYPES && t1 < t2 &&
+        val base = baseItem(item)
+        return Items.isTool(base) && isType(t1) &&
+            isType(t2) && t1 < t2 &&
             l1 in 1..MAX_LEVEL && l2 in 1..MAX_LEVEL &&
-            dualVariantOf(baseItem(item), t1, l1, t2, l2) == item
+            dualVariantOf(base, t1, l1, t2, l2) == item
     }
 
     fun isVariant(item: Int): Boolean {
@@ -177,7 +184,7 @@ object Enchants {
         val base = baseItem(item)
         val type = typeOf(item)
         val level = levelOf(item)
-        return Items.isTool(base) && type in TYPES &&
+        return Items.isTool(base) && isType(type) &&
             level in 1..MAX_LEVEL &&
             variantOf(base, type, level) == item
     }
@@ -232,10 +239,15 @@ object Enchants {
     /** "石镐·疾掘II+聚宝I" for a variant, plain name otherwise. */
     fun displayName(item: Int): String {
         if (!isVariant(item)) return Items.name(item)
-        return Items.name(baseItem(item)) + "·" +
-            enchantsOf(item).joinToString("+") {
-                typeName(it.first) + roman(it.second)
-            }
+        // Scalar build (v1.35.0): was a list + joinToString
+        // lambda per panel/hotbar name.
+        val first = typeName(typeOf(item)) + roman(levelOf(item))
+        if (item < 10000) {
+            return Items.name(baseItem(item)) + "·" + first
+        }
+        val rest = (item - 10000) % 10000
+        return Items.name(baseItem(item)) + "·" + first + "+" +
+            typeName(rest % 100 / 10) + roman(rest % 10)
     }
 
     /** Level cost to reach [targetLevel] (1..3). */
@@ -274,13 +286,17 @@ object Enchants {
      * panel names it before the player commits.
      */
     fun replacedBy(source: Int, type: Int): Pair<Int, Int> {
-        val current = enchantsOf(source)
-        if (current.size < MAX_SLOTS) return 0 to 0
-        if (current.any { it.first == type }) return 0 to 0
-        return current.minWithOrNull(
-            compareBy<Pair<Int, Int>> { it.second }
-                .thenByDescending { it.first }
-        ) ?: (0 to 0)
+        // Scalar parse (v1.35.0): only a dual can replace, and
+        // the victim is the lower level (ties: higher type) —
+        // exactly the old list minWith order, no allocations.
+        if (!isDual(source)) return 0 to 0
+        val rest = (source - 10000) % 10000
+        val t1 = rest / 1000
+        val l1 = rest % 1000 / 100
+        val t2 = rest % 100 / 10
+        val l2 = rest % 10
+        if (type == t1 || type == t2) return 0 to 0
+        return if (l1 < l2) t1 to l1 else t2 to l2
     }
 
     /**
@@ -289,25 +305,29 @@ object Enchants {
      * or replace per [replacedBy].
      */
     fun withEnchant(source: Int, type: Int): Int {
+        // Scalar slots (v1.35.0): same upgrade / second-slot /
+        // replace rules as the old list version, no allocations.
         val base = baseItem(source)
-        val current = enchantsOf(source).toMutableList()
-        val index = current.indexOfFirst { it.first == type }
-        if (index >= 0) {
-            current[index] = type to current[index].second + 1
-        } else if (current.size < MAX_SLOTS) {
-            current.add(type to 1)
-        } else {
-            current.remove(replacedBy(source, type))
-            current.add(type to 1)
+        if (!isVariant(source)) return variantOf(base, type, 1)
+        if (source < 10000) {
+            val t1 = typeOf(source)
+            val l1 = levelOf(source)
+            return if (t1 == type) {
+                variantOf(base, type, l1 + 1)
+            } else {
+                dualVariantOf(base, t1, l1, type, 1)
+            }
         }
-        return if (current.size == 1) {
-            variantOf(base, current[0].first, current[0].second)
-        } else {
-            dualVariantOf(
-                base,
-                current[0].first, current[0].second,
-                current[1].first, current[1].second
-            )
+        val rest = (source - 10000) % 10000
+        val t1 = rest / 1000
+        val l1 = rest % 1000 / 100
+        val t2 = rest % 100 / 10
+        val l2 = rest % 10
+        return when {
+            type == t1 -> dualVariantOf(base, t1, l1 + 1, t2, l2)
+            type == t2 -> dualVariantOf(base, t1, l1, t2, l2 + 1)
+            l1 < l2 -> dualVariantOf(base, t2, l2, type, 1)
+            else -> dualVariantOf(base, t1, l1, type, 1)
         }
     }
 
@@ -398,12 +418,17 @@ object Enchants {
         val targetLevel: Int
     ) {
         val result: Int = withEnchant(source, type)
+        // One scalar parse for both replaced fields (v1.35.0):
+        // the constructor used to run replacedBy twice plus
+        // enchantsOf, each allocating lists/pairs per panel row.
+        private val replaced: Pair<Int, Int> =
+            replacedBy(source, type)
         /** Enchantment this would replace (0 = nothing is lost). */
-        val replacedType: Int = replacedBy(source, type).first
-        val replacedLevel: Int = replacedBy(source, type).second
+        val replacedType: Int = replaced.first
+        val replacedLevel: Int = replaced.second
         /** True when this fills the free second slot. */
         val addsSecond: Boolean =
-            enchantsOf(source).size == 1 &&
+            source in 1000 until 10000 && isVariant(source) &&
                 levelOfType(source, type) == 0
         /** True when this replaces an existing enchantment. */
         val overwrites: Boolean get() = replacedType != 0
@@ -417,18 +442,23 @@ object Enchants {
      * the least useful rows.
      */
     fun optionsFor(inventory: Inventory): List<Option> {
-        val variants = inventory.snapshot()
-            .filter { it.value > 0 && isVariant(it.key) }
-            .keys.sorted()
-        val ownedPlain = Items.ALL.filter {
-            Items.isTool(it) && inventory.count(it) > 0
+        // No whole-bag snapshot copy and one pass over the item
+        // table (v1.35.0); ordering is exactly as before:
+        // variants sorted, owned plain, creative unowned.
+        val variants = ArrayList<Int>()
+        inventory.forEachCount { item, count ->
+            if (count > 0 && isVariant(item)) variants.add(item)
         }
-        val creativePlain = if (inventory.creative) {
-            Items.ALL.filter {
-                Items.isTool(it) && inventory.count(it) == 0
+        variants.sort()
+        val ownedPlain = ArrayList<Int>()
+        val creativePlain = ArrayList<Int>()
+        for (item in Items.ALL) {
+            if (!Items.isTool(item)) continue
+            if (inventory.count(item) > 0) {
+                ownedPlain.add(item)
+            } else if (inventory.creative) {
+                creativePlain.add(item)
             }
-        } else {
-            emptyList()
         }
         val options = ArrayList<Option>()
         for (source in variants + ownedPlain + creativePlain) {

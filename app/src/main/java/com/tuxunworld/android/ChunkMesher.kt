@@ -99,11 +99,16 @@ object ChunkMesher {
         // cursor; band order and face order inside a band are
         // exactly what the old split produced.
         fun bandIndex(data: FloatArray, faceAt: Int): Int {
-            var minY = Float.MAX_VALUE
-            for (v in 0 until 6) {
-                val y = data[faceAt + v * VERTEX_FLOATS + 1]
-                if (y < minY) minY = y
-            }
+            // Corners 0/1 are the lowest on every emitted face
+            // (cube, shape box and greedy rectangle alike:
+            // side faces start at the bottom edge, top/bottom
+            // faces are flat), so two reads replace the old
+            // six-vertex scan run in both passes (v1.35.0).
+            // Band assignment is unchanged; the expansion
+            // equivalence tests pin the corner order.
+            val y0 = data[faceAt + 1]
+            val y1 = data[faceAt + VERTEX_FLOATS + 1]
+            val minY = if (y0 < y1) y0 else y1
             return (minY / BAND_HEIGHT).toInt().coerceAtLeast(0)
         }
         val maxBands = World.HEIGHT / BAND_HEIGHT + 1

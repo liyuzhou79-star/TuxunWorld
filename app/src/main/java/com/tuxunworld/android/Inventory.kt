@@ -74,6 +74,11 @@ class Inventory {
 
     fun snapshot(): Map<Int, Int> = HashMap(counts)
 
+    /** Visit every stored entry without copying the map. */
+    fun forEachCount(action: (Int, Int) -> Unit) {
+        for ((item, count) in counts) action(item, count)
+    }
+
     /** Compact save encoding: "item:count,item:count". Empty string = empty bag. */
     fun encode(): String =
         counts.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }

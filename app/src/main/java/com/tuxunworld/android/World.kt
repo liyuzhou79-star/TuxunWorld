@@ -1148,7 +1148,10 @@ class World(
         var ecoRare: Float,
         var plateau: Float,
         var valley: Float,
-        var mountain: Float
+        var mountain: Float,
+        // v10 spawn-centre distance, sampled once per grid cell
+        // (v1.35.0); -1 = not sampled, compute inline as before.
+        var spawnDist: Float = -1f
     )
     private val chunks = HashMap<Long, ChunkColumn>()
 
@@ -1372,6 +1375,14 @@ class World(
             }
         }
         if (h < SEA) return Blocks.WATER
+        // Exact early returns (v1.35.0): shore columns always
+        // resolve to SAND and snow-line columns to SNOW in the
+        // decision below for every generator version (no version
+        // calls either DESERT), yet the biome decision ran
+        // temperature/humidity/ecosystem noise first. Far
+        // terrain asks this per cell at large view radii.
+        if (h <= SEA + 1) return Blocks.SAND
+        if (h >= snowLine()) return Blocks.SNOW
         val biome = biomeForGen(x, z, temperatureAt(x, z), humidityAt(x, z), h)
         return when {
             biome == Survival.Biome.DESERT -> Blocks.SAND
@@ -1430,7 +1441,11 @@ class World(
     // different place instead of the same few origin spots.
     private var spawnCache: IntArray? = null
 
-    private val spawnCenterCache: IntArray by lazy {
+    // Eager (v1.35.0): was synchronized lazy, and spawnDist /
+    // hash2 / valueNoise read these per generated column, so
+    // every noise call paid a delegate check. Pure functions of
+    // the seed; values are identical.
+    private val spawnCenterCache: IntArray =
         if (generatorVersion < 10) {
             intArrayOf(0, 0)
         } else {
@@ -1441,7 +1456,6 @@ class World(
                 ((hz ushr 16) % 12001L).toInt() - 6000
             )
         }
-    }
 
     private fun spawnCenter(): IntArray = spawnCenterCache
 
@@ -1549,17 +1563,15 @@ class World(
         return h xor (h ushr 31)
     }
 
-    private val seedMix: Long by lazy { strongMix(seed) }
+    private val seedMix: Long = strongMix(seed)
 
     /** Seed-derived domain offset for v10 noise fields. */
-    private val noiseOffsetX: Float by lazy {
+    private val noiseOffsetX: Float =
         ((strongMix(seed xor 0x4E4F49534558L) ushr 20) % 20000L)
             .toFloat() - 10000f
-    }
-    private val noiseOffsetZ: Float by lazy {
+    private val noiseOffsetZ: Float =
         ((strongMix(seed xor 0x4E4F4953455AL) ushr 20) % 20000L)
             .toFloat() - 10000f
-    }
 
     private fun hash2(x: Int, z: Int): Float {
         if (generatorVersion >= 10) {
@@ -1660,11 +1672,21 @@ class World(
     fun snowLine(): Int = snowLineCached
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
+        biomeAtHeight(x, z, terrainHeight(x, z))
+
+    /**
+     * [biomeAt] with the column height already known (v1.35.0):
+     * minimap sampling had just computed terrainHeight and
+     * biomeAt recomputed the whole height formula per cell.
+     * Same decision, value for value.
+     */
+    fun biomeAtHeight(
+        x: Int, z: Int, height: Int
+    ): Survival.Biome =
         if (isDimension) {
             Survival.Biome.DESERT
         } else biomeForGen(
-            x, z, temperatureAt(x, z), humidityAt(x, z),
-            terrainHeight(x, z)
+            x, z, temperatureAt(x, z), humidityAt(x, z), height
         )
 
     /** Plateau mask 0..1: flat-topped highland regions. Generator v3
@@ -1927,7 +1949,14 @@ class World(
         x: Int, z: Int, base: Int, sample: ColumnSample? = null
     ): Int {
         val fade = if (generatorVersion >= 10) {
-            smoothstep(80f, 280f, spawnDist(x, z))
+            smoothstep(
+                80f, 280f,
+                if (sample != null && sample.spawnDist >= 0f) {
+                    sample.spawnDist
+                } else {
+                    spawnDist(x, z)
+                }
+            )
         } else {
             val d = sqrt((x * x + z * z).toFloat())
             smoothstep(48f, 120f, d)
@@ -2081,7 +2110,14 @@ class World(
             // gentle country at spawn, mountains return so
             // gradually that no circular ring wall forms
             // (v1.27.0 screenshot fix).
-            val t = smoothstep(24f, 180f, spawnDist(x, z))
+            val t = smoothstep(
+                24f, 180f,
+                if (sample != null && sample.spawnDist >= 0f) {
+                    sample.spawnDist
+                } else {
+                    spawnDist(x, z)
+                }
+            )
             val gentle = SEA + 3.5f + hills * 2f
             h = gentle * (1f - t) + h * t
         } else if (generatorVersion >= 4) {
@@ -2326,6 +2362,14 @@ class World(
         } else {
             FloatArray(0)
         }
+        // v10 spawn distance once per cell (v1.35.0): mask fade,
+        // ecosystem height and spawn flattening each ran the
+        // same square root per column.
+        val spawnDistGrid = if (generatorVersion >= 10) {
+            FloatArray(gridSize * gridSize)
+        } else {
+            FloatArray(0)
+        }
         for (gz in 0 until gridSize) {
             for (gx in 0 until gridSize) {
                 val x = baseX - margin + gx
@@ -2339,11 +2383,20 @@ class World(
                     eco2Grid[cell] = ecoNoise2(x, z)
                     ecoRareGrid[cell] = ecoRare(x, z)
                 }
+                if (spawnDistGrid.isNotEmpty()) {
+                    spawnDistGrid[cell] = spawnDist(x, z)
+                }
                 if (plateauGrid.isNotEmpty()) {
                     // One spawn fade per cell for all three
                     // masks (v1.33.0): each mask used to run
-                    // the same square root again.
-                    val fade = spawnFade(x, z)
+                    // the same square root again. v10 fade is
+                    // smoothstep over the sampled distance
+                    // (v1.35.0), the exact spawnFade formula.
+                    val fade = if (spawnDistGrid.isNotEmpty()) {
+                        smoothstep(60f, 280f, spawnDistGrid[cell])
+                    } else {
+                        spawnFade(x, z)
+                    }
                     plateauGrid[cell] = plateauMask(x, z, fade)
                     valleyGrid[cell] = valleyMask(x, z, fade)
                     mountainGrid[cell] = mountainMask(x, z, fade)
@@ -2376,6 +2429,12 @@ class World(
                     sample.plateau = plateauGrid[cell]
                     sample.valley = valleyGrid[cell]
                     sample.mountain = mountainGrid[cell]
+                    sample.spawnDist =
+                        if (spawnDistGrid.isNotEmpty()) {
+                            spawnDistGrid[cell]
+                        } else {
+                            -1f
+                        }
                     terrainHeightSampled(x, z, sample)
                 } else {
                     terrainHeight(x, z)
