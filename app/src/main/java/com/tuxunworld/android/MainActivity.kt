@@ -612,6 +612,7 @@ class MainActivity : Activity() {
             种田：合成锄头（木板×2+木棍×2），选中锄头对准草方块或泥土点「放」耕地；挖草有机会掉小麦种子，浆果能合成浆果种子。选中种子对准耕地顶面点「放」播种，作物分幼苗、成长、成熟三阶段；成熟后点「放」收获、植株留下继续长，按住「挖」整株收获。耕地靠近水（4 格内）或淋雨会变湿润深色，湿润时长得约快一倍；小麦×3 合成面包。
             钓鱼：合成钓鱼竿（木棍×3+树叶×2），选中它把准星对准水面点「放」抛竿，红白浮漂落在水面上；等几秒浮漂下沉、水花四溅时再点「放」收竿得鲜鱼，太早收是空竿、太晚鱼会跑，雨天鱼咬钩更快。走太远、切换物品或打开面板会自动收竿。鲜鱼能直接吃，鲜鱼+煤矿石烤成熟鱼更顶饱。
             铁工具：地下深处有铁矿石（比煤深、比金浅），挖到后在合成面板用煤矿石×1+铁矿石×1 炼成铁锭；铁锭+木棍合成铁镐、铁斧、铁锄，挖得更快、耐久 320，是石工具的两倍多。
+            河流与村庄（新建世界）：弯曲的河流穿过平原和丛林，连着湖泊与大海，河岸有沙滩和芦苇，林下有蘑菇、草原有黄花蓝花，沙漠的河段是干河床、雪原的河面结冰；夸张地形里河流更宽，还会切穿山体成峡谷河。野外村庄现在有人住了：农夫、樵夫、渔夫白天在村里走动，黄昏回屋边休息；准星对准村民点「放」能聊天和交易（农夫 3 小麦换面包、樵夫 4 原木换 8 木棍、渔夫 2 鲜鱼换熟鱼），材料够直接成交。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -633,7 +634,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.13.0\n\n" +
+                "TuxunWorld（图寻世界）v1.15.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -725,6 +726,9 @@ class MainActivity : Activity() {
         pickupToast.setShadowLayer(4f, 0f, 0f, Color.BLACK)
         pickupToast.background = rounded(0xAA1E3A4A.toInt(), 12)
         pickupToast.setPadding(dp(14), dp(7), dp(14), dp(7))
+        // Villager dialogue + trade is two lines; cap the width so it
+        // wraps instead of running off the screen (v1.15.0).
+        pickupToast.maxWidth = dp(560)
         pickupToast.alpha = 0f
         val toastLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         toastLp.bottomMargin = dp(96)
@@ -1191,7 +1195,7 @@ class MainActivity : Activity() {
         exaggerated: Boolean = settingExaggerated
     ) {
         val seed = SeedParse.parse(seedText) { Random.nextLong() }
-        val world = World(seed, generatorVersion = 4, exaggerated = exaggerated)
+        val world = World(seed, generatorVersion = 5, exaggerated = exaggerated)
         state.world = world
         state.resetPlayerToSpawn()
         state.fly = false

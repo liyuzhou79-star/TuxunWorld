@@ -87,6 +87,17 @@ object Blocks {
     const val LEAVES_LIGHT: Byte = 68
     const val FLOWER: Byte = 69
     const val GRASS_TUFT: Byte = 70
+    // Ecology details (v1.15.0, generator v5).
+    const val MUSHROOM_RED: Byte = 71
+    const val MUSHROOM_BROWN: Byte = 72
+    const val FLOWER_YELLOW: Byte = 73
+    const val FLOWER_BLUE: Byte = 74
+    const val DEAD_BUSH: Byte = 75
+    const val REED: Byte = 76
+
+    /** Non-solid ground-cover decorations (flowers, mushrooms, reeds). */
+    fun isGroundCover(b: Byte): Boolean =
+        b == FLOWER || b == GRASS_TUFT || b in MUSHROOM_RED..REED
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -117,7 +128,10 @@ object Blocks {
         WHEAT_CROP_3 to "成熟小麦",
         IRON_ORE to "铁矿石",
         LEAVES_DARK to "深绿树叶", LEAVES_LIGHT to "浅绿树叶",
-        FLOWER to "小花", GRASS_TUFT to "草丛"
+        FLOWER to "小花", GRASS_TUFT to "草丛",
+        MUSHROOM_RED to "红蘑菇", MUSHROOM_BROWN to "棕蘑菇",
+        FLOWER_YELLOW to "黄花", FLOWER_BLUE to "蓝花",
+        DEAD_BUSH to "枯灌木", REED to "芦苇"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -216,7 +230,9 @@ object Blocks {
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when (b) {
         LEAVES, LEAVES_DARK, LEAVES_LIGHT, GLASS, BERRY_BUSH,
-        WOOL, FLOWER, GRASS_TUFT -> 0.12f
+        WOOL, FLOWER, GRASS_TUFT,
+        MUSHROOM_RED, MUSHROOM_BROWN, FLOWER_YELLOW, FLOWER_BLUE,
+        DEAD_BUSH, REED -> 0.12f
         BERRY_CROP_1, BERRY_CROP_2, BERRY_CROP_3,
         WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3 -> 0.08f
         GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS,
@@ -241,19 +257,19 @@ object Blocks {
 
     fun isSolid(b: Byte): Boolean =
         b != AIR && b != WATER && b != TORCH && !isDoorOpen(b) &&
-            !isCrop(b) && b != FLOWER && b != GRASS_TUFT
+            !isCrop(b) && !isGroundCover(b)
 
     fun isTransparent(b: Byte): Boolean =
         b == AIR || b == WATER || b == GLASS || b == ICE ||
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
-            isFarmland(b) || isCrop(b) || b == FLOWER || b == GRASS_TUFT
+            isFarmland(b) || isCrop(b) || isGroundCover(b)
 
     /** True for non-cube building blocks rendered from shape boxes. */
     fun isShape(b: Byte): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
-            isFarmland(b) || isCrop(b) || b == FLOWER || b == GRASS_TUFT
+            isFarmland(b) || isCrop(b) || isGroundCover(b)
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -310,6 +326,24 @@ object Blocks {
             b == GRASS_TUFT -> listOf(
                 floatArrayOf(0.22f, 0f, 0.22f, 0.78f, 0.42f, 0.78f)
             )
+            b == MUSHROOM_RED || b == MUSHROOM_BROWN -> listOf(
+                floatArrayOf(0.42f, 0f, 0.42f, 0.58f, 0.30f, 0.58f),
+                floatArrayOf(0.26f, 0.30f, 0.26f, 0.74f, 0.52f, 0.74f)
+            )
+            b == FLOWER_YELLOW || b == FLOWER_BLUE -> listOf(
+                floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.38f, 0.54f),
+                floatArrayOf(0.30f, 0.38f, 0.30f, 0.70f, 0.62f, 0.70f)
+            )
+            b == DEAD_BUSH -> listOf(
+                floatArrayOf(0.24f, 0f, 0.24f, 0.76f, 0.46f, 0.76f),
+                floatArrayOf(0.36f, 0.46f, 0.36f, 0.64f, 0.66f, 0.64f)
+            )
+            b == REED -> listOf(
+                floatArrayOf(0.30f, 0f, 0.44f, 0.38f, 0.92f, 0.52f),
+                floatArrayOf(0.48f, 0f, 0.36f, 0.56f, 1.05f, 0.44f),
+                floatArrayOf(0.62f, 0f, 0.52f, 0.70f, 0.80f, 0.60f),
+                floatArrayOf(0.44f, 0.78f, 0.32f, 0.60f, 1.12f, 0.48f)
+            )
             isCrop(b) -> {
                 val stage = Farming.stageOf(b)
                 val top = when (stage) {
@@ -342,7 +376,7 @@ object Blocks {
         b == FENCE || b == STONE_WALL -> 1.5f
         b == CAMPFIRE -> 0.5f
         b == TORCH || b == AIR || b == WATER || isDoorOpen(b) ||
-            isCrop(b) -> 0f
+            isCrop(b) || isGroundCover(b) -> 0f
         isFarmland(b) -> 0.94f
         else -> 1f
     }
@@ -397,6 +431,16 @@ object Blocks {
         WHEAT_CROP_1, WHEAT_CROP_2 -> 0xFF7AB84A.toInt()
         WHEAT_CROP_3 -> 0xFFE3B84A.toInt()
         IRON_ORE -> 0xFFC8A488.toInt()
+        LEAVES_DARK -> 0xFF2E5E26.toInt()
+        LEAVES_LIGHT -> 0xFF6FA84A.toInt()
+        FLOWER -> 0xFFD86A9A.toInt()
+        GRASS_TUFT -> 0xFF5FA83C.toInt()
+        MUSHROOM_RED -> 0xFFC83A3A.toInt()
+        MUSHROOM_BROWN -> 0xFF9A6A42.toInt()
+        FLOWER_YELLOW -> 0xFFF2C230.toInt()
+        FLOWER_BLUE -> 0xFF5A7AE8.toInt()
+        DEAD_BUSH -> 0xFF9A7A4A.toInt()
+        REED -> 0xFF6A9A4A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -537,8 +581,10 @@ class World(
     val seed: Long,
     /** 1 = legacy formula (old saves, never changes);
      *  2 = warped/ridged terrain (v1.3.0, preserved for its saves);
-     *  3 = volumetric mountains/valleys/snow plateaus (v1.10.0,
-     *  new saves only so existing worlds keep their exact terrain). */
+     *  3 = volumetric mountains/valleys/snow plateaus (v1.10.0);
+     *  4 = transition bands + decorations (v1.13.0);
+     *  5 = rivers + ecology details (v1.15.0). Each version is only
+     *  for saves created with it; older formulas never change. */
     val generatorVersion: Int = 1,
     /** Exaggerated terrain (only meaningful with generator v2). */
     val exaggerated: Boolean = false
@@ -694,6 +740,8 @@ class World(
                     if (max(abs(dx), abs(dz)) != radius && radius > 0) continue
                     val h = terrainHeight(dx, dz)
                     if (h <= SEA + 1) continue
+                    // Never spawn in a river channel (v1.15.0).
+                    if (riverMask(dx, dz) > 0.30f) continue
                     val slope = abs(terrainHeight(dx + 3, dz) - h) +
                         abs(terrainHeight(dx, dz + 3) - h)
                     val score = slope * 10 + radius
@@ -852,6 +900,46 @@ class World(
         val band = 1f - abs(v - 0.5f) * 2f
         return smoothstep(0.75f, 0.97f, band) * spawnFade(x, z)
     }
+
+    /**
+     * River channel mask 0..1 (generator v5, v1.15.0): a warped
+     * low-frequency noise level band. The band is one continuous
+     * winding contour, so carved channels run long distances and
+     * merge into lakes and the sea at the same water level instead
+     * of ending as isolated ponds. Exaggerated worlds get a wider
+     * band. Zero for older generators (their terrain never changes).
+     */
+    fun riverMask(x: Int, z: Int): Float {
+        if (generatorVersion < 5) return 0f
+        val warpAmp = if (exaggerated) 64f else 44f
+        val wx = x + (valueNoise(
+            x * 0.004f + 9100f, z * 0.004f + 9100f
+        ) - 0.5f) * warpAmp
+        val wz = z + (valueNoise(
+            x * 0.004f + 9700f, z * 0.004f + 9700f
+        ) - 0.5f) * warpAmp
+        // Distance to the noise contour v=0.5, estimated from the
+        // local gradient: a plain value band would be tens of blocks
+        // wide where the noise is flat and hair-thin where it is
+        // steep. Normalising by the gradient keeps the channel a
+        // steady few blocks wide along its whole course.
+        val freq = 0.0045f
+        val v = valueNoise(wx * freq + 10300f, wz * freq + 10300f)
+        val gx = (valueNoise(
+            (wx + 4f) * freq + 10300f, wz * freq + 10300f
+        ) - v) / 4f
+        val gz = (valueNoise(
+            wx * freq + 10300f, (wz + 4f) * freq + 10300f
+        ) - v) / 4f
+        val grad = sqrt(gx * gx + gz * gz)
+        if (grad < 1e-6f) return 0f
+        val dist = abs(v - 0.5f) / grad
+        val halfWidth = if (exaggerated) 5.5f else 3.2f
+        return 1f - smoothstep(halfWidth * 0.35f, halfWidth, dist)
+    }
+
+    /** True on a carved river channel column (generator v5). */
+    fun isRiver(x: Int, z: Int): Boolean = riverMask(x, z) > 0.55f
 
     /** Snow-covered high plateau (generator v3): plateau country that
      *  is cold or high enough to hold snow all year. */
@@ -1072,6 +1160,29 @@ class World(
                 h = h * (0.3f + 0.7f * t) + (SEA + 4f) * (0.7f - 0.7f * t)
             }
         }
+        // Rivers (generator v5): carve the channel down to just below
+        // sea level so water fills it and connects to lakes/sea.
+        // Normal worlds only carve lowland and foothills (the river
+        // rises before the high peaks instead of slicing a snow
+        // summit); exaggerated worlds carve through mountains as a
+        // wider canyon river. Applied after spawn flattening so the
+        // channel is never dammed near the origin; the spawn search
+        // itself avoids the channel centre.
+        if (generatorVersion >= 5) {
+            val river = riverMask(x, z)
+            if (river > 0f) {
+                val reach = if (exaggerated) {
+                    1f - smoothstep(SEA + 62f, SEA + 96f, h)
+                } else {
+                    1f - smoothstep(SEA + 14f, SEA + 30f, h)
+                }
+                val strength = river * reach
+                if (strength > 0f) {
+                    val bed = SEA - 2f + hills * 1.2f
+                    h = h * (1f - strength) + min(h, bed) * strength
+                }
+            }
+        }
         return h.toInt().coerceIn(2, HEIGHT - 16)
     }
 
@@ -1091,6 +1202,7 @@ class World(
         val heightGrid = IntArray(gridSize * gridSize)
         val tempGrid = FloatArray(gridSize * gridSize)
         val humidityGrid = FloatArray(gridSize * gridSize)
+        val riverGrid = FloatArray(gridSize * gridSize)
         for (gz in 0 until gridSize) {
             for (gx in 0 until gridSize) {
                 val x = baseX - margin + gx
@@ -1099,6 +1211,7 @@ class World(
                 heightGrid[cell] = terrainHeight(x, z)
                 tempGrid[cell] = temperatureAt(x, z)
                 humidityGrid[cell] = humidityAt(x, z)
+                riverGrid[cell] = riverMask(x, z)
             }
         }
         fun gridHeight(x: Int, z: Int): Int =
@@ -1107,6 +1220,8 @@ class World(
             tempGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
         fun gridHumidity(x: Int, z: Int): Float =
             humidityGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
+        fun gridRiver(x: Int, z: Int): Float =
+            riverGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
         fun gridBiome(x: Int, z: Int): Survival.Biome = Survival.biomeFor(
             gridTemp(x, z), gridHumidity(x, z), gridHeight(x, z), SEA,
             snowLine()
@@ -1183,10 +1298,46 @@ class World(
                 )
                 val steep = generatorVersion >= 2 &&
                     slope >= if (generatorVersion >= 3) 5 else 7
+                val river = gridRiver(x, z)
+                val desertClimate = gridTemp(x, z) > 0.68f &&
+                    gridHumidity(x, z) <= 0.56f
+                val coldClimate = gridTemp(x, z) < 0.34f
+                val riverBed = river > 0.55f && hi < SEA
+                val riverBank = river in 0.18f..0.55f &&
+                    hi in SEA..SEA + 3 && !plateau
                 for (y in 0..hi) {
                     val b: Byte = when {
                         y == 0 -> Blocks.BEDROCK
                         y == hi -> when {
+                            // River bed and banks (v5): sand/gravel
+                            // bed, dry sandstone bed in desert climate,
+                            // gravel under snow-country ice; banks are
+                            // the transition strip beside the channel.
+                            riverBed -> when {
+                                desertClimate ->
+                                    if (hash2(x * 37 + 3, z * 37 + 9) < 0.5f) {
+                                        Blocks.SAND
+                                    } else {
+                                        Blocks.SANDSTONE
+                                    }
+                                coldClimate -> Blocks.GRAVEL
+                                hash2(x * 37 + 3, z * 37 + 9) < 0.62f ->
+                                    Blocks.SAND
+                                else -> Blocks.GRAVEL
+                            }
+                            riverBank -> when {
+                                desertClimate -> Blocks.SAND
+                                coldClimate ->
+                                    if (hash2(x * 41 + 5, z * 41 + 1) < 0.5f) {
+                                        Blocks.SNOW
+                                    } else {
+                                        Blocks.GRAVEL
+                                    }
+                                biome == Survival.Biome.JUNGLE -> Blocks.DIRT
+                                hash2(x * 41 + 5, z * 41 + 1) < 0.68f ->
+                                    Blocks.SAND
+                                else -> Blocks.GRAVEL
+                            }
                             // Hard rules first: snow plateau always snow,
                             // plateau never sand, desert never grass.
                             // v4 mixes patchy snow in the transition band.
@@ -1235,6 +1386,13 @@ class World(
                             else -> Blocks.GRASS
                         }
                         y >= hi - 3 -> when {
+                            riverBed -> if (desertClimate) {
+                                Blocks.SANDSTONE
+                            } else if (hash3(x, y, z) < 0.55f) {
+                                Blocks.SAND
+                            } else {
+                                Blocks.GRAVEL
+                            }
                             snowPlateau -> if (y == hi - 1) {
                                 Blocks.DIRT
                             } else {
@@ -1277,10 +1435,27 @@ class World(
                     data[idx(lx, y, lz)] = b
                 }
                 if (hi < SEA) {
-                    for (y in hi + 1..SEA) data[idx(lx, y, lz)] = Blocks.WATER
-                    if (hash2(x * 7, z * 7) < 0.25f) data[idx(lx, hi, lz)] = Blocks.GRAVEL
-                    // Frozen lakes in cold country: ice sheet on the surface.
-                    if (gridTemp(x, z) < 0.32f) {
+                    // Desert river stretches run dry (v5): the carved
+                    // channel stays an open sand/sandstone wadi instead
+                    // of a blue ribbon through the dunes. Everywhere
+                    // else the channel fills to sea level, so rivers
+                    // join lakes and the sea as one water surface.
+                    val dryRiver = riverBed && desertClimate
+                    if (!dryRiver) {
+                        for (y in hi + 1..SEA) {
+                            data[idx(lx, y, lz)] = Blocks.WATER
+                        }
+                    }
+                    if (!riverBed &&
+                        hash2(x * 7, z * 7) < 0.25f
+                    ) {
+                        data[idx(lx, hi, lz)] = Blocks.GRAVEL
+                    }
+                    // Frozen lakes and snow-country rivers: ice sheet.
+                    if (!dryRiver &&
+                        (gridTemp(x, z) < 0.32f ||
+                            (riverBed && coldClimate))
+                    ) {
                         data[idx(lx, SEA, lz)] = Blocks.ICE
                     }
                 }
@@ -1352,6 +1527,7 @@ class World(
             for (gx in baseX - 2 until baseX + CHUNK + 2) {
                 val hi = gridHeight(gx, gz)
                 if (hi <= SEA + 1 || hi >= treeTop) continue
+                if (gridRiver(gx, gz) > 0.45f) continue
                 val biome = gridBiome(gx, gz)
                 if (biome == Survival.Biome.DESERT) continue
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
@@ -1392,7 +1568,10 @@ class World(
             }
         }
         if (generatorVersion >= 4) {
-            stampDecorations(data, baseX, baseZ, ::gridHeight, ::gridBiome, spawn)
+            stampDecorations(
+                data, baseX, baseZ, ::gridHeight, ::gridBiome,
+                ::gridRiver, spawn
+            )
         }
         stampVillages(data, baseX, baseZ)
         return data
@@ -1410,6 +1589,7 @@ class World(
         data: ChunkColumn, baseX: Int, baseZ: Int,
         gridHeight: (Int, Int) -> Int,
         gridBiome: (Int, Int) -> Survival.Biome,
+        gridRiver: (Int, Int) -> Float,
         spawn: IntArray
     ) {
         fun put(px: Int, py: Int, pz: Int, b: Byte) {
@@ -1427,11 +1607,62 @@ class World(
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
                 val biome = gridBiome(gx, gz)
                 val roll = hash2(gx * 53 + 19, gz * 53 + 23)
+                // Independent roll for v5 ecology so v4 decoration
+                // distribution in older worlds is untouched.
+                val roll2 = hash2(gx * 61 + 7, gz * 61 + 13)
+                val v5 = generatorVersion >= 5
                 val slope = maxOf(
                     abs(gridHeight(gx + 1, gz) - hi),
                     abs(gridHeight(gx, gz + 1) - hi)
                 )
                 when {
+                    // Mushrooms under trees (v5): jungle richer.
+                    v5 && (biome == Survival.Biome.PLAINS ||
+                        biome == Survival.Biome.JUNGLE) &&
+                        hi < snowLine() - 4 &&
+                        roll2 > if (biome == Survival.Biome.JUNGLE) {
+                            0.982f
+                        } else {
+                            0.991f
+                        } -> {
+                        put(
+                            gx, hi + 1, gz,
+                            if (hash2(gx * 3, gz * 3) < 0.55f) {
+                                Blocks.MUSHROOM_RED
+                            } else {
+                                Blocks.MUSHROOM_BROWN
+                            }
+                        )
+                        if (roll2 > 0.996f) {
+                            put(gx + 1, hi + 1, gz, Blocks.MUSHROOM_BROWN)
+                        }
+                    }
+                    // Yellow / blue flower patches (v5).
+                    v5 && biome == Survival.Biome.PLAINS &&
+                        hi < snowLine() - 4 && slope <= 2 &&
+                        roll2 in 0.958f..0.982f -> {
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll2 > 0.971f) {
+                                Blocks.FLOWER_YELLOW
+                            } else {
+                                Blocks.FLOWER_BLUE
+                            }
+                        )
+                        if (roll2 > 0.977f) {
+                            put(gx + 1, hi + 1, gz, Blocks.FLOWER_YELLOW)
+                        }
+                    }
+                    // Dead bushes in the desert (v5).
+                    v5 && biome == Survival.Biome.DESERT &&
+                        roll2 in 0.976f..0.992f -> {
+                        put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
+                    }
+                    // Extra jungle undergrowth (v5 density bump).
+                    v5 && biome == Survival.Biome.JUNGLE &&
+                        hi < snowLine() - 4 && roll2 in 0.930f..0.958f -> {
+                        put(gx, hi + 1, gz, Blocks.LEAVES_DARK)
+                    }
                     // Boulders on slopes / snow country / plains.
                     roll > 0.9982f && biome != Survival.Biome.JUNGLE -> {
                         val rock = if (biome == Survival.Biome.DESERT) {
@@ -1441,18 +1672,27 @@ class World(
                         }
                         put(gx, hi + 1, gz, rock)
                         put(gx + 1, hi + 1, gz, Blocks.GRAVEL)
+                        if (v5) put(gx, hi + 1, gz + 1, Blocks.GRAVEL)
                         if (roll > 0.9993f) put(gx, hi + 2, gz, Blocks.GRAVEL)
                     }
                     // Ice spikes in cold country.
                     biome == Survival.Biome.SNOW && roll > 0.9965f -> {
                         put(gx, hi + 1, gz, Blocks.ICE)
                         if (roll > 0.9985f) put(gx, hi + 2, gz, Blocks.ICE)
+                        // Spike clusters instead of lone spikes (v5).
+                        if (v5 && roll > 0.9978f) {
+                            put(gx + 1, hi + 1, gz, Blocks.ICE)
+                            put(gx, hi + 1, gz + 1, Blocks.SNOW)
+                        }
                     }
                     // Desert dead stump + dry bush (fence post reads
                     // as a withered shrub at this scale).
                     biome == Survival.Biome.DESERT && roll > 0.9955f -> {
                         put(gx, hi + 1, gz, Blocks.LOG)
                         if (roll > 0.998f) put(gx, hi + 2, gz, Blocks.FENCE)
+                        if (v5 && roll > 0.997f) {
+                            put(gx + 1, hi + 1, gz, Blocks.DEAD_BUSH)
+                        }
                     }
                     // Forest undergrowth bush.
                     (biome == Survival.Biome.PLAINS ||
@@ -1494,6 +1734,40 @@ class World(
                 }
             }
         }
+        stampReeds(data, baseX, baseZ, gridHeight, gridBiome, gridRiver)
+    }
+
+    /** Reeds on river/lake banks (v5), stamped by stampDecorations. */
+    private fun stampReeds(
+        data: ChunkColumn, baseX: Int, baseZ: Int,
+        gridHeight: (Int, Int) -> Int,
+        gridBiome: (Int, Int) -> Survival.Biome,
+        gridRiver: (Int, Int) -> Float
+    ) {
+        if (generatorVersion < 5) return
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                val x = baseX + lx
+                val z = baseZ + lz
+                val hi = gridHeight(x, z)
+                // Bank column just above the waterline, beside a river
+                // channel or a lake/sea shore (neighbour below SEA).
+                if (hi !in SEA..SEA + 2) continue
+                val biome = gridBiome(x, z)
+                if (biome == Survival.Biome.DESERT ||
+                    biome == Survival.Biome.SNOW
+                ) continue
+                val nearWater = gridRiver(x, z) > 0.10f ||
+                    gridHeight(x + 1, z) < SEA ||
+                    gridHeight(x - 1, z) < SEA ||
+                    gridHeight(x, z + 1) < SEA ||
+                    gridHeight(x, z - 1) < SEA
+                if (!nearWater) continue
+                if (hash2(x * 67 + 11, z * 67 + 5) < 0.72f) continue
+                val i = ((hi + 1) * CHUNK + lz) * CHUNK + lx
+                if (data[i] == Blocks.AIR) data[i] = Blocks.REED
+            }
+        }
     }
 
     // ---- villages (v1.7.0) ---------------------------------------------
@@ -1510,6 +1784,7 @@ class World(
         if (abs(cx) < 56 && abs(cz) < 56) return null
         val h = terrainHeight(cx, cz)
         if (h <= SEA + 1 || h >= snowLine() - 4) return null
+        if (riverMask(cx, cz) > 0.25f) return null
         val slope = maxOf(
             abs(terrainHeight(cx + 12, cz) - h),
             abs(terrainHeight(cx - 12, cz) - h),
@@ -1520,7 +1795,8 @@ class World(
         return intArrayOf(cx, h, cz)
     }
 
-    private fun villageHouses(center: IntArray): List<IntArray> {
+    /** House origins of a village (also where its villagers live). */
+    fun villageHouses(center: IntArray): List<IntArray> {
         val count = 3 + (hash2(center[0] * 3 + 1, center[2] * 3 - 1) * 3)
             .toInt()
         val houses = ArrayList<IntArray>()

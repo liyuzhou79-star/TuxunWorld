@@ -14,7 +14,7 @@ SRC = '/tmp/tw-assets'
 OUT = os.path.expanduser(
     '~/workspace/tuxunworld-project/repo/app/src/main/assets/textures/atlas.png')
 TILE = 128
-COLS, ROWS = 8, 5
+COLS, ROWS = 8, 6  # row 6 added by extend_atlas_v115.py
 rnd = random.Random(20261213)
 
 def load(name):

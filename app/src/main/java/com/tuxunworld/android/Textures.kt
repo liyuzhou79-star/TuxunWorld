@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 5
+    const val ROWS = 6
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -63,6 +63,14 @@ object Textures {
     private const val T_WHEAT_YOUNG = 37
     private const val T_WHEAT_MATURE = 38
     private const val T_IRON_ORE = 39
+    // Ecology details (v1.15.0); atlas row 6, tiles 40..45. Original
+    // procedural drawing in both art styles (see CREDITS.md).
+    private const val T_MUSHROOM_RED = 40
+    private const val T_MUSHROOM_BROWN = 41
+    private const val T_FLOWER_YELLOW = 42
+    private const val T_FLOWER_BLUE = 43
+    private const val T_DEAD_BUSH = 44
+    private const val T_REED = 45
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -116,6 +124,12 @@ object Textures {
         Blocks.WHEAT_CROP_2 -> T_WHEAT_YOUNG
         Blocks.WHEAT_CROP_3 -> T_WHEAT_MATURE
         Blocks.IRON_ORE -> T_IRON_ORE
+        Blocks.MUSHROOM_RED -> T_MUSHROOM_RED
+        Blocks.MUSHROOM_BROWN -> T_MUSHROOM_BROWN
+        Blocks.FLOWER_YELLOW -> T_FLOWER_YELLOW
+        Blocks.FLOWER_BLUE -> T_FLOWER_BLUE
+        Blocks.DEAD_BUSH -> T_DEAD_BUSH
+        Blocks.REED -> T_REED
         else -> T_STONE
     }
 
@@ -959,6 +973,98 @@ object Textures {
                 c.set(x, 2, argb(250, 216, 110))
             }
             c.speckle(r, 16, argb(255, 224, 130))
+        }
+
+        fun mushroom(id: Int, capR: Int, capG: Int, capB: Int) {
+            tile(id) { c, r ->
+                // Pale stem, domed cap with light spots; transparent
+                // background so the shape box reads as a mushroom.
+                for (y in 17 until PTILE) for (x in 13..18) {
+                    c.set(x, y, argb(238, 228, 204))
+                }
+                for (y in 5..17) {
+                    val half = when {
+                        y < 8 -> 5
+                        y < 12 -> 9
+                        else -> 12
+                    }
+                    for (x in 16 - half..15 + half) {
+                        val d = r.nextInt(-12, 13)
+                        c.set(x, y, argb(capR + d, capG + d, capB + d))
+                    }
+                }
+                c.speckle(r, 16, argb(250, 244, 224), 2)
+                for (x in 5..26) c.set(x, 17, argb(120, 84, 58))
+            }
+        }
+        mushroom(T_MUSHROOM_RED, 198, 52, 48)
+        mushroom(T_MUSHROOM_BROWN, 154, 102, 62)
+        fun flower(id: Int, pr: Int, pg: Int, pb: Int) {
+            tile(id) { c, r ->
+                for (y in 13 until PTILE) {
+                    c.set(15, y, argb(58, 122, 42))
+                    c.set(16, y, argb(48, 104, 36))
+                }
+                for (i in 0..6) {
+                    c.set(15 - i, 22 - i / 2, argb(76, 156, 52))
+                    c.set(16 + i, 25 - i / 2, argb(66, 140, 46))
+                }
+                // Five petals around a warm centre.
+                val petals = listOf(
+                    16 to 4, 9 to 8, 23 to 8, 11 to 15, 21 to 15
+                )
+                for ((cx, cy) in petals) {
+                    for (dy in -3..3) for (dx in -3..3) {
+                        if (dx * dx + dy * dy <= 11) {
+                            val d = r.nextInt(-10, 11)
+                            c.set(cx + dx, cy + dy,
+                                argb(pr + d, pg + d, pb + d))
+                        }
+                    }
+                }
+                for (dy in -2..2) for (dx in -2..2) {
+                    c.set(16 + dx, 10 + dy, argb(248, 196, 64))
+                }
+            }
+        }
+        flower(T_FLOWER_YELLOW, 244, 196, 52)
+        flower(T_FLOWER_BLUE, 96, 128, 236)
+        tile(T_DEAD_BUSH) { c, r ->
+            // Dry twiggy shrub: branching brown strokes, no leaves.
+            for (y in 16 until PTILE) c.set(16, y, argb(122, 90, 52))
+            val branches = listOf(
+                intArrayOf(16, 20, 6, 8), intArrayOf(16, 18, 26, 6),
+                intArrayOf(16, 22, 10, 12), intArrayOf(16, 21, 23, 13),
+                intArrayOf(16, 16, 16, 4), intArrayOf(11, 14, 5, 16),
+                intArrayOf(21, 12, 28, 15)
+            )
+            for ((x0, y0, x1, y1) in branches) {
+                val steps = 14
+                for (i in 0..steps) {
+                    val x = x0 + (x1 - x0) * i / steps
+                    val y = y0 + (y1 - y0) * i / steps
+                    c.set(x, y, argb(138, 104, 60))
+                    c.set(x, y + 1, argb(108, 78, 44))
+                }
+            }
+            c.speckle(r, 14, argb(168, 134, 82))
+        }
+        tile(T_REED) { c, r ->
+            // Tall green stalks with brown cattail heads.
+            for (x in listOf(7, 13, 19, 25)) {
+                for (y in 6 until PTILE) {
+                    c.set(x, y, argb(74, 140, 58))
+                    c.set(x + 1, y, argb(60, 118, 48))
+                }
+                for (y in 3..10) for (dx in 0..2) {
+                    c.set(x - 1 + dx, y, argb(122, 80, 44))
+                }
+                for (i in 0..7) {
+                    c.set(x - i / 2, 18 - i, argb(96, 168, 70))
+                    c.set(x + 2 + i / 2, 22 - i, argb(84, 150, 62))
+                }
+            }
+            c.speckle(r, 12, argb(130, 196, 96))
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

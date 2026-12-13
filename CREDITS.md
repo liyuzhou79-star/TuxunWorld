@@ -67,3 +67,9 @@ CC0 1.0 法律文本：https://creativecommons.org/publicdomain/zero/1.0/
 ### Ylmir — Rain (loopable)（CC0，OpenGameArt）
 页面：https://opengameart.org/content/rain-loopable
 - 1.ogg 前 12 秒（首尾淡入淡出）→ rain.ogg（雨声循环）
+
+## v1.15.0 新增瓦片（图集第 6 行，40–45 号）
+
+红蘑菇、棕蘑菇、黄花、蓝花、枯灌木、芦苇六个瓦片为本项目原创
+程序绘制（`tools/extend_atlas_v115.py`，像素风与写实风各一份），
+无第三方素材来源。村民模型为程序配色方块模型，同样为原创。

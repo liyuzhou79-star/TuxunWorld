@@ -271,6 +271,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private val animals = ArrayList<Animal>()
     private var animalSpawnTimer = 2f
+
+    /** Village villager (v1.15.0): wanders by day, home at night. */
+    private class VillagerEnt(
+        var x: Float, var y: Float, var z: Float,
+        val homeX: Float, val homeZ: Float,
+        val centerX: Int, val centerZ: Int,
+        val profession: Int, val name: String
+    ) {
+        var vy = 0f
+        var facing = 0f
+        var walkPhase = 0f
+        var onGround = false
+        var talkCount = 0
+        var targetX = x
+        var targetZ = z
+        var retargetTimer = 0f
+    }
+
+    private val villagers = ArrayList<VillagerEnt>()
+    private val spawnedVillages = HashSet<Long>()
+    private var villagerScanTimer = 1f
     private var flowBudget = 0
     private val flowQueue = ArrayDeque<IntArray>()
     private val flowQueued = HashSet<Long>()
@@ -411,6 +432,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         flowQueued.clear()
         monsters.clear()
         animals.clear()
+        villagers.clear()
+        spawnedVillages.clear()
         fishing.cancel()
         weather.reset()
         state.weatherKind = 0
@@ -663,6 +686,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drawBobber()
         drawMonsters()
         drawAnimals()
+        drawVillagers()
         drawNativeUi()
     }
 
@@ -958,6 +982,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         tickSurvival(dt, inWater)
         tickWeather(dt)
         tickAnimals(dt)
+        tickVillagers(dt)
         tickWaterFlow(dt)
         tickFarming(dt)
         tickFishing(dt)
@@ -1616,6 +1641,286 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return true
     }
 
+    // ---- village villagers (v1.15.0) ----------------------------------
+
+    private fun villagerCollides(v: VillagerEnt): Boolean {
+        val half = 0.32f
+        val height = 1.8f
+        val minX = floor(v.x - half).toInt()
+        val maxX = floor(v.x + half).toInt()
+        val minY = floor(v.y).toInt()
+        val maxY = floor(v.y + height).toInt()
+        val minZ = floor(v.z - half).toInt()
+        val maxZ = floor(v.z + half).toInt()
+        for (y in minY..maxY) for (z in minZ..maxZ) for (x in minX..maxX) {
+            if (!state.world.solidAt(x, y, z)) continue
+            val overlapX = x + 1 > v.x - half && x < v.x + half
+            val overlapY = y + 1 > v.y && y < v.y + height
+            val overlapZ = z + 1 > v.z - half && z < v.z + half
+            if (overlapX && overlapY && overlapZ) return true
+        }
+        return false
+    }
+
+    private fun tickVillagers(dt: Float) {
+        val w = state.world
+        villagerScanTimer -= dt
+        if (villagerScanTimer <= 0f) {
+            villagerScanTimer = 2f
+            // Spawn a village's three residents when the player is
+            // near; identity is seed-deterministic (see Villagers).
+            val rx0 = Math.floorDiv(floor(state.px).toInt() - 80, 160)
+            val rx1 = Math.floorDiv(floor(state.px).toInt() + 80, 160)
+            val rz0 = Math.floorDiv(floor(state.pz).toInt() - 80, 160)
+            val rz1 = Math.floorDiv(floor(state.pz).toInt() + 80, 160)
+            for (rz in rz0..rz1) for (rx in rx0..rx1) {
+                val center = w.villageCenter(rx, rz) ?: continue
+                val key = (center[0].toLong() shl 32) or
+                    (center[2].toLong() and 0xFFFFFFFFL)
+                if (key in spawnedVillages) continue
+                val dx = state.px - center[0]
+                val dz = state.pz - center[2]
+                if (dx * dx + dz * dz > 72f * 72f) continue
+                if (!w.isChunkLoaded(
+                        w.chunkXOf(center[0]), w.chunkZOf(center[2])
+                    )
+                ) continue
+                val houses = w.villageHouses(center)
+                if (houses.isEmpty()) continue
+                spawnedVillages.add(key)
+                for (i in 0 until Villagers.PER_VILLAGE) {
+                    val house = houses[i % houses.size]
+                    // Home spot: in front of the house, toward the
+                    // campfire at the village centre.
+                    var hx = (center[0] - house[0]).toFloat()
+                    var hz = (center[2] - house[2]).toFloat()
+                    val len = kotlin.math.sqrt(hx * hx + hz * hz)
+                        .coerceAtLeast(1f)
+                    hx = house[0] + hx / len * 4.5f
+                    hz = house[2] + hz / len * 4.5f
+                    val gy = w.heightAt(floor(hx).toInt(), floor(hz).toInt())
+                    villagers.add(
+                        VillagerEnt(
+                            hx + 0.5f, gy + 1.01f, hz + 0.5f,
+                            hx + 0.5f, hz + 0.5f,
+                            center[0], center[2],
+                            Villagers.professionFor(center[0], center[2], i),
+                            Villagers.nameFor(center[0], center[2], i)
+                        )
+                    )
+                }
+            }
+        }
+        val phase = Villagers.phaseAt(state.timeOfDay)
+        val it = villagers.iterator()
+        while (it.hasNext()) {
+            val v = it.next()
+            val pdx = state.px - v.x
+            val pdz = state.pz - v.z
+            if (pdx * pdx + pdz * pdz > 92f * 92f) {
+                it.remove()
+                continue
+            }
+            v.retargetTimer -= dt
+            when (phase) {
+                Villagers.Phase.WANDER -> {
+                    val tdx = v.targetX - v.x
+                    val tdz = v.targetZ - v.z
+                    if (v.retargetTimer <= 0f ||
+                        tdx * tdx + tdz * tdz < 1.2f
+                    ) {
+                        v.retargetTimer = 4f + rnd.nextFloat() * 5f
+                        if (rnd.nextFloat() < 0.3f) {
+                            v.targetX = v.x
+                            v.targetZ = v.z
+                        } else {
+                            val ang = rnd.nextFloat() *
+                                Math.PI.toFloat() * 2f
+                            val rad = 4f + rnd.nextFloat() * 10f
+                            v.targetX = v.centerX + cos(ang) * rad
+                            v.targetZ = v.centerZ + sin(ang) * rad
+                        }
+                    }
+                }
+                else -> {
+                    v.targetX = v.homeX
+                    v.targetZ = v.homeZ
+                }
+            }
+            var moveX = 0f
+            var moveZ = 0f
+            val playerNear = pdx * pdx + pdz * pdz < 3.2f * 3.2f
+            if (playerNear && phase == Villagers.Phase.WANDER) {
+                // Stop and look at the visitor.
+                v.facing = kotlin.math.atan2(pdx, pdz)
+            } else {
+                val tdx = v.targetX - v.x
+                val tdz = v.targetZ - v.z
+                val dist = kotlin.math.sqrt(tdx * tdx + tdz * tdz)
+                if (dist > 0.55f) {
+                    val speed = if (phase == Villagers.Phase.WANDER) {
+                        1.7f
+                    } else {
+                        2.4f
+                    }
+                    moveX = tdx / dist * speed * dt
+                    moveZ = tdz / dist * speed * dt
+                    v.facing = kotlin.math.atan2(tdx, tdz)
+                    v.walkPhase += dt * 8f
+                } else if (phase == Villagers.Phase.AT_HOME) {
+                    // Face the campfire for the night.
+                    v.facing = kotlin.math.atan2(
+                        (v.centerX - v.x), (v.centerZ - v.z)
+                    )
+                }
+            }
+            v.vy -= 26f * dt
+            if (v.vy < -40f) v.vy = -40f
+            val oldX = v.x
+            val oldZ = v.z
+            v.x += moveX
+            if (villagerCollides(v)) {
+                v.x = oldX
+                if (v.onGround) v.vy = 8.2f
+            }
+            v.z += moveZ
+            if (villagerCollides(v)) {
+                v.z = oldZ
+                if (v.onGround) v.vy = 8.2f
+            }
+            val oldY = v.y
+            v.y += v.vy * dt
+            v.onGround = false
+            if (villagerCollides(v)) {
+                v.y = oldY
+                if (v.vy < 0f) v.onGround = true
+                v.vy = 0f
+            }
+            if (v.y < 1f) it.remove()
+        }
+        // Forget villages whose residents all despawned, so coming
+        // back later respawns the same three people.
+        if (spawnedVillages.isNotEmpty()) {
+            val alive = HashSet<Long>()
+            for (v in villagers) {
+                alive.add(
+                    (v.centerX.toLong() shl 32) or
+                        (v.centerZ.toLong() and 0xFFFFFFFFL)
+                )
+            }
+            spawnedVillages.retainAll(alive)
+        }
+    }
+
+    /** Talk/trade with the aimed villager; true when one was aimed at. */
+    private fun talkToVillager(hit: Hit?): Boolean {
+        if (villagers.isEmpty()) return false
+        val dir = state.lookDir()
+        var best: VillagerEnt? = null
+        var bestT = 4.6f
+        for (v in villagers) {
+            val cx = v.x - state.px
+            val cy = (v.y + 0.95f) - state.eyeY()
+            val cz = v.z - state.pz
+            val t = cx * dir[0] + cy * dir[1] + cz * dir[2]
+            if (t < 0.4f || t > bestT) continue
+            val px = cx - dir[0] * t
+            val py = cy - dir[1] * t
+            val pz = cz - dir[2] * t
+            if (px * px + py * py + pz * pz < 0.8f * 0.8f) {
+                best = v
+                bestT = t
+            }
+        }
+        val v = best ?: return false
+        val dist = kotlin.math.sqrt(
+            (v.x - state.px) * (v.x - state.px) +
+                (v.z - state.pz) * (v.z - state.pz)
+        )
+        if (hit != null && hit.dist < dist - 0.6f) return false
+        placeCooldown = 1.0f
+        v.facing = kotlin.math.atan2(state.px - v.x, state.pz - v.z)
+        val line = Villagers.lineFor(
+            v.profession, state.timeOfDay, v.talkCount
+        )
+        v.talkCount++
+        val trade = Villagers.tradeFor(v.profession)
+        val who = v.name + "·" +
+            Villagers.PROFESSION_NAMES[v.profession]
+        if (Villagers.applyTrade(state.inventory, v.profession)) {
+            onPickup?.invoke(trade.getItem)
+            onToast?.invoke(
+                who + "：" + line + "\n交易 " + trade.describe() +
+                    "，成交了"
+            )
+            onEdit?.invoke()
+        } else {
+            onToast?.invoke(
+                who + "：" + line + "\n交易 " + trade.describe() +
+                    "（材料不够）"
+            )
+        }
+        return true
+    }
+
+    private fun drawVillagers() {
+        if (villagers.isEmpty()) return
+        dropData.clear()
+        val data = dropData
+        for (v in villagers) {
+            val swing = sin(v.walkPhase) * 0.14f
+            // Profession colours: farmer green + straw hat,
+            // woodcutter russet, fisher blue.
+            val shirt = when (v.profession) {
+                Villagers.FARMER -> floatArrayOf(0.34f, 0.56f, 0.28f)
+                Villagers.WOODCUTTER -> floatArrayOf(0.62f, 0.30f, 0.20f)
+                else -> floatArrayOf(0.24f, 0.42f, 0.66f)
+            }
+            val pants = when (v.profession) {
+                Villagers.FARMER -> floatArrayOf(0.42f, 0.32f, 0.20f)
+                Villagers.WOODCUTTER -> floatArrayOf(0.34f, 0.26f, 0.20f)
+                else -> floatArrayOf(0.26f, 0.30f, 0.40f)
+            }
+            // Legs, torso, arms, head, eyes, hat/hair.
+            emitBox(data, v.x, v.y, v.z, v.facing, -0.14f, 0.36f, swing,
+                0.13f, 0.36f, 0.15f, pants[0], pants[1], pants[2])
+            emitBox(data, v.x, v.y, v.z, v.facing, 0.14f, 0.36f, -swing,
+                0.13f, 0.36f, 0.15f, pants[0], pants[1], pants[2])
+            emitBox(data, v.x, v.y, v.z, v.facing, 0f, 1.04f, 0f,
+                0.30f, 0.34f, 0.18f, shirt[0], shirt[1], shirt[2])
+            emitBox(data, v.x, v.y, v.z, v.facing, -0.40f, 1.02f, -swing,
+                0.10f, 0.32f, 0.12f, shirt[0] * 0.9f, shirt[1] * 0.9f,
+                shirt[2] * 0.9f)
+            emitBox(data, v.x, v.y, v.z, v.facing, 0.40f, 1.02f, swing,
+                0.10f, 0.32f, 0.12f, shirt[0] * 0.9f, shirt[1] * 0.9f,
+                shirt[2] * 0.9f)
+            emitBox(data, v.x, v.y, v.z, v.facing, 0f, 1.60f, 0f,
+                0.24f, 0.24f, 0.23f, 0.92f, 0.72f, 0.56f)
+            emitBox(data, v.x, v.y, v.z, v.facing, -0.10f, 1.63f, 0.24f,
+                0.045f, 0.06f, 0.02f, 0.10f, 0.10f, 0.12f)
+            emitBox(data, v.x, v.y, v.z, v.facing, 0.10f, 1.63f, 0.24f,
+                0.045f, 0.06f, 0.02f, 0.10f, 0.10f, 0.12f)
+            emitBox(data, v.x, v.y, v.z, v.facing, 0f, 1.50f, 0.24f,
+                0.09f, 0.03f, 0.02f, 0.55f, 0.34f, 0.26f)
+            if (v.profession == Villagers.FARMER) {
+                // Wide straw hat.
+                emitBox(data, v.x, v.y, v.z, v.facing, 0f, 1.86f, 0f,
+                    0.38f, 0.045f, 0.38f, 0.90f, 0.76f, 0.42f)
+                emitBox(data, v.x, v.y, v.z, v.facing, 0f, 1.94f, 0f,
+                    0.22f, 0.09f, 0.22f, 0.84f, 0.68f, 0.36f)
+            } else {
+                // Hair cap in a profession tint.
+                emitBox(data, v.x, v.y, v.z, v.facing, 0f, 1.87f, -0.02f,
+                    0.25f, 0.07f, 0.24f,
+                    if (v.profession == Villagers.WOODCUTTER) 0.36f else 0.20f,
+                    if (v.profession == Villagers.WOODCUTTER) 0.22f else 0.16f,
+                    if (v.profession == Villagers.WOODCUTTER) 0.14f else 0.24f)
+            }
+        }
+        GLES30.glUseProgram(lineProgram)
+        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+    }
+
     private fun drawAnimals() {
         if (animals.isEmpty()) return
         dropData.clear()
@@ -2201,6 +2506,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return
         }
         if (placeCooldown > 0f) return
+        // Aimed at a villager: talk and trade (v1.15.0).
+        if (talkToVillager(hit)) return
         // Eating: selected food + place button eats one, anywhere.
         val held = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
         if (Items.isFood(held)) {
@@ -3567,11 +3874,11 @@ in float vDist;
 out vec4 fragColor;
 void main() {
     vec2 uv = vUv;
-    // Water tile (col 3, row 1 of the 8x5 atlas): ripple the UVs.
-    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.2 && uv.y < 0.4) {
+    // Water tile (col 3, row 1 of the 8x6 atlas): ripple the UVs.
+    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.1667 && uv.y < 0.3333) {
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
-        uv = clamp(uv, vec2(0.378, 0.203), vec2(0.497, 0.397));
+        uv = clamp(uv, vec2(0.378, 0.170), vec2(0.497, 0.330));
     }
     vec4 c = texture(uTex, uv);
     if (c.a < 0.05) discard;
