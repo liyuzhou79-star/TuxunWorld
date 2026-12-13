@@ -131,6 +131,7 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
 
         installCrashLogger()
+        Breadcrumbs.add("启动")
         Textures.init(this)
         SoundFx.init(this)
         saveStore = SaveStore(File(filesDir, "saves"))
@@ -217,6 +218,10 @@ class MainActivity : Activity() {
             }
         }
 
+        renderer.onFrameError = { error ->
+            Breadcrumbs.add("帧循环异常已兜底")
+            writeCrashEntry(Thread.currentThread(), error)
+        }
         state.uiDensity = resources.displayMetrics.density
         NativeUi.onReady = {
             runOnUiThread {
@@ -239,17 +244,17 @@ class MainActivity : Activity() {
         menuTouchView = buildMenuTouch()
         root.addView(menuTouchView, FrameLayout.LayoutParams(-1, -1))
         menuTouchView.visibility = View.GONE
-        pauseOverlay = buildPause()
+        pauseOverlay = buildOverlayGuarded("buildPause") { buildPause() }
         root.addView(pauseOverlay, FrameLayout.LayoutParams(-1, -1))
-        inventoryOverlay = buildInventory()
+        inventoryOverlay = buildOverlayGuarded("buildInventory") { buildInventory() }
         root.addView(inventoryOverlay, FrameLayout.LayoutParams(-1, -1))
-        craftOverlay = buildCraft()
+        craftOverlay = buildOverlayGuarded("buildCraft") { buildCraft() }
         root.addView(craftOverlay, FrameLayout.LayoutParams(-1, -1))
-        enchantOverlay = buildEnchant()
+        enchantOverlay = buildOverlayGuarded("buildEnchant") { buildEnchant() }
         root.addView(enchantOverlay, FrameLayout.LayoutParams(-1, -1))
-        settingsOverlay = buildSettings()
+        settingsOverlay = buildOverlayGuarded("buildSettings") { buildSettings() }
         root.addView(settingsOverlay, FrameLayout.LayoutParams(-1, -1))
-        savesOverlay = buildSaves()
+        savesOverlay = buildOverlayGuarded("buildSaves") { buildSaves() }
         root.addView(savesOverlay, FrameLayout.LayoutParams(-1, -1))
         panelLayer = buildPanelLayer()
         root.addView(panelLayer, FrameLayout.LayoutParams(-1, -1))
@@ -274,6 +279,8 @@ class MainActivity : Activity() {
 
         migrateLegacySave()
         refreshSaveEntries()
+        Breadcrumbs.add("主菜单")
+        maybeAutoCopyCrashLog()
         hudOverlay.visibility = View.GONE
         pauseOverlay.visibility = View.GONE
         inventoryOverlay.visibility = View.GONE
@@ -1424,6 +1431,15 @@ class MainActivity : Activity() {
 
     private val infoTicker = object : Runnable {
         override fun run() {
+            try {
+                tickInfo()
+            } catch (e: Throwable) {
+                // The info line must never crash the game.
+            }
+            handler.postDelayed(this, 200)
+        }
+
+        private fun tickInfo() {
             if (state.playing) {
                 val t = state.timeOfDay
                 val phase = when {
@@ -1462,13 +1478,13 @@ class MainActivity : Activity() {
                     digBar.visibility = View.INVISIBLE
                 }
             }
-            handler.postDelayed(this, 200)
         }
     }
 
     // ---- game flow ----------------------------------------------------------
 
     private fun startPlaying() {
+        Breadcrumbs.add("进入游戏")
         hideNativePanel()
         hideMenu()
         pauseOverlay.visibility = View.GONE
@@ -1484,6 +1500,7 @@ class MainActivity : Activity() {
     }
 
     private fun pauseGame() {
+        Breadcrumbs.add("暂停")
         if (!state.playing) return
         SoundFx.setWaterfall(0f)
         saveGame()
@@ -1711,35 +1728,108 @@ class MainActivity : Activity() {
      */
     private fun crashLogFile(): File = File(filesDir, "crash.log")
 
+    /** One overlay failing to build must not block startup. */
+    private fun buildOverlayGuarded(
+        name: String,
+        build: () -> FrameLayout
+    ): FrameLayout {
+        return try {
+            build()
+        } catch (e: Throwable) {
+            Breadcrumbs.add("界面构建失败:" + name)
+            writeCrashEntry(Thread.currentThread(), e)
+            FrameLayout(this)
+        }
+    }
+
+    private fun appVersionName(): String {
+        return try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+                ?: "未知"
+        } catch (e: Throwable) {
+            "未知"
+        }
+    }
+
+    /** Append one formatted crash entry; never throws. */
+    private fun writeCrashEntry(thread: Thread, error: Throwable) {
+        try {
+            val log = crashLogFile()
+            val existing = if (log.exists()) log.readText() else ""
+            log.writeText(
+                CrashLog.appendCapped(
+                    existing,
+                    CrashLog.formatEntry(
+                        dateText = java.util.Date().toString(),
+                        versionName = appVersionName(),
+                        device = android.os.Build.MANUFACTURER + " " +
+                            android.os.Build.MODEL,
+                        system = "Android " +
+                            android.os.Build.VERSION.RELEASE +
+                            " (SDK " + android.os.Build.VERSION.SDK_INT + ")",
+                        threadName = thread.name,
+                        breadcrumbs = Breadcrumbs.snapshot(),
+                        stack = error.stackTraceToString()
+                    )
+                )
+            )
+        } catch (e: Throwable) {
+            // Logging must never mask the original problem.
+        }
+    }
+
+    /** Copy [text] to the clipboard on the main thread; never throws. */
+    private fun copyToClipboard(text: String): Boolean {
+        return try {
+            val manager = getSystemService(
+                Context.CLIPBOARD_SERVICE
+            ) as android.content.ClipboardManager
+            manager.setPrimaryClip(
+                android.content.ClipData.newPlainText(
+                    "TuxunWorld 崩溃日志", text
+                )
+            )
+            true
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * New crash since last launch: auto-copy the log tail so it can
+     * be pasted straight into a report. Each log state copies once.
+     */
+    private fun maybeAutoCopyCrashLog() {
+        try {
+            val log = crashLogFile()
+            if (!log.exists()) return
+            val prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
+            val seen = prefs.getLong("crashLogSeenBytes", 0L)
+            val current = log.length()
+            if (!CrashLog.shouldAutoCopy(seen, current)) return
+            val text = CrashLog.viewText(log.readText())
+            if (copyToClipboard(text)) {
+                prefs.edit().putLong("crashLogSeenBytes", current).apply()
+                handler.postDelayed({
+                    showPickupToast("崩溃日志已复制，可粘贴发送")
+                }, 600)
+            }
+        } catch (e: Throwable) {
+            // Auto-copy must never become a new crash source.
+        }
+    }
+
     private fun installCrashLogger() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            try {
-                val log = crashLogFile()
-                val existing = if (log.exists()) {
-                    log.readText()
-                } else {
-                    ""
-                }
-                // Capped (v1.14.0): the log can never grow without
-                // bound over a long install lifetime.
-                log.writeText(
-                    CrashLog.appendCapped(
-                        existing,
-                        "\n=== " + java.util.Date() + " thread=" +
-                            thread.name + " ===\n" +
-                            error.stackTraceToString() + "\n"
-                    )
-                )
-            } catch (e: Throwable) {
-                // Logging must never mask the original crash.
-            }
+            writeCrashEntry(thread, error)
             previous?.uncaughtException(thread, error)
         }
     }
 
     /** Settings -> crash log: view (scrollable), share/export, clear. */
     private fun showCrashLogDialog() {
+        Breadcrumbs.add("查看崩溃日志")
         val log = crashLogFile()
         val text = try {
             if (log.exists()) log.readText() else ""
@@ -1754,15 +1844,47 @@ class MainActivity : Activity() {
         view.setPadding(dp(18), dp(12), dp(18), dp(12))
         val scroll = ScrollView(this)
         scroll.addView(view)
+        scroll.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
         val hasLog = text.isNotBlank()
-        val builder = AlertDialog.Builder(this)
-            .setTitle("崩溃日志（" + CrashLog.summary(
-                if (log.exists()) log.length() else 0L
-            ) + "）")
-            .setView(scroll)
-            .setNegativeButton("关闭", null)
+        // View / copy / share / clear / close in one row (v1.19.0);
+        // the C++ settings panel and the Kotlin fallback both open
+        // this same dialog, so the two stay in sync by construction.
+        val container = LinearLayout(this)
+        container.orientation = LinearLayout.VERTICAL
+        container.addView(scroll)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(dp(8), dp(4), dp(8), dp(8))
+        container.addView(row)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(
+                "崩溃日志（" + CrashLog.summary(
+                    if (log.exists()) log.length() else 0L
+                ) + "）"
+            )
+            .setView(container)
+            .create()
+        fun actionButton(label: String, action: () -> Unit) {
+            val b = Button(this)
+            b.text = label
+            b.textSize = fs(14f)
+            b.isAllCaps = false
+            b.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                leftMargin = dp(3)
+                rightMargin = dp(3)
+            }
+            b.setOnClickListener { action() }
+            row.addView(b)
+        }
         if (hasLog) {
-            builder.setPositiveButton("分享/导出") { _, _ ->
+            actionButton("复制") {
+                if (copyToClipboard(text)) {
+                    showPickupToast("崩溃日志已复制，可粘贴发送")
+                } else {
+                    showPickupToast("复制失败，可用分享/导出")
+                }
+            }
+            actionButton("分享/导出") {
                 try {
                     val send = Intent(Intent.ACTION_SEND)
                     send.type = "text/plain"
@@ -1777,23 +1899,28 @@ class MainActivity : Activity() {
                     showPickupToast("没有可用的分享应用")
                 }
             }
-            builder.setNeutralButton("清空") { _, _ ->
+            actionButton("清空") {
                 AlertDialog.Builder(this)
                     .setTitle("清空崩溃日志？")
                     .setMessage("清空后无法恢复。")
                     .setPositiveButton("清空") { _, _ ->
                         try {
                             crashLogFile().delete()
+                            getSharedPreferences(
+                                "settings", Context.MODE_PRIVATE
+                            ).edit().putLong("crashLogSeenBytes", 0L).apply()
                         } catch (e: Throwable) {
                             // Best effort.
                         }
                         showPickupToast("崩溃日志已清空")
+                        dialog.dismiss()
                     }
                     .setNegativeButton("取消", null)
                     .show()
             }
         }
-        builder.show()
+        actionButton("关闭") { dialog.dismiss() }
+        dialog.show()
     }
 
     /** Migrate the old single save (world_save.bin + player prefs) once. */
@@ -1853,6 +1980,16 @@ class MainActivity : Activity() {
     // ---- settings -----------------------------------------------------------
 
     private fun loadSettings() {
+        // Bad or half-written settings must never block startup.
+        try {
+            loadSettingsInner()
+        } catch (e: Throwable) {
+            Breadcrumbs.add("设置加载失败已兜底")
+            writeCrashEntry(Thread.currentThread(), e)
+        }
+    }
+
+    private fun loadSettingsInner() {
         val prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
         state.viewChunks = prefs.getInt(
             "viewChunks", ChunkPipeline.DEFAULT_VIEW_CHUNKS

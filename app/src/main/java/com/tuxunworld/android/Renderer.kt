@@ -200,6 +200,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onWaterfallLevel: ((Float) -> Unit)? = null
     var onOpenEnchant: (() -> Unit)? = null
     var onLevelUp: ((Int) -> Unit)? = null
+    /** Frame-loop failure report (v1.19.0 hotfix): logged, degraded. */
+    var onFrameError: ((Throwable) -> Unit)? = null
 
     private var program = 0
     private var lineProgram = 0
@@ -623,7 +625,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         NativeUi.resize(uiW, uiH, state.uiDensity)
     }
 
+    private var consecutiveFrameErrors = 0
+
     override fun onDrawFrame(gl: GL10?) {
+        // Hotfix guard (v1.19.0): one bad frame must never flash-crash
+        // the whole app. Log it, skip the frame, and after repeated
+        // failures degrade (native meshing + native UI off) and keep
+        // running on the Kotlin paths.
+        try {
+            drawFrame(gl)
+            consecutiveFrameErrors = 0
+        } catch (e: Throwable) {
+            consecutiveFrameErrors++
+            if (consecutiveFrameErrors == 1 ||
+                consecutiveFrameErrors % 120 == 0
+            ) {
+                try {
+                    onFrameError?.invoke(e)
+                } catch (ignored: Throwable) {
+                    // Reporting must never crash either.
+                }
+            }
+            if (consecutiveFrameErrors == 120) {
+                state.nativeMeshing = false
+                NativeUi.disable()
+            }
+        }
+    }
+
+    private fun drawFrame(gl: GL10?) {
         // Frame pacing for the settings cap. The surface itself is vsync
         // driven (high-refresh mode requested by the activity); this only
         // holds back frames when a lower cap is chosen.

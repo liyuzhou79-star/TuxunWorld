@@ -35,10 +35,63 @@ object CrashLog {
             text.substring(text.length - MAX_VIEW_CHARS)
     }
 
+
+    /** True when crash.log grew since last seen: a new crash to copy. */
+    fun shouldAutoCopy(lastSeenBytes: Long, currentBytes: Long): Boolean =
+        currentBytes > 0L && currentBytes > lastSeenBytes
+
+    /**
+     * One crash entry: version, device, system, thread, recent
+     * action breadcrumbs and the stack. No save contents, seeds,
+     * precise coordinates or account data ever go in.
+     */
+    fun formatEntry(
+        dateText: String,
+        versionName: String,
+        device: String,
+        system: String,
+        threadName: String,
+        breadcrumbs: List<String>,
+        stack: String
+    ): String {
+        val crumbs = if (breadcrumbs.isEmpty()) {
+            "（无）"
+        } else {
+            breadcrumbs.joinToString(" > ")
+        }
+        return "\n=== " + dateText + " thread=" + threadName + " ===\n" +
+            "版本：" + versionName + "\n" +
+            "设备：" + device + "\n" +
+            "系统：" + system + "\n" +
+            "最近操作：" + crumbs + "\n" +
+            stack + "\n"
+    }
+
     /** One-line summary for the settings row. */
     fun summary(byteCount: Long): String = when {
         byteCount <= 0L -> "暂无记录"
         byteCount < 1024L -> "$byteCount B"
         else -> String.format("%.1f KB", byteCount / 1024f)
     }
+}
+
+/** Recent-action breadcrumbs for crash reports (v1.19.0 hotfix).
+ *  Action names only — never save contents, seeds, precise
+ *  coordinates or account data. */
+object Breadcrumbs {
+    const val MAX = 30
+    private val items = ArrayDeque<String>()
+
+    @Synchronized
+    fun add(action: String) {
+        if (action.isBlank()) return
+        items.addLast(action.take(48))
+        while (items.size > MAX) items.removeFirst()
+    }
+
+    @Synchronized
+    fun snapshot(): List<String> = items.toList()
+
+    @Synchronized
+    fun clear() = items.clear()
 }

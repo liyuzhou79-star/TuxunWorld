@@ -34,6 +34,11 @@ object NativeUi {
 
     var onReady: (() -> Unit)? = null
 
+    /** Degrade to the Kotlin UI for this session (hotfix guard). */
+    fun disable() {
+        ready = false
+    }
+
     external fun nativeVersion(): String
     external fun nativeInit(atlasTex: Int, labelTex: Int)
     external fun nativeResize(width: Int, height: Int, density: Float)

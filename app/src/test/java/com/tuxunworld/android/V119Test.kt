@@ -252,4 +252,36 @@ class V119Test {
         restoredDurability.decode(durability.encode())
         assertEquals(100, restoredDurability.remaining(variant))
     }
+
+    @Test
+    fun crashLogEntryAndAutoCopy() {
+        val entry = CrashLog.formatEntry(
+            dateText = "2026-12-13",
+            versionName = "1.19.0",
+            device = "Meizu M381Q",
+            system = "Android 16 (SDK 36)",
+            threadName = "main",
+            breadcrumbs = listOf("启动", "主菜单"),
+            stack = "java.lang.RuntimeException: boom"
+        )
+        assertTrue(entry.contains("版本：1.19.0"))
+        assertTrue(entry.contains("设备：Meizu M381Q"))
+        assertTrue(entry.contains("系统：Android 16"))
+        assertTrue(entry.contains("最近操作：启动 > 主菜单"))
+        assertTrue(entry.contains("RuntimeException"))
+        // Auto-copy only for a genuinely new (grown) log, once.
+        assertFalse(CrashLog.shouldAutoCopy(0L, 0L))
+        assertTrue(CrashLog.shouldAutoCopy(0L, 512L))
+        assertTrue(CrashLog.shouldAutoCopy(512L, 1024L))
+        assertFalse(CrashLog.shouldAutoCopy(1024L, 1024L))
+        assertFalse(CrashLog.shouldAutoCopy(1024L, 0L))
+        // Breadcrumbs are capped and keep the newest actions.
+        Breadcrumbs.clear()
+        repeat(Breadcrumbs.MAX + 5) { Breadcrumbs.add("动作" + it) }
+        val snap = Breadcrumbs.snapshot()
+        assertEquals(Breadcrumbs.MAX, snap.size)
+        assertEquals("动作5", snap.first())
+        Breadcrumbs.clear()
+        assertTrue(Breadcrumbs.snapshot().isEmpty())
+    }
 }
