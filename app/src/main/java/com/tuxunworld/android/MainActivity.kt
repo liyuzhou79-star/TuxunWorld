@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var renderer: Renderer
     private lateinit var state: GameState
     private lateinit var menuOverlay: FrameLayout
+    private lateinit var menuTouchView: View
     private lateinit var hudOverlay: FrameLayout
     private lateinit var pauseOverlay: FrameLayout
     private lateinit var inventoryOverlay: FrameLayout
@@ -135,6 +136,12 @@ class MainActivity : Activity() {
             }
         }
 
+        state.uiDensity = resources.displayMetrics.density
+        NativeUi.onReady = {
+            runOnUiThread {
+                if (!state.playing) showMenu()
+            }
+        }
         glView = GLSurfaceView(this)
         glView.setEGLContextClientVersion(3)
         glView.preserveEGLContextOnPause = true
@@ -147,6 +154,9 @@ class MainActivity : Activity() {
         root.addView(hudOverlay, FrameLayout.LayoutParams(-1, -1))
         menuOverlay = buildMenu()
         root.addView(menuOverlay, FrameLayout.LayoutParams(-1, -1))
+        menuTouchView = buildMenuTouch()
+        root.addView(menuTouchView, FrameLayout.LayoutParams(-1, -1))
+        menuTouchView.visibility = View.GONE
         pauseOverlay = buildPause()
         root.addView(pauseOverlay, FrameLayout.LayoutParams(-1, -1))
         inventoryOverlay = buildInventory()
@@ -237,46 +247,31 @@ class MainActivity : Activity() {
         panel.addView(subtitle)
 
         continueButton = menuButton("继续游戏", primary = true)
-        continueButton.setOnClickListener {
-            SoundFx.playClick()
-            val latest = saveEntries.firstOrNull()
-            if (latest != null && loadSave(latest)) startPlaying()
-        }
+        continueButton.setOnClickListener { onMenuButton(0) }
         panel.addView(continueButton)
 
         val savesButton = menuButton("存档列表")
-        savesButton.setOnClickListener { SoundFx.playClick(); openSaves() }
+        savesButton.setOnClickListener { onMenuButton(1) }
         panel.addView(savesButton)
 
         val newButton = menuButton("开始新世界")
-        newButton.setOnClickListener {
-            SoundFx.playClick()
-            if (saveEntries.size >= SaveStore.MAX_SAVES) {
-                AlertDialog.Builder(this)
-                    .setTitle("存档已满")
-                    .setMessage("存档最多 ${SaveStore.MAX_SAVES} 个，先删掉一些旧存档再新建。")
-                    .setPositiveButton("知道了", null)
-                    .show()
-            } else {
-                newGame()
-            }
-        }
+        newButton.setOnClickListener { onMenuButton(2) }
         panel.addView(newButton)
 
         val settingsButton = menuButton("设置")
-        settingsButton.setOnClickListener { SoundFx.playClick(); openSettings() }
+        settingsButton.setOnClickListener { onMenuButton(3) }
         panel.addView(settingsButton)
 
         val helpButton = menuButton("玩法说明")
-        helpButton.setOnClickListener { showHelp() }
+        helpButton.setOnClickListener { onMenuButton(4) }
         panel.addView(helpButton)
 
         val aboutButton = menuButton("关于")
-        aboutButton.setOnClickListener { showAbout() }
+        aboutButton.setOnClickListener { onMenuButton(5) }
         panel.addView(aboutButton)
 
         val version = TextView(this)
-        version.text = "v0.5.0 · 免费开源"
+        version.text = "v0.6.0 · 免费开源"
         version.textSize = 13f
         version.setTextColor(0x99FFFFFF.toInt())
         version.gravity = Gravity.CENTER
@@ -294,6 +289,79 @@ class MainActivity : Activity() {
         lp.bottomMargin = dp(12)
         overlay.addView(scroll, lp)
         return overlay
+    }
+
+    /** Main-menu actions, shared by the C++ menu and the Kotlin fallback. */
+    private fun onMenuButton(index: Int) {
+        SoundFx.playClick()
+        when (index) {
+            0 -> {
+                val latest = saveEntries.firstOrNull()
+                if (latest != null && loadSave(latest)) startPlaying()
+            }
+            1 -> openSaves()
+            2 -> {
+                if (saveEntries.size >= SaveStore.MAX_SAVES) {
+                    AlertDialog.Builder(this)
+                        .setTitle("存档已满")
+                        .setMessage(
+                            "存档最多 ${SaveStore.MAX_SAVES} 个，先删掉一些旧存档再新建。"
+                        )
+                        .setPositiveButton("知道了", null)
+                        .show()
+                } else {
+                    newGame()
+                }
+            }
+            3 -> openSettings()
+            4 -> showHelp()
+            5 -> showAbout()
+        }
+    }
+
+    /** Show the main menu: C++ drawn when native UI is ready, else Kotlin. */
+    private fun showMenu() {
+        if (NativeUi.ready) {
+            menuOverlay.visibility = View.GONE
+            menuTouchView.visibility = View.VISIBLE
+        } else {
+            menuTouchView.visibility = View.GONE
+            menuOverlay.visibility = View.VISIBLE
+        }
+    }
+
+    private fun hideMenu() {
+        menuOverlay.visibility = View.GONE
+        menuTouchView.visibility = View.GONE
+    }
+
+    /** Transparent touch catcher forwarding menu taps to the C++ hit test. */
+    private fun buildMenuTouch(): View {
+        val view = View(this)
+        view.setOnTouchListener { _, event ->
+            if (state.playing) return@setOnTouchListener false
+            try {
+                val action = when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> 0
+                    MotionEvent.ACTION_MOVE -> 1
+                    MotionEvent.ACTION_UP -> 2
+                    MotionEvent.ACTION_CANCEL -> 3
+                    else -> -1
+                }
+                if (action >= 0) {
+                    val code = NativeUi.nativeTouchMenu(
+                        action, event.x, event.y, state.hasSaveUi
+                    )
+                    if (code > 0) onMenuButton(code - 1)
+                }
+            } catch (e: Throwable) {
+                // Native menu died: bring back the Kotlin menu.
+                menuTouchView.visibility = View.GONE
+                menuOverlay.visibility = View.VISIBLE
+            }
+            true
+        }
+        return view
     }
 
     private fun buildPause(): FrameLayout {
@@ -343,7 +411,7 @@ class MainActivity : Activity() {
             state.frozen = false
             pauseOverlay.visibility = View.GONE
             hudOverlay.visibility = View.GONE
-            menuOverlay.visibility = View.VISIBLE
+            showMenu()
             refreshSaveEntries()
         }
         panel.addView(home)
@@ -386,7 +454,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v0.5.0\n\n" +
+                "TuxunWorld（图寻世界）v0.6.0\n\n" +
                     "一款方块沙盒游戏：程序生成的海岛世界，挖矿、盖房子、看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -846,7 +914,7 @@ class MainActivity : Activity() {
     // ---- game flow ----------------------------------------------------------
 
     private fun startPlaying() {
-        menuOverlay.visibility = View.GONE
+        hideMenu()
         pauseOverlay.visibility = View.GONE
         inventoryOverlay.visibility = View.GONE
         craftOverlay.visibility = View.GONE
@@ -1019,6 +1087,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 saveEntries = entries
                 hasSave = entries.isNotEmpty()
+                state.hasSaveUi = hasSave
                 if (::continueButton.isInitialized) {
                     continueButton.isEnabled = hasSave
                     continueButton.alpha = if (hasSave) 1f else 0.45f

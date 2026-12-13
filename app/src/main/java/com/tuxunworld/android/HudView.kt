@@ -60,8 +60,12 @@ class HudView(
     private var lookLastY = 0f
     private var joyKnobX = 0f
     private var joyKnobY = 0f
-    @Volatile var joyScale = 1f
-    @Volatile var joyAlpha = 0.85f
+    var joyScale: Float
+        get() = state.joyScale
+        set(value) { state.joyScale = value }
+    var joyAlpha: Float
+        get() = state.joyAlpha
+        set(value) { state.joyAlpha = value }
 
     private fun dp(v: Float): Float = v * resources.displayMetrics.density
 
@@ -127,6 +131,7 @@ class HudView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!state.playing || state.frozen) return false
+        if (NativeUi.ready) return onTouchNative(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
@@ -189,6 +194,69 @@ class HudView(
         return true
     }
 
+    /**
+     * Touch hit-testing in C++: forward every finger, apply the returned
+     * joystick / look / pressed state. Roles stay independent per finger.
+     */
+    private val nativeState = FloatArray(6)
+
+    private fun onTouchNative(event: MotionEvent): Boolean {
+        try {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    val i = event.actionIndex
+                    val code = NativeUi.nativeTouchHud(
+                        0, event.getPointerId(i), event.getX(i), event.getY(i),
+                        state.selected
+                    )
+                    when {
+                        code >= 100 -> onHotbarTap(code - 100)
+                        code == 7 -> onAction(TouchRole.FLY)
+                        code == 8 -> onAction(TouchRole.PAUSE)
+                        code == 9 -> onAction(TouchRole.BAG)
+                        code == 10 -> onAction(TouchRole.CRAFT)
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    for (i in 0 until event.pointerCount) {
+                        NativeUi.nativeTouchHud(
+                            1, event.getPointerId(i), event.getX(i),
+                            event.getY(i), state.selected
+                        )
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                    val i = event.actionIndex
+                    NativeUi.nativeTouchHud(
+                        2, event.getPointerId(i), event.getX(i), event.getY(i),
+                        state.selected
+                    )
+                }
+                MotionEvent.ACTION_CANCEL ->
+                    NativeUi.nativeTouchHud(3, 0, 0f, 0f, state.selected)
+            }
+            NativeUi.nativeHudState(nativeState)
+            state.joyX = nativeState[0]
+            state.joyForward = nativeState[1]
+            val sens = 0.0042f * state.sensitivity
+            if (nativeState[2] != 0f || nativeState[3] != 0f) {
+                state.yaw += nativeState[2] * sens
+                state.pitch = World.clampPitch(
+                    state.pitch - nativeState[3] * sens
+                )
+            }
+            val mask = nativeState[4].toInt()
+            state.jumpHeld = mask and 1 != 0
+            state.digHeld = mask and 2 != 0
+            state.placeHeld = mask and 4 != 0
+            state.downHeld = mask and 8 != 0
+            state.sprintHeld = nativeState[5] != 0f
+        } catch (e: Throwable) {
+            // Fall through: Kotlin HUD takes over next event if native died.
+        }
+        return true
+    }
+
     private fun releaseRole(role: TouchRole?) {
         when (role) {
             TouchRole.JUMP -> state.jumpHeld = false
@@ -241,6 +309,7 @@ class HudView(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!state.playing) return
+        if (NativeUi.ready) return // C++ draws the HUD in GL.
         drawJoystick(canvas)
         drawButton(canvas, TouchRole.JUMP, "跳", 0xCC3E8E41.toInt())
         drawButton(canvas, TouchRole.DIG, "挖", 0xCC8A5A33.toInt())

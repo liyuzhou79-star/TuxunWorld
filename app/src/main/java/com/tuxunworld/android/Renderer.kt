@@ -51,6 +51,11 @@ class GameState(var world: World) {
     @Volatile var viewChunks = 4
     @Volatile var sensitivity = 1f
     @Volatile var showFps = true
+    @Volatile var joyScale = 1f
+    @Volatile var joyAlpha = 0.85f
+    /** Menu continue-button enabled state, read by the native menu. */
+    @Volatile var hasSaveUi = false
+    @Volatile var uiDensity = 2f
 
     fun resetPlayerToSpawn() {
         px = world.spawnX(); py = world.spawnY(); pz = world.spawnZ()
@@ -157,6 +162,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         program = buildProgram(VERT, FRAG)
         lineProgram = buildProgram(LINE_VERT, LINE_FRAG)
         textureId = uploadTexture()
+        NativeUi.initOnGlThread(textureId)
         chunks.clear()
         synchronized(dirty) { dirty.clear() }
         lastNs = 0L
@@ -166,6 +172,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glViewport(0, 0, width, height)
         val aspect = if (height == 0) 1f else width.toFloat() / height.toFloat()
         Matrix.perspectiveM(proj, 0, 72f, aspect, 0.1f, 220f)
+        NativeUi.resize(width, height, state.uiDensity)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -239,6 +246,34 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (state.playing) state.hit?.let { drawHighlight(it) }
         drawParticles()
         drawDrops()
+        drawNativeUi()
+    }
+
+    /** C++ HUD / main menu, drawn over the world in the same GL context. */
+    private fun drawNativeUi() {
+        if (!NativeUi.ready) return
+        try {
+            if (state.playing) {
+                val items = IntArray(state.hotbar.size) { state.hotbar[it] }
+                val counts = IntArray(state.hotbar.size) {
+                    state.inventory.count(state.hotbar[it])
+                }
+                var mask = 0
+                if (state.jumpHeld) mask = mask or 1
+                if (state.digHeld) mask = mask or 2
+                if (state.placeHeld) mask = mask or 4
+                if (state.downHeld) mask = mask or 8
+                NativeUi.nativeDrawHud(
+                    state.fly, state.selected, state.inventory.creative,
+                    state.joyX, state.joyForward, state.sprintHeld, mask,
+                    state.joyScale, state.joyAlpha, items, counts
+                )
+            } else {
+                NativeUi.nativeDrawMenu(state.hasSaveUi)
+            }
+        } catch (e: Throwable) {
+            // Native UI failure must never take the game down.
+        }
     }
 
     private fun drawMesh(vbo: Int, count: Int, aPos: Int, aUv: Int, aShade: Int) {
