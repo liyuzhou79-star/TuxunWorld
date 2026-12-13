@@ -196,12 +196,17 @@ class SaveStore(private val dir: File) {
             meta.name = sanitizeName(map["name"] ?: "世界")
             meta.seed = map["seed"]?.toLongOrNull() ?: 0L
             meta.updatedAt = map["updatedAt"]?.toLongOrNull() ?: 0L
-            meta.px = map["px"]?.toFloatOrNull() ?: 0f
-            meta.py = map["py"]?.toFloatOrNull() ?: 0f
-            meta.pz = map["pz"]?.toFloatOrNull() ?: 0f
-            meta.yaw = map["yaw"]?.toFloatOrNull() ?: 0.6f
-            meta.pitch = map["pitch"]?.toFloatOrNull() ?: -0.08f
-            meta.timeOfDay = map["timeOfDay"]?.toFloatOrNull() ?: 0.08f
+            fun finite(key: String, fallback: Float): Float {
+                val v = map[key]?.toFloatOrNull() ?: return fallback
+                return if (v.isFinite()) v else fallback
+            }
+            meta.px = finite("px", 0f)
+            meta.py = finite("py", 0f)
+            meta.pz = finite("pz", 0f)
+            meta.yaw = finite("yaw", 0.6f)
+            meta.pitch = finite("pitch", -0.08f)
+                .coerceIn(-1.55f, 1.55f)
+            meta.timeOfDay = finite("timeOfDay", 0.08f)
             meta.fly = map["fly"] == "true"
             meta.selected = map["selected"]?.toIntOrNull() ?: 0
             meta.inventory = map["inventory"] ?: ""
@@ -211,12 +216,12 @@ class SaveStore(private val dir: File) {
             meta.health = (map["health"]?.toIntOrNull() ?: 20).coerceIn(1, 20)
             meta.durability = map["durability"] ?: ""
             meta.hasRespawn = map["hasRespawn"] == "true"
-            meta.respawnX = map["respawnX"]?.toFloatOrNull() ?: 0f
-            meta.respawnY = map["respawnY"]?.toFloatOrNull() ?: 0f
-            meta.respawnZ = map["respawnZ"]?.toFloatOrNull() ?: 0f
-            meta.hunger = (map["hunger"]?.toFloatOrNull() ?: 20f).coerceIn(0f, 20f)
+            meta.respawnX = finite("respawnX", 0f)
+            meta.respawnY = finite("respawnY", 0f)
+            meta.respawnZ = finite("respawnZ", 0f)
+            meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
-                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 3)
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 4)
             meta.exaggerated = map["exaggerated"] == "true"
             return meta
         }

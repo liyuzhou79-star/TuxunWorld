@@ -166,6 +166,22 @@ object Textures {
     private val tileCache = HashMap<Int, Bitmap>()
     private var appContext: Context? = null
 
+    /** Art style: 0 = pixel (default), 1 = realistic (v1.13.0). */
+    @Volatile var style: Int = 0
+        private set
+    /** Bumped on style change; the renderer re-uploads the atlas. */
+    @Volatile var styleVersion: Int = 0
+        private set
+
+    fun setStyle(newStyle: Int) {
+        val clamped = newStyle.coerceIn(0, 1)
+        if (clamped == style && atlasCache != null) return
+        style = clamped
+        atlasCache = null
+        synchronized(tileCache) { tileCache.clear() }
+        styleVersion++
+    }
+
     /** Remember the app context so the shipped atlas can be decoded. */
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -178,7 +194,12 @@ object Textures {
         val ctx = appContext
         if (ctx != null) {
             try {
-                ctx.assets.open("textures/atlas.png").use { input ->
+                val asset = if (style == 1) {
+                    "textures/atlas.png"
+                } else {
+                    "textures/atlas_pixel.png"
+                }
+                ctx.assets.open(asset).use { input ->
                     val bmp = BitmapFactory.decodeStream(input)
                     if (bmp != null && bmp.width == COLS * TILE &&
                         bmp.height == ROWS * TILE

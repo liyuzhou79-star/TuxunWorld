@@ -129,6 +129,10 @@ private class ChunkMesh {
     var opaqueCount = 0
     var transVbo = 0
     var transCount = 0
+    /** Mesh built and legitimately empty: never rebuild until edited. */
+    var meshedEmpty = false
+    /** Upload time for the fade-in transition (v1.13.0). */
+    var uploadedAtMs = 0L
 }
 
 private class DropItem(
@@ -166,6 +170,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var program = 0
     private var lineProgram = 0
     private var textureId = 0
+    private var uploadedStyleVersion = -1
     private val chunks = HashMap<Long, ChunkMesh>()
     private val dirty = HashSet<Long>()
     private val particles = ArrayList<Particle>()
@@ -278,6 +283,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var uFogStart = -1
     private var uFogEnd = -1
     private var uTime = -1
+    private var uChunkFade = -1
     private var uCam = -1
     private var aPosLoc = -1
     private var aUvLoc = -1
@@ -363,16 +369,32 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var missingCenterZ = Int.MIN_VALUE
     private var missingRadius = -1
 
-    /** World switched: drop all meshes/drops; streaming rebuilds around the player. */
+    /**
+     * World switched (called from the UI thread): only flag it here.
+     * The GL thread performs the reset at the next frame start —
+     * clearing chunks/drops/monsters from the UI thread while the GL
+     * thread iterated them was the start-game crash (v1.13.0).
+     */
+    @Volatile private var pendingReset = false
+
     fun markAllDirty() {
         worldToken++
+        pendingReset = true
+    }
+
+    /** GL-thread world reset: frees VBOs instead of leaking them. */
+    private fun applyPendingReset() {
+        if (!pendingReset) return
+        pendingReset = false
         synchronized(dirty) { dirty.clear() }
+        for ((_, mesh) in chunks) deleteMeshBuffers(mesh)
         chunks.clear()
         drops.clear()
         flowQueue.clear()
         flowQueued.clear()
         monsters.clear()
         animals.clear()
+        fishing.cancel()
         weather.reset()
         state.weatherKind = 0
         onRainLevel?.invoke(0f)
@@ -424,6 +446,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         uFogStart = GLES30.glGetUniformLocation(program, "uFogStart")
         uFogEnd = GLES30.glGetUniformLocation(program, "uFogEnd")
         uTime = GLES30.glGetUniformLocation(program, "uTime")
+        uChunkFade = GLES30.glGetUniformLocation(program, "uChunkFade")
         uCam = GLES30.glGetUniformLocation(program, "uCam")
         aPosLoc = GLES30.glGetAttribLocation(program, "aPos")
         aUvLoc = GLES30.glGetAttribLocation(program, "aUv")
@@ -436,6 +459,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         lineAPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
         lineAColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
         textureId = uploadTexture()
+        uploadedStyleVersion = Textures.styleVersion
         NativeUi.initOnGlThread(textureId)
         // Surface recreated: old VBO ids are dead. Drop mesh records;
         // streaming remeshes loaded chunks in the background.
@@ -470,6 +494,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     // Next frame proceeds immediately.
                 }
             }
+        }
+        applyPendingReset()
+        if (uploadedStyleVersion != Textures.styleVersion &&
+            textureId != 0
+        ) {
+            // Art-style hot swap (v1.13.0): re-upload the atlas into
+            // the same texture; icons read the same cache.
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
+            GLUtils.texImage2D(
+                GLES30.GL_TEXTURE_2D, 0, Textures.atlas(), 0
+            )
+            uploadedStyleVersion = Textures.styleVersion
         }
         lastFrameStartNs = System.nanoTime()
         val now = System.nanoTime()
@@ -508,8 +544,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
         GLES30.glUniform1f(uBright, brightness())
         GLES30.glUniform3f(uFogColor, sky[0], sky[1], sky[2])
-        val fogDensity = (0.020f - state.viewChunks * 0.0022f)
-            .coerceIn(0.005f, 0.016f) + weather.fogBonus()
+        val fogDensity = (0.013f - state.viewChunks * 0.0014f)
+            .coerceIn(0.0035f, 0.010f) + weather.fogBonus()
         GLES30.glUniform1f(uFogDensity, fogDensity)
         // Fog window hides the ungenerated ring beyond the view radius
         // so distant missing chunks never show as open void (v1.9.0).
@@ -553,17 +589,34 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
         }
 
+        drawHorizonDisc(sky)
+        GLES30.glUseProgram(program)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
+        GLES30.glUniform1i(uTex, 0)
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDepthMask(true)
+        val nowMs = System.currentTimeMillis()
         for ((k, mesh) in chunks) {
-            if (visible(k)) drawMesh(mesh.opaqueVbo, mesh.opaqueCount, aPosLoc, aUvLoc, aShadeLoc)
+            if (visible(k)) {
+                drawMesh(
+                    mesh.opaqueVbo, mesh.opaqueCount, aPosLoc, aUvLoc,
+                    aShadeLoc, chunkFade(mesh, nowMs)
+                )
+            }
         }
 
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
         for ((k, mesh) in chunks) {
-            if (visible(k)) drawMesh(mesh.transVbo, mesh.transCount, aPosLoc, aUvLoc, aShadeLoc)
+            if (visible(k)) {
+                drawMesh(
+                    mesh.transVbo, mesh.transCount, aPosLoc, aUvLoc,
+                    aShadeLoc, chunkFade(mesh, nowMs)
+                )
+            }
         }
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -581,6 +634,40 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drawMonsters()
         drawAnimals()
         drawNativeUi()
+    }
+
+    /**
+     * Fog-coloured ground disc far below the terrain: ungenerated
+     * distance reads as hazy land/water instead of open sky void.
+     */
+    private fun drawHorizonDisc(sky: FloatArray) {
+        val eye = cameraPos()
+        val cy = World.SEA - 0.6f
+        val radius = 260f
+        val segments = 40
+        val data = FloatList(segments * 18)
+        val r = sky[0] * 0.82f + 0.10f
+        val g = sky[1] * 0.86f + 0.12f
+        val b = sky[2] * 0.90f + 0.08f
+        for (seg in 0 until segments) {
+            val a1 = seg * Math.PI.toFloat() * 2f / segments
+            val a2 = (seg + 1) * Math.PI.toFloat() * 2f / segments
+            data.add(eye[0]); data.add(cy); data.add(eye[2])
+            data.add(r); data.add(g); data.add(b)
+            data.add(eye[0] + cos(a1) * radius); data.add(cy)
+            data.add(eye[2] + sin(a1) * radius)
+            data.add(r); data.add(g); data.add(b)
+            data.add(eye[0] + cos(a2) * radius); data.add(cy)
+            data.add(eye[2] + sin(a2) * radius)
+            data.add(r); data.add(g); data.add(b)
+        }
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        drawColored(data.arr, GLES30.GL_TRIANGLES, 0.85f, count = data.size)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     /** C++ HUD / main menu, drawn over the world in the same GL context. */
@@ -647,8 +734,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
-    private fun drawMesh(vbo: Int, count: Int, aPos: Int, aUv: Int, aShade: Int) {
+    /** 0..1 fade-in for freshly uploaded chunks (0.4s, v1.13.0). */
+    private fun chunkFade(mesh: ChunkMesh, nowMs: Long): Float {
+        if (mesh.uploadedAtMs == 0L) return 1f
+        return ((nowMs - mesh.uploadedAtMs) / 400f).coerceIn(0f, 1f)
+    }
+
+    private fun drawMesh(
+        vbo: Int, count: Int, aPos: Int, aUv: Int, aShade: Int,
+        fade: Float = 1f
+    ) {
         if (vbo == 0 || count == 0) return
+        GLES30.glUniform1f(uChunkFade, fade)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         val stride = 6 * 4
         GLES30.glEnableVertexAttribArray(aPos)
@@ -1762,7 +1859,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var changed = false
         // Snapshot positions first: world.set below mutates edit maps.
         val targets = ArrayList<IntArray>()
-        for ((key, edits) in w.editsByChunk) {
+        val editsSnapshot = synchronized(w.editsLock) {
+            w.editsByChunk.mapValues { HashMap(it.value) }
+        }
+        for ((key, edits) in editsSnapshot) {
             val cx = (key shr 32).toInt()
             val cz = key.toInt()
             if (!w.isChunkLoaded(cx, cz)) continue
@@ -2885,7 +2985,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val centerZ = if (state.playing) state.pz else w.spawnZ()
         val ccx = Math.floorDiv(floor(centerX).toInt(), World.CHUNK)
         val ccz = Math.floorDiv(floor(centerZ).toInt(), World.CHUNK)
-        val radius = state.viewChunks.coerceIn(2, 7)
+        // Generate one ring beyond the view radius so the fog edge
+        // always has terrain behind it (v1.13.0).
+        val radius = state.viewChunks.coerceIn(2, 7) + 1
         val nowMs = System.currentTimeMillis()
         var submits = 0
 
@@ -2945,7 +3047,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val result = meshResults.poll() ?: break
             meshGate.release(key(result.cx, result.cz))
             if (result.world !== w || result.token != worldToken) continue
-            pendingMeshUploads.add(result)
+            // Hard cap: a backlog can never grow without bound; the
+            // missing-chunk scan re-queues anything dropped here.
+            if (pendingMeshUploads.size < 48) {
+                pendingMeshUploads.add(result)
+            }
         }
         if (pendingMeshUploads.isNotEmpty()) {
             pendingMeshUploads.sortWith(
@@ -2992,6 +3098,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
             if (!ChunkPipeline.isNear(dist, radius)) continue
             if (!w.isChunkLoaded(cx, cz)) continue
+            chunks[k]?.meshedEmpty = false
             if (submits >= ChunkPipeline.MAX_SUBMITS_PER_FRAME) {
                 synchronized(dirty) { dirty.add(k) }
                 continue
@@ -3028,7 +3135,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val k = key(cx, cz)
             val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
             val mesh = chunks[k]
-            if (mesh != null && (mesh.opaqueCount > 0 || mesh.transCount > 0)) {
+            if (mesh != null && (mesh.opaqueCount > 0 ||
+                    mesh.transCount > 0 || mesh.meshedEmpty)
+            ) {
                 continue
             }
             if (w.isChunkLoaded(cx, cz)) {
@@ -3104,8 +3213,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun collectTorches(w: World, cx: Int, cz: Int): List<FloatArray> {
         val torches = ArrayList<FloatArray>()
         for (dz in -1..1) for (dx in -1..1) {
-            val edits = w.editsByChunk[w.chunkKey(cx + dx, cz + dz)]
-                ?: continue
+            val edits = synchronized(w.editsLock) {
+                w.editsByChunk[w.chunkKey(cx + dx, cz + dz)]?.let {
+                    HashMap(it)
+                }
+            } ?: continue
             for ((index, block) in edits) {
                 if (block != Blocks.TORCH) continue
                 val ty = index / (World.CHUNK * World.CHUNK)
@@ -3154,6 +3266,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         mesh.opaqueCount = result.mesh.opaque.size / 6
         mesh.transVbo = transVbo
         mesh.transCount = result.mesh.trans.size / 6
+        mesh.meshedEmpty = result.mesh.isEmpty
+        mesh.uploadedAtMs = System.currentTimeMillis()
         // Edited again while building: remesh with the fresh data.
         val k = key(result.cx, result.cz)
         val again = synchronized(meshDirtyAgain) { meshDirtyAgain.remove(k) }
@@ -3170,8 +3284,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             vbo = ids[0]
             if (vbo == 0) return 0
         }
-        val buf: FloatBuffer = ByteBuffer.allocateDirect(max(4, data.size * 4))
-            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val buf = directBuffer(max(1, data.size))
         buf.put(data).position(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         GLES30.glBufferData(
@@ -3201,9 +3314,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val ids = IntArray(1)
         GLES30.glGenTextures(1, ids, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
-        // 128px CC0 photo tiles read better with linear filtering.
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        // Pixel style wants crisp nearest; realistic reads better linear.
+        val filter = if (Textures.style == 1) {
+            GLES30.GL_LINEAR
+        } else {
+            GLES30.GL_NEAREST
+        }
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, filter)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, filter)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         // Cached atlas is shared with the isometric block icons; do not recycle.
@@ -3276,24 +3394,26 @@ uniform float uFogDensity;
 uniform float uFogStart;
 uniform float uFogEnd;
 uniform float uTime;
+uniform float uChunkFade;
 in vec2 vUv;
 in float vShade;
 in float vDist;
 out vec4 fragColor;
 void main() {
     vec2 uv = vUv;
-    // Water tile (col 3, row 1 of the 8x4 atlas): ripple the UVs.
-    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.25 && uv.y < 0.5) {
+    // Water tile (col 3, row 1 of the 8x5 atlas): ripple the UVs.
+    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.2 && uv.y < 0.4) {
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
-        uv = clamp(uv, vec2(0.378, 0.253), vec2(0.497, 0.497));
+        uv = clamp(uv, vec2(0.378, 0.203), vec2(0.497, 0.397));
     }
     vec4 c = texture(uTex, uv);
     if (c.a < 0.05) discard;
     vec3 col = c.rgb * vShade * uBright;
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
-    col = mix(col, uFogColor, clamp(max(fog, ring), 0.0, 1.0));
+    float fadeFog = 1.0 - uChunkFade;
+    col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     fragColor = vec4(col, c.a);
 }
 """

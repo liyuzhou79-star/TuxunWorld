@@ -81,6 +81,8 @@ class MainActivity : Activity() {
     private var settingMuted = false
     /** 夸张的地形生成器 default for new saves (v1.3.0). */
     private var settingExaggerated = false
+    /** Art style: 0 pixel (default), 1 realistic (v1.13.0). */
+    private var settingStyle = 0
     private val handler = Handler(Looper.getMainLooper())
     private var saveScheduled = false
     private var hasSave = false
@@ -116,6 +118,7 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
 
+        installCrashLogger()
         Textures.init(this)
         SoundFx.init(this)
         saveStore = SaveStore(File(filesDir, "saves"))
@@ -629,7 +632,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.12.0\n\n" +
+                "TuxunWorld（图寻世界）v1.13.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -1187,7 +1190,7 @@ class MainActivity : Activity() {
         exaggerated: Boolean = settingExaggerated
     ) {
         val seed = SeedParse.parse(seedText) { Random.nextLong() }
-        val world = World(seed, generatorVersion = 3, exaggerated = exaggerated)
+        val world = World(seed, generatorVersion = 4, exaggerated = exaggerated)
         state.world = world
         state.resetPlayerToSpawn()
         state.fly = false
@@ -1304,10 +1307,39 @@ class MainActivity : Activity() {
             state.respawnZ = meta.respawnZ
             state.hunger = meta.hunger.coerceIn(0f, Hunger.MAX)
             state.sleepFade = 0f
+            if (!state.px.isFinite() || !state.py.isFinite() ||
+                !state.pz.isFinite() || state.py > World.HEIGHT + 32f
+            ) {
+                state.px = world.spawnX()
+                state.pz = world.spawnZ()
+                state.py = world.spawnY()
+            }
             renderer.markAllDirty()
             true
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             false
+        }
+    }
+
+    /**
+     * Crash log (v1.13.0): uncaught exceptions are written to
+     * filesDir/crash.log so a flash-crash can be reported with a
+     * stack trace instead of a guess. The previous handler still runs.
+     */
+    private fun installCrashLogger() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val log = File(filesDir, "crash.log")
+                log.appendText(
+                    "\n=== " + java.util.Date() + " thread=" +
+                        thread.name + " ===\n" +
+                        error.stackTraceToString() + "\n"
+                )
+            } catch (e: Throwable) {
+                // Logging must never mask the original crash.
+            }
+            previous?.uncaughtException(thread, error)
         }
     }
 
@@ -1374,6 +1406,8 @@ class MainActivity : Activity() {
         settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
         settingMuted = prefs.getBoolean("muted", false)
         settingExaggerated = prefs.getBoolean("exaggeratedTerrain", false)
+        settingStyle = prefs.getInt("artStyle", 0).coerceIn(0, 1)
+        Textures.setStyle(settingStyle)
         state.showFps = prefs.getBoolean("showFps", true)
         state.showMinimap = prefs.getBoolean("showMinimap", true)
         state.weatherEnabled = prefs.getBoolean("weatherEnabled", true)
@@ -1399,6 +1433,7 @@ class MainActivity : Activity() {
             .putFloat("volume", settingVolume)
             .putBoolean("muted", settingMuted)
             .putBoolean("exaggeratedTerrain", settingExaggerated)
+            .putInt("artStyle", settingStyle)
             .putBoolean("showFps", state.showFps)
             .putBoolean("showMinimap", state.showMinimap)
             .putBoolean("weatherEnabled", state.weatherEnabled)
@@ -1589,6 +1624,19 @@ class MainActivity : Activity() {
         }
         exaggeratedSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(exaggeratedSwitch)
+        val styleSwitch = Switch(this)
+        styleSwitch.text = "写实风贴图（关=像素风，立即生效）"
+        styleSwitch.textSize = 17f
+        styleSwitch.setTextColor(Color.WHITE)
+        styleSwitch.isChecked = settingStyle == 1
+        styleSwitch.setOnCheckedChangeListener { _, checked ->
+            settingStyle = if (checked) 1 else 0
+            Textures.setStyle(settingStyle)
+            rebuildHotbar()
+            persistSettings()
+        }
+        styleSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(styleSwitch)
         val layoutButton = menuButton("按钮布局")
         layoutButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(10)
@@ -2071,6 +2119,15 @@ class MainActivity : Activity() {
                 )
                 rows.add(
                     NativeUi.PanelRow(
+                        type = NativeUi.ROW_CYCLE,
+                        dyn1 = dyn.add("画风"),
+                        dyn2 = dyn.add(
+                            if (settingStyle == 1) "写实风" else "像素风"
+                        )
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
                         type = NativeUi.ROW_BUTTON,
                         dyn1 = dyn.add("按钮布局")
                     )
@@ -2407,7 +2464,14 @@ class MainActivity : Activity() {
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    13 -> openLayoutEditor()
+                    13 -> {
+                        settingStyle = if (settingStyle == 1) 0 else 1
+                        Textures.setStyle(settingStyle)
+                        rebuildHotbar()
+                        persistSettings()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    14 -> openLayoutEditor()
                 }
             }
             NativeUi.PANEL_INVENTORY -> {

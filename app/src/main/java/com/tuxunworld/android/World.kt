@@ -503,8 +503,11 @@ class World(
 ) {
     private val chunks = HashMap<Long, ChunkColumn>()
 
-    /** chunkKey -> (local index -> block). Survives chunk unloading. */
+    /** chunkKey -> (local index -> block). Survives chunk unloading.
+     *  Guarded by [editsLock]: the GL thread edits while the main
+     *  thread encodes the save; iterating unsynchronized crashed. */
     val editsByChunk = HashMap<Long, HashMap<Int, Byte>>()
+    val editsLock = Any()
 
     fun chunkKey(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
@@ -540,8 +543,12 @@ class World(
     fun installChunk(cx: Int, cz: Int, data: ChunkColumn): ChunkColumn {
         val key = chunkKey(cx, cz)
         chunks[key]?.let { return it }
-        editsByChunk[key]?.forEach { (index, block) ->
-            if (index in 0 until CHUNK * HEIGHT * CHUNK) data[index] = block
+        synchronized(editsLock) {
+            editsByChunk[key]?.forEach { (index, block) ->
+                if (index in 0 until CHUNK * HEIGHT * CHUNK) {
+                    data[index] = block
+                }
+            }
         }
         chunks[key] = data
         return data
@@ -603,7 +610,9 @@ class World(
         val data = ensureChunk(cx, cz)
         val index = localIndex(x, y, z)
         data[index] = b
-        editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }[index] = b
+        synchronized(editsLock) {
+            editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }[index] = b
+        }
     }
 
     fun solidAt(x: Int, y: Int, z: Int): Boolean {
@@ -612,13 +621,20 @@ class World(
         return Blocks.isSolid(get(x, y, z))
     }
 
-    /** Highest solid block y at a column (generates the chunk), or -1. */
+    /**
+     * Highest solid block y at a column, or the terrain estimate when
+     * the chunk is not loaded. Never installs a chunk: this is called
+     * from the main thread (spawn) while the GL thread streams chunks,
+     * and mutating the chunk map from both sides corrupted it.
+     */
     fun heightAt(x: Int, z: Int): Int {
-        ensureChunk(chunkXOf(x), chunkZOf(z))
+        if (!isChunkLoaded(chunkXOf(x), chunkZOf(z))) {
+            return terrainHeight(x, z)
+        }
         for (y in chunkTopY(chunkXOf(x), chunkZOf(z)) downTo 0) {
             if (Blocks.isSolid(get(x, y, z))) return y
         }
-        return -1
+        return terrainHeight(x, z)
     }
 
     // Spawn: deterministic search near the origin for gentle dry land.
@@ -739,8 +755,27 @@ class World(
     /** Plateau mask 0..1: flat-topped highland regions. Generator v3
      *  uses a lower frequency so plateaus are whole districts, and the
      *  mask edge is wide so the rim is a continuous slope, not steps. */
+    /** Spawn-country suppression (v4): plateau/mountain/valley masks
+     *  fade in away from the origin so a new world never spawns on a
+     *  snow-plateau disc with a circular rim. */
+    private fun spawnFade(x: Int, z: Int): Float {
+        if (generatorVersion < 4) return 1f
+        val d = sqrt((x * x + z * z).toFloat())
+        return smoothstep(36f, if (exaggerated) 96f else 116f, d)
+    }
+
     fun plateauMask(x: Int, z: Int): Float {
         if (generatorVersion < 2) return 0f
+        if (generatorVersion >= 4) {
+            // Warped two-octave mask: irregular plateau shapes with
+            // natural edges instead of round blobs (v1.13.0).
+            val wx = x + (valueNoise(x * 0.003f + 3100f, z * 0.003f + 3100f) - 0.5f) * 90f
+            val wz = z + (valueNoise(x * 0.003f + 3700f, z * 0.003f + 3700f) - 0.5f) * 90f
+            val p = valueNoise(wx * 0.0016f + 2000f, wz * 0.0016f + 2000f) * 0.72f +
+                valueNoise(wx * 0.0042f + 2400f, wz * 0.0042f + 2400f) * 0.28f
+            val edge = if (exaggerated) 0.58f else 0.64f
+            return smoothstep(edge, edge + 0.18f, p) * spawnFade(x, z)
+        }
         return if (generatorVersion >= 3) {
             // Single-octave noise: fbm masks transition too sharply
             // and cliff the plateau rim (measured max slope 35 -> 3).
@@ -765,7 +800,7 @@ class World(
     fun mountainMask(x: Int, z: Int): Float {
         if (generatorVersion < 3) return 0f
         val m = valueNoise(x * 0.002f + 4200f, z * 0.002f + 4200f)
-        return smoothstep(0.55f, 0.75f, m)
+        return smoothstep(0.55f, 0.75f, m) * spawnFade(x, z)
     }
 
     /** Valley mask 0..1 (generator v3): a winding low band. */
@@ -773,7 +808,7 @@ class World(
         if (generatorVersion < 3) return 0f
         val v = valueNoise(x * 0.0022f + 6100f, z * 0.0022f + 6100f)
         val band = 1f - abs(v - 0.5f) * 2f
-        return smoothstep(0.75f, 0.97f, band)
+        return smoothstep(0.75f, 0.97f, band) * spawnFade(x, z)
     }
 
     /** Snow-covered high plateau (generator v3): plateau country that
@@ -781,8 +816,15 @@ class World(
     fun isSnowPlateau(x: Int, z: Int): Boolean {
         if (generatorVersion < 3) return false
         if (plateauMask(x, z) <= 0.55f) return false
-        return temperatureAt(x, z) < 0.42f ||
-            terrainHeight(x, z) >= snowLine() - 6
+        return if (generatorVersion >= 4) {
+            // Stricter in v4: ordinary plateaus stay green; only truly
+            // cold or high plateau country holds snow.
+            temperatureAt(x, z) < 0.34f ||
+                terrainHeight(x, z) >= snowLine() - 2
+        } else {
+            temperatureAt(x, z) < 0.42f ||
+                terrainHeight(x, z) >= snowLine() - 6
+        }
     }
 
     fun isValley(x: Int, z: Int): Boolean =
@@ -937,8 +979,16 @@ class World(
             val coldFactor = 1f - smoothstep(
                 0.34f, 0.52f, temperatureAt(x, z)
             )
-            val warmLevel = if (exaggerated) 78f else 37f
-            val coldLevel = if (exaggerated) 104f else 50f
+            val warmLevel = when {
+                exaggerated -> 78f
+                generatorVersion >= 4 -> 34f
+                else -> 37f
+            }
+            val coldLevel = when {
+                exaggerated -> 104f
+                generatorVersion >= 4 -> 44f
+                else -> 50f
+            }
             val baseLevel = warmLevel +
                 (coldLevel - warmLevel) * coldFactor
             val level = baseLevel +
@@ -960,10 +1010,18 @@ class World(
             h -= depth * depth * 38f * (1f - plateau)
         }
         val d = sqrt((x * x + z * z).toFloat())
-        val flatRadius = if (exaggerated) 52f else 40f
-        if (d < flatRadius) {
-            val t = d / flatRadius
-            h = h * (0.3f + 0.7f * t) + (SEA + 4f) * (0.7f - 0.7f * t)
+        if (generatorVersion >= 4) {
+            // Feathered spawn flattening: smoothstep over a wide ring
+            // so no circular cut edge is visible (v1.13.0).
+            val t = smoothstep(16f, 68f, d)
+            val gentle = SEA + 3.5f + hills * 2f
+            h = gentle * (1f - t) + h * t
+        } else {
+            val flatRadius = if (exaggerated) 52f else 40f
+            if (d < flatRadius) {
+                val t = d / flatRadius
+                h = h * (0.3f + 0.7f * t) + (SEA + 4f) * (0.7f - 0.7f * t)
+            }
         }
         return h.toInt().coerceIn(2, HEIGHT - 16)
     }
@@ -1014,10 +1072,14 @@ class World(
                 heights[lz * CHUNK + lx] = hi
                 // Biome borders blend via a small per-column jitter (v2);
                 // hard material rules below still win over the blend.
-                val jitter = if (generatorVersion >= 2) {
-                    (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) * 0.07f
-                } else {
-                    0f
+                val jitter = when {
+                    // Wider dither band in v4: biome borders mix
+                    // grass/sand/snow over several blocks, no hard cut.
+                    generatorVersion >= 4 ->
+                        (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) * 0.16f
+                    generatorVersion >= 2 ->
+                        (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) * 0.07f
+                    else -> 0f
                 }
                 val biomeRaw = Survival.biomeFor(
                     gridTemp(x, z), gridHumidity(x, z), hi, SEA, snowLine()
@@ -1039,7 +1101,29 @@ class World(
                 val plateau = plateauMask(x, z) > 0.55f &&
                     hi >= if (exaggerated) 52 else 29
                 val snowPlateau = generatorVersion >= 3 && plateau &&
-                    (gridTemp(x, z) < 0.42f || hi >= snowLine() - 6)
+                    if (generatorVersion >= 4) {
+                        gridTemp(x, z) < 0.34f || hi >= snowLine() - 2
+                    } else {
+                        gridTemp(x, z) < 0.42f || hi >= snowLine() - 6
+                    }
+                // Snow cover fraction for the v4 transition band:
+                // patchy snow near the snow line / cold edge instead
+                // of a hard white boundary.
+                val snowCover = if (generatorVersion >= 4) {
+                    val byHeight = smoothstep(
+                        (snowLine() - 9).toFloat(), (snowLine() + 3).toFloat(),
+                        hi.toFloat()
+                    )
+                    val byTemp = 1f - smoothstep(0.26f, 0.44f, gridTemp(x, z))
+                    max(byHeight, byTemp * smoothstep(
+                        (SEA + 4).toFloat(), (snowLine() - 4).toFloat(),
+                        hi.toFloat()
+                    ))
+                } else {
+                    1f
+                }
+                val snowHere = snowCover >= 1f ||
+                    hash2(x * 19 + 11, z * 19 + 5) < snowCover
                 val valley = generatorVersion >= 3 && !plateau &&
                     valleyMask(x, z) > 0.55f
                 val snowPeak = hi >= snowLine()
@@ -1056,8 +1140,13 @@ class World(
                         y == hi -> when {
                             // Hard rules first: snow plateau always snow,
                             // plateau never sand, desert never grass.
-                            snowPlateau -> Blocks.SNOW
-                            snowPeak -> Blocks.SNOW
+                            // v4 mixes patchy snow in the transition band.
+                            snowPlateau && snowHere &&
+                                !(generatorVersion >= 4 && slope >= 5) ->
+                                Blocks.SNOW
+                            snowPeak && snowHere &&
+                                !(generatorVersion >= 4 && slope >= 4) ->
+                                Blocks.SNOW
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
                                 Survival.Biome.SNOW -> Blocks.SNOW
@@ -1070,13 +1159,26 @@ class World(
                                 else -> Blocks.GRASS
                             }
                             hi <= SEA + 1 -> Blocks.SAND
+                            // Shore transition: patchy sand one block
+                            // above the beach line (v4).
+                            generatorVersion >= 4 && hi == SEA + 2 &&
+                                biome != Survival.Biome.JUNGLE &&
+                                hash2(x * 23 + 3, z * 23 + 17) < 0.45f ->
+                                Blocks.SAND
                             steep -> if (biome == Survival.Biome.DESERT) {
                                 Blocks.SANDSTONE
                             } else {
                                 Blocks.STONE
                             }
+                            // Slope transition: gravel/grass mix on
+                            // moderate slopes before bare rock (v4).
+                            generatorVersion >= 4 && slope >= 3 &&
+                                biome != Survival.Biome.DESERT &&
+                                hash2(x * 29 + 13, z * 29 + 7) <
+                                (slope - 2) * 0.22f -> Blocks.GRAVEL
                             biome == Survival.Biome.DESERT -> Blocks.SAND
-                            biome == Survival.Biome.SNOW -> Blocks.SNOW
+                            biome == Survival.Biome.SNOW && snowHere ->
+                                Blocks.SNOW
                             biome == Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
                             else -> Blocks.GRASS
                         }
@@ -1099,10 +1201,20 @@ class World(
                                 Blocks.DIRT
                             }
                             hi <= SEA + 1 -> Blocks.SAND
-                            steep -> if (biome == Survival.Biome.DESERT) {
-                                Blocks.SANDSTONE
-                            } else {
-                                Blocks.STONE
+                            steep -> when {
+                                biome == Survival.Biome.DESERT ->
+                                    if (generatorVersion >= 4 &&
+                                        (y / 4) % 2 == 0
+                                    ) {
+                                        Blocks.SANDSTONE
+                                    } else if (generatorVersion >= 4) {
+                                        Blocks.GRAVEL
+                                    } else {
+                                        Blocks.SANDSTONE
+                                    }
+                                generatorVersion >= 4 &&
+                                    (y / 5) % 3 == 0 -> Blocks.GRAVEL
+                                else -> Blocks.STONE
                             }
                             biome == Survival.Biome.DESERT ->
                                 if (y >= hi - 1) Blocks.SAND else Blocks.SANDSTONE
@@ -1227,8 +1339,98 @@ class World(
                 }
             }
         }
+        if (generatorVersion >= 4) {
+            stampDecorations(data, baseX, baseZ, ::gridHeight, ::gridBiome, spawn)
+        }
         stampVillages(data, baseX, baseZ)
         return data
+    }
+
+    /**
+     * Biome decorations (v1.13.0, generator v4): undergrowth, fallen
+     * logs, boulders, dead stumps and ice spikes so forests, snow
+     * mountains, plains and deserts are not empty sheets. Seed-hash
+     * deterministic, origin margin matches trees so border-crossing
+     * pieces agree from both sides, density is budgeted (~1-2% of
+     * columns) so meshing cost stays flat.
+     */
+    private fun stampDecorations(
+        data: ChunkColumn, baseX: Int, baseZ: Int,
+        gridHeight: (Int, Int) -> Int,
+        gridBiome: (Int, Int) -> Survival.Biome,
+        spawn: IntArray
+    ) {
+        fun put(px: Int, py: Int, pz: Int, b: Byte) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 0 until HEIGHT) return
+            val i = (py * CHUNK + lz) * CHUNK + lx
+            if (data[i] == Blocks.AIR) data[i] = b
+        }
+        for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
+            for (gx in baseX - 3 until baseX + CHUNK + 3) {
+                val hi = gridHeight(gx, gz)
+                if (hi <= SEA + 1) continue
+                if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
+                val biome = gridBiome(gx, gz)
+                val roll = hash2(gx * 53 + 19, gz * 53 + 23)
+                val slope = maxOf(
+                    abs(gridHeight(gx + 1, gz) - hi),
+                    abs(gridHeight(gx, gz + 1) - hi)
+                )
+                when {
+                    // Boulders on slopes / snow country / plains.
+                    roll > 0.9982f && biome != Survival.Biome.JUNGLE -> {
+                        val rock = if (biome == Survival.Biome.DESERT) {
+                            Blocks.SANDSTONE
+                        } else {
+                            Blocks.STONE
+                        }
+                        put(gx, hi + 1, gz, rock)
+                        put(gx + 1, hi + 1, gz, Blocks.GRAVEL)
+                        if (roll > 0.9993f) put(gx, hi + 2, gz, Blocks.GRAVEL)
+                    }
+                    // Ice spikes in cold country.
+                    biome == Survival.Biome.SNOW && roll > 0.9965f -> {
+                        put(gx, hi + 1, gz, Blocks.ICE)
+                        if (roll > 0.9985f) put(gx, hi + 2, gz, Blocks.ICE)
+                    }
+                    // Desert dead stump + dry bush (fence post reads
+                    // as a withered shrub at this scale).
+                    biome == Survival.Biome.DESERT && roll > 0.9955f -> {
+                        put(gx, hi + 1, gz, Blocks.LOG)
+                        if (roll > 0.998f) put(gx, hi + 2, gz, Blocks.FENCE)
+                    }
+                    // Forest undergrowth bush.
+                    (biome == Survival.Biome.PLAINS ||
+                        biome == Survival.Biome.JUNGLE) &&
+                        hi < snowLine() - 4 && roll > 0.991f -> {
+                        put(gx, hi + 1, gz, Blocks.LEAVES)
+                        if (roll > 0.997f) {
+                            put(gx + 1, hi + 1, gz, Blocks.BERRY_BUSH)
+                        }
+                    }
+                    // Fallen log, 3 long, direction by hash.
+                    (biome == Survival.Biome.PLAINS ||
+                        biome == Survival.Biome.JUNGLE) &&
+                        hi < snowLine() - 4 && roll in 0.9885f..0.991f -> {
+                        val alongX = hash2(gx * 7, gz * 7) > 0.5f
+                        for (i in 0..2) {
+                            put(
+                                gx + if (alongX) i else 0, hi + 1,
+                                gz + if (alongX) 0 else i, Blocks.LOG
+                            )
+                        }
+                    }
+                    // Scattered gravel patch on gentle ground.
+                    slope <= 2 && roll in 0.984f..0.9885f &&
+                        biome == Survival.Biome.PLAINS -> {
+                        put(gx, hi + 1, gz, Blocks.GRAVEL)
+                    }
+                }
+            }
+        }
     }
 
     // ---- villages (v1.7.0) ---------------------------------------------
@@ -1579,7 +1781,7 @@ class World(
     //   migrated by offsetting coordinates by (-48, -48) so the old island
     //   centre lands on the new spawn area.
 
-    fun encodeEdits(): ByteArray {
+    fun encodeEdits(): ByteArray = synchronized(editsLock) {
         var size = 3 + 8 + 4
         for ((_, edits) in editsByChunk) size += 12 + edits.size * 5
         val out = ByteArray(size)
@@ -1598,7 +1800,7 @@ class World(
                 out[p++] = block
             }
         }
-        return out
+        out
     }
 
     /** True when [bytes] is a pre-infinite (v1) save needing migration. */
@@ -1619,11 +1821,15 @@ class World(
             val cz = readInt(bytes, p); p += 4
             val count = readInt(bytes, p); p += 4
             if (count < 0 || p + count * 5 > bytes.size) return false
-            val edits = editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }
+            val edits = synchronized(editsLock) {
+                editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }
+            }
             repeat(count) {
                 val index = readInt(bytes, p); p += 4
                 val block = bytes[p++]
-                if (index in 0 until CHUNK * HEIGHT * CHUNK) edits[index] = block
+                if (index in 0 until CHUNK * HEIGHT * CHUNK) {
+                    synchronized(editsLock) { edits[index] = block }
+                }
             }
             // If the chunk is already loaded, refresh it with the edits.
             chunks[chunkKey(cx, cz)]?.let { data ->
