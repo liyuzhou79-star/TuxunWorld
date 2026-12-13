@@ -110,6 +110,8 @@ class GameState(var world: World) {
     @Volatile var weatherKind = 0
     @Volatile var uiWidth = 0
     @Volatile var uiHeight = 0
+    /** LAN remote players (v1.21.0), replaced on join/leave. */
+    @Volatile var remotePlayers: List<RemotePlayer> = emptyList()
 
     fun resetPlayerToSpawn() {
         px = world.spawnX(); py = world.spawnY(); pz = world.spawnZ()
@@ -202,6 +204,43 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onLevelUp: ((Int) -> Unit)? = null
     /** Player walked into a star gate (v1.20.0); activity swaps worlds. */
     var onPortal: (() -> Unit)? = null
+    /** Local player block edit for LAN sync (v1.21.0). */
+    var onBlockEdit: ((LanProtocol.Msg.Edit) -> Unit)? = null
+
+    /** Player edit: applies locally and reports for LAN sync. */
+    private fun editBlock(x: Int, y: Int, z: Int, b: Byte) {
+        state.world.set(x, y, z, b)
+        onBlockEdit?.invoke(
+            LanProtocol.Msg.Edit(state.world.dimension, x, y, z, b.toInt())
+        )
+    }
+
+    private val remoteEditQueue =
+        java.util.concurrent.ConcurrentLinkedQueue<LanProtocol.Msg.Edit>()
+
+    /** Queue a remote LAN edit; applied on the GL thread in tick. */
+    fun applyRemoteEdit(edit: LanProtocol.Msg.Edit) {
+        if (remoteEditQueue.size < 4096) remoteEditQueue.add(edit)
+    }
+
+    private fun drainRemoteEdits() {
+        var budget = 256
+        while (budget-- > 0) {
+            val edit = remoteEditQueue.poll() ?: break
+            // Edits for the other dimension are dropped (documented):
+            // both players should travel together.
+            if (edit.dimension != state.world.dimension) continue
+            if (edit.y !in 0 until World.HEIGHT) continue
+            state.world.set(edit.x, edit.y, edit.z, edit.block.toByte())
+            if (edit.block == Blocks.TORCH.toInt() ||
+                edit.block == Blocks.EMBER_BLOCK.toInt()
+            ) {
+                markDirtyAround(edit.x, edit.z)
+            } else {
+                markDirtyAt(edit.x, edit.z)
+            }
+        }
+    }
     /** Frame-loop failure report (v1.19.0 hotfix): logged, degraded. */
     var onFrameError: ((Throwable) -> Unit)? = null
 
@@ -894,6 +933,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drawMonsters()
         drawAnimals()
         drawVillagers()
+        drawRemotePlayers()
         drawNativeUi()
     }
 
@@ -1119,6 +1159,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         if (fallProtectTimer > 0f) fallProtectTimer -= dt
         processPendingDrop()
+        drainRemoteEdits()
         // Deferred death (v1.13.0): hurtPlayer can run inside the
         // monster iterator; clearing monsters there crashed with
         // ConcurrentModificationException on the next it.next().
@@ -2523,6 +2564,185 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
     }
 
+    // LAN remote players (v1.21.0): blocky person + name plate.
+    private val remotePhase = HashMap<Int, Float>()
+    private val remotePrev = HashMap<Int, FloatArray>()
+    private val nameTextures = HashMap<Int, Pair<String, Int>>()
+
+    private fun nameTexture(player: RemotePlayer): Int {
+        val cached = nameTextures[player.id]
+        if (cached != null && cached.first == player.name) {
+            return cached.second
+        }
+        if (cached != null && cached.second != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(cached.second), 0)
+        }
+        val tex = try {
+            val bmp = android.graphics.Bitmap.createBitmap(
+                256, 64, android.graphics.Bitmap.Config.ARGB_8888
+            )
+            val canvas = android.graphics.Canvas(bmp)
+            val paint = android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG
+            ).apply {
+                color = android.graphics.Color.WHITE
+                textAlign = android.graphics.Paint.Align.CENTER
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                textSize = 40f
+                setShadowLayer(5f, 0f, 2f, android.graphics.Color.BLACK)
+            }
+            while (paint.measureText(player.name) > 240f &&
+                paint.textSize > 18f
+            ) {
+                paint.textSize -= 2f
+            }
+            canvas.drawText(player.name, 128f, 44f, paint)
+            val ids = IntArray(1)
+            GLES30.glGenTextures(1, ids, 0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
+            GLES30.glTexParameteri(
+                GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER,
+                GLES30.GL_LINEAR
+            )
+            GLES30.glTexParameteri(
+                GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER,
+                GLES30.GL_LINEAR
+            )
+            GLES30.glTexParameteri(
+                GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S,
+                GLES30.GL_CLAMP_TO_EDGE
+            )
+            GLES30.glTexParameteri(
+                GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T,
+                GLES30.GL_CLAMP_TO_EDGE
+            )
+            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            bmp.recycle()
+            ids[0]
+        } catch (e: Throwable) {
+            0
+        }
+        nameTextures[player.id] = player.name to tex
+        return tex
+    }
+
+    private fun drawRemotePlayers() {
+        val players = state.remotePlayers
+        if (players.isEmpty() || !state.playing) return
+        val dim = state.world.dimension
+        dropData.clear()
+        val data = dropData
+        var any = false
+        for (p in players) {
+            if (p.dimension != dim) continue
+            any = true
+            val prev = remotePrev[p.id]
+            var phase = remotePhase[p.id] ?: 0f
+            if (prev != null) {
+                val moved = kotlin.math.sqrt(
+                    (p.x - prev[0]) * (p.x - prev[0]) +
+                        (p.z - prev[1]) * (p.z - prev[1])
+                )
+                if (moved in 0.001f..2f) phase += moved * 3.2f
+            }
+            remotePhase[p.id] = phase
+            remotePrev[p.id] = floatArrayOf(p.x, p.z)
+            val swing = sin(phase) * 0.18f
+            // Shirt colour per player id so friends are tellable apart.
+            val shirt = when (p.id % 5) {
+                0 -> floatArrayOf(0.20f, 0.55f, 0.85f)
+                1 -> floatArrayOf(0.85f, 0.35f, 0.30f)
+                2 -> floatArrayOf(0.30f, 0.75f, 0.40f)
+                3 -> floatArrayOf(0.90f, 0.70f, 0.20f)
+                else -> floatArrayOf(0.65f, 0.40f, 0.85f)
+            }
+            val facing = Math.PI.toFloat() - p.yaw
+            // Legs, body, head, arms (same proportions as villagers).
+            emitBox(data, p.x, p.y, p.z, facing, -0.14f, 0.36f, swing,
+                0.13f, 0.36f, 0.15f, 0.25f, 0.28f, 0.55f)
+            emitBox(data, p.x, p.y, p.z, facing, 0.14f, 0.36f, -swing,
+                0.13f, 0.36f, 0.15f, 0.25f, 0.28f, 0.55f)
+            emitBox(data, p.x, p.y, p.z, facing, 0f, 1.02f, 0f,
+                0.30f, 0.32f, 0.17f, shirt[0], shirt[1], shirt[2])
+            emitBox(data, p.x, p.y, p.z, facing, -0.42f, 1.02f, -swing,
+                0.10f, 0.32f, 0.12f, shirt[0] * 0.85f, shirt[1] * 0.85f,
+                shirt[2] * 0.85f)
+            emitBox(data, p.x, p.y, p.z, facing, 0.42f, 1.02f, swing,
+                0.10f, 0.32f, 0.12f, shirt[0] * 0.85f, shirt[1] * 0.85f,
+                shirt[2] * 0.85f)
+            emitBox(data, p.x, p.y, p.z, facing, 0f, 1.58f, 0f,
+                0.26f, 0.26f, 0.26f, 0.92f, 0.72f, 0.55f)
+            emitBox(data, p.x, p.y, p.z, facing, 0f, 1.80f, 0f,
+                0.28f, 0.07f, 0.28f, 0.30f, 0.20f, 0.12f)
+            emitBox(data, p.x, p.y, p.z, facing, -0.10f, 1.60f, 0.27f,
+                0.045f, 0.045f, 0.02f, 0.10f, 0.10f, 0.12f)
+            emitBox(data, p.x, p.y, p.z, facing, 0.10f, 1.60f, 0.27f,
+                0.045f, 0.045f, 0.02f, 0.10f, 0.10f, 0.12f)
+        }
+        if (!any) return
+        GLES30.glUseProgram(lineProgram)
+        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+        // Name plates: camera-facing textured quads above heads.
+        val rx = cos(state.yaw)
+        val rz = sin(state.yaw)
+        GLES30.glUseProgram(program)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glUniform1i(uTex, 0)
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
+        GLES30.glUniform1f(uBright, 1.4f)
+        GLES30.glUniform1f(uChunkFade, 1f)
+        val eye = cameraPos()
+        GLES30.glUniform3f(uCam, eye[0], eye[1], eye[2])
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(
+            GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA
+        )
+        GLES30.glDepthMask(false)
+        for (p in players) {
+            if (p.dimension != dim) continue
+            val tex = nameTexture(p)
+            if (tex == 0) continue
+            val cx = p.x
+            val cy = p.y + 2.18f
+            val cz = p.z
+            val hw = 0.85f
+            val hh = 0.21f
+            val verts = floatArrayOf(
+                cx - rx * hw, cy - hh, cz - rz * hw, 0f, 1f, 1f,
+                cx + rx * hw, cy - hh, cz + rz * hw, 1f, 1f, 1f,
+                cx + rx * hw, cy + hh, cz + rz * hw, 1f, 0f, 1f,
+                cx - rx * hw, cy - hh, cz - rz * hw, 0f, 1f, 1f,
+                cx + rx * hw, cy + hh, cz + rz * hw, 1f, 0f, 1f,
+                cx - rx * hw, cy + hh, cz - rz * hw, 0f, 0f, 1f
+            )
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+            val buf = directBuffer(verts.size)
+            buf.put(verts).position(0)
+            GLES30.glEnableVertexAttribArray(aPosLoc)
+            GLES30.glVertexAttribPointer(
+                aPosLoc, 3, GLES30.GL_FLOAT, false, 24, buf
+            )
+            buf.position(3)
+            GLES30.glEnableVertexAttribArray(aUvLoc)
+            GLES30.glVertexAttribPointer(
+                aUvLoc, 2, GLES30.GL_FLOAT, false, 24, buf
+            )
+            buf.position(5)
+            GLES30.glEnableVertexAttribArray(aShadeLoc)
+            GLES30.glVertexAttribPointer(
+                aShadeLoc, 1, GLES30.GL_FLOAT, false, 24, buf
+            )
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6)
+            GLES30.glDisableVertexAttribArray(aPosLoc)
+            GLES30.glDisableVertexAttribArray(aUvLoc)
+            GLES30.glDisableVertexAttribArray(aShadeLoc)
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
     private fun drawMonsters() {
         if (monsters.isEmpty()) return
         dropData.clear()
@@ -2939,7 +3159,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 3)
         }
         if (state.digProgress >= 1f) {
-            state.world.set(hit.x, hit.y, hit.z, Blocks.AIR)
+            editBlock(hit.x, hit.y, hit.z, Blocks.AIR)
             if (Blocks.isBed(hit.block) && hit.block != Blocks.BED) {
                 // Digging either half removes the whole bed; the
                 // drop below yields one bed item.
@@ -2947,7 +3167,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val px = hit.x + off[0]
                 val pz = hit.z + off[1]
                 if (Blocks.isBed(state.world.get(px, hit.y, pz))) {
-                    state.world.set(px, hit.y, pz, Blocks.AIR)
+                    editBlock(px, hit.y, pz, Blocks.AIR)
                     markDirtyAt(px, pz)
                 }
             }
@@ -2958,7 +3178,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     hit.y + 1
                 }
                 if (Blocks.isDoor(state.world.get(hit.x, otherY, hit.z))) {
-                    state.world.set(hit.x, otherY, hit.z, Blocks.AIR)
+                    editBlock(hit.x, otherY, hit.z, Blocks.AIR)
                 }
             }
             if (Blocks.isStarGate(hit.block)) {
@@ -2971,7 +3191,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         state.world.get(hit.x, otherY, hit.z)
                     )
                 ) {
-                    state.world.set(hit.x, otherY, hit.z, Blocks.AIR)
+                    editBlock(hit.x, otherY, hit.z, Blocks.AIR)
                 }
             }
             if (hit.block == Blocks.TORCH) {
@@ -3019,7 +3239,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (Blocks.isFarmland(hit.block)) {
                 val above = state.world.get(hit.x, hit.y + 1, hit.z)
                 if (Blocks.isCrop(above)) {
-                    state.world.set(hit.x, hit.y + 1, hit.z, Blocks.AIR)
+                    editBlock(hit.x, hit.y + 1, hit.z, Blocks.AIR)
                     Farming.seedForCrop(above)?.let { item ->
                         dropItemAt(item, hit.x, hit.y + 1, hit.z)
                     }
@@ -3200,11 +3420,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (Blocks.isDoor(hit.block)) {
                 placeCooldown = 0.35f
                 val next = Blocks.toggledDoor(hit.block)
-                state.world.set(hit.x, hit.y, hit.z, next)
+                editBlock(hit.x, hit.y, hit.z, next)
                 val otherY = if (Blocks.isDoorTop(hit.block)) hit.y - 1 else hit.y + 1
                 val other = state.world.get(hit.x, otherY, hit.z)
                 if (Blocks.isDoor(other)) {
-                    state.world.set(hit.x, otherY, hit.z, Blocks.toggledDoor(other))
+                    editBlock(hit.x, otherY, hit.z, Blocks.toggledDoor(other))
                 }
                 markDirtyAt(hit.x, hit.z)
                 onPlace?.invoke()
@@ -3223,7 +3443,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                             state.inventory.add(item, count)
                         }
                     }
-                    state.world.set(hit.x, hit.y, hit.z, Blocks.CHEST_EMPTY)
+                    editBlock(hit.x, hit.y, hit.z, Blocks.CHEST_EMPTY)
                     markDirtyAt(hit.x, hit.z)
                     spawnParticles(hit.x, hit.y, hit.z, Blocks.CHEST, 18)
                     onPickup?.invoke(loot.first().first)
@@ -3262,7 +3482,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Harvest a berry bush: berries in, plain leaves left behind.
         if (hit.block == Blocks.BERRY_BUSH) {
             placeCooldown = 0.4f
-            state.world.set(hit.x, hit.y, hit.z, Blocks.LEAVES)
+            editBlock(hit.x, hit.y, hit.z, Blocks.LEAVES)
             markDirtyAt(hit.x, hit.z)
             if (!state.inventory.creative) {
                 state.inventory.add(Items.BERRY, 1)
@@ -3279,7 +3499,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (!state.inventory.creative) {
                 for ((item, count) in yield) state.inventory.add(item, count)
             }
-            state.world.set(
+            editBlock(
                 hit.x, hit.y, hit.z, Farming.afterHarvest(hit.block)
             )
             markDirtyAt(hit.x, hit.z)
@@ -3308,7 +3528,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 return
             }
             val moist = farmlandMoist(hit.x, hit.y, hit.z)
-            state.world.set(
+            editBlock(
                 hit.x, hit.y, hit.z,
                 if (moist) Blocks.FARMLAND_WET else Blocks.FARMLAND_DRY
             )
@@ -3339,7 +3559,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             val crop = Farming.cropForSeed(held) ?: return
             if (!state.inventory.creative) state.inventory.remove(held, 1)
-            state.world.set(hit.x, hit.y + 1, hit.z, crop)
+            editBlock(hit.x, hit.y + 1, hit.z, crop)
             markDirtyAt(hit.x, hit.z)
             spawnParticles(hit.x, hit.y + 1, hit.z, crop, 10)
             onPlace?.invoke()
@@ -3415,22 +3635,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onPlaceDenied?.invoke(item)
             return
         }
-        state.world.set(x, y, z, block)
+        editBlock(x, y, z, block)
         if (Blocks.isBedFoot(block)) {
-            state.world.set(
+            editBlock(
                 bedHeadX, y, bedHeadZ,
                 Blocks.bedHeadId(Blocks.bedFacing(block))
             )
             markDirtyAt(bedHeadX, bedHeadZ)
         }
         if (Blocks.isDoor(block)) {
-            state.world.set(
+            editBlock(
                 x, y + 1, z,
                 Blocks.doorId(false, true, Blocks.facingOf(block))
             )
         }
         if (block == Blocks.STAR_GATE) {
-            state.world.set(x, y + 1, z, Blocks.STAR_GATE_TOP)
+            editBlock(x, y + 1, z, Blocks.STAR_GATE_TOP)
             onToast?.invoke("星门已开启，走进去试试")
         }
         if (block == Blocks.TORCH) markDirtyAround(x, z) else markDirtyAt(x, z)

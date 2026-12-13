@@ -91,6 +91,16 @@ class MainActivity : Activity() {
     private var dimension = 0
     private var mainPos: FloatArray? = null
     private var dimPos: FloatArray? = null
+    // LAN multiplayer (v1.21.0).
+    private val lanSession = LanSession { event ->
+        runOnUiThread { onLanEvent(event) }
+    }
+    private val remotePlayers = HashMap<Int, RemotePlayer>()
+    /** Guest in a host world: local saves stay untouched. */
+    private var lanGuestMode = false
+    private var lanPrevSaveId: String? = null
+    private var lanPrevSaveName: String = ""
+    private var lanPosTickerRunning = false
     // Settings values (persisted).
     private var settingVolume = 0.9f
     private var settingMuted = false
@@ -208,6 +218,9 @@ class MainActivity : Activity() {
         }
         renderer.onPortal = {
             runOnUiThread { switchDimension() }
+        }
+        renderer.onBlockEdit = { edit ->
+            if (lanSession.isActive) lanSession.sendEdit(edit)
         }
         renderer.onMonsterWarn = { SoundFx.playMonsterWarn() }
         renderer.onMonsterHit = { SoundFx.playMonsterHit() }
@@ -425,6 +438,11 @@ class MainActivity : Activity() {
         glView.onPause()
     }
 
+    override fun onDestroy() {
+        lanSession.stop(silent = true)
+        super.onDestroy()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
@@ -639,6 +657,10 @@ class MainActivity : Activity() {
         help.setOnClickListener { showHelp() }
         panel.addView(help)
 
+        val lan = menuButton("局域网联机")
+        lan.setOnClickListener { showLanDialog() }
+        panel.addView(lan)
+
         val home = menuButton("保存并回主菜单")
         home.setOnClickListener {
             saveGame()
@@ -688,6 +710,7 @@ class MainActivity : Activity() {
             瀑布（新建世界）：山崖、高原边和峡谷壁上偶尔有瀑布，水帘挂在崖面上、下面是水潭，走近能听见水声、看见水花。瀑布比较稀有，沙漠里没有；水帘能挖断，水源挖掉就不会再流，改动都会存档。
             经验与附魔：生存模式挖煤、铁、金、水晶矿石，打怪，钓鱼，收获成熟作物都能得经验，快捷栏上方绿条是经验进度、数字是等级；升级有飘字和音效，死亡保留等级、进度减半。合成附魔台（水晶矿石×2+木板×4+石头×2）放在家里，准星对准点「放」打开附魔面板：花等级和水晶矿石给工具附魔——疾掘挖得更快、坚韧更耐用、锋芒打怪更疼、聚宝挖矿多掉，最高 III 级。附魔后的工具名字带附魔名、格子左上有金色菱形，和普通工具分开堆叠，丢出去捡回来附魔都在；创造模式附魔免费、也不显示经验条。
             星门与星砂原野：合成星门（水晶矿石×2+石砖×4+金矿石×2）放在地上，走进去就传送到另一个世界「星砂原野」——紫色暮空、星砂平原、熔纹岩丘陵和熔岩池，熔晶矿石挖掉得熔晶，4 个熔晶合成会发光的熔晶块。那里全天有熔岩兽出没（血厚、打人疼，掉熔晶），踩进熔岩会持续烫伤；到达的平台是安全的，平台上有现成的星门走回去。两个世界的位置和方块改动分别保存，退出重进还在原地；在星砂原野里死亡会回到主世界出生点（或床边），下次再进从平台出发；那里的床睡不着、也不设重生点。
+            局域网联机：暂停菜单里点「局域网联机」，一台开房（会显示 IP 和房间码），朋友连同一个 WiFi 后输入房主 IP 加入，就能进入同一个世界一起玩——能看见对方的方块小人和名字，挖/放方块实时同步，还能发一句聊天。客人进入的是房主的世界，改动会存进房主存档；客人自己的存档不受影响，断开或房主退出后自动回到自己的存档。背包、血量、怪物、作物生长和水流各算各的；去星砂原野最好一起走星门，在不同世界时对方的方块改动不会同步。最多房主加 4 名客人。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -709,7 +732,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.20.0\n\n" +
+                "TuxunWorld（图寻世界）v1.21.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -1513,6 +1536,11 @@ class MainActivity : Activity() {
                     } else {
                         ""
                     }) +
+                    (if (lanSession.isActive) {
+                        " · 联机" + (lanSession.peerCount + 1) + "人"
+                    } else {
+                        ""
+                    }) +
                     if (state.fly) " · 飞行中" else ""
                 if (!NativeUi.ready) hudView.invalidate()
                 val hit = state.hit
@@ -1604,6 +1632,278 @@ class MainActivity : Activity() {
         } catch (e: Throwable) {
             Breadcrumbs.add("星门传送异常已兜底")
             writeCrashEntry(Thread.currentThread(), e)
+        }
+    }
+
+    // ---- LAN multiplayer (v1.21.0) ---------------------------------------
+
+    private fun localIpAddress(): String? {
+        return try {
+            val interfaces = java.net.NetworkInterface
+                .getNetworkInterfaces()
+            var fallback: String? = null
+            while (interfaces.hasMoreElements()) {
+                val iface = interfaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is java.net.Inet4Address &&
+                        addr.isSiteLocalAddress
+                    ) {
+                        val ip = addr.hostAddress ?: continue
+                        if (iface.name.startsWith("wlan")) return ip
+                        if (fallback == null) fallback = ip
+                    }
+                }
+            }
+            fallback
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun lanPlayerName(): String {
+        val model = android.os.Build.MODEL ?: "玩家"
+        return LanProtocol.sanitizeName(model)
+    }
+
+    private fun showLanDialog() {
+        Breadcrumbs.add("打开联机")
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(dp(24), dp(8), dp(24), dp(4))
+        val status = TextView(this)
+        status.textSize = fs(16f)
+        status.text = when (lanSession.mode) {
+            1 -> {
+                val ip = localIpAddress() ?: "未知"
+                "已开房。让朋友连同一个 WiFi，在联机里输入你的 IP：" +
+                    ip + "（房间码 " + LanProtocol.roomCode(ip) + "）\n" +
+                    "当前客人 " + lanSession.peerCount + " 人（最多 " +
+                    LanProtocol.MAX_GUESTS + " 人）。客人会进入你现在的世界。"
+            }
+            2 -> "已加入房主的世界（客人模式）：你的改动会同步给房主，" +
+                "退出联机后回到自己的存档。"
+            else -> "同一 WiFi 下和朋友一起玩：一台开房，另一台输入" +
+                "房主的 IP 加入。客人进入房主的世界，位置和挖/放方块" +
+                "实时同步；背包、血量、怪物各算各的。"
+        }
+        layout.addView(status)
+        val ipInput = EditText(this)
+        ipInput.hint = "房主 IP（例如 192.168.1.5）"
+        ipInput.inputType =
+            android.text.InputType.TYPE_CLASS_TEXT
+        layout.addView(ipInput)
+        val chatInput = EditText(this)
+        chatInput.hint = "发一句聊天（联机中可用）"
+        layout.addView(chatInput)
+        val scroll = ScrollView(this)
+        scroll.addView(layout)
+        val builder = AlertDialog.Builder(this)
+            .setTitle("局域网联机")
+            .setView(scroll)
+            .setNegativeButton("关闭", null)
+        if (!lanSession.isActive) {
+            builder.setPositiveButton("开房") { _, _ ->
+                saveGame()
+                lanSession.startHost(lanPlayerName()) {
+                    val main = mainWorld ?: state.world
+                    LanProtocol.Msg.WorldMsg(
+                        seed = main.seed,
+                        generatorVersion = main.generatorVersion,
+                        exaggerated = main.exaggerated,
+                        dimension = dimension,
+                        px = state.px, py = state.py, pz = state.pz,
+                        editsB64 = LanProtocol.encodeBytes(
+                            main.encodeEdits()
+                        ),
+                        dimEditsB64 = LanProtocol.encodeBytes(
+                            dimWorld?.encodeEdits()
+                        )
+                    )
+                }
+                showPickupToast("正在开房…")
+            }
+            builder.setNeutralButton("加入") { _, _ ->
+                val ip = ipInput.text.toString().trim()
+                if (ip.isEmpty()) {
+                    showPickupToast("先输入房主的 IP")
+                } else {
+                    lanPrevSaveId = currentSaveId
+                    lanPrevSaveName = currentSaveName
+                    saveGame()
+                    lanSession.join(ip, lanPlayerName())
+                    showPickupToast("正在连接 " + ip + " …")
+                }
+            }
+        } else {
+            builder.setPositiveButton("发送聊天") { _, _ ->
+                val text = chatInput.text.toString()
+                if (text.isNotBlank()) {
+                    lanSession.sendChat(text)
+                    showPickupToast("你：" + text.trim())
+                }
+            }
+            builder.setNeutralButton("断开联机") { _, _ ->
+                lanSession.stop(silent = true)
+                onLanDisconnected("已断开联机")
+            }
+        }
+        builder.show()
+    }
+
+    private fun startLanPosTicker() {
+        if (lanPosTickerRunning) return
+        lanPosTickerRunning = true
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!lanSession.isActive) {
+                    lanPosTickerRunning = false
+                    return
+                }
+                if (state.playing) {
+                    lanSession.sendPos(
+                        dimension, state.px, state.py, state.pz, state.yaw
+                    )
+                }
+                handler.postDelayed(this, 100)
+            }
+        }
+        handler.post(ticker)
+    }
+
+    private fun refreshRemotePlayers() {
+        state.remotePlayers = remotePlayers.values.toList()
+    }
+
+    private fun onLanEvent(event: LanSession.Event) {
+        try {
+            when (event) {
+                LanSession.Event.HostReady -> {
+                    Breadcrumbs.add("联机开房")
+                    val ip = localIpAddress() ?: "未知"
+                    showPickupToast(
+                        "已开房，IP " + ip + "，房间码 " +
+                            LanProtocol.roomCode(ip)
+                    )
+                    startLanPosTicker()
+                }
+                is LanSession.Event.GuestReady -> {
+                    Breadcrumbs.add("联机加入")
+                    startLanPosTicker()
+                }
+                is LanSession.Event.PeerJoined -> {
+                    if (event.id != lanSession.myId) {
+                        remotePlayers[event.id] =
+                            RemotePlayer(event.id, event.name)
+                        refreshRemotePlayers()
+                        showPickupToast(event.name + " 加入了联机")
+                    }
+                }
+                is LanSession.Event.PeerLeft -> {
+                    val gone = remotePlayers.remove(event.id)
+                    refreshRemotePlayers()
+                    if (gone != null) {
+                        showPickupToast(gone.name + " 离开了联机")
+                    }
+                }
+                is LanSession.Event.WorldReceived ->
+                    loadLanWorld(event.world)
+                is LanSession.Event.PosReceived -> {
+                    val p = remotePlayers[event.pos.id]
+                    if (p != null) {
+                        p.dimension = event.pos.dimension
+                        p.x = event.pos.x
+                        p.y = event.pos.y
+                        p.z = event.pos.z
+                        p.yaw = event.pos.yaw
+                        p.lastSeenMs = System.currentTimeMillis()
+                    }
+                }
+                is LanSession.Event.EditReceived ->
+                    renderer.applyRemoteEdit(event.edit)
+                is LanSession.Event.ChatReceived -> {
+                    val name = remotePlayers[event.id]?.name ?: "玩家"
+                    showPickupToast(name + "：" + event.text)
+                }
+                is LanSession.Event.Disconnected ->
+                    onLanDisconnected(event.reason)
+                is LanSession.Event.Error -> {
+                    Breadcrumbs.add("联机出错")
+                    showPickupToast(event.message)
+                }
+            }
+        } catch (e: Throwable) {
+            Breadcrumbs.add("联机事件异常已兜底")
+            writeCrashEntry(Thread.currentThread(), e)
+        }
+    }
+
+    /** Guest: enter the host's world without touching local saves. */
+    private fun loadLanWorld(world: LanProtocol.Msg.WorldMsg) {
+        val edits = LanProtocol.decodeBytes(world.editsB64)
+        if (edits != null && edits.size > LanProtocol.MAX_WORLD_BYTES) {
+            showPickupToast("房主世界改动太多，加入失败")
+            lanSession.stop(silent = true)
+            return
+        }
+        val main = World(
+            world.seed, world.generatorVersion, world.exaggerated
+        )
+        if (edits != null) main.applyEncoded(edits)
+        mainWorld = main
+        dimWorld = null
+        dimension = world.dimension
+        mainPos = null
+        dimPos = null
+        val dimEdits = LanProtocol.decodeBytes(world.dimEditsB64)
+        if (dimEdits != null) {
+            val dim = World(
+                World.StarDimension.seedFor(world.seed),
+                generatorVersion = 1, exaggerated = false, dimension = 1
+            )
+            dim.applyEncoded(dimEdits)
+            dimWorld = dim
+        }
+        state.world = if (dimension == 1) {
+            ensureDimWorld() ?: main.also { dimension = 0 }
+        } else {
+            main
+        }
+        // Spawn beside the host.
+        state.px = world.px + 1.5f
+        state.py = world.py + 0.1f
+        state.pz = world.pz + 1.5f
+        state.vx = 0f; state.vy = 0f; state.vz = 0f
+        lanGuestMode = true
+        currentSaveName = "联机世界"
+        renderer.markAllDirty()
+        hideNativePanel()
+        pauseOverlay.visibility = View.GONE
+        startPlaying()
+        showPickupToast("已进入房主的世界，一起玩吧")
+    }
+
+    private fun onLanDisconnected(reason: String) {
+        val wasGuest = lanGuestMode
+        lanGuestMode = false
+        remotePlayers.clear()
+        refreshRemotePlayers()
+        showPickupToast(reason)
+        if (wasGuest) {
+            // Back to the guest's own save, exactly as it was left.
+            val prevId = lanPrevSaveId
+            refreshSaveEntries()
+            val entry = saveEntries.firstOrNull { it.id == prevId }
+            if (entry != null && loadSave(entry)) {
+                startPlaying()
+            } else {
+                state.playing = false
+                hudOverlay.visibility = View.GONE
+                showMenu()
+                refreshSaveEntries()
+            }
         }
     }
 
@@ -1749,6 +2049,9 @@ class MainActivity : Activity() {
     }
 
     private fun saveGame() {
+        // Guests play in the host's world; never write it over the
+        // guest's own saves (v1.21.0).
+        if (lanGuestMode) return
         try {
             val id = currentSaveId ?: saveStore.newId().also { currentSaveId = it }
             val main = mainWorld ?: state.world
@@ -3190,7 +3493,8 @@ class MainActivity : Activity() {
             NativeUi.PANEL_PAUSE -> {
                 title = NativeUi.L_PAUSED
                 val labels = listOf(
-                    "继续游戏", "设置", "回到出生点", "玩法说明", "保存并回主菜单"
+                    "继续游戏", "设置", "回到出生点", "玩法说明",
+                    "局域网联机", "保存并回主菜单"
                 )
                 for ((index, text) in labels.withIndex()) {
                     rows.add(
@@ -3370,7 +3674,8 @@ class MainActivity : Activity() {
                         resumeGame()
                     }
                     3 -> showHelp()
-                    4 -> {
+                    4 -> showLanDialog()
+                    5 -> {
                         saveGame()
                         state.playing = false
                         state.frozen = false

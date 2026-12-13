@@ -1,0 +1,556 @@
+package com.tuxunworld.android
+
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * LAN multiplayer (v1.21.0): same-WiFi host/join over a plain TCP
+ * line protocol, no server. The host's world is authoritative: a
+ * joining guest receives seed/generator/edits and plays in that
+ * world; block edits and positions then flow both ways. All socket
+ * work runs on daemon threads and reports through [LanSession]
+ * events; failures surface as events, never as crashes.
+ */
+object LanProtocol {
+    const val PORT = 47821
+    const val MAX_GUESTS = 4
+    /** Join payload cap: bigger edit histories refuse politely. */
+    const val MAX_WORLD_BYTES = 8 * 1024 * 1024
+    const val PING_INTERVAL_MS = 3000L
+    const val TIMEOUT_MS = 9000L
+
+    sealed class Msg {
+        data class Hello(val name: String) : Msg()
+        data class Welcome(val id: Int) : Msg()
+        data class Join(val id: Int, val name: String) : Msg()
+        data class Leave(val id: Int) : Msg()
+        data class WorldMsg(
+            val seed: Long,
+            val generatorVersion: Int,
+            val exaggerated: Boolean,
+            val dimension: Int,
+            val px: Float, val py: Float, val pz: Float,
+            val editsB64: String,
+            val dimEditsB64: String
+        ) : Msg()
+        data class Pos(
+            val id: Int, val dimension: Int,
+            val x: Float, val y: Float, val z: Float, val yaw: Float
+        ) : Msg()
+        data class Edit(
+            val dimension: Int,
+            val x: Int, val y: Int, val z: Int, val block: Int
+        ) : Msg()
+        data class Chat(val id: Int, val text: String) : Msg()
+        data class Bye(val id: Int) : Msg()
+        object Ping : Msg()
+        object Pong : Msg()
+    }
+
+    fun sanitizeName(name: String): String {
+        val cleaned = name.replace(Regex("[\\r\\n ]"), "").trim()
+        return cleaned.ifEmpty { "玩家" }.take(12)
+    }
+
+    fun sanitizeChat(text: String): String =
+        text.replace(Regex("[\\r\\n]"), " ").trim().take(60)
+
+    /** Friendly 4-digit room code derived from the host IP. */
+    fun roomCode(ip: String): Int {
+        var h = 0
+        for (c in ip) h = h * 31 + c.code
+        return 1000 + ((h and 0x7FFFFFFF) % 9000)
+    }
+
+    fun isTimedOut(lastSeenMs: Long, nowMs: Long): Boolean =
+        nowMs - lastSeenMs > TIMEOUT_MS
+
+    fun encode(msg: Msg): String = when (msg) {
+        is Msg.Hello -> "TW1 HELLO ${sanitizeName(msg.name)}"
+        is Msg.Welcome -> "TW1 WELCOME ${msg.id}"
+        is Msg.Join -> "TW1 JOIN ${msg.id} ${sanitizeName(msg.name)}"
+        is Msg.Leave -> "TW1 LEAVE ${msg.id}"
+        is Msg.WorldMsg -> "TW1 WORLD ${msg.seed} ${msg.generatorVersion} " +
+            "${if (msg.exaggerated) 1 else 0} ${msg.dimension} " +
+            "${msg.px} ${msg.py} ${msg.pz} " +
+            "${msg.editsB64.ifEmpty { "-" }} " +
+            msg.dimEditsB64.ifEmpty { "-" }
+        is Msg.Pos -> "TW1 POS ${msg.id} ${msg.dimension} " +
+            "${msg.x} ${msg.y} ${msg.z} ${msg.yaw}"
+        is Msg.Edit -> "TW1 EDIT ${msg.dimension} " +
+            "${msg.x} ${msg.y} ${msg.z} ${msg.block}"
+        is Msg.Chat -> "TW1 CHAT ${msg.id} ${sanitizeChat(msg.text)}"
+        is Msg.Bye -> "TW1 BYE ${msg.id}"
+        Msg.Ping -> "TW1 PING"
+        Msg.Pong -> "TW1 PONG"
+    }
+
+    /** Parse one line; malformed lines return null and are dropped. */
+    fun decode(line: String): Msg? {
+        val trimmed = line.trim()
+        if (!trimmed.startsWith("TW1 ")) return null
+        val parts = trimmed.split(" ")
+        if (parts.size < 2) return null
+        return try {
+            when (parts[1]) {
+                "HELLO" -> Msg.Hello(sanitizeName(parts.getOrNull(2) ?: ""))
+                "WELCOME" -> Msg.Welcome(parts[2].toInt())
+                "JOIN" -> Msg.Join(
+                    parts[2].toInt(), sanitizeName(parts.getOrNull(3) ?: "")
+                )
+                "LEAVE" -> Msg.Leave(parts[2].toInt())
+                "WORLD" -> Msg.WorldMsg(
+                    seed = parts[2].toLong(),
+                    generatorVersion = parts[3].toInt().coerceIn(1, 7),
+                    exaggerated = parts[4] == "1",
+                    dimension = parts[5].toInt().coerceIn(0, 1),
+                    px = parts[6].toFloat(),
+                    py = parts[7].toFloat(),
+                    pz = parts[8].toFloat(),
+                    editsB64 = parts[9].takeIf { it != "-" } ?: "",
+                    dimEditsB64 = parts.getOrNull(10)
+                        ?.takeIf { it != "-" } ?: ""
+                )
+                "POS" -> Msg.Pos(
+                    parts[2].toInt(), parts[3].toInt().coerceIn(0, 1),
+                    parts[4].toFloat(), parts[5].toFloat(),
+                    parts[6].toFloat(), parts[7].toFloat()
+                )
+                "EDIT" -> Msg.Edit(
+                    parts[2].toInt().coerceIn(0, 1),
+                    parts[3].toInt(), parts[4].toInt(),
+                    parts[5].toInt(), parts[6].toInt()
+                )
+                "CHAT" -> Msg.Chat(
+                    parts[2].toInt(),
+                    sanitizeChat(parts.drop(3).joinToString(" "))
+                )
+                "BYE" -> Msg.Bye(parts[2].toInt())
+                "PING" -> Msg.Ping
+                "PONG" -> Msg.Pong
+                else -> null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun encodeBytes(bytes: ByteArray?): String =
+        if (bytes == null || bytes.isEmpty()) {
+            ""
+        } else {
+            Base64.getEncoder().encodeToString(bytes)
+        }
+
+    fun decodeBytes(text: String): ByteArray? = try {
+        if (text.isEmpty()) null else Base64.getDecoder().decode(text)
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/** One remote player as drawn by the renderer. */
+class RemotePlayer(
+    val id: Int,
+    @Volatile var name: String,
+    @Volatile var dimension: Int = 0,
+    @Volatile var x: Float = 0f,
+    @Volatile var y: Float = 0f,
+    @Volatile var z: Float = 0f,
+    @Volatile var yaw: Float = 0f,
+    @Volatile var lastSeenMs: Long = System.currentTimeMillis()
+)
+
+class LanSession(private val listener: (Event) -> Unit) {
+
+    sealed class Event {
+        object HostReady : Event()
+        data class GuestReady(val id: Int) : Event()
+        data class PeerJoined(val id: Int, val name: String) : Event()
+        data class PeerLeft(val id: Int) : Event()
+        data class WorldReceived(val world: LanProtocol.Msg.WorldMsg) : Event()
+        data class PosReceived(val pos: LanProtocol.Msg.Pos) : Event()
+        data class EditReceived(val edit: LanProtocol.Msg.Edit) : Event()
+        data class ChatReceived(val id: Int, val text: String) : Event()
+        data class Disconnected(val reason: String) : Event()
+        data class Error(val message: String) : Event()
+    }
+
+    /** 0 = off, 1 = host, 2 = guest. */
+    @Volatile var mode = 0
+        private set
+    @Volatile var myId = 0
+        private set
+    @Volatile var myName = "玩家"
+        private set
+
+    private class Conn(
+        val socket: Socket,
+        @Volatile var id: Int,
+        @Volatile var name: String
+    ) {
+        val writer = BufferedWriter(
+            OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8)
+        )
+        @Volatile var lastSeenMs = System.currentTimeMillis()
+        @Volatile var open = true
+
+        fun send(line: String): Boolean {
+            if (!open) return false
+            return try {
+                synchronized(writer) {
+                    writer.write(line)
+                    writer.write("\n")
+                    writer.flush()
+                }
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        fun close() {
+            open = false
+            try {
+                socket.close()
+            } catch (e: Exception) {
+                // Already gone.
+            }
+        }
+    }
+
+    private val conns = ConcurrentHashMap<Int, Conn>()
+    @Volatile private var serverSocket: ServerSocket? = null
+    @Volatile private var worldProvider: (() -> LanProtocol.Msg.WorldMsg)? =
+        null
+    @Volatile private var heartbeatThread: Thread? = null
+
+    val peerCount: Int get() = conns.size
+    val isActive: Boolean get() = mode != 0
+
+    fun startHost(
+        name: String,
+        provider: () -> LanProtocol.Msg.WorldMsg
+    ) {
+        stop(silent = true)
+        myName = LanProtocol.sanitizeName(name)
+        worldProvider = provider
+        mode = 1
+        myId = 1
+        Thread({
+            try {
+                val server = ServerSocket(LanProtocol.PORT)
+                serverSocket = server
+                listener(Event.HostReady)
+                startHeartbeat()
+                while (mode == 1) {
+                    val socket = try {
+                        server.accept()
+                    } catch (e: Exception) {
+                        break
+                    }
+                    if (conns.size >= LanProtocol.MAX_GUESTS) {
+                        try {
+                            socket.close()
+                        } catch (e: Exception) {
+                            // Full room: refuse quietly.
+                        }
+                        continue
+                    }
+                    socket.tcpNoDelay = true
+                    val conn = Conn(socket, 0, "玩家")
+                    Thread({ hostReadLoop(conn) }, "lan-guest").apply {
+                        isDaemon = true
+                        start()
+                    }
+                }
+            } catch (e: Exception) {
+                if (mode == 1) {
+                    mode = 0
+                    listener(
+                        Event.Error(
+                            "开房失败：端口被占用或网络不可用（${e.message}）"
+                        )
+                    )
+                }
+            }
+        }, "lan-host").apply { isDaemon = true; start() }
+    }
+
+    fun join(ip: String, name: String) {
+        stop(silent = true)
+        myName = LanProtocol.sanitizeName(name)
+        mode = 2
+        myId = 0
+        Thread({
+            try {
+                val socket = Socket()
+                socket.connect(
+                    InetSocketAddress(ip.trim(), LanProtocol.PORT), 5000
+                )
+                socket.tcpNoDelay = true
+                val conn = Conn(socket, 1, "房主")
+                conns[1] = conn
+                conn.send(
+                    LanProtocol.encode(LanProtocol.Msg.Hello(myName))
+                )
+                startHeartbeat()
+                guestReadLoop(conn)
+            } catch (e: Exception) {
+                if (mode == 2) {
+                    mode = 0
+                    conns.clear()
+                    listener(
+                        Event.Disconnected(
+                            "连接失败：检查 IP 是否正确、两台设备是否连着同一个 WiFi"
+                        )
+                    )
+                }
+            }
+        }, "lan-join").apply { isDaemon = true; start() }
+    }
+
+    fun sendPos(dimension: Int, x: Float, y: Float, z: Float, yaw: Float) {
+        if (!isActive || myId == 0) return
+        broadcast(
+            LanProtocol.encode(
+                LanProtocol.Msg.Pos(myId, dimension, x, y, z, yaw)
+            ),
+            exceptId = -1
+        )
+    }
+
+    fun sendEdit(edit: LanProtocol.Msg.Edit) {
+        if (!isActive) return
+        broadcast(LanProtocol.encode(edit), exceptId = -1)
+    }
+
+    fun sendChat(text: String) {
+        val clean = LanProtocol.sanitizeChat(text)
+        if (!isActive || clean.isEmpty() || myId == 0) return
+        broadcast(
+            LanProtocol.encode(LanProtocol.Msg.Chat(myId, clean)),
+            exceptId = -1
+        )
+    }
+
+    fun stop(silent: Boolean = false) {
+        val wasActive = isActive
+        if (isActive && myId != 0) {
+            broadcast(
+                LanProtocol.encode(LanProtocol.Msg.Bye(myId)),
+                exceptId = -1
+            )
+        }
+        mode = 0
+        myId = 0
+        for ((_, conn) in conns) conn.close()
+        conns.clear()
+        try {
+            serverSocket?.close()
+        } catch (e: Exception) {
+            // Already closed.
+        }
+        serverSocket = null
+        heartbeatThread?.interrupt()
+        heartbeatThread = null
+        if (wasActive && !silent) {
+            listener(Event.Disconnected("已断开联机"))
+        }
+    }
+
+    private fun broadcast(line: String, exceptId: Int) {
+        for ((id, conn) in conns) {
+            if (id == exceptId) continue
+            if (!conn.send(line)) conn.close()
+        }
+    }
+
+    private fun startHeartbeat() {
+        heartbeatThread?.interrupt()
+        heartbeatThread = Thread({
+            while (isActive) {
+                try {
+                    Thread.sleep(LanProtocol.PING_INTERVAL_MS)
+                } catch (e: InterruptedException) {
+                    break
+                }
+                if (!isActive) break
+                val now = System.currentTimeMillis()
+                for ((_, conn) in conns) {
+                    if (LanProtocol.isTimedOut(conn.lastSeenMs, now)) {
+                        conn.close()
+                    } else {
+                        conn.send(LanProtocol.encode(LanProtocol.Msg.Ping))
+                    }
+                }
+            }
+        }, "lan-heartbeat").apply { isDaemon = true; start() }
+    }
+
+    private fun nextGuestId(): Int {
+        for (id in 2..(1 + LanProtocol.MAX_GUESTS)) {
+            if (!conns.containsKey(id)) return id
+        }
+        return 0
+    }
+
+    private fun hostReadLoop(conn: Conn) {
+        try {
+            val reader = BufferedReader(
+                InputStreamReader(conn.socket.getInputStream(), Charsets.UTF_8)
+            )
+            while (mode == 1 && conn.open) {
+                val line = reader.readLine() ?: break
+                conn.lastSeenMs = System.currentTimeMillis()
+                val msg = LanProtocol.decode(line) ?: continue
+                when (msg) {
+                    is LanProtocol.Msg.Hello -> {
+                        val id = nextGuestId()
+                        if (id == 0) break
+                        conn.id = id
+                        conn.name = msg.name
+                        conns[id] = conn
+                        conn.send(
+                            LanProtocol.encode(
+                                LanProtocol.Msg.Welcome(id)
+                            )
+                        )
+                        val world = worldProvider?.invoke()
+                        if (world != null) {
+                            conn.send(LanProtocol.encode(world))
+                        }
+                        // Tell the newcomer who is already here.
+                        conn.send(
+                            LanProtocol.encode(
+                                LanProtocol.Msg.Join(1, myName)
+                            )
+                        )
+                        for ((otherId, other) in conns) {
+                            if (otherId != id) {
+                                conn.send(
+                                    LanProtocol.encode(
+                                        LanProtocol.Msg.Join(
+                                            otherId, other.name
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                        broadcast(
+                            LanProtocol.encode(
+                                LanProtocol.Msg.Join(id, msg.name)
+                            ),
+                            exceptId = id
+                        )
+                        listener(Event.PeerJoined(id, msg.name))
+                    }
+                    is LanProtocol.Msg.Pos -> {
+                        if (conn.id != 0) {
+                            val relay = msg.copy(id = conn.id)
+                            broadcast(LanProtocol.encode(relay), conn.id)
+                            listener(Event.PosReceived(relay))
+                        }
+                    }
+                    is LanProtocol.Msg.Edit -> {
+                        broadcast(LanProtocol.encode(msg), conn.id)
+                        listener(Event.EditReceived(msg))
+                    }
+                    is LanProtocol.Msg.Chat -> {
+                        if (conn.id != 0) {
+                            val relay = msg.copy(id = conn.id)
+                            broadcast(LanProtocol.encode(relay), conn.id)
+                            listener(Event.ChatReceived(conn.id, msg.text))
+                        }
+                    }
+                    LanProtocol.Msg.Ping ->
+                        conn.send(LanProtocol.encode(LanProtocol.Msg.Pong))
+                    is LanProtocol.Msg.Bye -> break
+                    else -> Unit
+                }
+            }
+        } catch (e: Exception) {
+            // Guest vanished; cleanup below.
+        } finally {
+            val id = conn.id
+            conn.close()
+            if (id != 0 && conns.remove(id) != null && mode == 1) {
+                broadcast(
+                    LanProtocol.encode(LanProtocol.Msg.Leave(id)),
+                    exceptId = -1
+                )
+                listener(Event.PeerLeft(id))
+            }
+        }
+    }
+
+    private fun guestReadLoop(conn: Conn) {
+        var welcomed = false
+        try {
+            val reader = BufferedReader(
+                InputStreamReader(conn.socket.getInputStream(), Charsets.UTF_8)
+            )
+            while (mode == 2 && conn.open) {
+                val line = reader.readLine() ?: break
+                conn.lastSeenMs = System.currentTimeMillis()
+                val msg = LanProtocol.decode(line) ?: continue
+                when (msg) {
+                    is LanProtocol.Msg.Welcome -> {
+                        myId = msg.id
+                        welcomed = true
+                        listener(Event.GuestReady(msg.id))
+                    }
+                    is LanProtocol.Msg.WorldMsg ->
+                        listener(Event.WorldReceived(msg))
+                    is LanProtocol.Msg.Join ->
+                        listener(Event.PeerJoined(msg.id, msg.name))
+                    is LanProtocol.Msg.Leave ->
+                        listener(Event.PeerLeft(msg.id))
+                    is LanProtocol.Msg.Pos ->
+                        listener(Event.PosReceived(msg))
+                    is LanProtocol.Msg.Edit ->
+                        listener(Event.EditReceived(msg))
+                    is LanProtocol.Msg.Chat ->
+                        listener(Event.ChatReceived(msg.id, msg.text))
+                    LanProtocol.Msg.Ping ->
+                        conn.send(LanProtocol.encode(LanProtocol.Msg.Pong))
+                    is LanProtocol.Msg.Bye -> {
+                        if (mode == 2) {
+                            mode = 0
+                            conns.clear()
+                            listener(
+                                Event.Disconnected(
+                                    "房主已退出，已回到自己的存档"
+                                )
+                            )
+                        }
+                        return
+                    }
+                    else -> Unit
+                }
+            }
+        } catch (e: Exception) {
+            // Connection dropped; handled below.
+        }
+        if (mode == 2) {
+            mode = 0
+            conns.clear()
+            listener(
+                Event.Disconnected(
+                    if (welcomed) {
+                        "与房主的连接已断开，已回到自己的存档"
+                    } else {
+                        "连接失败：检查 IP 是否正确、两台设备是否连着同一个 WiFi"
+                    }
+                )
+            )
+        }
+    }
+}
