@@ -293,6 +293,15 @@ class WeatherSystem(seed: Long = 20261213L) {
 
     companion object {
         const val RAINBOW_SECONDS = 45f
+
+        /**
+         * True when falling precipitation particles are drawn.
+         * Fog is mist only (drawn by the wind-leaf pool); before
+         * v1.33.0 fog also drew the full 1600 rain streaks.
+         */
+        fun drawsPrecipitation(kind: Kind): Boolean =
+            kind == Kind.RAIN || kind == Kind.SNOW ||
+                kind == Kind.THUNDER
     }
 }
 

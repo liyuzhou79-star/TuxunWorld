@@ -8,6 +8,25 @@ import kotlin.math.roundToInt
  * these decisions to the window and surface; the renderer paces frames.
  */
 object Perf {
+    // Static unit-circle tables (v1.33.0): the rainbow arc and
+    // horizon disc recomputed cos/sin for fixed segment angles
+    // every frame (~784 + ~160 trig calls). Built with the exact
+    // formulas the draw code used, so vertices are unchanged.
+    val RAINBOW_COS = FloatArray(29) { seg ->
+        val t = seg.toFloat() / 28f
+        kotlin.math.cos((0.08f + t * 0.84f) * Math.PI.toFloat())
+    }
+    val RAINBOW_SIN = FloatArray(29) { seg ->
+        val t = seg.toFloat() / 28f
+        kotlin.math.sin((0.08f + t * 0.84f) * Math.PI.toFloat())
+    }
+    val HORIZON_COS = FloatArray(41) { seg ->
+        kotlin.math.cos(seg * Math.PI.toFloat() * 2f / 40f)
+    }
+    val HORIZON_SIN = FloatArray(41) { seg ->
+        kotlin.math.sin(seg * Math.PI.toFloat() * 2f / 40f)
+    }
+
     private val FRUSTUM_AXES = intArrayOf(0, 0, 1, 1, 2, 2)
     private val FRUSTUM_SIGNS = floatArrayOf(1f, -1f, 1f, -1f, 1f, -1f)
 
