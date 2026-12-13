@@ -15,6 +15,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.os.Build
+import android.view.Display
+import android.view.Surface
 import android.text.Editable
 import android.text.TextWatcher
 import android.widget.BaseAdapter
@@ -63,6 +66,11 @@ class MainActivity : Activity() {
     private lateinit var digBar: ProgressBar
     private lateinit var continueButton: Button
     private lateinit var saveStore: SaveStore
+    private lateinit var panelLayer: FrameLayout
+    private lateinit var panelSearch: EditText
+    private var settingsReturnToPause = false
+    private var savesWindowStart = 0
+    private var panelStateScratch = FloatArray(5)
     private var saveEntries: List<SaveEntry> = emptyList()
     private var filteredSaves: List<SaveEntry> = emptyList()
     private var currentSaveId: String? = null
@@ -168,7 +176,26 @@ class MainActivity : Activity() {
         root.addView(settingsOverlay, FrameLayout.LayoutParams(-1, -1))
         savesOverlay = buildSaves()
         root.addView(savesOverlay, FrameLayout.LayoutParams(-1, -1))
+        panelLayer = buildPanelLayer()
+        root.addView(panelLayer, FrameLayout.LayoutParams(-1, -1))
+        panelLayer.visibility = View.GONE
         setContentView(root)
+        applyDisplayMode()
+        applyRenderScale()
+        root.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val w = right - left
+            val h = bottom - top
+            if (w > 0 && h > 0 && (w != state.uiWidth || h != state.uiHeight)) {
+                state.uiWidth = w
+                state.uiHeight = h
+                applyRenderScale()
+                if (NativeUi.ready) {
+                    glView.queueEvent {
+                        NativeUi.resize(w, h, state.uiDensity)
+                    }
+                }
+            }
+        }
 
         migrateLegacySave()
         refreshSaveEntries()
@@ -184,6 +211,86 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         glView.onResume()
+        applyDisplayMode()
+    }
+
+    /**
+     * Ask the system for the highest refresh rate this screen offers
+     * (144Hz where supported), honouring the settings frame-rate cap.
+     * Every API is version-gated; on older systems the window attributes
+     * still request the fastest mode.
+     */
+    private fun applyDisplayMode() {
+        try {
+            val display: Display? = if (Build.VERSION.SDK_INT >= 30) {
+                display
+            } else {
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay
+            }
+            val modes = display?.supportedModes ?: return
+            val current = display.mode
+            val modeArrays = modes.map {
+                intArrayOf(it.modeId, it.physicalWidth, it.physicalHeight)
+            }
+            val rates = modes.map { it.refreshRate }
+            val bestId = Perf.pickHighRefreshMode(
+                modeArrays, rates, current.physicalWidth, current.physicalHeight
+            )
+            val maxRate = Perf.maxRefreshRate(rates)
+            val targetRate = if (state.fpsCap > 0) {
+                min(state.fpsCap.toFloat(), maxRate)
+            } else {
+                maxRate
+            }
+            state.refreshRate = current.refreshRate
+            val attrs = window.attributes
+            if (bestId >= 0) attrs.preferredDisplayModeId = bestId
+            attrs.preferredRefreshRate = targetRate
+            window.attributes = attrs
+            if (Build.VERSION.SDK_INT >= 30) {
+                glView.holder.surface?.let { surface ->
+                    if (surface.isValid) {
+                        surface.setFrameRate(
+                            targetRate,
+                            Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
+                        )
+                    }
+                }
+            }
+            // Re-read after the request settles.
+            handler.postDelayed({
+                try {
+                    val d: Display? = if (Build.VERSION.SDK_INT >= 30) {
+                        display
+                    } else {
+                        @Suppress("DEPRECATION")
+                        windowManager.defaultDisplay
+                    }
+                    d?.mode?.refreshRate?.let { state.refreshRate = it }
+                } catch (e: Exception) {
+                    // Refresh readout is best-effort.
+                }
+            }, 600)
+        } catch (e: Exception) {
+            // High-refresh request must never crash startup.
+        }
+    }
+
+    /** Render-resolution scaling: smaller GL surface, UI space unchanged. */
+    private fun applyRenderScale() {
+        try {
+            val w = state.uiWidth
+            val h = state.uiHeight
+            if (w <= 0 || h <= 0) return
+            val scale = Perf.RENDER_SCALES[
+                state.renderScaleIndex.coerceIn(0, Perf.RENDER_SCALES.size - 1)
+            ]
+            val size = Perf.scaledSize(w, h, scale)
+            glView.holder.setFixedSize(size[0], size[1])
+        } catch (e: Exception) {
+            // Scaling is an optimisation, never a crash source.
+        }
     }
 
     override fun onPause() {
@@ -195,6 +302,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            state.panelKind != 0 -> closeNativePanel()
             savesOverlay.visibility == View.VISIBLE -> closeSaves()
             settingsOverlay.visibility == View.VISIBLE -> closeSettings()
             craftOverlay.visibility == View.VISIBLE -> closeCraft()
@@ -454,7 +562,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v0.6.0\n\n" +
+                "TuxunWorld（图寻世界）v0.7.0\n\n" +
                     "一款方块沙盒游戏：程序生成的海岛世界，挖矿、盖房子、看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -702,6 +810,7 @@ class MainActivity : Activity() {
         state.frozen = true
         state.digHeld = false
         state.placeHeld = false
+        if (openNativePanel(NativeUi.PANEL_INVENTORY)) return
         refreshInventory()
         inventoryOverlay.visibility = View.VISIBLE
         inventoryOverlay.alpha = 0f
@@ -861,6 +970,7 @@ class MainActivity : Activity() {
         state.frozen = true
         state.digHeld = false
         state.placeHeld = false
+        if (openNativePanel(NativeUi.PANEL_CRAFT)) return
         refreshCraft()
         craftOverlay.visibility = View.VISIBLE
         craftOverlay.alpha = 0f
@@ -894,10 +1004,14 @@ class MainActivity : Activity() {
                 }
                 infoText.text = currentSaveName +
                     " · 坐标 ${state.px.toInt()}, ${state.py.toInt()}, ${state.pz.toInt()}" +
-                    (if (state.showFps) " · ${state.fps.toInt()} 帧" else "") +
+                    (if (state.showFps) {
+                        " · ${state.fps.toInt()} 帧 · ${state.refreshRate.toInt()}Hz"
+                    } else {
+                        ""
+                    }) +
                     " · $phase" +
                     if (state.fly) " · 飞行中" else ""
-                hudView.invalidate()
+                if (!NativeUi.ready) hudView.invalidate()
                 val hit = state.hit
                 targetText.text = if (hit != null) Blocks.NAMES[hit.block] ?: "" else ""
                 if (state.digProgress > 0f) {
@@ -914,6 +1028,7 @@ class MainActivity : Activity() {
     // ---- game flow ----------------------------------------------------------
 
     private fun startPlaying() {
+        hideNativePanel()
         hideMenu()
         pauseOverlay.visibility = View.GONE
         inventoryOverlay.visibility = View.GONE
@@ -938,11 +1053,13 @@ class MainActivity : Activity() {
         state.jumpHeld = false
         state.downHeld = false
         state.sprintHeld = false
+        if (openNativePanel(NativeUi.PANEL_PAUSE)) return
         pauseOverlay.visibility = View.VISIBLE
     }
 
     private fun resumeGame() {
         pauseOverlay.visibility = View.GONE
+        hideNativePanel()
         state.frozen = false
         state.playing = true
     }
@@ -1106,6 +1223,10 @@ class MainActivity : Activity() {
         settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
         settingMuted = prefs.getBoolean("muted", false)
         state.showFps = prefs.getBoolean("showFps", true)
+        state.fpsCap = prefs.getInt("fpsCap", 144)
+        if (state.fpsCap !in Perf.FPS_CAPS) state.fpsCap = 144
+        state.renderScaleIndex = prefs.getInt("renderScaleIndex", 1)
+            .coerceIn(0, Perf.RENDER_SCALES.size - 1)
         if (::hudView.isInitialized) {
             hudView.joyScale = prefs.getFloat("joyScale", 1f).coerceIn(0.7f, 1.4f)
             hudView.joyAlpha = prefs.getFloat("joyAlpha", 0.85f).coerceIn(0.3f, 1f)
@@ -1122,6 +1243,8 @@ class MainActivity : Activity() {
             .putBoolean("showFps", state.showFps)
             .putFloat("joyScale", hudView.joyScale)
             .putFloat("joyAlpha", hudView.joyAlpha)
+            .putInt("fpsCap", state.fpsCap)
+            .putInt("renderScaleIndex", state.renderScaleIndex)
             .apply()
     }
 
@@ -1201,6 +1324,43 @@ class MainActivity : Activity() {
             hudView.joyAlpha = 0.3f + it / 100f
             hudView.invalidate()
         }
+        val fpsCapButton = menuButton(
+            "帧率上限：" + Perf.fpsCapLabel(state.fpsCap)
+        )
+        fpsCapButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+            topMargin = dp(12)
+        }
+        fpsCapButton.setOnClickListener {
+            state.fpsCap = Perf.nextFpsCap(state.fpsCap)
+            fpsCapButton.text = "帧率上限：" + Perf.fpsCapLabel(state.fpsCap)
+            persistSettings()
+            applyDisplayMode()
+            SoundFx.playClick()
+        }
+        content.addView(fpsCapButton)
+        val scaleButton = menuButton(
+            "渲染分辨率：" + Perf.RENDER_SCALE_LABELS[state.renderScaleIndex]
+        )
+        scaleButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+            topMargin = dp(10)
+        }
+        scaleButton.setOnClickListener {
+            state.renderScaleIndex = Perf.nextRenderScaleIndex(state.renderScaleIndex)
+            scaleButton.text =
+                "渲染分辨率：" + Perf.RENDER_SCALE_LABELS[state.renderScaleIndex]
+            persistSettings()
+            applyRenderScale()
+            SoundFx.playClick()
+        }
+        content.addView(scaleButton)
+        val fpsNote = TextView(this)
+        fpsNote.text = "高帧更耗电、更发热；发热明显时把帧率上限调低一点。"
+        fpsNote.textSize = 14f
+        fpsNote.setTextColor(0xFFBFE3F2.toInt())
+        fpsNote.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(8)
+        }
+        content.addView(fpsNote)
         val muteSwitch = Switch(this)
         muteSwitch.text = "静音"
         muteSwitch.textSize = 17f
@@ -1253,6 +1413,9 @@ class MainActivity : Activity() {
 
     private fun openSettings() {
         if (state.playing) state.frozen = true
+        settingsReturnToPause = state.panelKind == NativeUi.PANEL_PAUSE ||
+            pauseOverlay.visibility == View.VISIBLE
+        if (openNativePanel(NativeUi.PANEL_SETTINGS)) return
         settingsOverlay.visibility = View.VISIBLE
         settingsOverlay.alpha = 0f
         settingsOverlay.animate().alpha(1f).setDuration(160).start()
@@ -1423,6 +1586,13 @@ class MainActivity : Activity() {
         val total = saveStore.totalSize(saveEntries)
         saveTotalText.text = "共 ${saveEntries.size} 个存档（上限 ${SaveStore.MAX_SAVES}）" +
             " · 全部大小 " + SaveStore.formatSize(total)
+        if (state.panelKind == NativeUi.PANEL_SAVES) {
+            savesWindowStart = PanelLogic.windowStart(
+                filteredSaves.size,
+                savesWindowStart.coerceAtMost(maxOf(0, filteredSaves.size - 1))
+            )
+            queueNativePanel(NativeUi.PANEL_SAVES)
+        }
     }
 
     private fun renameSaveDialog(entry: SaveEntry) {
@@ -1462,6 +1632,8 @@ class MainActivity : Activity() {
 
     private fun openSaves() {
         refreshSaveEntries()
+        savesWindowStart = 0
+        if (openNativePanel(NativeUi.PANEL_SAVES)) return
         savesOverlay.visibility = View.VISIBLE
         savesOverlay.alpha = 0f
         savesOverlay.animate().alpha(1f).setDuration(160).start()
@@ -1469,6 +1641,557 @@ class MainActivity : Activity() {
 
     private fun closeSaves() {
         savesOverlay.visibility = View.GONE
+    }
+
+    // ---- native (C++) panels ------------------------------------------------
+    // Settings / save list / inventory / crafting / pause are drawn and
+    // hit-tested in C++ when the native UI is ready; the Kotlin overlays
+    // above remain as the fallback. Only the save search box and the
+    // rename/delete dialogs stay Kotlin (text input / confirmation).
+
+    private fun buildPanelLayer(): FrameLayout {
+        val layer = FrameLayout(this)
+        val touch = View(this)
+        touch.setOnTouchListener { _, event ->
+            val action = when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> 0
+                MotionEvent.ACTION_MOVE -> 1
+                MotionEvent.ACTION_UP -> 2
+                MotionEvent.ACTION_CANCEL -> 3
+                else -> -1
+            }
+            if (action >= 0 && state.panelKind != 0) {
+                try {
+                    val code = NativeUi.nativePanelTouch(action, event.x, event.y)
+                    if (code != 0) onNativePanelEvent(code)
+                } catch (e: Throwable) {
+                    // Native panel died: fall back to Kotlin panels.
+                    hideNativePanel()
+                    when (state.panelKind) {
+                        NativeUi.PANEL_SETTINGS -> settingsOverlay.visibility = View.VISIBLE
+                        NativeUi.PANEL_SAVES -> savesOverlay.visibility = View.VISIBLE
+                        NativeUi.PANEL_INVENTORY -> inventoryOverlay.visibility = View.VISIBLE
+                        NativeUi.PANEL_CRAFT -> craftOverlay.visibility = View.VISIBLE
+                        NativeUi.PANEL_PAUSE -> pauseOverlay.visibility = View.VISIBLE
+                    }
+                }
+            }
+            true
+        }
+        layer.addView(touch, FrameLayout.LayoutParams(-1, -1))
+        panelSearch = EditText(this)
+        panelSearch.hint = "搜索存档名字"
+        panelSearch.setTextColor(Color.WHITE)
+        panelSearch.setHintTextColor(0xAAFFFFFF.toInt())
+        panelSearch.background = rounded(0xE61E3A4A.toInt(), 14, 0x55FFFFFF, 1)
+        panelSearch.setPadding(dp(18), dp(10), dp(18), dp(10))
+        panelSearch.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(text: Editable?) {
+                if (state.panelKind == NativeUi.PANEL_SAVES) {
+                    savesWindowStart = 0
+                    val query = text?.toString()?.trim().orEmpty()
+                    filteredSaves = if (query.isEmpty()) saveEntries
+                    else saveEntries.filter {
+                        it.name.contains(query, ignoreCase = true)
+                    }
+                    queueNativePanel(NativeUi.PANEL_SAVES, restoreScroll = 0f)
+                }
+            }
+
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+        })
+        val searchLp = FrameLayout.LayoutParams(
+            -1, dp(52), Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        )
+        searchLp.leftMargin = dp(14)
+        searchLp.rightMargin = dp(14)
+        searchLp.topMargin = dp(6)
+        layer.addView(panelSearch, searchLp)
+        panelSearch.visibility = View.GONE
+        return layer
+    }
+
+    private fun openNativePanel(kind: Int): Boolean {
+        if (!NativeUi.ready) return false
+        state.panelKind = kind
+        panelLayer.visibility = View.VISIBLE
+        panelSearch.visibility =
+            if (kind == NativeUi.PANEL_SAVES) View.VISIBLE else View.GONE
+        queueNativePanel(kind)
+        return true
+    }
+
+    private fun hideNativePanel() {
+        state.panelKind = 0
+        if (::panelLayer.isInitialized) panelLayer.visibility = View.GONE
+        NativeUi.clearPendingPanel()
+        if (NativeUi.loaded && ::glView.isInitialized) {
+            glView.queueEvent {
+                try {
+                    NativeUi.nativePanelClose()
+                } catch (e: Throwable) {
+                    // Closing must never crash.
+                }
+            }
+        }
+    }
+
+    private fun closeNativePanel() {
+        when (state.panelKind) {
+            NativeUi.PANEL_SETTINGS -> {
+                persistSettings()
+                if (settingsReturnToPause && state.playing) {
+                    settingsReturnToPause = false
+                    openNativePanel(NativeUi.PANEL_PAUSE)
+                } else {
+                    hideNativePanel()
+                    if (state.playing) state.frozen = false
+                }
+            }
+            NativeUi.PANEL_INVENTORY, NativeUi.PANEL_CRAFT -> {
+                hideNativePanel()
+                state.frozen = false
+                updateHotbar()
+                saveGame()
+            }
+            NativeUi.PANEL_PAUSE -> resumeGame()
+            else -> hideNativePanel()
+        }
+    }
+
+    private class DynTexts {
+        val texts = ArrayList<String>()
+        fun add(text: String): Int {
+            texts.add(text)
+            return texts.size - 1
+        }
+    }
+
+    private fun queueNativePanel(kind: Int, restoreScroll: Float = -1f) {
+        if (!NativeUi.ready) return
+        val dyn = DynTexts()
+        val rows = ArrayList<NativeUi.PanelRow>()
+        var title = -1
+        var subtitle = -1
+        var totalRows = 0
+        var windowStart = 0
+        var footer0 = -1
+        var footer1 = -1
+        when (kind) {
+            NativeUi.PANEL_SETTINGS -> {
+                title = NativeUi.L_SETTINGS
+                footer0 = NativeUi.L_CLOSE
+                fun slider(
+                    labelText: String, min: Float, max: Float, value: Float,
+                    flags: Int
+                ) {
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_SLIDER,
+                            item = (min * 10).toInt(),
+                            count = (max * 10).toInt(),
+                            dyn1 = dyn.add(labelText),
+                            value = PanelLogic.valueToSlider(value, min, max),
+                            flags = NativeUi.FLAG_ENABLED or flags
+                        )
+                    )
+                }
+                // flags: 8 = percent display, 16 = one decimal.
+                slider("视距（区块）", 3f, 6f, state.viewChunks.toFloat(), 0)
+                slider("视角灵敏度", 0.4f, 2.2f, state.sensitivity, 16)
+                slider("音量", 0f, 100f, settingVolume * 100f, 8)
+                slider("摇杆大小", 0.7f, 1.4f, state.joyScale, 16)
+                slider("摇杆透明度", 30f, 100f, state.joyAlpha * 100f, 8)
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_CYCLE,
+                        dyn1 = dyn.add("帧率上限"),
+                        dyn2 = dyn.add(Perf.fpsCapLabel(state.fpsCap))
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_CYCLE,
+                        dyn1 = dyn.add("渲染分辨率"),
+                        dyn2 = dyn.add(Perf.RENDER_SCALE_LABELS[state.renderScaleIndex])
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_TOGGLE,
+                        dyn1 = dyn.add("静音"),
+                        flags = NativeUi.FLAG_ENABLED or
+                            if (settingMuted) NativeUi.FLAG_ON else 0
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_TOGGLE,
+                        dyn1 = dyn.add("显示帧率"),
+                        flags = NativeUi.FLAG_ENABLED or
+                            if (state.showFps) NativeUi.FLAG_ON else 0
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_TEXT,
+                        dyn1 = dyn.add("高帧更耗电、更发热，发热明显时调低帧率上限")
+                    )
+                )
+                totalRows = rows.size
+            }
+            NativeUi.PANEL_SAVES -> {
+                title = 36 // 存档列表
+                footer0 = NativeUi.L_NEW_SAVE
+                footer1 = NativeUi.L_CLOSE
+                val total = saveStore.totalSize(saveEntries)
+                subtitle = dyn.add(
+                    "共 ${saveEntries.size} 个存档（上限 ${SaveStore.MAX_SAVES}）" +
+                        " · 全部大小 " + SaveStore.formatSize(total)
+                )
+                totalRows = filteredSaves.size
+                windowStart = savesWindowStart.coerceIn(
+                    0, maxOf(0, totalRows - 1)
+                )
+                val end = min(totalRows, windowStart + PanelLogic.WINDOW_ROWS)
+                val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
+                for (i in windowStart until end) {
+                    val entry = filteredSaves[i]
+                    val name = entry.name +
+                        if (entry.id == currentSaveId) "（当前）" else ""
+                    val detail = "大小 " + SaveStore.formatSize(entry.sizeBytes) +
+                        " · 上次游玩 " + dateFormat.format(Date(entry.updatedAt))
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_SAVE,
+                            dyn1 = dyn.add(name),
+                            dyn2 = dyn.add(detail)
+                        )
+                    )
+                }
+                if (totalRows == 0) {
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_TEXT,
+                            dyn1 = dyn.add("还没有存档，点下面「新建世界」开始")
+                        )
+                    )
+                    totalRows = 1
+                }
+            }
+            NativeUi.PANEL_INVENTORY -> {
+                title = NativeUi.L_BAG_FULL
+                footer0 = NativeUi.L_CLOSE
+                subtitle = dyn.add("点一个方块或工具，换进快捷栏")
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_BUTTON,
+                        dyn1 = dyn.add(
+                            if (state.inventory.creative) {
+                                "模式：创造（放方块不消耗）"
+                            } else {
+                                "模式：生存（放方块消耗数量）"
+                            }
+                        ),
+                        flags = NativeUi.FLAG_ENABLED or NativeUi.FLAG_PRIMARY
+                    )
+                )
+                val items = Blocks.NAMES.keys.map { it.toInt() }.sorted() + Items.ALL
+                for (item in items) {
+                    val have = state.inventory.count(item)
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_ITEM,
+                            item = item,
+                            count = if (state.inventory.creative) -1 else have,
+                            flags = if (!state.inventory.creative && have == 0) {
+                                0
+                            } else {
+                                NativeUi.FLAG_ENABLED
+                            }
+                        )
+                    )
+                }
+                totalRows = rows.size
+            }
+            NativeUi.PANEL_CRAFT -> {
+                title = NativeUi.L_CRAFT_FULL
+                footer0 = NativeUi.L_CLOSE
+                subtitle = dyn.add("点一行合成一次，材料从背包里扣")
+                for (recipe in Crafting.RECIPES) {
+                    val canCraft = Crafting.canCraft(state.inventory, recipe)
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_RECIPE,
+                            item = recipe.result,
+                            dyn1 = dyn.add(
+                                itemName(recipe.result) + " ×" + recipe.resultCount +
+                                    "（背包里有 " +
+                                    state.inventory.count(recipe.result) + "）"
+                            ),
+                            dyn2 = dyn.add("材料：" + recipe.costText()),
+                            flags = if (canCraft) NativeUi.FLAG_ENABLED else 0
+                        )
+                    )
+                }
+                totalRows = rows.size
+            }
+            NativeUi.PANEL_PAUSE -> {
+                title = NativeUi.L_PAUSED
+                val labels = listOf(
+                    "继续游戏", "设置", "回到出生点", "玩法说明", "保存并回主菜单"
+                )
+                for ((index, text) in labels.withIndex()) {
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_BUTTON,
+                            dyn1 = dyn.add(text),
+                            flags = NativeUi.FLAG_ENABLED or
+                                if (index == 0) NativeUi.FLAG_PRIMARY else 0
+                        )
+                    )
+                }
+                totalRows = rows.size
+            }
+        }
+        NativeUi.queuePanel(
+            NativeUi.PanelData(
+                kind = kind,
+                titleLabel = title,
+                subtitleDyn = subtitle,
+                totalRows = totalRows,
+                windowStart = windowStart,
+                footer0 = footer0,
+                footer1 = footer1,
+                rows = rows,
+                dynTexts = dyn.texts,
+                restoreScroll = restoreScroll
+            )
+        )
+    }
+
+    private fun panelScroll(): Float {
+        return try {
+            NativeUi.nativePanelState(panelStateScratch)
+            panelStateScratch[0]
+        } catch (e: Throwable) {
+            0f
+        }
+    }
+
+    private fun onNativePanelEvent(code: Int) {
+        val kind = state.panelKind
+        when {
+            code == 6000 -> {
+                // Scrolled: refill the save window near its edges.
+                if (kind == NativeUi.PANEL_SAVES) {
+                    try {
+                        NativeUi.nativePanelState(panelStateScratch)
+                        val scroll = panelStateScratch[0]
+                        val rowH = panelStateScratch[2]
+                        val viewport = panelStateScratch[4]
+                        val firstVisible = if (rowH > 0f) {
+                            (scroll / rowH).toInt()
+                        } else {
+                            0
+                        }
+                        val visible = PanelLogic.visibleRowCount(viewport, rowH)
+                        if (PanelLogic.needsRefill(
+                                filteredSaves.size, savesWindowStart,
+                                firstVisible, visible
+                            )
+                        ) {
+                            savesWindowStart = PanelLogic.windowStart(
+                                filteredSaves.size, firstVisible
+                            )
+                            queueNativePanel(kind, restoreScroll = scroll)
+                        }
+                    } catch (e: Throwable) {
+                        // Refill is best-effort.
+                    }
+                }
+            }
+            code in 4000..4999 -> applyNativeSlider(code - 4000, persist = false)
+            code in 5000..5999 -> {
+                applyNativeSlider(code - 5000, persist = true)
+                SoundFx.playClick()
+            }
+            code in 2000..2999 -> {
+                val entry = filteredSaves.getOrNull(code - 2000) ?: return
+                renameSaveDialog(entry)
+            }
+            code in 3000..3999 -> {
+                val entry = filteredSaves.getOrNull(code - 3000) ?: return
+                deleteSaveDialog(entry)
+            }
+            code == 900 || code == 901 -> onNativePanelFooter(kind, code - 900)
+            code >= 1000 -> onNativePanelRow(kind, code - 1000)
+        }
+    }
+
+    private fun applyNativeSlider(row: Int, persist: Boolean) {
+        if (state.panelKind != NativeUi.PANEL_SETTINGS) return
+        val fraction = try {
+            NativeUi.nativePanelState(panelStateScratch)
+            panelStateScratch[1]
+        } catch (e: Throwable) {
+            return
+        }
+        when (row) {
+            0 -> state.viewChunks =
+                (PanelLogic.sliderToValue(fraction, 3f, 6f) + 0.5f).toInt()
+                    .coerceIn(3, 6)
+            1 -> state.sensitivity =
+                PanelLogic.snapStepped(
+                    PanelLogic.sliderToValue(fraction, 0.4f, 2.2f),
+                    0.4f, 2.2f, 18
+                )
+            2 -> {
+                settingVolume =
+                    PanelLogic.sliderToValue(fraction, 0f, 1f)
+                applyVolume()
+            }
+            3 -> state.joyScale =
+                PanelLogic.snapStepped(
+                    PanelLogic.sliderToValue(fraction, 0.7f, 1.4f),
+                    0.7f, 1.4f, 7
+                )
+            4 -> state.joyAlpha =
+                PanelLogic.sliderToValue(fraction, 0.3f, 1f)
+        }
+        if (persist) persistSettings()
+    }
+
+    private fun onNativePanelFooter(kind: Int, index: Int) {
+        SoundFx.playClick()
+        when (kind) {
+            NativeUi.PANEL_SAVES -> {
+                if (index == 0) {
+                    if (saveEntries.size >= SaveStore.MAX_SAVES) {
+                        AlertDialog.Builder(this)
+                            .setTitle("存档已满")
+                            .setMessage(
+                                "存档最多 ${SaveStore.MAX_SAVES} 个，" +
+                                    "先删掉一些旧存档再新建。"
+                            )
+                            .setPositiveButton("知道了", null)
+                            .show()
+                    } else {
+                        hideNativePanel()
+                        newGame()
+                    }
+                } else {
+                    closeNativePanel()
+                }
+            }
+            else -> closeNativePanel()
+        }
+    }
+
+    private fun onNativePanelRow(kind: Int, row: Int) {
+        when (kind) {
+            NativeUi.PANEL_PAUSE -> {
+                SoundFx.playClick()
+                when (row) {
+                    0 -> resumeGame()
+                    1 -> openSettings()
+                    2 -> {
+                        state.px = state.world.spawnX()
+                        state.pz = state.world.spawnZ()
+                        state.py = state.world.spawnY()
+                        state.vx = 0f; state.vy = 0f; state.vz = 0f
+                        saveGame()
+                        resumeGame()
+                    }
+                    3 -> showHelp()
+                    4 -> {
+                        saveGame()
+                        state.playing = false
+                        state.frozen = false
+                        hideNativePanel()
+                        hudOverlay.visibility = View.GONE
+                        showMenu()
+                        refreshSaveEntries()
+                    }
+                }
+            }
+            NativeUi.PANEL_SETTINGS -> {
+                SoundFx.playClick()
+                when (row) {
+                    5 -> {
+                        state.fpsCap = Perf.nextFpsCap(state.fpsCap)
+                        persistSettings()
+                        applyDisplayMode()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    6 -> {
+                        state.renderScaleIndex =
+                            Perf.nextRenderScaleIndex(state.renderScaleIndex)
+                        persistSettings()
+                        applyRenderScale()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    7 -> {
+                        settingMuted = !settingMuted
+                        applyVolume()
+                        persistSettings()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    8 -> {
+                        state.showFps = !state.showFps
+                        persistSettings()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                }
+            }
+            NativeUi.PANEL_INVENTORY -> {
+                if (row == 0) {
+                    state.inventory.creative = !state.inventory.creative
+                    SoundFx.playClick()
+                    updateHotbar()
+                    scheduleSave()
+                    queueNativePanel(kind, restoreScroll = panelScroll())
+                } else {
+                    val items =
+                        Blocks.NAMES.keys.map { it.toInt() }.sorted() + Items.ALL
+                    val item = items.getOrNull(row - 1) ?: return
+                    val hotbar = state.hotbar.toMutableList()
+                    hotbar[state.selected.coerceIn(0, hotbar.size - 1)] = item
+                    state.hotbar = hotbar
+                    rebuildHotbar()
+                    SoundFx.playClick()
+                    showPickupToast(itemName(item) + " 已放入快捷栏")
+                    scheduleSave()
+                }
+            }
+            NativeUi.PANEL_CRAFT -> {
+                val recipe = Crafting.RECIPES.getOrNull(row) ?: return
+                if (Crafting.craft(state.inventory, recipe)) {
+                    SoundFx.playCraft()
+                    showPickupToast(
+                        "合成 " + itemName(recipe.result) + " ×" + recipe.resultCount
+                    )
+                    updateHotbar()
+                    scheduleSave()
+                    queueNativePanel(kind, restoreScroll = panelScroll())
+                } else {
+                    SoundFx.playDenied()
+                    showPickupToast(
+                        Crafting.missingText(state.inventory, recipe) ?: "材料不够"
+                    )
+                }
+            }
+            NativeUi.PANEL_SAVES -> {
+                val entry = filteredSaves.getOrNull(row) ?: return
+                SoundFx.playClick()
+                if (loadSave(entry)) {
+                    hideNativePanel()
+                    hideMenu()
+                    startPlaying()
+                }
+            }
+        }
     }
 
     companion object {

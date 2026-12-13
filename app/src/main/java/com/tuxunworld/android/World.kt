@@ -121,8 +121,20 @@ class World(val seed: Long) {
     fun ensureChunk(cx: Int, cz: Int): ByteArray {
         val key = chunkKey(cx, cz)
         chunks[key]?.let { return it }
-        val data = generateChunk(cx, cz)
-        // Reapply player edits for this chunk.
+        return installChunk(cx, cz, generateChunkData(cx, cz))
+    }
+
+    /**
+     * Pure terrain generation for one chunk: no shared mutable state is
+     * touched (spawn search is synchronized), so this is safe to run on a
+     * background thread. The result is not installed; see [installChunk].
+     */
+    fun generateChunkData(cx: Int, cz: Int): ByteArray = generateChunk(cx, cz)
+
+    /** Install generated data, reapplying player edits. GL/main thread. */
+    fun installChunk(cx: Int, cz: Int, data: ByteArray): ByteArray {
+        val key = chunkKey(cx, cz)
+        chunks[key]?.let { return it }
         editsByChunk[key]?.forEach { (index, block) ->
             if (index in data.indices) data[index] = block
         }
@@ -170,6 +182,7 @@ class World(val seed: Long) {
     // Spawn: deterministic search near the origin for gentle dry land.
     private var spawnCache: IntArray? = null
 
+    @Synchronized
     fun spawnBlock(): IntArray {
         spawnCache?.let { return it }
         var best: IntArray? = null

@@ -1,6 +1,7 @@
 // TuxunWorld native UI (original code).
 //
-// The in-game HUD and the main menu are drawn and hit-tested here in C++
+// The in-game HUD, main menu and panels (settings, save list, inventory,
+// crafting, pause) are drawn and hit-tested here in C++
 // with OpenGL ES 3.0: pixel-bevel buttons, joystick, isometric textured
 // hotbar cubes and the menu panel. Chinese text comes from a label atlas
 // texture that the Kotlin side pre-renders (see NativeUi.kt); block faces
@@ -9,6 +10,7 @@
 // if this library cannot load.
 #include <GLES3/gl3.h>
 #include <jni.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -37,9 +39,11 @@ GLint gSizeLoc = -1;
 GLint gTexLoc = -1;
 GLuint gAtlasTex = 0;
 GLuint gLabelTex = 0;
+GLuint gDynTex = 0;
 
 std::vector<Vertex> gAtlasBatch;
 std::vector<Vertex> gLabelBatch;
+std::vector<Vertex> gDynBatch;
 
 float dp(float v) { return v * gDensity; }
 
@@ -125,10 +129,10 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96 in a 1536x960 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96 in a 1536x1536 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 960.0f;
+constexpr float kLabelCellH = 96.0f / 1536.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     int col = index % kLabelCols;
@@ -141,6 +145,44 @@ void label(int index, float cx, float cy, float heightPx, Color tint) {
          u0, v0, u1, v1, tint);
 }
 
+// Fixed label, left edge at x (cell is centre-rendered, so shift by the
+// measured text width fraction stored by the Kotlin side is unavailable;
+// use for short labels where centring in a known box is handled by caller).
+void labelLeft(int index, float x, float cy, float heightPx, Color tint) {
+    float w = heightPx * (256.0f / 96.0f);
+    label(index, x + w * 0.5f, cy, heightPx, tint);
+}
+
+// Dynamic label atlas: 4 columns, cell 512x48 in a 2048x1536 atlas,
+// left-aligned text; gDynWidths[i] is the used fraction of the cell.
+std::vector<float> gDynWidths;
+
+void dynText(int index, float x, float cy, float heightPx, Color tint) {
+    if (index < 0) return;
+    int col = index % 4;
+    int row = index / 4;
+    float frac = (index < (int) gDynWidths.size()) ? gDynWidths[index] : 1.0f;
+    if (frac <= 0.0f) frac = 1.0f;
+    float u0 = col * 0.25f;
+    float v0 = row * (48.0f / 1536.0f);
+    float u1 = u0 + 0.25f * frac;
+    float v1 = v0 + 48.0f / 1536.0f;
+    float w = heightPx * (512.0f / 48.0f) * frac;
+    float y = cy - heightPx * 0.5f;
+    quad(gDynBatch, x, y, x + w, y, x + w, y + heightPx, x, y + heightPx,
+         u0, v0, u1, v1, tint);
+}
+
+float dynTextWidth(int index, float heightPx) {
+    if (index < 0) return 0.0f;
+    float frac = (index < (int) gDynWidths.size()) ? gDynWidths[index] : 1.0f;
+    return heightPx * (512.0f / 48.0f) * frac;
+}
+
+void dynTextCenter(int index, float cx, float cy, float heightPx, Color tint) {
+    dynText(index, cx - dynTextWidth(index, heightPx) * 0.5f, cy, heightPx, tint);
+}
+
 // Label indices (must match NativeUi.LABELS).
 enum Label {
     L_JUMP = 0, L_DOWN, L_DIG, L_PLACE, L_FLY, L_PAUSE, L_BAG, L_CRAFT,
@@ -150,11 +192,22 @@ enum Label {
     L_TITLE, L_SUBTITLE, L_CONTINUE, L_SAVES, L_NEW_WORLD, L_SETTINGS,
     L_HELP, L_ABOUT, L_VERSION,
     L_DIGIT_BASE = 42,          // 0..9
-    L_FLY_ON = 52, L_CRAFT_FULL, L_BAG_FULL, L_PAUSE_FULL
+    L_FLY_ON = 52, L_CRAFT_FULL, L_BAG_FULL, L_PAUSE_FULL,
+    // v0.7.0 panels (56..)
+    L_CLOSE = 56, L_NEW_SAVE, L_RENAME, L_DELETE, L_PAUSED, L_RESPAWN,
+    L_SAVE_HOME, L_VIEW_DIST, L_SENSITIVITY, L_VOLUME, L_JOY_SIZE,
+    L_JOY_ALPHA, L_MUTE, L_SHOW_FPS, L_FPS_CAP, L_RENDER_SCALE,
+    L_FPS_NOTE, L_MODE_SURVIVAL, L_MODE_CREATIVE, L_BAG_HINT,
+    L_CRAFT_HINT, L_NOT_ENOUGH, L_ON, L_OFF,
+    // v0.8.0 new blocks (80..)
+    L_CACTUS = 80, L_SANDSTONE, L_ICE
 };
 
 int itemLabel(int item) {
     if (item >= 1 && item <= 18) return L_BLOCK_BASE + item - 1;
+    if (item == 19) return L_CACTUS;
+    if (item == 20) return L_SANDSTONE;
+    if (item == 21) return L_ICE;
     switch (item) {
         case 101: return L_STICK;
         case 102: return L_WOOD_PICK;
@@ -196,6 +249,9 @@ int tileSide(int block) {
         case 16: return 17;
         case 17: return 18;
         case 18: return 19;
+        case 19: return 20;  // cactus
+        case 20: return 21;  // sandstone
+        case 21: return 22;  // ice
         default: return 3;
     }
 }
@@ -504,12 +560,18 @@ void flushBatch(std::vector<Vertex> &batch, GLuint texture) {
 void beginUi() {
     gAtlasBatch.clear();
     gLabelBatch.clear();
+    gDynBatch.clear();
 }
+
+// Optional scissor clip for the panel content area (screen px, y from top).
+bool gClipOn = false;
+float gClipX = 0, gClipY = 0, gClipW = 0, gClipH = 0;
 
 void endUi() {
     if (!ensureProgram()) {
         gAtlasBatch.clear();
         gLabelBatch.clear();
+        gDynBatch.clear();
         return;
     }
     glDisable(GL_DEPTH_TEST);
@@ -520,8 +582,15 @@ void endUi() {
     glUniform2f(gSizeLoc, (float) gWidth, (float) gHeight);
     glUniform1i(gTexLoc, 0);
     glActiveTexture(GL_TEXTURE0);
+    if (gClipOn) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor((int) gClipX, (int) (gHeight - gClipY - gClipH),
+                  (int) gClipW, (int) gClipH);
+    }
     flushBatch(gAtlasBatch, gAtlasTex);
     flushBatch(gLabelBatch, gLabelTex);
+    flushBatch(gDynBatch, gDynTex);
+    if (gClipOn) glDisable(GL_SCISSOR_TEST);
     glUseProgram(0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glDisable(GL_BLEND);
@@ -645,6 +714,479 @@ void drawCount(int count, bool creative, float right, float top, float size) {
     }
 }
 
+// ---- generic native panel --------------------------------------------------
+// Settings / save list / inventory / crafting / pause share one panel:
+// title, optional dynamic subtitle, scrollable rows, footer buttons.
+// Row types and flags mirror NativeUi.kt. Kotlin owns the data and the
+// actions; C++ owns drawing, scrolling and hit-testing.
+
+struct PanelRow {
+    int type = 0;
+    int item = 0;
+    int count = 0;
+    int label = -1;
+    int dyn1 = -1;
+    int dyn2 = -1;
+    float value = 0.0f;
+    int flags = 1;
+};
+
+enum PanelKind {
+    PANEL_SETTINGS = 1, PANEL_SAVES = 2, PANEL_INVENTORY = 3,
+    PANEL_CRAFT = 4, PANEL_PAUSE = 5
+};
+enum RowType {
+    ROW_BUTTON = 0, ROW_SLIDER = 1, ROW_TOGGLE = 2, ROW_ITEM = 3,
+    ROW_RECIPE = 4, ROW_SAVE = 5, ROW_TEXT = 6, ROW_CYCLE = 7
+};
+
+int gPanelKind = 0;
+int gPanelTitle = -1;
+int gPanelSubtitleDyn = -1;
+int gPanelTotalRows = 0;
+int gPanelWindowStart = 0;
+int gPanelFooter[2] = {-1, -1};
+std::vector<PanelRow> gPanelRows;
+float gPanelScroll = 0.0f;
+int gPanelPressedRow = -1;     // absolute row index
+int gPanelPressedFooter = -1;
+int gPanelSliderRow = -1;      // absolute row index being dragged
+float gPanelSliderValue = 0.0f;
+float gPanelTouchStartY = 0.0f;
+float gPanelTouchLastY = 0.0f;
+bool gPanelTouchDown = false;
+bool gPanelScrolled = false;
+
+struct PanelLayout {
+    float x, y, w, h;
+    float contentX, contentY, contentW, contentH;
+    float footerY;
+};
+
+PanelLayout panelLayout() {
+    PanelLayout L;
+    L.w = std::min(dp(760), gWidth - dp(20));
+    L.h = std::min(dp(540), gHeight - dp(16));
+    L.x = (gWidth - L.w) * 0.5f;
+    L.y = (gHeight - L.h) * 0.5f;
+    if (gPanelKind == PANEL_SAVES) {
+        // Leave room at the top for the Kotlin search box.
+        L.h -= dp(58);
+        L.y += dp(52);
+    }
+    float titleH = dp(58);
+    float subH = gPanelSubtitleDyn >= 0 ? dp(30) : 0.0f;
+    float footerH = (gPanelFooter[0] >= 0 || gPanelFooter[1] >= 0) ? dp(72) : dp(14);
+    L.contentX = L.x + dp(18);
+    L.contentW = L.w - dp(36);
+    L.contentY = L.y + titleH + subH;
+    L.contentH = L.h - titleH - subH - footerH;
+    L.footerY = L.y + L.h - footerH + dp(8);
+    return L;
+}
+
+float panelRowHeight(const PanelRow &row) {
+    switch (row.type) {
+        case ROW_SLIDER: return dp(68);
+        case ROW_TOGGLE: return dp(54);
+        case ROW_RECIPE: return dp(80);
+        case ROW_SAVE: return dp(74);
+        case ROW_TEXT: return dp(42);
+        case ROW_ITEM: return dp(108);
+        default: return dp(58);
+    }
+}
+
+int panelGridCols() { return 6; }
+
+float panelContentHeight() {
+    if (gPanelKind == PANEL_INVENTORY) {
+        int rows = (gPanelTotalRows + panelGridCols() - 1) / panelGridCols();
+        // First row may be a full-width mode button (type ROW_BUTTON).
+        float h = 0.0f;
+        int itemRows = gPanelTotalRows;
+        if (!gPanelRows.empty() && gPanelRows[0].type == ROW_BUTTON) {
+            h += panelRowHeight(gPanelRows[0]) + dp(8);
+            itemRows = gPanelTotalRows - 1;
+            rows = (itemRows + panelGridCols() - 1) / panelGridCols();
+        }
+        return h + rows * dp(108);
+    }
+    // Rows outside the sent window use the height of a typical row.
+    float typical = dp(58);
+    if (!gPanelRows.empty()) typical = panelRowHeight(gPanelRows[0]);
+    float h = 0.0f;
+    for (int i = 0; i < gPanelTotalRows; i++) {
+        int local = i - gPanelWindowStart;
+        if (local >= 0 && local < (int) gPanelRows.size()) {
+            h += panelRowHeight(gPanelRows[local]);
+        } else {
+            h += typical;
+        }
+        h += dp(6);
+    }
+    return h;
+}
+
+float panelMaxScroll(const PanelLayout &L) {
+    float m = panelContentHeight() - L.contentH;
+    return m > 0.0f ? m : 0.0f;
+}
+
+// Y offset (content space, before scroll) of an absolute row.
+float panelRowOffsetY(int absRow) {
+    if (gPanelKind == PANEL_INVENTORY) {
+        float base = 0.0f;
+        int itemIndex = absRow;
+        if (!gPanelRows.empty() && gPanelRows[0].type == ROW_BUTTON) {
+            if (absRow == 0) return 0.0f;
+            base = panelRowHeight(gPanelRows[0]) + dp(8);
+            itemIndex = absRow - 1;
+        }
+        return base + (itemIndex / panelGridCols()) * dp(108);
+    }
+    float typical = dp(58);
+    if (!gPanelRows.empty()) typical = panelRowHeight(gPanelRows[0]);
+    float y = 0.0f;
+    for (int i = 0; i < absRow; i++) {
+        int local = i - gPanelWindowStart;
+        if (local >= 0 && local < (int) gPanelRows.size()) {
+            y += panelRowHeight(gPanelRows[local]);
+        } else {
+            y += typical;
+        }
+        y += dp(6);
+    }
+    return y;
+}
+
+RectF panelRowRect(const PanelLayout &L, int absRow, const PanelRow &row) {
+    float y = L.contentY + panelRowOffsetY(absRow) - gPanelScroll;
+    if (gPanelKind == PANEL_INVENTORY && row.type == ROW_ITEM) {
+        int itemIndex = absRow;
+        if (!gPanelRows.empty() && gPanelRows[0].type == ROW_BUTTON) itemIndex = absRow - 1;
+        int col = itemIndex % panelGridCols();
+        float cellW = L.contentW / panelGridCols();
+        return {L.contentX + col * cellW + dp(3), y + dp(3),
+                cellW - dp(6), dp(102)};
+    }
+    return {L.contentX, y, L.contentW, panelRowHeight(row)};
+}
+
+RectF panelFooterRect(const PanelLayout &L, int index) {
+    int count = (gPanelFooter[0] >= 0 ? 1 : 0) + (gPanelFooter[1] >= 0 ? 1 : 0);
+    if (count == 0) return {0, 0, 0, 0};
+    float btnW = dp(280);
+    float gap = dp(14);
+    float total = btnW * count + gap * (count - 1);
+    float startX = L.x + (L.w - total) * 0.5f;
+    int slot = (index == 1 && gPanelFooter[0] >= 0) ? 1 : 0;
+    return {startX + slot * (btnW + gap), L.footerY, btnW, dp(54)};
+}
+
+// Number drawing with digit labels; supports one decimal and percent.
+void drawNumber(float value, int decimals, bool percent,
+                float rightX, float cy, float heightPx, Color tint) {
+    char buf[24];
+    if (decimals > 0) {
+        int scaled = (int) std::lround(value * 10.0f);
+        int whole = scaled / 10;
+        int frac = scaled < 0 ? -(scaled % 10) : scaled % 10;
+        if (whole < 0 && scaled > -10) {
+            // -0.x
+            buf[0] = '-'; buf[1] = '0'; buf[2] = '.';
+            buf[3] = (char) ('0' + frac); buf[4] = 0;
+        } else {
+            int n = 0;
+            char rev[12]; int r = 0;
+            int w = whole < 0 ? -whole : whole;
+            if (w == 0) rev[r++] = '0';
+            while (w > 0) { rev[r++] = (char) ('0' + w % 10); w /= 10; }
+            if (whole < 0) buf[n++] = '-';
+            while (r > 0) buf[n++] = rev[--r];
+            buf[n++] = '.';
+            buf[n++] = (char) ('0' + frac);
+            buf[n] = 0;
+        }
+    } else {
+        int v = (int) std::lround(value);
+        int n = 0;
+        char rev[12]; int r = 0;
+        int w = v < 0 ? -v : v;
+        if (w == 0) rev[r++] = '0';
+        while (w > 0) { rev[r++] = (char) ('0' + w % 10); w /= 10; }
+        if (v < 0) buf[n++] = '-';
+        while (r > 0) buf[n++] = rev[--r];
+        buf[n] = 0;
+    }
+    float digitW = heightPx * 0.62f;
+    int len = 0;
+    while (buf[len]) len++;
+    float totalW = digitW * len + (percent ? digitW * 1.1f : 0.0f);
+    float x = rightX - totalW;
+    for (int i = 0; i < len; i++) {
+        float cx = x + digitW * (i + 0.5f);
+        if (buf[i] >= '0' && buf[i] <= '9') {
+            label(L_DIGIT_BASE + (buf[i] - '0'), cx, cy, heightPx, tint);
+        } else if (buf[i] == '.') {
+            circle(cx, cy + heightPx * 0.32f, heightPx * 0.09f, tint, 10);
+        } else if (buf[i] == '-') {
+            rect(cx - digitW * 0.3f, cy - dp(1.5f), digitW * 0.6f, dp(3), tint);
+        }
+    }
+    if (percent) {
+        float px = x + digitW * len + digitW * 0.55f;
+        ring(px - digitW * 0.22f, cy - heightPx * 0.22f, heightPx * 0.16f,
+             dp(2), tint, 14);
+        ring(px + digitW * 0.22f, cy + heightPx * 0.22f, heightPx * 0.16f,
+             dp(2), tint, 14);
+        seg(px + digitW * 0.3f, cy - heightPx * 0.38f,
+            px - digitW * 0.3f, cy + heightPx * 0.38f, dp(2.5f), tint);
+    }
+}
+
+void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
+    RectF r = panelRowRect(L, absRow, row);
+    if (r.y + r.h < L.contentY - dp(4) || r.y > L.contentY + L.contentH + dp(4)) return;
+    bool enabled = (row.flags & 1) != 0;
+    bool primary = (row.flags & 2) != 0;
+    bool pressed = gPanelPressedRow == absRow;
+    float alpha = enabled ? 1.0f : 0.5f;
+    Color white = argb(0xFFFFFFFF, alpha);
+    Color pale = argb(0xFFBFE3F2, alpha);
+    switch (row.type) {
+        case ROW_BUTTON: {
+            bevel(r.x, r.y, r.w, r.h,
+                  argb(primary ? 0xE63E8E41 : 0xCC1E3A4A, alpha), pressed);
+            float off = pressed ? dp(2) : 0.0f;
+            if (row.dyn1 >= 0) {
+                dynTextCenter(row.dyn1, r.x + r.w * 0.5f, r.y + off + r.h * 0.5f,
+                              dp(30), white);
+            } else if (row.label >= 0) {
+                label(row.label, r.x + r.w * 0.5f, r.y + off + r.h * 0.5f,
+                      dp(30), white);
+            }
+            break;
+        }
+        case ROW_TEXT: {
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(6), r.y + r.h * 0.5f, dp(26), pale);
+            } else if (row.label >= 0) {
+                label(row.label, r.x + r.w * 0.5f, r.y + r.h * 0.5f, dp(24), pale);
+            }
+            break;
+        }
+        case ROW_SLIDER: {
+            // item = min*10, count = max*10; flags: 8=percent 16=one decimal.
+            float minV = row.item / 10.0f;
+            float maxV = row.count / 10.0f;
+            float frac = (gPanelSliderRow == absRow) ? gPanelSliderValue : row.value;
+            float display = minV + (maxV - minV) * frac;
+            if (row.dyn1 >= 0) dynText(row.dyn1, r.x + dp(4), r.y + dp(18), dp(28), white);
+            drawNumber(display, (row.flags & 16) ? 1 : 0, (row.flags & 8) != 0,
+                       r.x + r.w - dp(6), r.y + dp(18), dp(26),
+                       argb(0xFFFFD98A, alpha));
+            float trackX = r.x + dp(8);
+            float trackW = r.w - dp(16);
+            float trackY = r.y + dp(46);
+            bevel(trackX, trackY, trackW, dp(12), argb(0xAA0A1620, alpha), false);
+            rect(trackX + dp(2), trackY + dp(2), (trackW - dp(4)) * frac,
+                 dp(8), argb(0xFF57B84A, alpha));
+            float knobX = trackX + trackW * frac;
+            bevel(knobX - dp(13), trackY - dp(7), dp(26), dp(26),
+                  argb(0xE62E5A3E, alpha), gPanelSliderRow == absRow);
+            break;
+        }
+        case ROW_TOGGLE: {
+            bevel(r.x, r.y, r.w, r.h, argb(0x661E3A4A, alpha), pressed);
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(16), r.y + r.h * 0.5f, dp(30), white);
+            }
+            bool on = (row.flags & 4) != 0;
+            float pillW = dp(86), pillH = dp(36);
+            float pillX = r.x + r.w - pillW - dp(14);
+            float pillY = r.y + (r.h - pillH) * 0.5f;
+            bevel(pillX, pillY, pillW, pillH,
+                  argb(on ? 0xE63E8E41 : 0xAA33424E, alpha), false);
+            label(on ? L_ON : L_OFF, pillX + pillW * 0.5f, pillY + pillH * 0.5f,
+                  dp(24), white);
+            break;
+        }
+        case ROW_CYCLE: {
+            bevel(r.x, r.y, r.w, r.h, argb(0x661E3A4A, alpha), pressed);
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(16), r.y + r.h * 0.5f, dp(30), white);
+            }
+            if (row.dyn2 >= 0) {
+                float w = dynTextWidth(row.dyn2, dp(30));
+                dynText(row.dyn2, r.x + r.w - dp(44) - w, r.y + r.h * 0.5f,
+                        dp(30), argb(0xFFFFD98A, alpha));
+            }
+            // Cycle arrows on the right edge.
+            float ax = r.x + r.w - dp(26);
+            float ay = r.y + r.h * 0.5f;
+            seg(ax - dp(7), ay - dp(12), ax + dp(3), ay - dp(2), dp(3.5f), white);
+            seg(ax + dp(3), ay - dp(2), ax - dp(7), ay + dp(8), dp(3.5f), white);
+            break;
+        }
+        case ROW_ITEM: {
+            bevel(r.x, r.y, r.w, r.h, argb(0x4DFFFFFF, alpha), pressed);
+            drawCube(r.x + r.w * 0.5f, r.y + dp(38), dp(56), row.item, alpha);
+            label(itemLabel(row.item), r.x + r.w * 0.5f, r.y + dp(80),
+                  dp(22), white);
+            // Count: -1 means infinite (creative).
+            if (row.count < 0) {
+                label(L_INFINITY, r.x + r.w - dp(16), r.y + dp(14), dp(22),
+                      argb(0xFFFFD54A, alpha));
+            } else {
+                drawNumber((float) row.count, 0, false,
+                           r.x + r.w - dp(6), r.y + dp(14), dp(22),
+                           argb(row.count == 0 ? 0xFFFF9A8A : 0xFFFFD98A, alpha));
+            }
+            break;
+        }
+        case ROW_RECIPE: {
+            bevel(r.x, r.y, r.w, r.h, argb(0x4DFFFFFF, alpha), pressed);
+            drawCube(r.x + dp(42), r.y + r.h * 0.5f, dp(58), row.item, alpha);
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(86), r.y + dp(24), dp(30), white);
+            }
+            if (row.dyn2 >= 0) {
+                dynText(row.dyn2, r.x + dp(86), r.y + dp(56), dp(26),
+                        enabled ? argb(0xFF9FE8A8) : argb(0xFFFF9A8A));
+            }
+            float btnW = dp(118), btnH = dp(46);
+            float btnX = r.x + r.w - btnW - dp(14);
+            float btnY = r.y + (r.h - btnH) * 0.5f;
+            bevel(btnX, btnY, btnW, btnH,
+                  argb(enabled ? 0xE63E8E41 : 0x88666666), pressed && enabled);
+            label(enabled ? L_CRAFT_FULL : L_NOT_ENOUGH,
+                  btnX + btnW * 0.5f, btnY + btnH * 0.5f, dp(24), white);
+            break;
+        }
+        case ROW_SAVE: {
+            bevel(r.x, r.y, r.w, r.h, argb(0x4DFFFFFF, alpha), pressed);
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(16), r.y + dp(24), dp(32), white);
+            }
+            if (row.dyn2 >= 0) {
+                dynText(row.dyn2, r.x + dp(16), r.y + dp(54), dp(25), pale);
+            }
+            float btnW = dp(92), btnH = dp(48);
+            float delX = r.x + r.w - btnW - dp(12);
+            float renX = delX - btnW - dp(10);
+            float btnY = r.y + (r.h - btnH) * 0.5f;
+            bevel(renX, btnY, btnW, btnH, argb(0xCC1E3A4A), false);
+            label(L_RENAME, renX + btnW * 0.5f, btnY + btnH * 0.5f, dp(24), white);
+            bevel(delX, btnY, btnW, btnH, argb(0xCC8A3324), false);
+            label(L_DELETE, delX + btnW * 0.5f, btnY + btnH * 0.5f, dp(24), white);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+void drawPanel() {
+    if (gPanelKind == 0 || gWidth == 0) return;
+    PanelLayout L = panelLayout();
+    float maxScroll = panelMaxScroll(L);
+    if (gPanelScroll > maxScroll) gPanelScroll = maxScroll;
+    if (gPanelScroll < 0.0f) gPanelScroll = 0.0f;
+
+    // Phase 1: dim + panel chrome + title/subtitle.
+    beginUi();
+    rect(0, 0, (float) gWidth, (float) gHeight, argb(0x99000000));
+    bevel(L.x, L.y, L.w, L.h, argb(0xE6122433), false);
+    if (gPanelTitle >= 0) {
+        label(gPanelTitle, L.x + L.w * 0.5f, L.y + dp(30), dp(40),
+              argb(0xFFFFFFFF));
+    }
+    if (gPanelSubtitleDyn >= 0) {
+        dynTextCenter(gPanelSubtitleDyn, L.x + L.w * 0.5f, L.y + dp(72),
+                      dp(26), argb(0xFFBFE3F2));
+    }
+    endUi();
+
+    // Phase 2: scrollable rows, clipped to the content area.
+    beginUi();
+    for (int i = 0; i < (int) gPanelRows.size(); i++) {
+        drawPanelRow(L, gPanelWindowStart + i, gPanelRows[i]);
+    }
+    // Scrollbar.
+    if (maxScroll > 0.0f) {
+        float trackH = L.contentH;
+        float thumbH = trackH * L.contentH / (L.contentH + maxScroll);
+        if (thumbH < dp(36)) thumbH = dp(36);
+        float thumbY = L.contentY + (trackH - thumbH) * (gPanelScroll / maxScroll);
+        rect(L.x + L.w - dp(12), L.contentY, dp(5), trackH, argb(0x44FFFFFF));
+        rect(L.x + L.w - dp(13), thumbY, dp(7), thumbH, argb(0xCCBFE3F2));
+    }
+    gClipOn = true;
+    gClipX = L.contentX - dp(4);
+    gClipY = L.contentY;
+    gClipW = L.contentW + dp(8);
+    gClipH = L.contentH;
+    endUi();
+    gClipOn = false;
+
+    // Phase 3: footer buttons.
+    beginUi();
+    for (int i = 0; i < 2; i++) {
+        if (gPanelFooter[i] < 0) continue;
+        RectF r = panelFooterRect(L, i);
+        bool pressed = gPanelPressedFooter == i;
+        bevel(r.x, r.y, r.w, r.h,
+              argb(i == 0 ? 0xE63E8E41 : 0xCC1E3A4A), pressed);
+        float off = pressed ? dp(2) : 0.0f;
+        label(gPanelFooter[i], r.x + r.w * 0.5f, r.y + off + r.h * 0.5f,
+              dp(28), argb(0xFFFFFFFF));
+    }
+    endUi();
+}
+
+// Hit test: returns absolute row, or -1; sets subAction for save buttons
+// (1=rename 2=delete) and sliderHit for slider rows.
+int panelHitRow(const PanelLayout &L, float x, float y,
+                int &subAction, bool &sliderHit) {
+    subAction = 0;
+    sliderHit = false;
+    if (x < L.contentX || x > L.contentX + L.contentW ||
+        y < L.contentY || y > L.contentY + L.contentH) return -1;
+    for (int i = 0; i < (int) gPanelRows.size(); i++) {
+        int absRow = gPanelWindowStart + i;
+        const PanelRow &row = gPanelRows[i];
+        RectF r = panelRowRect(L, absRow, row);
+        if (!r.contains(x, y)) continue;
+        if (row.type == ROW_SAVE) {
+            float btnW = dp(92), btnH = dp(48);
+            float delX = r.x + r.w - btnW - dp(12);
+            float renX = delX - btnW - dp(10);
+            float btnY = r.y + (r.h - btnH) * 0.5f;
+            RectF ren{renX, btnY, btnW, btnH};
+            RectF del{delX, btnY, btnW, btnH};
+            if (ren.contains(x, y)) subAction = 1;
+            else if (del.contains(x, y)) subAction = 2;
+        }
+        if (row.type == ROW_SLIDER) sliderHit = true;
+        return absRow;
+    }
+    return -1;
+}
+
+float panelSliderFraction(const PanelLayout &L, int absRow, float x) {
+    int local = absRow - gPanelWindowStart;
+    if (local < 0 || local >= (int) gPanelRows.size()) return 0.0f;
+    RectF r = panelRowRect(L, absRow, gPanelRows[local]);
+    float trackX = r.x + dp(8);
+    float trackW = r.w - dp(16);
+    float frac = (x - trackX) / trackW;
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    return frac;
+}
+
+
 }  // namespace
 
 extern "C" {
@@ -675,7 +1217,8 @@ JNIEXPORT void JNICALL
 Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         JNIEnv *env, jobject, jboolean fly, jint selected, jboolean creative,
         jfloat joyX, jfloat joyForward, jboolean sprint, jint pressedMask,
-        jfloat joyScale, jfloat joyAlpha, jintArray items, jintArray counts) {
+        jfloat joyScale, jfloat joyAlpha, jintArray items, jintArray counts,
+        jint health, jfloat air, jfloat hurtFlash) {
     if (gWidth == 0 || gHeight == 0) return;
     gJoyScale = joyScale;
     gJoyAlpha = joyAlpha;
@@ -740,6 +1283,58 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         label(itemLabel(item), r.x + r.w * 0.5f, r.y + r.h * 0.88f,
               dp(13), argb(0xFFFFFFFF, alpha));
         drawCount(cnt, creative, r.x + r.w - dp(2), r.y + dp(2), slot);
+    }
+
+    // Hearts (survival) top-left, air bubbles above them underwater,
+    // red hurt flash over the whole screen.
+    if (!creative && health >= 0) {
+        float hx = dp(24);
+        float hy = dp(64);
+        float hs = dp(15);
+        for (int i = 0; i < 10; i++) {
+            float cx = hx + i * dp(30);
+            int points = health - i * 2;
+            Color dark = argb(0xAA2A2A30);
+            Color red = argb(0xFFE63A3A);
+            // Dark heart silhouette.
+            circle(cx - hs * 0.42f, hy - hs * 0.25f, hs * 0.52f, dark, 18);
+            circle(cx + hs * 0.42f, hy - hs * 0.25f, hs * 0.52f, dark, 18);
+            pushTri(gAtlasBatch, cx - hs * 0.9f, hy - hs * 0.05f, -1, -1,
+                    cx + hs * 0.9f, hy - hs * 0.05f, -1, -1,
+                    cx, hy + hs * 1.05f, -1, -1, dark);
+            if (points >= 2) {
+                circle(cx - hs * 0.42f, hy - hs * 0.25f, hs * 0.46f, red, 18);
+                circle(cx + hs * 0.42f, hy - hs * 0.25f, hs * 0.46f, red, 18);
+                pushTri(gAtlasBatch, cx - hs * 0.8f, hy - hs * 0.05f, -1, -1,
+                        cx + hs * 0.8f, hy - hs * 0.05f, -1, -1,
+                        cx, hy + hs * 0.95f, -1, -1, red);
+                circle(cx - hs * 0.42f, hy - hs * 0.42f, hs * 0.16f,
+                       argb(0xFFFFB3B3), 12);
+            } else if (points == 1) {
+                circle(cx - hs * 0.42f, hy - hs * 0.25f, hs * 0.46f, red, 18);
+                pushTri(gAtlasBatch, cx - hs * 0.8f, hy - hs * 0.05f, -1, -1,
+                        cx, hy - hs * 0.05f, -1, -1,
+                        cx, hy + hs * 0.95f, -1, -1, red);
+            }
+        }
+        if (air < 0.999f) {
+            int bubbles = (int) std::ceil(air * 10.0f);
+            for (int i = 0; i < 10; i++) {
+                float cx = hx + i * dp(30);
+                float cy = hy - dp(30);
+                if (i < bubbles) {
+                    circle(cx, cy, dp(8), argb(0xCC7FD4F2), 16);
+                    circle(cx - dp(2.5f), cy - dp(2.5f), dp(2.5f),
+                           argb(0xFFFFFFFF), 10);
+                } else {
+                    ring(cx, cy, dp(8), dp(2), argb(0x667FD4F2), 16);
+                }
+            }
+        }
+    }
+    if (hurtFlash > 0.01f) {
+        rect(0, 0, (float) gWidth, (float) gHeight,
+             argb(0xFFC81E1E, hurtFlash * 0.32f));
     }
 
     endUi();
@@ -864,5 +1459,200 @@ Java_com_tuxunworld_android_NativeUi_nativeTouchMenu(JNIEnv *, jobject,
     if (action == 3) gMenuPressed = -1;
     return 0;
 }
+
+// ---- native panel JNI ------------------------------------------------------
+
+JNIEXPORT void JNICALL
+Java_com_tuxunworld_android_NativeUi_nativePanelSetDynTex(JNIEnv *, jobject,
+                                                          jint tex) {
+    gDynTex = (GLuint) tex;
+}
+
+JNIEXPORT void JNICALL
+Java_com_tuxunworld_android_NativeUi_nativePanelSet(
+        JNIEnv *env, jobject, jint kind, jint titleLabel, jint subtitleDyn,
+        jint totalRows, jint windowStart, jint footer0, jint footer1,
+        jintArray types, jintArray items, jintArray counts,
+        jintArray labels, jintArray dyn1, jintArray dyn2,
+        jfloatArray values, jintArray flags,
+        jfloatArray dynWidths, jfloat restoreScroll) {
+    bool kindChanged = gPanelKind != kind;
+    gPanelKind = kind;
+    gPanelTitle = titleLabel;
+    gPanelSubtitleDyn = subtitleDyn;
+    gPanelTotalRows = totalRows;
+    gPanelWindowStart = windowStart;
+    gPanelFooter[0] = footer0;
+    gPanelFooter[1] = footer1;
+    jsize n = env->GetArrayLength(types);
+    std::vector<jint> t(n), it(n), c(n), l(n), d1(n), d2(n), f(n);
+    std::vector<jfloat> v(n);
+    if (n > 0) {
+        env->GetIntArrayRegion(types, 0, n, t.data());
+        env->GetIntArrayRegion(items, 0, n, it.data());
+        env->GetIntArrayRegion(counts, 0, n, c.data());
+        env->GetIntArrayRegion(labels, 0, n, l.data());
+        env->GetIntArrayRegion(dyn1, 0, n, d1.data());
+        env->GetIntArrayRegion(dyn2, 0, n, d2.data());
+        env->GetFloatArrayRegion(values, 0, n, v.data());
+        env->GetIntArrayRegion(flags, 0, n, f.data());
+    }
+    gPanelRows.clear();
+    for (jsize i = 0; i < n; i++) {
+        PanelRow row;
+        row.type = t[i];
+        row.item = it[i];
+        row.count = c[i];
+        row.label = l[i];
+        row.dyn1 = d1[i];
+        row.dyn2 = d2[i];
+        row.value = v[i];
+        row.flags = f[i];
+        gPanelRows.push_back(row);
+    }
+    jsize wn = env->GetArrayLength(dynWidths);
+    gDynWidths.assign(wn, 1.0f);
+    if (wn > 0) env->GetFloatArrayRegion(dynWidths, 0, wn, gDynWidths.data());
+    if (restoreScroll >= 0.0f) {
+        gPanelScroll = restoreScroll;
+    } else if (kindChanged) {
+        gPanelScroll = 0.0f;
+    }
+    gPanelPressedRow = -1;
+    gPanelPressedFooter = -1;
+    gPanelSliderRow = -1;
+}
+
+JNIEXPORT void JNICALL
+Java_com_tuxunworld_android_NativeUi_nativePanelDraw(JNIEnv *, jobject) {
+    drawPanel();
+}
+
+JNIEXPORT void JNICALL
+Java_com_tuxunworld_android_NativeUi_nativePanelClose(JNIEnv *, jobject) {
+    gPanelKind = 0;
+    gPanelRows.clear();
+    gPanelPressedRow = -1;
+    gPanelPressedFooter = -1;
+    gPanelSliderRow = -1;
+    gPanelTouchDown = false;
+}
+
+// action: 0=down 1=move 2=up 3=cancel.
+// Returns: 900+footer, 1000+row click, 2000+row rename, 3000+row delete,
+// 4000+row slider moving, 5000+row slider released, else 0.
+JNIEXPORT jint JNICALL
+Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
+                                                      jint action,
+                                                      jfloat x, jfloat y) {
+    if (gPanelKind == 0) return 0;
+    PanelLayout L = panelLayout();
+    if (action == 3) {
+        gPanelTouchDown = false;
+        gPanelPressedRow = -1;
+        gPanelPressedFooter = -1;
+        gPanelSliderRow = -1;
+        return 0;
+    }
+    if (action == 0) {
+        gPanelTouchDown = true;
+        gPanelScrolled = false;
+        gPanelTouchStartY = y;
+        gPanelTouchLastY = y;
+        gPanelPressedRow = -1;
+        gPanelPressedFooter = -1;
+        gPanelSliderRow = -1;
+        for (int i = 0; i < 2; i++) {
+            if (gPanelFooter[i] >= 0 && panelFooterRect(L, i).contains(x, y)) {
+                gPanelPressedFooter = i;
+                return 0;
+            }
+        }
+        int sub = 0;
+        bool slider = false;
+        int row = panelHitRow(L, x, y, sub, slider);
+        if (row >= 0) {
+            gPanelPressedRow = row;
+            if (slider) {
+                gPanelSliderRow = row;
+                gPanelSliderValue = panelSliderFraction(L, row, x);
+                int local = row - gPanelWindowStart;
+                if (local >= 0 && local < (int) gPanelRows.size()) {
+                    gPanelRows[local].value = gPanelSliderValue;
+                }
+                return 4000 + row;
+            }
+        }
+        return 0;
+    }
+    if (!gPanelTouchDown) return 0;
+    if (action == 1) {
+        float dy = y - gPanelTouchLastY;
+        gPanelTouchLastY = y;
+        if (gPanelSliderRow >= 0) {
+            gPanelSliderValue = panelSliderFraction(L, gPanelSliderRow, x);
+            int local = gPanelSliderRow - gPanelWindowStart;
+            if (local >= 0 && local < (int) gPanelRows.size()) {
+                gPanelRows[local].value = gPanelSliderValue;
+            }
+            return 4000 + gPanelSliderRow;
+        }
+        if (std::fabs(y - gPanelTouchStartY) > dp(10)) gPanelScrolled = true;
+        if (gPanelScrolled) {
+            float maxScroll = panelMaxScroll(L);
+            gPanelScroll -= dy;
+            if (gPanelScroll < 0.0f) gPanelScroll = 0.0f;
+            if (gPanelScroll > maxScroll) gPanelScroll = maxScroll;
+            return 6000;  // scrolled: Kotlin may refill the window
+        }
+        return 0;
+    }
+    if (action == 2) {
+        gPanelTouchDown = false;
+        int sliderRow = gPanelSliderRow;
+        gPanelSliderRow = -1;
+        if (sliderRow >= 0) {
+            gPanelPressedRow = -1;
+            return 5000 + sliderRow;
+        }
+        int footer = gPanelPressedFooter;
+        gPanelPressedFooter = -1;
+        if (footer >= 0 && !gPanelScrolled &&
+            panelFooterRect(L, footer).contains(x, y)) {
+            return 900 + footer;
+        }
+        int pressed = gPanelPressedRow;
+        gPanelPressedRow = -1;
+        if (pressed < 0 || gPanelScrolled) return 0;
+        int sub = 0;
+        bool slider = false;
+        int row = panelHitRow(L, x, y, sub, slider);
+        if (row != pressed) return 0;
+        int local = row - gPanelWindowStart;
+        if (local >= 0 && local < (int) gPanelRows.size() &&
+            (gPanelRows[local].flags & 1) == 0 &&
+            gPanelRows[local].type != ROW_RECIPE) {
+            return 0;  // disabled rows do not fire (recipes toast instead)
+        }
+        if (sub == 1) return 2000 + row;
+        if (sub == 2) return 3000 + row;
+        return 1000 + row;
+    }
+    return 0;
+}
+
+// out: [scrollPx, sliderValue, rowHeightPx, contentHeightPx, viewportPx]
+JNIEXPORT void JNICALL
+Java_com_tuxunworld_android_NativeUi_nativePanelState(JNIEnv *env, jobject,
+                                                      jfloatArray out) {
+    PanelLayout L = panelLayout();
+    float rowH = dp(58);
+    if (gPanelKind == PANEL_SAVES) rowH = dp(80);
+    if (gPanelKind == PANEL_INVENTORY) rowH = dp(108);
+    jfloat values[5] = {gPanelScroll, gPanelSliderValue, rowH,
+                        panelContentHeight(), L.contentH};
+    env->SetFloatArrayRegion(out, 0, 5, values);
+}
+
 
 }  // extern "C"

@@ -16,6 +16,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
 
 /** Mutable game state shared between the UI thread (input) and GL thread. */
 class GameState(var world: World) {
@@ -56,6 +58,21 @@ class GameState(var world: World) {
     /** Menu continue-button enabled state, read by the native menu. */
     @Volatile var hasSaveUi = false
     @Volatile var uiDensity = 2f
+    /** Native panel currently open (0 = none, else NativeUi.PANEL_*). */
+    @Volatile var panelKind = 0
+    /** Frame-rate cap: 60/90/120/144, 0 = unlimited. Default 144. */
+    @Volatile var fpsCap = 144
+    /** Render-resolution scale index into Perf.RENDER_SCALES. */
+    @Volatile var renderScaleIndex = 1
+    /** Current display refresh rate (Hz), for the FPS readout. */
+    @Volatile var refreshRate = 60f
+    /** Survival state (v0.8.0): health 0..20, air 0..1, hurt flash 0..1. */
+    @Volatile var health = 20
+    @Volatile var air = 1f
+    @Volatile var hurtFlash = 0f
+    /** UI coordinate space (view pixels), independent of render scale. */
+    @Volatile var uiWidth = 0
+    @Volatile var uiHeight = 0
 
     fun resetPlayerToSpawn() {
         px = world.spawnX(); py = world.spawnY(); pz = world.spawnZ()
@@ -128,10 +145,58 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var flowTimer = 0f
     private var flowBudget = 0
     private val flowQueue = ArrayDeque<IntArray>()
+    private val flowQueued = HashSet<Long>()
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
     private val mvp = FloatArray(16)
+
+    // Cached shader locations (looked up once per program, not per frame).
+    private var uTex = -1
+    private var uMvp = -1
+    private var uBright = -1
+    private var uFogColor = -1
+    private var uFogDensity = -1
+    private var uTime = -1
+    private var uCam = -1
+    private var aPosLoc = -1
+    private var aUvLoc = -1
+    private var aShadeLoc = -1
+    private var lineUMvp = -1
+    private var lineUAlpha = -1
+    private var lineAPos = -1
+    private var lineAColor = -1
+
+    // Reused per-frame scratch (no per-frame allocation in the hot path).
+    private val hudItems = IntArray(12)
+    private val hudCounts = IntArray(12)
+    private val eyeScratch = FloatArray(3)
+    private val skyScratch = FloatArray(3)
+    private var starPlaced: FloatArray? = null
+    private val cloudMvp = FloatArray(16)
+    private val cloudModel = FloatArray(16)
+    private val cloudVm = FloatArray(16)
+    private var particleData = FloatArray(0)
+    private val dropData = FloatList(8192)
+    private val highlightData = FloatArray(24 * 6)
+    private val billboardData = FloatArray(36)
+    private var coloredBuf: java.nio.FloatBuffer? = null
+    private var lastFrameStartNs = 0L
+
+    // Background chunk generation: pure terrain data off the GL thread,
+    // installed + meshed on the GL thread a few per frame.
+    private val genExecutor = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "chunk-gen").apply { isDaemon = true }
+    }
+    private class GenResult(
+        val world: World, val cx: Int, val cz: Int, val data: ByteArray
+    )
+    private val genResults = ConcurrentLinkedQueue<GenResult>()
+    private val genInFlight = HashSet<Long>()
+    private var missingCache: List<IntArray> = emptyList()
+    private var missingCenterX = Int.MIN_VALUE
+    private var missingCenterZ = Int.MIN_VALUE
+    private var missingRadius = -1
 
     /** World switched: drop all meshes/drops; streaming rebuilds around the player. */
     fun markAllDirty() {
@@ -139,6 +204,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         chunks.clear()
         drops.clear()
         flowQueue.clear()
+        flowQueued.clear()
+        genResults.clear()
+        synchronized(genInFlight) { genInFlight.clear() }
+        missingCenterX = Int.MIN_VALUE
     }
 
     fun markDirtyAt(x: Int, z: Int) {
@@ -161,6 +230,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         program = buildProgram(VERT, FRAG)
         lineProgram = buildProgram(LINE_VERT, LINE_FRAG)
+        uTex = GLES30.glGetUniformLocation(program, "uTex")
+        uMvp = GLES30.glGetUniformLocation(program, "uMvp")
+        uBright = GLES30.glGetUniformLocation(program, "uBright")
+        uFogColor = GLES30.glGetUniformLocation(program, "uFogColor")
+        uFogDensity = GLES30.glGetUniformLocation(program, "uFogDensity")
+        uTime = GLES30.glGetUniformLocation(program, "uTime")
+        uCam = GLES30.glGetUniformLocation(program, "uCam")
+        aPosLoc = GLES30.glGetAttribLocation(program, "aPos")
+        aUvLoc = GLES30.glGetAttribLocation(program, "aUv")
+        aShadeLoc = GLES30.glGetAttribLocation(program, "aShade")
+        lineUMvp = lineUMvp
+        lineUAlpha = lineUAlpha
+        lineAPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
+        lineAColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
         textureId = uploadTexture()
         NativeUi.initOnGlThread(textureId)
         chunks.clear()
@@ -172,10 +255,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glViewport(0, 0, width, height)
         val aspect = if (height == 0) 1f else width.toFloat() / height.toFloat()
         Matrix.perspectiveM(proj, 0, 72f, aspect, 0.1f, 220f)
-        NativeUi.resize(width, height, state.uiDensity)
+        // Native UI coordinates are view pixels; with render-resolution
+        // scaling the surface is smaller but the UI space must not move.
+        val uiW = if (state.uiWidth > 0) state.uiWidth else width
+        val uiH = if (state.uiHeight > 0) state.uiHeight else height
+        NativeUi.resize(uiW, uiH, state.uiDensity)
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        // Frame pacing for the settings cap. The surface itself is vsync
+        // driven (high-refresh mode requested by the activity); this only
+        // holds back frames when a lower cap is chosen.
+        if (lastFrameStartNs != 0L && state.fpsCap > 0) {
+            val elapsedMs = (System.nanoTime() - lastFrameStartNs) / 1e6f
+            val sleepMs = Perf.paceSleepMs(state.fpsCap, elapsedMs)
+            if (sleepMs > 0) {
+                try {
+                    Thread.sleep(sleepMs)
+                } catch (e: InterruptedException) {
+                    // Next frame proceeds immediately.
+                }
+            }
+        }
+        lastFrameStartNs = System.nanoTime()
         val now = System.nanoTime()
         var dt = if (lastNs == 0L) 0.016f else (now - lastNs) / 1e9f
         lastNs = now
@@ -208,39 +310,62 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUseProgram(program)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uTex"), 0)
-        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(program, "uMvp"), 1, false, mvp, 0)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uBright"), brightness())
-        GLES30.glUniform3f(
-            GLES30.glGetUniformLocation(program, "uFogColor"), sky[0], sky[1], sky[2]
-        )
+        GLES30.glUniform1i(uTex, 0)
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
+        GLES30.glUniform1f(uBright, brightness())
+        GLES30.glUniform3f(uFogColor, sky[0], sky[1], sky[2])
         val fogDensity = (0.020f - state.viewChunks * 0.0022f).coerceIn(0.005f, 0.016f)
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uFogDensity"), fogDensity)
+        GLES30.glUniform1f(uFogDensity, fogDensity)
         GLES30.glUniform1f(
-            GLES30.glGetUniformLocation(program, "uTime"),
+            uTime,
             (System.nanoTime() / 1_000_000_000.0 % 3600.0).toFloat()
         )
         val eye = cameraPos()
-        GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCam"), eye[0], eye[1], eye[2])
+        GLES30.glUniform3f(uCam, eye[0], eye[1], eye[2])
 
-        val aPos = GLES30.glGetAttribLocation(program, "aPos")
-        val aUv = GLES30.glGetAttribLocation(program, "aUv")
-        val aShade = GLES30.glGetAttribLocation(program, "aShade")
+        // Frustum culling: skip chunks clearly behind the camera.
+        val look = if (state.playing) {
+            val cp = cos(state.pitch)
+            floatArrayOf(sin(state.yaw) * cp, sin(state.pitch), -cos(state.yaw) * cp)
+        } else {
+            floatArrayOf(
+                state.world.spawnX() - eye[0], 18f - eye[1],
+                state.world.spawnZ() - eye[2]
+            ).also {
+                val len = kotlin.math.sqrt(it[0] * it[0] + it[1] * it[1] + it[2] * it[2])
+                    .coerceAtLeast(0.001f)
+                it[0] /= len; it[1] /= len; it[2] /= len
+            }
+        }
+        val chunkRadius = 26f
+        fun visible(k: Long): Boolean {
+            val cx = (k shr 32).toInt()
+            val cz = k.toInt()
+            return Perf.chunkVisible(
+                eye[0], eye[1], eye[2], look[0], look[1], look[2],
+                cx * World.CHUNK + 8f, World.SY * 0.5f, cz * World.CHUNK + 8f,
+                chunkRadius
+            )
+        }
 
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDepthMask(true)
-        for (mesh in chunks.values) drawMesh(mesh.opaqueVbo, mesh.opaqueCount, aPos, aUv, aShade)
+        for ((k, mesh) in chunks) {
+            if (visible(k)) drawMesh(mesh.opaqueVbo, mesh.opaqueCount, aPosLoc, aUvLoc, aShadeLoc)
+        }
 
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
-        for (mesh in chunks.values) drawMesh(mesh.transVbo, mesh.transCount, aPos, aUv, aShade)
+        for ((k, mesh) in chunks) {
+            if (visible(k)) drawMesh(mesh.transVbo, mesh.transCount, aPosLoc, aUvLoc, aShadeLoc)
+        }
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
 
-        GLES30.glDisableVertexAttribArray(aPos)
-        GLES30.glDisableVertexAttribArray(aUv)
-        GLES30.glDisableVertexAttribArray(aShade)
+        GLES30.glDisableVertexAttribArray(aPosLoc)
+        GLES30.glDisableVertexAttribArray(aUvLoc)
+        GLES30.glDisableVertexAttribArray(aShadeLoc)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
 
         if (state.playing) state.hit?.let { drawHighlight(it) }
@@ -253,11 +378,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun drawNativeUi() {
         if (!NativeUi.ready) return
         try {
+            NativeUi.applyPendingPanelOnGlThread()
+            if (state.panelKind != 0) {
+                NativeUi.nativePanelDraw()
+                return
+            }
             if (state.playing) {
-                val items = IntArray(state.hotbar.size) { state.hotbar[it] }
-                val counts = IntArray(state.hotbar.size) {
-                    state.inventory.count(state.hotbar[it])
+                val n = min(state.hotbar.size, hudItems.size)
+                for (i in 0 until n) {
+                    hudItems[i] = state.hotbar[i]
+                    hudCounts[i] = state.inventory.count(state.hotbar[i])
                 }
+                val items = if (n == hudItems.size) hudItems else hudItems.copyOf(n)
+                val counts = if (n == hudCounts.size) hudCounts else hudCounts.copyOf(n)
                 var mask = 0
                 if (state.jumpHeld) mask = mask or 1
                 if (state.digHeld) mask = mask or 2
@@ -266,7 +399,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 NativeUi.nativeDrawHud(
                     state.fly, state.selected, state.inventory.creative,
                     state.joyX, state.joyForward, state.sprintHeld, mask,
-                    state.joyScale, state.joyAlpha, items, counts
+                    state.joyScale, state.joyAlpha, items, counts,
+                    state.health, state.air, state.hurtFlash
                 )
             } else {
                 NativeUi.nativeDrawMenu(state.hasSaveUi)
@@ -566,18 +700,28 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // ---- water flow --------------------------------------------------------
     // Simple bounded simulation: when a block next to water is dug or
     // placed, nearby water spreads down first, then sideways over solid
-    // ground. Each edit event may create at most 128 new water blocks,
+    // ground. Each edit event may create at most 256 new water blocks,
     // processed a few per tick so it never stalls a frame.
 
+    private fun flowKey(x: Int, y: Int, z: Int): Long =
+        ((x.toLong() and 0x3FFFFF) shl 42) or
+            ((y.toLong() and 0x3F) shl 36) or (z.toLong() and 0xFFFFFFFFFL)
+
+    private fun enqueueFlow(x: Int, y: Int, z: Int) {
+        if (flowQueued.add(flowKey(x, y, z))) {
+            flowQueue.addLast(intArrayOf(x, y, z))
+        }
+    }
+
     private fun queueWaterAround(x: Int, y: Int, z: Int) {
-        flowBudget = max(flowBudget, 128)
+        flowBudget = max(flowBudget, 256)
         for (dy in -1..1) for (dx in -1..1) for (dz in -1..1) {
             if (state.world.get(x + dx, y + dy, z + dz) == Blocks.WATER) {
-                flowQueue.addLast(intArrayOf(x + dx, y + dy, z + dz))
+                enqueueFlow(x + dx, y + dy, z + dz)
             }
         }
         if (state.world.get(x, y, z) == Blocks.WATER) {
-            flowQueue.addLast(intArrayOf(x, y, z))
+            enqueueFlow(x, y, z)
         }
     }
 
@@ -585,10 +729,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (flowQueue.isEmpty() || flowBudget <= 0) return
         flowTimer -= dt
         if (flowTimer > 0f) return
-        flowTimer = 0.18f
+        flowTimer = 0.12f
         var processed = 0
-        while (flowQueue.isNotEmpty() && processed < 24 && flowBudget > 0) {
+        while (flowQueue.isNotEmpty() && processed < 40 && flowBudget > 0) {
             val pos = flowQueue.removeFirst()
+            flowQueued.remove(flowKey(pos[0], pos[1], pos[2]))
             processed++
             val (x, y, z) = Triple(pos[0], pos[1], pos[2])
             if (state.world.get(x, y, z) != Blocks.WATER) continue
@@ -620,7 +765,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         flowBudget--
         state.world.set(x, y, z, Blocks.WATER)
         markDirtyAt(x, z)
-        flowQueue.addLast(intArrayOf(x, y, z))
+        enqueueFlow(x, y, z)
         onEdit?.invoke()
     }
 
@@ -673,7 +818,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (drops.isEmpty()) return
         val rx = cos(state.yaw)
         val rz = sin(state.yaw)
-        val data = FloatList(drops.size * 36)
+        dropData.clear()
+        val data = dropData
         for (d in drops) {
             val bob = sin(d.age * 4.2f) * 0.05f
             val size = 0.17f + sin(d.age * 6f) * 0.015f
@@ -694,7 +840,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         GLES30.glUseProgram(lineProgram)
-        drawColored(data.arr.copyOf(data.size), GLES30.GL_TRIANGLES, 1f)
+        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
     }
 
     // ---- particles -------------------------------------------------------
@@ -737,20 +883,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (particles.isEmpty()) return
         GLES30.glUseProgram(lineProgram)
         GLES30.glUniformMatrix4fv(
-            GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, mvp, 0
+            lineUMvp, 1, false, mvp, 0
         )
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(lineProgram, "uAlpha"), 1f)
-        val aPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
-        val aColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
-        val data = FloatArray(particles.size * 6)
+        GLES30.glUniform1f(lineUAlpha, 1f)
+        val aPos = lineAPos
+        val aColor = lineAColor
+        if (particleData.size < particles.size * 6) {
+            particleData = FloatArray(particles.size * 6)
+        }
+        val data = particleData
         var i = 0
         for (p in particles) {
             data[i++] = p.x; data[i++] = p.y; data[i++] = p.z
             data[i++] = p.r; data[i++] = p.g; data[i++] = p.b
         }
-        val buf = ByteBuffer.allocateDirect(data.size * 4)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer()
-        buf.put(data).position(0)
+        val buf = directBuffer(particles.size * 6)
+        buf.put(data, 0, particles.size * 6).position(0)
         GLES30.glEnableVertexAttribArray(aPos)
         GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 24, buf)
         buf.position(3)
@@ -769,34 +917,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val x1 = hit.x + 1 + e
         val y1 = hit.y + 1 + e
         val z1 = hit.z + 1 + e
-        val corners = arrayOf(
-            floatArrayOf(x0, y0, z0), floatArrayOf(x1, y0, z0),
-            floatArrayOf(x1, y0, z1), floatArrayOf(x0, y0, z1),
-            floatArrayOf(x0, y1, z0), floatArrayOf(x1, y1, z0),
-            floatArrayOf(x1, y1, z1), floatArrayOf(x0, y1, z1)
-        )
-        val edges = intArrayOf(
-            0, 1, 1, 2, 2, 3, 3, 0,
-            4, 5, 5, 6, 6, 7, 7, 4,
-            0, 4, 1, 5, 2, 6, 3, 7
-        )
-        val data = FloatArray(edges.size * 6)
+        val xs = floatArrayOf(x0, x1, x1, x0, x0, x1, x1, x0)
+        val ys = floatArrayOf(y0, y0, y0, y0, y1, y1, y1, y1)
+        val zs = floatArrayOf(z0, z0, z1, z1, z0, z0, z1, z1)
+        val edges = HIGHLIGHT_EDGES
+        val data = highlightData
         var i = 0
         for (idx in edges) {
-            val c = corners[idx]
-            data[i++] = c[0]; data[i++] = c[1]; data[i++] = c[2]
+            data[i++] = xs[idx]; data[i++] = ys[idx]; data[i++] = zs[idx]
             data[i++] = 0.08f; data[i++] = 0.08f; data[i++] = 0.08f
         }
         GLES30.glUseProgram(lineProgram)
         GLES30.glUniformMatrix4fv(
-            GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, mvp, 0
+            lineUMvp, 1, false, mvp, 0
         )
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(lineProgram, "uAlpha"), 1f)
-        val aPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
-        val aColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
-        val buf = ByteBuffer.allocateDirect(data.size * 4)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer()
-        buf.put(data).position(0)
+        GLES30.glUniform1f(lineUAlpha, 1f)
+        val aPos = lineAPos
+        val aColor = lineAColor
+        val buf = directBuffer(count)
+        buf.put(data, 0, count).position(0)
         GLES30.glEnableVertexAttribArray(aPos)
         GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 24, buf)
         buf.position(3)
@@ -833,7 +972,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val night = (1f - daylight() * 1.6f).coerceIn(0f, 1f)
         if (night > 0.03f) {
             val stars = starData ?: buildStars().also { starData = it }
-            val placed = FloatArray(stars.size)
+            val placed = starPlaced?.takeIf { it.size == stars.size }
+                ?: FloatArray(stars.size).also { starPlaced = it }
             var i = 0
             while (i < stars.size) {
                 placed[i] = eye[0] + stars[i]
@@ -849,17 +989,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
         // Blocky clouds drifting overhead.
         val clouds = cloudData ?: buildClouds().also { cloudData = it }
-        val cloudMvp = FloatArray(16)
-        val model = FloatArray(16)
+        val model = cloudModel
         Matrix.setIdentityM(model, 0)
         val snapX = floor(eye[0] / 96f) * 96f
         val snapZ = floor(eye[2] / 96f) * 96f
         Matrix.translateM(model, 0, cloudOffset - 64f + snapX, 0f, snapZ - 48f)
-        val vm = FloatArray(16)
+        val vm = cloudVm
         Matrix.multiplyMM(vm, 0, view, 0, model, 0)
         Matrix.multiplyMM(cloudMvp, 0, proj, 0, vm, 0)
         GLES30.glUniformMatrix4fv(
-            GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, cloudMvp, 0
+            lineUMvp, 1, false, cloudMvp, 0
         )
         drawColored(clouds, GLES30.GL_TRIANGLES, 0.5f, keepMvp = true)
 
@@ -883,48 +1022,57 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val ux = dir[1] * rz
         val uy = dir[2] * rx - dir[0] * rz
         val uz = -dir[1] * rx
-        val corners = arrayOf(
-            floatArrayOf(-1f, -1f), floatArrayOf(1f, -1f),
-            floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f)
-        )
-        val order = intArrayOf(0, 1, 2, 0, 2, 3)
-        val data = FloatArray(36)
+        val order = BILLBOARD_ORDER
+        val data = billboardData
         var i = 0
         for (idx in order) {
-            val c = corners[idx]
-            data[i++] = cx + (rx * c[0] + ux * c[1]) * size
-            data[i++] = cy + uy * c[1] * size
-            data[i++] = cz + (rz * c[0] + uz * c[1]) * size
+            val c0 = BILLBOARD_CORNERS[idx * 2]
+            val c1 = BILLBOARD_CORNERS[idx * 2 + 1]
+            data[i++] = cx + (rx * c0 + ux * c1) * size
+            data[i++] = cy + uy * c1 * size
+            data[i++] = cz + (rz * c0 + uz * c1) * size
             data[i++] = r; data[i++] = g; data[i++] = b
         }
         GLES30.glUniformMatrix4fv(
-            GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, mvp, 0
+            lineUMvp, 1, false, mvp, 0
         )
         drawColored(data, GLES30.GL_TRIANGLES, alpha, keepMvp = true)
     }
 
     private fun drawColored(
-        data: FloatArray, mode: Int, alpha: Float, keepMvp: Boolean = false
+        data: FloatArray, mode: Int, alpha: Float, keepMvp: Boolean = false,
+        count: Int = data.size
     ) {
         if (!keepMvp) {
             GLES30.glUniformMatrix4fv(
-                GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, mvp, 0
+                lineUMvp, 1, false, mvp, 0
             )
         }
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(lineProgram, "uAlpha"), alpha)
-        val aPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
-        val aColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
-        val buf = ByteBuffer.allocateDirect(data.size * 4)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer()
-        buf.put(data).position(0)
+        GLES30.glUniform1f(lineUAlpha, alpha)
+        val aPos = lineAPos
+        val aColor = lineAColor
+        val buf = directBuffer(count)
+        buf.put(data, 0, count).position(0)
         GLES30.glEnableVertexAttribArray(aPos)
         GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 24, buf)
         buf.position(3)
         GLES30.glEnableVertexAttribArray(aColor)
         GLES30.glVertexAttribPointer(aColor, 3, GLES30.GL_FLOAT, false, 24, buf)
-        GLES30.glDrawArrays(mode, 0, data.size / 6)
+        GLES30.glDrawArrays(mode, 0, count / 6)
         GLES30.glDisableVertexAttribArray(aPos)
         GLES30.glDisableVertexAttribArray(aColor)
+    }
+
+    /** Reused direct buffer for line/point drawing. */
+    private fun directBuffer(floats: Int): FloatBuffer {
+        var buf = coloredBuf
+        if (buf == null || buf.capacity() < floats) {
+            buf = ByteBuffer.allocateDirect(max(4, floats * 4))
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+            coloredBuf = buf
+        }
+        buf.clear()
+        return buf
     }
 
     private fun buildStars(): FloatArray {
@@ -1004,30 +1152,86 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             w.unloadChunk((k shr 32).toInt(), k.toInt())
         }
 
-        // Missing chunks in radius, nearest first.
-        val missing = ArrayList<IntArray>()
-        for (cz in ccz - radius..ccz + radius) {
-            for (cx in ccx - radius..ccx + radius) {
-                if (!chunks.containsKey(key(cx, cz))) missing.add(intArrayOf(cx, cz))
+        // Install finished background generations (a few per frame).
+        var installed = 0
+        while (installed < 3) {
+            val result = genResults.poll() ?: break
+            synchronized(genInFlight) {
+                genInFlight.remove(key(result.cx, result.cz))
+            }
+            if (result.world !== w) continue
+            if (max(abs(result.cx - ccx), abs(result.cz - ccz)) > radius + 1) continue
+            if (chunks.containsKey(key(result.cx, result.cz))) continue
+            val wasLoaded = w.isChunkLoaded(result.cx, result.cz)
+            w.installChunk(result.cx, result.cz, result.data)
+            buildChunk(result.cx, result.cz)
+            installed++
+            if (!wasLoaded) {
+                markDirtyAt(result.cx * World.CHUNK, result.cz * World.CHUNK)
+                markDirtyAt(
+                    result.cx * World.CHUNK + World.CHUNK - 1,
+                    result.cz * World.CHUNK
+                )
+                markDirtyAt(
+                    result.cx * World.CHUNK,
+                    result.cz * World.CHUNK + World.CHUNK - 1
+                )
+                markDirtyAt(
+                    result.cx * World.CHUNK + World.CHUNK - 1,
+                    result.cz * World.CHUNK + World.CHUNK - 1
+                )
             }
         }
-        missing.sortBy { (it[0] - ccx) * (it[0] - ccx) + (it[1] - ccz) * (it[1] - ccz) }
-        var budget = 3
-        for ((cx, cz) in missing) {
-            if (budget <= 0) break
-            val wasLoaded = w.isChunkLoaded(cx, cz)
-            w.ensureChunk(cx, cz)
-            buildChunk(cx, cz)
-            budget--
-            if (!wasLoaded) {
-                // Neighbours may have been meshed against air; refresh them.
-                markDirtyAt(cx * World.CHUNK, cz * World.CHUNK)
-                markDirtyAt(cx * World.CHUNK + World.CHUNK - 1, cz * World.CHUNK)
-                markDirtyAt(cx * World.CHUNK, cz * World.CHUNK + World.CHUNK - 1)
-                markDirtyAt(
-                    cx * World.CHUNK + World.CHUNK - 1,
-                    cz * World.CHUNK + World.CHUNK - 1
-                )
+
+        // Missing chunks in radius, nearest first. The sorted candidate
+        // list is cached and only rebuilt when the centre/radius changes.
+        if (ccx != missingCenterX || ccz != missingCenterZ ||
+            radius != missingRadius
+        ) {
+            missingCenterX = ccx
+            missingCenterZ = ccz
+            missingRadius = radius
+            val candidates = ArrayList<IntArray>()
+            for (cz in ccz - radius..ccz + radius) {
+                for (cx in ccx - radius..ccx + radius) {
+                    candidates.add(intArrayOf(cx, cz))
+                }
+            }
+            candidates.sortBy {
+                (it[0] - ccx) * (it[0] - ccx) + (it[1] - ccz) * (it[1] - ccz)
+            }
+            missingCache = candidates
+        }
+        var submitted = 0
+        for ((cx, cz) in missingCache) {
+            if (submitted >= 4) break
+            val k = key(cx, cz)
+            if (chunks.containsKey(k)) continue
+            if (w.isChunkLoaded(cx, cz)) {
+                // Voxel data present (e.g. after surface recreation):
+                // mesh it right away on the GL thread.
+                buildChunk(cx, cz)
+                submitted++
+                continue
+            }
+            val fresh = synchronized(genInFlight) {
+                if (genInFlight.size >= 8 || genInFlight.contains(k)) {
+                    false
+                } else {
+                    genInFlight.add(k)
+                    true
+                }
+            }
+            if (!fresh) continue
+            submitted++
+            val worldRef = w
+            genExecutor.execute {
+                try {
+                    val data = worldRef.generateChunkData(cx, cz)
+                    genResults.add(GenResult(worldRef, cx, cz, data))
+                } catch (e: Throwable) {
+                    synchronized(genInFlight) { genInFlight.remove(k) }
+                }
             }
         }
         // Rebuild edited chunks.
@@ -1241,6 +1445,15 @@ void main() {
     gl_Position = uMvp * vec4(aPos, 1.0);
 }
 """
+        private val HIGHLIGHT_EDGES = intArrayOf(
+            0, 1, 1, 2, 2, 3, 3, 0,
+            4, 5, 5, 6, 6, 7, 7, 4,
+            0, 4, 1, 5, 2, 6, 3, 7
+        )
+        private val BILLBOARD_CORNERS = floatArrayOf(
+            -1f, -1f, 1f, -1f, 1f, 1f, -1f, 1f
+        )
+        private val BILLBOARD_ORDER = intArrayOf(0, 1, 2, 0, 2, 3)
         private const val LINE_FRAG = """#version 300 es
 precision mediump float;
 uniform float uAlpha;
