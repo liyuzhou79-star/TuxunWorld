@@ -217,9 +217,9 @@ class V125Test {
                 )
             }
         }
-        // Save clamp now allows v10, still floors at v1.
+        // Save clamp now allows v11, still floors at v1.
         val meta = SaveStore.decodeMeta("generatorVersion=99\n")
-        assertEquals(10, meta.generatorVersion)
+        assertEquals(11, meta.generatorVersion)
     }
 
     @Test
