@@ -17,10 +17,15 @@ package com.tuxunworld.android
  * (axis 0 thin-z panel, 1 thin-x panel), 205 stone pillar,
  * 206..207 wooden beam (long axis x / z), 208 lantern.
  * Bag items are plain Int ids 133..142 (see Items).
+ *
+ * v1.36.0 adds 209..217: red/blue carpet (thin shape), fence gate
+ * (211/212 closed axis 0/1, 213/214 open axis 0/1), chimney brick
+ * (215, opaque full cube), cyan/pink glass (216/217, transparent
+ * full cubes). Bag items 143..148.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 15
+    const val COUNT = 24
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -33,10 +38,18 @@ object Building {
     const val PILLAR = 7
     const val BEAM = 8
     const val LANTERN = 9
+    // v1.36.0 kinds.
+    const val CARPET_RED = 10
+    const val CARPET_BLUE = 11
+    const val FENCE_GATE = 12
+    const val CHIMNEY_BRICK = 13
+    const val GLASS_CYAN = 14
+    const val GLASS_PINK = 15
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
-        "瓦顶楼梯", "木窗", "石柱", "木梁", "灯笼"
+        "瓦顶楼梯", "木窗", "石柱", "木梁", "灯笼",
+        "红地毯", "蓝地毯", "篱笆门", "烟囱砖", "青玻璃", "粉玻璃"
     )
 
     private fun id(unsigned: Int): Byte = unsigned.toByte()
@@ -64,6 +77,12 @@ object Building {
             205 -> PILLAR
             206, 207 -> BEAM
             208 -> LANTERN
+            209 -> CARPET_RED
+            210 -> CARPET_BLUE
+            in 211..214 -> FENCE_GATE
+            215 -> CHIMNEY_BRICK
+            216 -> GLASS_CYAN
+            217 -> GLASS_PINK
             else -> -1
         }
     }
@@ -74,16 +93,39 @@ object Building {
     fun isPillar(b: Byte): Boolean = kindOf(b) == PILLAR
     fun isBeam(b: Byte): Boolean = kindOf(b) == BEAM
     fun isLantern(b: Byte): Boolean = kindOf(b) == LANTERN
+    fun isCarpet(b: Byte): Boolean =
+        kindOf(b) == CARPET_RED || kindOf(b) == CARPET_BLUE
+    fun isFenceGate(b: Byte): Boolean = kindOf(b) == FENCE_GATE
+    fun isGateOpen(b: Byte): Boolean =
+        (b.toInt() and 0xFF) in 213..214
+    fun isChimneyBrick(b: Byte): Boolean = kindOf(b) == CHIMNEY_BRICK
+    fun isColoredGlass(b: Byte): Boolean =
+        kindOf(b) == GLASS_CYAN || kindOf(b) == GLASS_PINK
+
+    /** Same gate with open state flipped (axis kept). */
+    fun toggledGate(b: Byte): Byte {
+        val unsigned = b.toInt() and 0xFF
+        return if (unsigned in 211..214) {
+            id(if (unsigned < 213) unsigned + 2 else unsigned - 2)
+        } else {
+            b
+        }
+    }
+
+    /** Carpet/gate need a solid block underneath (v1.36.0). */
+    fun needsSupport(b: Byte): Boolean = isCarpet(b) || isFenceGate(b)
 
     /** Shape-box kinds (everything except the full cubes). */
     fun isShape(b: Byte): Boolean = when (kindOf(b)) {
-        ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN -> true
+        ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN,
+        CARPET_RED, CARPET_BLUE, FENCE_GATE -> true
         else -> false
     }
 
     /** Full opaque cubes: these eat the greedy face merge. */
     fun isFullCube(b: Byte): Boolean =
-        isWool(b) || kindOf(b) == ROOF_TILE
+        isWool(b) || kindOf(b) == ROOF_TILE ||
+            kindOf(b) == CHIMNEY_BRICK
 
     /** Facing 0..3 of a roof-stairs variant, 0 otherwise. */
     fun stairsFacing(b: Byte): Int =
@@ -91,7 +133,7 @@ object Building {
 
     /** Axis of a window/beam variant: 0 = thin-z / long-z, 1 = x. */
     fun axisOf(b: Byte): Int = when (b.toInt() and 0xFF) {
-        204, 206 -> 1
+        204, 206, 212, 214 -> 1
         else -> 0
     }
 
@@ -115,6 +157,14 @@ object Building {
             Items.PILLAR -> id(205)
             Items.BEAM -> id(if (f == 1 || f == 3) 206 else 207)
             Items.LANTERN -> id(208)
+            Items.CARPET_RED -> id(209)
+            Items.CARPET_BLUE -> id(210)
+            // Gate panel sits across the look direction, closed.
+            Items.FENCE_GATE ->
+                id(if (f == 1 || f == 3) 212 else 211)
+            Items.CHIMNEY_BRICK -> id(215)
+            Items.GLASS_CYAN -> id(216)
+            Items.GLASS_PINK -> id(217)
             else -> Blocks.AIR
         }
     }
@@ -123,7 +173,7 @@ object Building {
     fun iconBlock(item: Int): Byte = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.LANTERN
+        item in Items.WOOL_RED..Items.GLASS_PINK
 
     /** Bag item a variant drops as. */
     fun itemOf(b: Byte): Int = when (kindOf(b)) {
@@ -137,6 +187,12 @@ object Building {
         PILLAR -> Items.PILLAR
         BEAM -> Items.BEAM
         LANTERN -> Items.LANTERN
+        CARPET_RED -> Items.CARPET_RED
+        CARPET_BLUE -> Items.CARPET_BLUE
+        FENCE_GATE -> Items.FENCE_GATE
+        CHIMNEY_BRICK -> Items.CHIMNEY_BRICK
+        GLASS_CYAN -> Items.GLASS_CYAN
+        GLASS_PINK -> Items.GLASS_PINK
         else -> b.toInt()
     }
 
@@ -147,18 +203,21 @@ object Building {
     fun hardness(b: Byte): Float = when (kindOf(b)) {
         WOOL_RED, WOOL_BLUE, WOOL_YELLOW, WOOL_GREEN -> 0.25f
         ROOF_TILE, ROOF_STAIRS, PILLAR -> 2.6f
-        WINDOW, BEAM -> 1.6f
+        WINDOW, BEAM, FENCE_GATE -> 1.6f
         LANTERN -> 0.8f
+        CARPET_RED, CARPET_BLUE -> 0.12f
+        CHIMNEY_BRICK -> 2.6f
+        GLASS_CYAN, GLASS_PINK -> 0.25f
         else -> 1.2f
     }
 
     fun isStoneLike(b: Byte): Boolean = when (kindOf(b)) {
-        ROOF_TILE, ROOF_STAIRS, PILLAR -> true
+        ROOF_TILE, ROOF_STAIRS, PILLAR, CHIMNEY_BRICK -> true
         else -> false
     }
 
     fun isWoodLike(b: Byte): Boolean = when (kindOf(b)) {
-        WINDOW, BEAM -> true
+        WINDOW, BEAM, FENCE_GATE -> true
         else -> false
     }
 
@@ -173,6 +232,12 @@ object Building {
         PILLAR -> 0xFF9A9AA2.toInt()
         BEAM -> 0xFF7A5230.toInt()
         LANTERN -> 0xFFFFC45C.toInt()
+        CARPET_RED -> 0xFFB83A44.toInt()
+        CARPET_BLUE -> 0xFF3A5AC8.toInt()
+        FENCE_GATE -> 0xFFC49A5C.toInt()
+        CHIMNEY_BRICK -> 0xFF8A4A3A.toInt()
+        GLASS_CYAN -> 0xFF7AD8E8.toInt()
+        GLASS_PINK -> 0xFFF2A8C8.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -222,6 +287,34 @@ object Building {
             floatArrayOf(0.22f, 0.62f, 0.22f, 0.78f, 0.74f, 0.78f),
             floatArrayOf(0.44f, 0.74f, 0.44f, 0.56f, 0.92f, 0.56f)
         )
+        CARPET_RED, CARPET_BLUE -> listOf(
+            // Thin woven sheet, stepped over like a rug.
+            floatArrayOf(0f, 0f, 0f, 1f, 0.08f, 1f)
+        )
+        FENCE_GATE -> {
+            // Closed: two end posts + two rails + diagonal brace
+            // across the cell. Open: the leaf swung to one side.
+            val thin = if (isGateOpen(b)) {
+                listOf(
+                    floatArrayOf(0f, 0f, 0.38f, 0.14f, 1f, 0.62f),
+                    floatArrayOf(0.86f, 0f, 0.38f, 1f, 1f, 0.62f),
+                    floatArrayOf(0f, 0.62f, 0f, 0.12f, 0.78f, 1f),
+                    floatArrayOf(0f, 0.24f, 0f, 0.12f, 0.40f, 1f),
+                    floatArrayOf(0f, 0.40f, 0.44f, 0.12f, 0.62f, 0.56f)
+                )
+            } else {
+                listOf(
+                    floatArrayOf(0f, 0f, 0.38f, 0.14f, 1f, 0.62f),
+                    floatArrayOf(0.86f, 0f, 0.38f, 1f, 1f, 0.62f),
+                    floatArrayOf(0f, 0.62f, 0.44f, 1f, 0.78f, 0.56f),
+                    floatArrayOf(0f, 0.24f, 0.44f, 1f, 0.40f, 0.56f),
+                    floatArrayOf(0.14f, 0.40f, 0.44f, 0.86f, 0.62f, 0.56f)
+                )
+            }
+            if (axisOf(b) == 0) thin else thin.map {
+                floatArrayOf(it[2], it[1], it[0], it[5], it[4], it[3])
+            }
+        }
         else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
     }
 }

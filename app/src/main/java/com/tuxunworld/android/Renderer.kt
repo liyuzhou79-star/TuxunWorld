@@ -348,6 +348,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         edit.x, edit.y + 1, edit.z, broadcast = false
                     )
                 }
+                // Carpet/gate support dug away remotely pops
+                // silently too (the digging side drops the item).
+                if (Building.needsSupport(above) &&
+                    !Blocks.isSolid(
+                        state.world.get(edit.x, edit.y, edit.z)
+                    )
+                ) {
+                    state.world.set(
+                        edit.x, edit.y + 1, edit.z, Blocks.AIR
+                    )
+                    markDirtyAt(edit.x, edit.z)
+                }
             }
         }
     }
@@ -3810,7 +3822,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         } else {
             // Nothing settled: say whether it is stock or materials,
             // and quote the cheapest unlocked in-stock tier.
-            val quoteTier = (0..2).firstOrNull { t ->
+            val quoteTier = (0 until Villagers.TIERS).firstOrNull { t ->
                 Villagers.tierUnlocked(t, book.affection) &&
                     book.stock[t] > 0
             }
@@ -3822,13 +3834,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 )
             } else {
                 val trade = Villagers.tradesFor(v.profession)[quoteTier]
+                val toNext = Villagers.affectionToNextTier(
+                    book.affection
+                )
                 onToast?.invoke(
                     who + "：" + line + "\n交易 " +
                         trade.describe(
                             Villagers.costFor(
                                 v.profession, quoteTier, book.affection
                             )
-                        ) + "（材料不够，好感 " + book.affection + "）"
+                        ) + "（材料不够，好感 " + book.affection +
+                        (if (toNext > 0) {
+                            "，再涨 " + toNext + " 点好感解锁新货"
+                        } else {
+                            ""
+                        }) + "）"
                 )
             }
         }
@@ -4866,6 +4886,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (Rail.isRail(hit.block)) {
                 reorientRailNeighbours(hit.x, hit.y, hit.z, broadcast = true)
             }
+            // Carpet / fence gate (v1.36.0): digging the support
+            // pops the piece above off as a drop, like rails.
+            if (Building.needsSupport(aboveBlock) &&
+                !Blocks.isSolid(state.world.get(hit.x, hit.y, hit.z))
+            ) {
+                editBlock(hit.x, hit.y + 1, hit.z, Blocks.AIR)
+                markDirtyAt(hit.x, hit.z)
+                dropItemAt(
+                    Building.itemOf(aboveBlock),
+                    hit.x, hit.y + 1, hit.z
+                )
+            }
             // Re-evaluate nearby circuits: digging a wire splits
             // one, digging an obstacle lets a powered piston that
             // was blocked finally extend. Empty neighbourhoods
@@ -5162,6 +5194,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 onEdit?.invoke()
                 return
             }
+            if (Building.isFenceGate(hit.block)) {
+                placeCooldown = 0.35f
+                val next = Building.toggledGate(hit.block)
+                editBlock(hit.x, hit.y, hit.z, next)
+                markDirtyAt(hit.x, hit.z)
+                onPlace?.invoke()
+                onToast?.invoke(
+                    if (Building.isGateOpen(next)) {
+                        "篱笆门开了"
+                    } else {
+                        "篱笆门关了"
+                    }
+                )
+                onEdit?.invoke()
+                return
+            }
             if (hit.block == Blocks.CHEST || hit.block == Blocks.CHEST_EMPTY) {
                 placeCooldown = 0.5f
                 if (hit.block == Blocks.CHEST_EMPTY) {
@@ -5440,13 +5488,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onToast?.invoke("轨道下面要有固体方块支撑")
             return
         }
+        if (Building.needsSupport(block) &&
+            !Blocks.isSolid(state.world.get(x, y - 1, z))
+        ) {
+            placeCooldown = 0.35f
+            onToast?.invoke(
+                Building.nameOf(block) + "下面要有固体方块支撑"
+            )
+            return
+        }
         if (!state.inventory.canPlace(item)) {
             placeCooldown = 0.35f
             onPlaceDenied?.invoke(item)
             return
         }
         // Do not place a solid block inside the player.
-        if (Blocks.isSolid(block) && block != Blocks.TORCH) {
+        if (Blocks.isSolid(block) && block != Blocks.TORCH &&
+            !Building.isCarpet(block)
+        ) {
             val overlapX = x + 1 > state.px - 0.3f && x < state.px + 0.3f
             val overlapY = y + 1 > state.py && y < state.py + 1.8f
             val overlapZ = z + 1 > state.pz - 0.3f && z < state.pz + 0.3f
@@ -5512,7 +5571,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // Shape blocks collide by their boxes (slab half height,
                 // fence posts/rails, door panel); fence tops at 1.5.
                 for (box in Blocks.shapeBoxes(b)) {
-                    val top = if (b == Blocks.FENCE || b == Blocks.STONE_WALL) {
+                    val top = if (b == Blocks.FENCE ||
+                        b == Blocks.STONE_WALL ||
+                        (Building.isFenceGate(b) &&
+                            !Building.isGateOpen(b))
+                    ) {
                         y + Blocks.collisionHeight(b)
                     } else {
                         y + box[4]

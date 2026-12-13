@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 13
+    const val ROWS = 14
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -146,6 +146,15 @@ object Textures {
     private const val T_BEAM_SIDE = 100
     private const val T_BEAM_END = 101
     private const val T_LANTERN = 102
+    // Building tiles II (v1.36.0); atlas row 13-14, tiles
+    // 103..108, original drawing in both art styles
+    // (tools/paint_v136_tiles.py).
+    private const val T_CARPET_RED = 103
+    private const val T_CARPET_BLUE = 104
+    private const val T_FENCE_GATE = 105
+    private const val T_CHIMNEY_BRICK = 106
+    private const val T_GLASS_CYAN = 107
+    private const val T_GLASS_PINK = 108
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int {
@@ -169,7 +178,13 @@ object Textures {
                     }
                     if (end) T_BEAM_END else T_BEAM_SIDE
                 }
-                else -> T_LANTERN
+                Building.LANTERN -> T_LANTERN
+                Building.CARPET_RED -> T_CARPET_RED
+                Building.CARPET_BLUE -> T_CARPET_BLUE
+                Building.FENCE_GATE -> T_FENCE_GATE
+                Building.CHIMNEY_BRICK -> T_CHIMNEY_BRICK
+                Building.GLASS_CYAN -> T_GLASS_CYAN
+                else -> T_GLASS_PINK
             }
         }
         if (Rail.isRail(block)) {
@@ -2087,6 +2102,103 @@ object Textures {
                 }
             }
         }
+
+        // Building tiles II (v1.36.0), procedural fallback: woven
+        // carpet with border pattern, gate rails, sooty chimney
+        // brick, tinted glass with sheen.
+        fun carpetTile(id: Int, base: IntArray, hi: IntArray) {
+            tile(id) { c, r ->
+                c.noisy(base[0], base[1], base[2], 8, r)
+                for (i in 0 until PTILE) {
+                    for (t in intArrayOf(1, 2, PTILE - 3, PTILE - 2)) {
+                        c.set(i, t, argb(hi[0], hi[1], hi[2]))
+                        c.set(t, i, argb(hi[0], hi[1], hi[2]))
+                    }
+                }
+                for (dy in -5..5) for (dx in -5..5) {
+                    if (kotlin.math.abs(dx) + kotlin.math.abs(dy) == 5) {
+                        c.set(
+                            16 + dx, 16 + dy,
+                            argb(hi[0], hi[1], hi[2])
+                        )
+                    }
+                }
+                c.speckle(r, 40, argb(hi[0], hi[1], hi[2]), 2)
+            }
+        }
+        carpetTile(
+            T_CARPET_RED, intArrayOf(168, 48, 56),
+            intArrayOf(232, 196, 120)
+        )
+        carpetTile(
+            T_CARPET_BLUE, intArrayOf(52, 76, 168),
+            intArrayOf(196, 220, 240)
+        )
+        tile(T_FENCE_GATE) { c, r ->
+            c.noisy(196, 154, 92, 8, r)
+            for (y in intArrayOf(6, 7, 22, 23)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(150, 112, 62))
+                }
+            }
+            for (x in intArrayOf(2, 3, PTILE - 4, PTILE - 3)) {
+                for (y in 0 until PTILE) {
+                    c.set(x, y, argb(132, 96, 54))
+                }
+            }
+            for (i in 0 until 20) {
+                c.set(6 + i, 20 - i / 2, argb(160, 118, 66))
+                c.set(6 + i, 21 - i / 2, argb(160, 118, 66))
+            }
+        }
+        tile(T_CHIMNEY_BRICK) { c, r ->
+            c.noisy(138, 74, 58, 9, r)
+            for (row in 0 until 4) {
+                val y0 = row * 8
+                for (x in 0 until PTILE) {
+                    c.set(x, y0, argb(96, 82, 76))
+                    c.set(x, y0 + 7, argb(84, 44, 36))
+                }
+                val off = if (row % 2 == 0) 0 else 8
+                for (x in off until PTILE step 16) {
+                    for (y in y0 until y0 + 8) {
+                        c.set(x, y, argb(96, 82, 76))
+                    }
+                }
+            }
+            // Soot darkening toward the top.
+            for (y in 0 until 10) for (x in 0 until PTILE) {
+                if (r.nextInt(10) > y) {
+                    c.set(x, y, argb(58, 50, 48))
+                }
+            }
+        }
+        fun glassTile(id: Int, base: IntArray, hi: IntArray) {
+            tile(id) { c, r ->
+                c.noisy(base[0], base[1], base[2], 6, r)
+                for (i in 0 until 12) {
+                    c.set(5 + i, 13 - i / 2, argb(hi[0], hi[1], hi[2]))
+                    c.set(
+                        18 + i / 2, 27 - i,
+                        argb(hi[0], hi[1], hi[2])
+                    )
+                }
+                for (i in 0 until PTILE) {
+                    c.set(i, 0, argb(hi[0], hi[1], hi[2]))
+                    c.set(i, PTILE - 1, argb(hi[0], hi[1], hi[2]))
+                    c.set(0, i, argb(hi[0], hi[1], hi[2]))
+                    c.set(PTILE - 1, i, argb(hi[0], hi[1], hi[2]))
+                }
+            }
+        }
+        glassTile(
+            T_GLASS_CYAN, intArrayOf(122, 216, 232),
+            intArrayOf(220, 250, 252)
+        )
+        glassTile(
+            T_GLASS_PINK, intArrayOf(242, 168, 200),
+            intArrayOf(255, 230, 242)
+        )
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bmp.setPixels(px, 0, w, 0, 0, w, h)

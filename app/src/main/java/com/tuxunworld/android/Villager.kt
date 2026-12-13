@@ -82,20 +82,27 @@ object Villagers {
     }
 
     /**
-     * Three trade tiers per profession (v1.18.0). Tier 2 (index 2)
-     * unlocks at affection [AFFECTION_UNLOCK]; talking settles the
-     * highest tier the player can pay for and the villager stocks.
+     * Four trade tiers per profession (v1.18.0 three tiers,
+     * v1.36.0 adds a fourth "good goods" tier). Tier 2 unlocks at
+     * affection [AFFECTION_UNLOCK], tier 3 at [AFFECTION_UNLOCK2];
+     * talking settles the highest tier the player can pay for and
+     * the villager stocks.
      */
     fun tradesFor(profession: Int): List<Trade> = when (profession) {
         FARMER -> listOf(
             Trade(Items.WHEAT, 3, Items.BREAD, 1),
             Trade(Items.BERRY, 2, Items.BERRY_BREAD, 1),
-            Trade(Items.WHEAT, 6, Items.BREAD, 2)
+            Trade(Items.WHEAT, 6, Items.BREAD, 2),
+            Trade(
+                mapOf(Items.WHEAT to 4, Items.BERRY to 2),
+                Items.BERRY_BREAD, 2
+            )
         )
         WOODCUTTER -> listOf(
             Trade(Blocks.LOG.toInt(), 4, Items.STICK, 8),
             Trade(Blocks.PLANKS.toInt(), 2, Items.STICK, 4),
-            Trade(Blocks.LOG.toInt(), 8, Blocks.PLANKS.toInt(), 6)
+            Trade(Blocks.LOG.toInt(), 8, Blocks.PLANKS.toInt(), 6),
+            Trade(Blocks.LOG.toInt(), 3, Items.FENCE_GATE, 2)
         )
         MASON -> listOf(
             // The mason (v1.30.0) sells building material, tying
@@ -108,7 +115,8 @@ object Villagers {
                 ),
                 Items.PILLAR, 1
             ),
-            Trade(Blocks.BRICK.toInt(), 3, Items.ROOF_TILE, 4)
+            Trade(Blocks.BRICK.toInt(), 3, Items.ROOF_TILE, 4),
+            Trade(Blocks.BRICK.toInt(), 3, Items.CHIMNEY_BRICK, 4)
         )
         else -> listOf(
             Trade(Items.RAW_FISH, 2, Items.COOKED_FISH, 1),
@@ -118,6 +126,12 @@ object Villagers {
                     Items.RAW_FISH to 2, Blocks.COAL.toInt() to 1
                 ),
                 Items.COOKED_FISH, 2
+            ),
+            Trade(
+                mapOf(
+                    Items.RAW_FISH to 3, Blocks.COAL.toInt() to 1
+                ),
+                Items.COOKED_FISH, 3
             )
         )
     }
@@ -127,13 +141,15 @@ object Villagers {
 
     const val MAX_AFFECTION = 10
     const val AFFECTION_UNLOCK = 3
+    const val AFFECTION_UNLOCK2 = 7
     const val AFFECTION_DISCOUNT = 6
     const val STOCK_PER_TIER = 4
+    const val TIERS = 4
 
     /** Per-villager affection + remaining stock per tier. */
     class VillagerState(
         var affection: Int = 0,
-        val stock: IntArray = IntArray(3) { STOCK_PER_TIER }
+        val stock: IntArray = IntArray(TIERS) { STOCK_PER_TIER }
     ) {
         fun restock() {
             for (i in stock.indices) stock[i] = STOCK_PER_TIER
@@ -152,8 +168,18 @@ object Villagers {
         return base.mapValues { maxOf(1, it.value - 1) }
     }
 
-    fun tierUnlocked(tier: Int, affection: Int): Boolean =
-        tier < 2 || affection >= AFFECTION_UNLOCK
+    fun tierUnlocked(tier: Int, affection: Int): Boolean = when {
+        tier < 2 -> true
+        tier == 2 -> affection >= AFFECTION_UNLOCK
+        else -> affection >= AFFECTION_UNLOCK2
+    }
+
+    /** Affection still needed for the next locked tier, or 0. */
+    fun affectionToNextTier(affection: Int): Int = when {
+        affection < AFFECTION_UNLOCK -> AFFECTION_UNLOCK - affection
+        affection < AFFECTION_UNLOCK2 -> AFFECTION_UNLOCK2 - affection
+        else -> 0
+    }
 
     /**
      * Highest tier that is unlocked, in stock and affordable, or -1.
@@ -162,7 +188,7 @@ object Villagers {
     fun chooseTier(
         inventory: Inventory, profession: Int, state: VillagerState
     ): Int {
-        for (tier in 2 downTo 0) {
+        for (tier in TIERS - 1 downTo 0) {
             if (!tierUnlocked(tier, state.affection)) continue
             if (state.stock.getOrElse(tier) { 0 } <= 0) continue
             if (inventory.creative ||
@@ -245,22 +271,26 @@ object Villagers {
         FARMER to listOf(
             "今年的麦子长得不错，河边的水浇地最肥。",
             "种地先耕地，靠水近的土湿润，长得快。",
-            "浆果丛在丛林里最多，采的时候轻一点。"
+            "浆果丛在丛林里最多，采的时候轻一点。",
+            "混熟了有好货：小麦浆果一起拿来，浆果面包管够。"
         ),
         WOODCUTTER to listOf(
             "砍树记得留几棵，村子周围绿一点好看。",
             "巨树在平原和丛林里，粗得很，一棵够盖小屋。",
-            "原木换木棍，找我准没错。"
+            "原木换木棍，找我准没错。",
+            "围院子缺篱笆门？混熟了拿原木来，我这儿有现成的。"
         ),
         FISHER to listOf(
             "河里鱼多，浮漂下沉的时候再收竿。",
             "雨天鱼咬钩快，就是衣裳容易湿。",
-            "鲜鱼烤熟了更顶饿，我这儿能换。"
+            "鲜鱼烤熟了更顶饿，我这儿能换。",
+            "村口新集市热闹吧？混熟了，鲜鱼加煤换三条熟鱼。"
         ),
         MASON to listOf(
             "盖房先打地基，石柱撑门廊最稳当。",
             "砖瓦一排压一排，雨水顺着瓦沟走，不漏。",
-            "石头拿来，我给你凿成石砖，比自己合成省料。"
+            "石头拿来，我给你凿成石砖，比自己合成省料。",
+            "砌烟囱用烟囱砖，混熟了拿砖块来换，比自己烧省煤。"
         )
     )
 
@@ -278,7 +308,9 @@ object Villagers {
  * Affection/stock book for every villager the player has traded
  * with, keyed by (village centre, index) so the same person keeps
  * their affection across visits and saves (v1.18.0). Encoding:
- * "cx:cz:index:affection:s0-s1-s2;..." — empty means nobody met.
+ * "cx:cz:index:affection:s0-s1-s2-s3;..." — empty means nobody
+ * met. The old three-tier stock (v1.18.0-v1.35.0) still decodes,
+ * with the new fourth tier starting full (v1.36.0).
  */
 class VillagerBook {
     private val states = HashMap<String, Villagers.VillagerState>()
@@ -315,10 +347,12 @@ class VillagerBook {
             val index = parts[2].toIntOrNull() ?: continue
             val affection = parts[3].toIntOrNull() ?: continue
             val stockParts = parts[4].split("-")
-            if (stockParts.size != 3) continue
-            val stock = IntArray(3)
+            if (stockParts.size !in 3..Villagers.TIERS) continue
+            val stock = IntArray(Villagers.TIERS) {
+                Villagers.STOCK_PER_TIER
+            }
             var ok = true
-            for (i in 0..2) {
+            for (i in stockParts.indices) {
                 val v = stockParts[i].toIntOrNull()
                 if (v == null) { ok = false; break }
                 stock[i] = v.coerceIn(0, Villagers.STOCK_PER_TIER)

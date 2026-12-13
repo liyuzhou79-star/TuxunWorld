@@ -434,7 +434,8 @@ object Blocks {
         b != AIR && b != WATER && b != WATERFALL &&
             !WaterFlow.isFlowing(b) && b != TORCH &&
             b != LAVA && !isStarGate(b) &&
-            !isDoorOpen(b) && !isCrop(b) && !isGroundCover(b) &&
+            !isDoorOpen(b) && !Building.isGateOpen(b) &&
+            !isCrop(b) && !isGroundCover(b) &&
             // Wire/lever/plate are stepped over, not collided with.
             !Signal.isWire(b) && !Signal.isLever(b) && !Signal.isPlate(b) &&
             // Rails are stepped over too (v1.27.0).
@@ -444,6 +445,7 @@ object Blocks {
         b == AIR || b == WATER || b == WATERFALL ||
             WaterFlow.isFlowing(b) || b == LAVA ||
             isStarGate(b) || b == GLASS ||
+            Building.isColoredGlass(b) ||
             b == ICE ||
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
@@ -645,6 +647,11 @@ object Blocks {
     fun collisionHeight(b: Byte): Float = when {
         b == SLAB || b == STONE_SLAB -> 0.5f
         b == FENCE || b == STONE_WALL -> 1.5f
+        // Carpet is stepped over; a closed gate blocks like a
+        // fence, an open one lets you through (v1.36.0).
+        Building.isCarpet(b) -> 0.08f
+        Building.isFenceGate(b) ->
+            if (Building.isGateOpen(b)) 0f else 1.5f
         b == CAMPFIRE -> 0.5f
         b == TORCH || b == AIR || b == WATER || b == WATERFALL ||
             b == LAVA || isStarGate(b) ||
@@ -1035,8 +1042,14 @@ class World(
      *  4 = transition bands + decorations (v1.13.0);
      *  5 = rivers + ecology details (v1.15.0);
      *  6 = village house types (v1.17.0);
-     *  7 = waterfalls (v1.18.0). Each version is only
-     *  for saves created with it; older formulas never change. */
+     *  7 = waterfalls (v1.18.0);
+     *  8 = rainforest + exaggeration slider (v1.24.0);
+     *  9 = fifteen ecosystems (v1.25.0);
+     *  10 = wider ecosystem patches (v1.27.0);
+     *  11 = village square: plaza, market stall, well and lamp
+     *  posts (v1.36.0; terrain formula identical to v10).
+     *  Each version is only for saves created with it; older
+     *  formulas never change. */
     val generatorVersion: Int = 1,
     /** Exaggerated terrain (only meaningful with generator v2). */
     val exaggerated: Boolean = false,
@@ -3762,6 +3775,121 @@ class World(
         return intArrayOf(hx + doorDx, base, hz + doorDz, facing, halfW, halfD)
     }
 
+    /**
+     * Village square (v1.36.0, generator v11): gravel plaza around
+     * the campfire, a market stall, a well and four lamp posts.
+     * Deterministic from the village centre; pieces too close to a
+     * house are skipped so nothing presses on a house or its yard.
+     * Stamped per chunk like the houses; player edits overlay and
+     * always win, so digging a piece away is permanent.
+     */
+    private fun stampVillageSquare(
+        put: (Int, Int, Int, Byte) -> Unit,
+        center: IntArray, biome: Survival.Biome
+    ) {
+        val cx = center[0]
+        val cz = center[2]
+        val houses = villageHouses(center)
+        fun clearOfHouses(x: Int, z: Int, radius: Int): Boolean {
+            for (house in houses) {
+                val dx = house[0] - x
+                val dz = house[2] - z
+                if (dx * dx + dz * dz <= radius * radius) return false
+            }
+            return true
+        }
+        fun ground(x: Int, z: Int): Int = terrainHeight(x, z)
+        // Plaza: paved disc around the campfire (seats stay).
+        val pave = if (biome == Survival.Biome.DESERT) {
+            Blocks.SANDSTONE
+        } else {
+            Blocks.GRAVEL
+        }
+        for (dx in -3..3) for (dz in -3..3) {
+            if (dx * dx + dz * dz > 10) continue
+            if (dx == 0 && dz == 0) continue
+            val x = cx + dx
+            val z = cz + dz
+            val gy = ground(x, z)
+            if (gy > SEA) put(x, gy, z, pave)
+        }
+        // Market stall at (+5,+5): posts, red carpet canopy,
+        // plank counter with berry-bush goods.
+        val stallX = cx + 5
+        val stallZ = cz + 5
+        if (clearOfHouses(stallX, stallZ, 6) &&
+            ground(stallX, stallZ) > SEA
+        ) {
+            val base = ground(stallX, stallZ)
+            for (dx in -1..1) for (dz in -1..1) {
+                val x = stallX + dx
+                val z = stallZ + dz
+                for (y in base - 1..base) put(x, y, z, Blocks.PLANKS)
+                for (y in base + 1..base + 4) put(x, y, z, Blocks.AIR)
+            }
+            for ((dx, dz) in listOf(
+                -1 to -1, 1 to -1, -1 to 1, 1 to 1
+            )) {
+                put(stallX + dx, base + 1, stallZ + dz, Blocks.FENCE)
+                put(stallX + dx, base + 2, stallZ + dz, Blocks.FENCE)
+            }
+            for (dx in -1..1) for (dz in -1..1) {
+                put(
+                    stallX + dx, base + 3, stallZ + dz,
+                    Building.placedId(Items.CARPET_RED, 0)
+                )
+            }
+            // Counter along the centre-facing edge, goods on top.
+            for (dx in -1..1) {
+                put(stallX + dx, base + 1, stallZ - 1, Blocks.PLANKS)
+            }
+            put(stallX, base + 2, stallZ - 1, Blocks.BERRY_BUSH)
+            put(stallX - 1, base + 1, stallZ, Blocks.LOG)
+            put(stallX + 1, base + 1, stallZ, Blocks.WOOL)
+        }
+        // Well at (-5,-5): stone-brick ring, water, post roof.
+        val wellX = cx - 5
+        val wellZ = cz - 5
+        if (clearOfHouses(wellX, wellZ, 6) &&
+            ground(wellX, wellZ) > SEA
+        ) {
+            val base = ground(wellX, wellZ)
+            for (dx in -1..1) for (dz in -1..1) {
+                val x = wellX + dx
+                val z = wellZ + dz
+                put(x, base - 1, z, Blocks.STONE_BRICK)
+                if (dx == 0 && dz == 0) {
+                    put(x, base, z, Blocks.WATER)
+                    put(x, base + 1, z, Blocks.AIR)
+                } else {
+                    put(x, base, z, Blocks.STONE_BRICK)
+                    put(x, base + 1, z, Blocks.STONE_BRICK)
+                }
+                for (y in base + 2..base + 4) put(x, y, z, Blocks.AIR)
+            }
+            put(wellX - 1, base + 2, wellZ, Blocks.FENCE)
+            put(wellX + 1, base + 2, wellZ, Blocks.FENCE)
+            for (dx in -1..1) for (dz in -1..1) {
+                put(wellX + dx, base + 3, wellZ + dz, Blocks.SLAB)
+            }
+        }
+        // Lamp posts on the other two diagonals + plaza corners:
+        // fence post with a lantern that really glows at night.
+        for ((dx, dz) in listOf(5 to -5, -5 to 5, 4 to 0, 0 to -4)) {
+            val x = cx + dx
+            val z = cz + dz
+            if (!clearOfHouses(x, z, 5)) continue
+            val gy = ground(x, z)
+            if (gy <= SEA) continue
+            put(x, gy + 1, z, Blocks.FENCE)
+            put(x, gy + 2, z, Blocks.FENCE)
+            put(
+                x, gy + 3, z,
+                Building.placedId(Items.LANTERN, 0)
+            )
+        }
+    }
+
     private fun stampVillages(data: ChunkColumn, baseX: Int, baseZ: Int) {
         fun put(px: Int, py: Int, pz: Int, b: Byte) {
             val lx = px - baseX
@@ -3799,6 +3927,11 @@ class World(
                 val sx = center[0] + dx
                 val sz = center[2] + dz
                 put(sx, terrainHeight(sx, sz) + 1, sz, Blocks.LOG)
+            }
+            // Village square (v1.36.0, generator v11 new saves
+            // only; older villages keep their exact shape).
+            if (generatorVersion >= 11) {
+                stampVillageSquare(::put, center, biome)
             }
             for (house in villageHouses(center)) {
                 val hx = house[0]

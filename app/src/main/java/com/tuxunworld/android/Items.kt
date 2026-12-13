@@ -51,6 +51,14 @@ object Items {
     const val PILLAR = 140
     const val BEAM = 141
     const val LANTERN = 142
+    // Building expansion II (v1.36.0): carpet, fence gate,
+    // chimney brick, coloured glass (see Building.kt).
+    const val CARPET_RED = 143
+    const val CARPET_BLUE = 144
+    const val FENCE_GATE = 145
+    const val CHIMNEY_BRICK = 146
+    const val GLASS_CYAN = 147
+    const val GLASS_PINK = 148
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -59,7 +67,9 @@ object Items {
         IRON_PICK, IRON_AXE, IRON_HOE, EMBER_CRYSTAL,
         PISTON, STICKY_PISTON, RAIL, POWERED_RAIL, MINECART,
         WOOL_RED, WOOL_BLUE, WOOL_YELLOW, WOOL_GREEN,
-        ROOF_TILE, ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN
+        ROOF_TILE, ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN,
+        CARPET_RED, CARPET_BLUE, FENCE_GATE, CHIMNEY_BRICK,
+        GLASS_CYAN, GLASS_PINK
     )
 
     val NAMES = mapOf(
@@ -98,7 +108,13 @@ object Items {
         WINDOW to "木窗",
         PILLAR to "石柱",
         BEAM to "木梁",
-        LANTERN to "灯笼"
+        LANTERN to "灯笼",
+        CARPET_RED to "红地毯",
+        CARPET_BLUE to "蓝地毯",
+        FENCE_GATE to "篱笆门",
+        CHIMNEY_BRICK to "烟囱砖",
+        GLASS_CYAN to "青玻璃",
+        GLASS_PINK to "粉玻璃"
     )
 
     fun name(item: Int): String = when {
@@ -142,6 +158,12 @@ object Items {
         PILLAR -> 0xFF9A9AA2.toInt()
         BEAM -> 0xFF7A5230.toInt()
         LANTERN -> 0xFFFFC45C.toInt()
+        CARPET_RED -> 0xFFB83A44.toInt()
+        CARPET_BLUE -> 0xFF3A5AC8.toInt()
+        FENCE_GATE -> 0xFFC49A5C.toInt()
+        CHIMNEY_BRICK -> 0xFF8A4A3A.toInt()
+        GLASS_CYAN -> 0xFF7AD8E8.toInt()
+        GLASS_PINK -> 0xFFF2A8C8.toInt()
         else -> Blocks.color(item.toByte())
     }
 
@@ -293,6 +315,14 @@ object Items {
             base == PILLAR -> "方块 · 石柱，撑门廊搭亭子"
             base == BEAM -> "方块 · 木梁，沿朝向横放，搭房梁"
             base == LANTERN -> "方块 · 灯笼，夜里照亮周围"
+            base == CARPET_RED || base == CARPET_BLUE ->
+                "方块 · 地毯，铺在地上直接踩过去"
+            base == FENCE_GATE ->
+                "方块 · 篱笆门，配栅栏围院子，点放开合"
+            base == CHIMNEY_BRICK ->
+                "方块 · 烟囱砖，砌烟囱和壁炉"
+            base == GLASS_CYAN || base == GLASS_PINK ->
+                "方块 · 彩色玻璃，透光，装窗户好看"
             base in 1..127 -> {
                 val h = Blocks.hardness(base.toByte())
                 when {
@@ -521,6 +551,37 @@ object Crafting {
                 Items.STICK to 2, Blocks.GLASS.toInt() to 1,
                 Blocks.COAL.toInt() to 1
             )
+        ),
+        // Building expansion II (v1.36.0), original ratios.
+        Recipe(
+            Items.CARPET_RED, 2,
+            mapOf(Blocks.WOOL.toInt() to 1, Items.BERRY to 1)
+        ),
+        Recipe(
+            Items.CARPET_BLUE, 2,
+            mapOf(
+                Blocks.WOOL.toInt() to 1,
+                Blocks.FLOWER_BLUE.toInt() to 1
+            )
+        ),
+        Recipe(
+            Items.FENCE_GATE, 2,
+            mapOf(Items.STICK to 4, Blocks.PLANKS.toInt() to 2)
+        ),
+        Recipe(
+            Items.CHIMNEY_BRICK, 4,
+            mapOf(Blocks.BRICK.toInt() to 4, Blocks.COAL.toInt() to 1)
+        ),
+        Recipe(
+            Items.GLASS_CYAN, 2,
+            mapOf(
+                Blocks.GLASS.toInt() to 2,
+                Blocks.FLOWER_BLUE.toInt() to 1
+            )
+        ),
+        Recipe(
+            Items.GLASS_PINK, 2,
+            mapOf(Blocks.GLASS.toInt() to 2, Items.BERRY to 1)
         ),
         // Enchanting table (v1.19.0), original ratio.
         Recipe(

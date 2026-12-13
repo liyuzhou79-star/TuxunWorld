@@ -89,7 +89,7 @@ class V118Test {
         assertFalse(Blocks.WATERFALL.toInt() in Blocks.PLACEABLE)
         assertEquals("瀑布水帘", Blocks.NAMES[Blocks.WATERFALL])
         assertEquals(48, Textures.tileFor(Blocks.WATERFALL, 4))
-        assertEquals(13, Textures.ROWS) // rows 8-9 added v1.24.0
+        assertEquals(14, Textures.ROWS) // rows 8-9 added v1.24.0
     }
 
     @Test
@@ -284,8 +284,8 @@ class V118Test {
         )
         assertEquals(0, inv.count(Items.WHEAT))
         // Woodcutter and fisher tiers exist with existing items.
-        assertEquals(3, Villagers.tradesFor(Villagers.WOODCUTTER).size)
-        assertEquals(3, Villagers.tradesFor(Villagers.FISHER).size)
+        assertEquals(4, Villagers.tradesFor(Villagers.WOODCUTTER).size)
+        assertEquals(4, Villagers.tradesFor(Villagers.FISHER).size)
         val fisherState = Villagers.VillagerState(affection = 5)
         inv.add(Items.RAW_FISH, 2)
         inv.add(Blocks.COAL.toInt(), 1)

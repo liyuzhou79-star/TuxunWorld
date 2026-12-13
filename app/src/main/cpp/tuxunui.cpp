@@ -132,11 +132,11 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 28 rows
-// (167 labels since v1.30.0) in a 1536x2688 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 29 rows
+// (173 labels since v1.36.0) in a 1536x2784 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 2688.0f;
+constexpr float kLabelCellH = 96.0f / 2784.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -243,7 +243,10 @@ enum Label {
     L_RAIL, L_POWERED_RAIL, L_MINECART,
     // v1.30.0 building blocks (157..)
     L_WOOL_RED, L_WOOL_BLUE, L_WOOL_YELLOW, L_WOOL_GREEN, L_ROOF_TILE,
-    L_ROOF_STAIRS, L_WINDOW, L_PILLAR, L_BEAM, L_LANTERN
+    L_ROOF_STAIRS, L_WINDOW, L_PILLAR, L_BEAM, L_LANTERN,
+    // v1.36.0 building blocks II (167..)
+    L_CARPET_RED, L_CARPET_BLUE, L_FENCE_GATE, L_CHIMNEY_BRICK,
+    L_GLASS_CYAN, L_GLASS_PINK
 };
 
 int itemLabel(int item) {
@@ -317,6 +320,12 @@ int itemLabel(int item) {
     if (item == 140) return L_PILLAR;
     if (item == 141) return L_BEAM;
     if (item == 142) return L_LANTERN;
+    if (item == 143) return L_CARPET_RED;
+    if (item == 144) return L_CARPET_BLUE;
+    if (item == 145) return L_FENCE_GATE;
+    if (item == 146) return L_CHIMNEY_BRICK;
+    if (item == 147) return L_GLASS_CYAN;
+    if (item == 148) return L_GLASS_PINK;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -348,7 +357,7 @@ int itemLabel(int item) {
 }
 
 // ---- block tiles -----------------------------------------------------------
-// Same tile numbers as Textures.kt (8x13 atlas).
+// Same tile numbers as Textures.kt (8x14 atlas).
 int tileTop(int block) {
     switch (block) {
         case 1: return 0;   // grass top
@@ -369,6 +378,12 @@ int tileTop(int block) {
         case 140: return 99; // pillar top
         case 141: return 100; // beam side
         case 142: return 102; // lantern
+        case 143: return 103; // red carpet
+        case 144: return 104; // blue carpet
+        case 145: return 105; // fence gate
+        case 146: return 106; // chimney brick
+        case 147: return 107; // cyan glass
+        case 148: return 108; // pink glass
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -466,20 +481,26 @@ int tileSide(int block) {
         case 140: return 98;          // pillar side
         case 141: return 100;         // beam side
         case 142: return 102;         // lantern
+        case 143: return 103;         // red carpet
+        case 144: return 104;         // blue carpet
+        case 145: return 105;         // fence gate
+        case 146: return 106;         // chimney brick
+        case 147: return 107;         // cyan glass
+        case 148: return 108;         // pink glass
         default: return 3;
     }
 }
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
-    // Atlas is 8 columns x 13 rows (1024x1664) since v1.30.0;
+    // Atlas is 8 columns x 14 rows (1024x1792) since v1.36.0;
     // the row divisor must track Textures.ROWS or icons sample
     // the wrong tile band.
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 1664.0f;
+    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 1792.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
-    v0 = row / 13.0f + insetV;
-    v1 = (row + 1) / 13.0f - insetV;
+    v0 = row / 14.0f + insetV;
+    v1 = (row + 1) / 14.0f - insetV;
 }
 
 // Gold diamond(s) marking enchanted variants: one per enchantment,

@@ -356,7 +356,11 @@ object ChunkMesher {
             if (WaterFlow.isWater(b) || b == Blocks.LAVA) {
                 f = f or FLAG_WATER
             }
-            if (b == Blocks.GLASS) f = f or FLAG_GLASS
+            // Coloured glass shares the glass flag (v1.36.0):
+            // transparent pass, no inner faces between glass.
+            if (b == Blocks.GLASS || Building.isColoredGlass(b)) {
+                f = f or FLAG_GLASS
+            }
             if (b == Blocks.LEAVES_DARK) f = f or FLAG_LEAVES_DARK
             if (b == Blocks.LEAVES_LIGHT) f = f or FLAG_LEAVES_LIGHT
             if (b == Blocks.TORCH || b == Blocks.CAMPFIRE ||
@@ -517,8 +521,10 @@ object ChunkMesher {
                 neighbor != Blocks.LAVA &&
                 Blocks.isTransparent(neighbor)
         }
-        if (block == Blocks.GLASS) {
-            return neighbor != Blocks.GLASS && Blocks.isTransparent(neighbor)
+        if (block == Blocks.GLASS || Building.isColoredGlass(block)) {
+            return neighbor != Blocks.GLASS &&
+                !Building.isColoredGlass(neighbor) &&
+                Blocks.isTransparent(neighbor)
         }
         return Blocks.isTransparent(neighbor)
     }
@@ -580,7 +586,8 @@ object ChunkMesher {
                     if (b == Blocks.AIR) continue
                     val target = if (
                         WaterFlow.isWater(b) ||
-                        b == Blocks.LAVA || b == Blocks.GLASS
+                        b == Blocks.LAVA || b == Blocks.GLASS ||
+                        Building.isColoredGlass(b)
                     ) {
                         trans
                     } else {

@@ -263,7 +263,7 @@ class V126Test {
         assertTrue(Items.PISTON in results)
         assertTrue(Items.STICKY_PISTON in results)
         // Tiles 80..85 in the 8x11 atlas; push face follows facing.
-        assertEquals(13, Textures.ROWS)
+        assertEquals(14, Textures.ROWS)
         val east = Piston.id(false, false, false, 1)
         assertEquals(81, Textures.tileFor(east, 0)) // +x face
         assertEquals(83, Textures.tileFor(east, 1)) // back
@@ -276,7 +276,7 @@ class V126Test {
         val extended = Piston.id(false, true, false, 2)
         assertEquals(84, Textures.tileFor(extended, 5)) // rod socket
         // Labels appended for the native panels.
-        assertEquals(167, NativeUi.LABELS.size)
+        assertEquals(173, NativeUi.LABELS.size)
         assertEquals("活塞", NativeUi.LABELS[152])
         assertEquals("黏性活塞", NativeUi.LABELS[153])
     }
