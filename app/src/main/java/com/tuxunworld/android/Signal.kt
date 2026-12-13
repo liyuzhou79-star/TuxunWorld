@@ -56,6 +56,19 @@ object Signal {
         intArrayOf(0, 0, 1), intArrayOf(0, 0, -1)
     )
 
+    // One-block step adjacency: wire laid up a step sits diagonally
+    // above the lower wire, so conduction (and component gathering)
+    // includes horizontal-plus-vertical neighbours. Same-level
+    // diagonals are NOT connected, so parallel circuits stay apart.
+    private val STEP_DIRS = arrayOf(
+        intArrayOf(1, 1, 0), intArrayOf(1, -1, 0),
+        intArrayOf(-1, 1, 0), intArrayOf(-1, -1, 0),
+        intArrayOf(0, 1, 1), intArrayOf(0, -1, 1),
+        intArrayOf(0, 1, -1), intArrayOf(0, -1, -1)
+    )
+
+    private val ALL_DIRS = DIRS + STEP_DIRS
+
     /**
      * Recompute the signal component touching ([x], [y], [z]) or
      * any of its six neighbours (so digging a wire out of the
@@ -81,11 +94,11 @@ object Signal {
             queue.addLast(cell)
         }
         seed(x, y, z)
-        for (d in DIRS) seed(x + d[0], y + d[1], z + d[2])
+        for (d in ALL_DIRS) seed(x + d[0], y + d[1], z + d[2])
         while (queue.isNotEmpty()) {
             if (component.size >= MAX_COMPONENT) break
             val cell = queue.removeFirst()
-            for (d in DIRS) {
+            for (d in ALL_DIRS) {
                 val n = Cell(cell.x + d[0], cell.y + d[1], cell.z + d[2])
                 if (n in component) continue
                 val b = get(n.x, n.y, n.z)
@@ -104,7 +117,7 @@ object Signal {
         val wireQueue = ArrayDeque<Cell>()
         for ((cell, b) in component) {
             if (!isWire(b)) continue
-            val touchesSource = DIRS.any { d ->
+            val touchesSource = ALL_DIRS.any { d ->
                 val n = Cell(cell.x + d[0], cell.y + d[1], cell.z + d[2])
                 val nb = component[n]
                 nb != null && isSourceOn(nb)
@@ -116,7 +129,7 @@ object Signal {
         }
         while (wireQueue.isNotEmpty()) {
             val cell = wireQueue.removeFirst()
-            for (d in DIRS) {
+            for (d in ALL_DIRS) {
                 val n = Cell(cell.x + d[0], cell.y + d[1], cell.z + d[2])
                 if (n in poweredWire) continue
                 val nb = component[n] ?: continue
@@ -136,7 +149,7 @@ object Signal {
                     Blocks.SIGNAL_WIRE
                 }
                 isLamp(b) -> {
-                    val lit = DIRS.any { d ->
+                    val lit = ALL_DIRS.any { d ->
                         val n = Cell(
                             cell.x + d[0], cell.y + d[1], cell.z + d[2]
                         )
