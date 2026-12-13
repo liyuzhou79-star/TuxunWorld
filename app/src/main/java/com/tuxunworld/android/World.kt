@@ -693,6 +693,19 @@ object Blocks {
     fun collisionHeight(b: Byte): Float =
         COLLISION_HEIGHT_TABLE[b.toInt() and 0xFF]
 
+    /**
+     * Barriers whose collision top sits at 1.5, above their
+     * 1.0-tall shape boxes, so a jump (apex ~1.25) cannot clear
+     * them (v1.43.0): fence, stone wall, the mossy/brick walls
+     * and a closed fence gate. Player collision used to list
+     * these inline and missed the v1.42 walls, so they could be
+     * jumped while the stone wall could not; one predicate now
+     * feeds collision and the unit tests.
+     */
+    fun isTallBarrier(b: Byte): Boolean =
+        b == FENCE || b == STONE_WALL || Building.isWall(b) ||
+            (Building.isFenceGate(b) && !Building.isGateOpen(b))
+
     private fun computeCollisionHeight(b: Byte): Float = when {
         b == SLAB || b == STONE_SLAB -> 0.5f
         b == FENCE || b == STONE_WALL -> 1.5f
@@ -1379,6 +1392,37 @@ class World(
     )
     private val chunks = HashMap<Long, ChunkColumn>()
 
+    /**
+     * One-entry chunk-column cache (v1.43.0): get() ran a
+     * HashMap<Long, ChunkColumn> lookup per cell — Long key
+     * boxing plus hashing — and player collision, entity
+     * collision (28 animals / 10 monsters / 4 villagers, three
+     * axes each), the look raycast and the minimap all read
+     * runs of cells from one chunk. The holder is immutable
+     * and swapped through a volatile reference, so a key and
+     * its column can never be paired up wrong across threads;
+     * install refreshes it and unload invalidates it, so an
+     * unloaded chunk still reads as air. A miss allocates one
+     * small holder, only when the chunk changes.
+     */
+    private class CachedColumn(
+        val key: Long,
+        val column: ChunkColumn?
+    )
+
+    @Volatile
+    private var cachedColumn: CachedColumn? = null
+
+    /** Loaded column at chunk coords, or null (see cache above). */
+    private fun columnAt(cx: Int, cz: Int): ChunkColumn? {
+        val key = chunkKey(cx, cz)
+        val hit = cachedColumn
+        if (hit != null && hit.key == key) return hit.column
+        val column = chunks[key]
+        cachedColumn = CachedColumn(key, column)
+        return column
+    }
+
     /** chunkKey -> (local index -> block). Survives chunk unloading.
      *  Guarded by [editsLock]: the GL thread edits while the main
      *  thread encodes the save; iterating unsynchronized crashed. */
@@ -1397,7 +1441,8 @@ class World(
     private fun localIndex(x: Int, y: Int, z: Int): Int =
         (y shl 8) or ((z and 15) shl 4) or (x and 15)
 
-    fun isChunkLoaded(cx: Int, cz: Int): Boolean = chunks.containsKey(chunkKey(cx, cz))
+    fun isChunkLoaded(cx: Int, cz: Int): Boolean =
+        columnAt(cx, cz) != null
     fun loadedChunkCount(): Int = chunks.size
     fun loadedChunkKeys(): Set<Long> = HashSet(chunks.keys)
 
@@ -1418,7 +1463,10 @@ class World(
     /** Install generated data, reapplying player edits. GL/main thread. */
     fun installChunk(cx: Int, cz: Int, data: ChunkColumn): ChunkColumn {
         val key = chunkKey(cx, cz)
-        chunks[key]?.let { return it }
+        chunks[key]?.let {
+            cachedColumn = CachedColumn(key, it)
+            return it
+        }
         synchronized(editsLock) {
             editsByChunk[key]?.forEach { (index, block) ->
                 if (index in 0 until CHUNK * HEIGHT * CHUNK) {
@@ -1427,12 +1475,19 @@ class World(
             }
         }
         chunks[key] = data
+        cachedColumn = CachedColumn(key, data)
         return data
     }
 
     /** Drop a chunk from memory. Its edits stay in [editsByChunk]. */
     fun unloadChunk(cx: Int, cz: Int) {
-        chunks.remove(chunkKey(cx, cz))
+        val key = chunkKey(cx, cz)
+        chunks.remove(key)
+        // The column cache must not keep serving an unloaded
+        // chunk: get() reads air there from now on (v1.43.0).
+        if (cachedColumn?.key == key) {
+            cachedColumn = CachedColumn(key, null)
+        }
     }
 
     /**
@@ -1511,18 +1566,18 @@ class World(
 
     fun get(x: Int, y: Int, z: Int): Byte {
         if (y !in 0 until HEIGHT) return Blocks.AIR
-        val data = chunks[chunkKey(x shr 4, z shr 4)]
+        val data = columnAt(x shr 4, z shr 4)
             ?: return Blocks.AIR
         return data.getLocal(x and 15, y, z and 15)
     }
 
     /** Highest allocated y in a loaded chunk column, or -1. */
     fun chunkTopY(cx: Int, cz: Int): Int =
-        chunks[chunkKey(cx, cz)]?.topY() ?: -1
+        columnAt(cx, cz)?.topY() ?: -1
 
     /** Allocated vertical sections in a loaded chunk (memory check). */
     fun chunkSectionCount(cx: Int, cz: Int): Int =
-        chunks[chunkKey(cx, cz)]?.sectionCount() ?: 0
+        columnAt(cx, cz)?.sectionCount() ?: 0
 
     /**
      * Topmost non-air block at a column (loaded chunks only). Reads
@@ -1531,7 +1586,7 @@ class World(
      * which spiked frame time every resample.
      */
     fun topBlockAt(x: Int, z: Int): Byte {
-        val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
+        val column = columnAt(chunkXOf(x), chunkZOf(z))
             ?: return Blocks.AIR
         val lx = x and 15
         val lz = z and 15
@@ -1544,9 +1599,25 @@ class World(
 
     /** Y of the highest non-air block in a loaded column, -1 if none. */
     fun topYAt(x: Int, z: Int): Int {
-        val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
+        val column = columnAt(chunkXOf(x), chunkZOf(z))
             ?: return -1
         return column.columnTopY(x and 15, z and 15)
+    }
+
+    /**
+     * Unsigned top block of a loaded column, or -1 when the
+     * chunk is not loaded (v1.43.0): the minimap asked
+     * isChunkLoaded then topBlockAt, two map lookups per cell
+     * over ~715 cells a refresh frame. One lookup answers
+     * both; a loaded column whose top is air returns 0.
+     */
+    fun loadedTopBlock(x: Int, z: Int): Int {
+        val column = columnAt(chunkXOf(x), chunkZOf(z))
+            ?: return -1
+        val y = column.columnTopY(x and 15, z and 15)
+        if (y < 0) return Blocks.AIR.toInt() and 0xFF
+        return column.getLocal(x and 15, y, z and 15)
+            .toInt() and 0xFF
     }
 
     /**
@@ -1626,7 +1697,7 @@ class World(
      * and mutating the chunk map from both sides corrupted it.
      */
     fun heightAt(x: Int, z: Int): Int {
-        val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
+        val column = columnAt(chunkXOf(x), chunkZOf(z))
             ?: return terrainHeight(x, z)
         val lx = x and 15
         val lz = z and 15
@@ -2520,8 +2591,57 @@ class World(
 
     // ---- chunk generation --------------------------------------------------
 
+    /**
+     * Per-thread generation scratch (v1.43.0): one chunk used
+     * to allocate eleven 576-cell sampling grids plus the
+     * cave-district / height arrays and a ColumnSample
+     * (~25KB), and exploration generates on several background
+     * threads at once, so the grids were pure GC pressure.
+     * Every field is fully rewritten for the generator
+     * versions that read it; older versions gate on the
+     * hasEco/hasMasks/hasSpawnDist booleans instead of the
+     * old empty-array checks, so stale values from a newer
+     * world on the same thread are never read and every
+     * version's terrain is unchanged (goldens guard this).
+     * Re-entrant generation on one thread (never happens
+     * today) falls back to a fresh scratch via [inUse].
+     */
+    private class GenScratch {
+        var inUse = false
+        val heightGrid = IntArray(GEN_GRID_CELLS)
+        val tempGrid = FloatArray(GEN_GRID_CELLS)
+        val humidityGrid = FloatArray(GEN_GRID_CELLS)
+        val riverGrid = FloatArray(GEN_GRID_CELLS)
+        val ecoGrid = FloatArray(GEN_GRID_CELLS)
+        val eco2Grid = FloatArray(GEN_GRID_CELLS)
+        val ecoRareGrid = FloatArray(GEN_GRID_CELLS)
+        val plateauGrid = FloatArray(GEN_GRID_CELLS)
+        val valleyGrid = FloatArray(GEN_GRID_CELLS)
+        val mountainGrid = FloatArray(GEN_GRID_CELLS)
+        val spawnDistGrid = FloatArray(GEN_GRID_CELLS)
+        val caveDistrictGrid = FloatArray(CHUNK * CHUNK)
+        val heights = IntArray(CHUNK * CHUNK)
+        val sample =
+            ColumnSample(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+    }
+
     private fun generateChunk(cx: Int, cz: Int): ChunkColumn {
         if (isDimension) return generateStarChunk(cx, cz)
+        val scratch = genScratch.get()
+        if (scratch.inUse) {
+            return generateChunkWith(cx, cz, GenScratch())
+        }
+        scratch.inUse = true
+        try {
+            return generateChunkWith(cx, cz, scratch)
+        } finally {
+            scratch.inUse = false
+        }
+    }
+
+    private fun generateChunkWith(
+        cx: Int, cz: Int, scratch: GenScratch
+    ): ChunkColumn {
         val data = ChunkColumn()
         fun idx(lx: Int, y: Int, lz: Int) = (y * CHUNK + lz) * CHUNK + lx
         val baseX = cx * CHUNK
@@ -2544,51 +2664,26 @@ class World(
         // 784 -> 576 cells per chunk (-26.5%).
         val margin = GEN_MARGIN
         val gridSize = CHUNK + margin * 2
-        val heightGrid = IntArray(gridSize * gridSize)
-        val tempGrid = FloatArray(gridSize * gridSize)
-        val humidityGrid = FloatArray(gridSize * gridSize)
-        val riverGrid = FloatArray(gridSize * gridSize)
-        // Ecosystem noises only feed generator v9+ decisions;
-        // masks only feed v3+. Older saves skip the sampling
-        // entirely and keep their exact old code paths.
-        val ecoGrid = if (generatorVersion >= 9) {
-            FloatArray(gridSize * gridSize)
-        } else {
-            FloatArray(0)
-        }
-        val eco2Grid = if (generatorVersion >= 9) {
-            FloatArray(gridSize * gridSize)
-        } else {
-            FloatArray(0)
-        }
-        val ecoRareGrid = if (generatorVersion >= 9) {
-            FloatArray(gridSize * gridSize)
-        } else {
-            FloatArray(0)
-        }
-        val plateauGrid = if (generatorVersion >= 3) {
-            FloatArray(gridSize * gridSize)
-        } else {
-            FloatArray(0)
-        }
-        val valleyGrid = if (generatorVersion >= 3) {
-            FloatArray(gridSize * gridSize)
-        } else {
-            FloatArray(0)
-        }
-        val mountainGrid = if (generatorVersion >= 3) {
-            FloatArray(gridSize * gridSize)
-        } else {
-            FloatArray(0)
-        }
-        // v10 spawn distance once per cell (v1.35.0): mask fade,
-        // ecosystem height and spawn flattening each ran the
-        // same square root per column.
-        val spawnDistGrid = if (generatorVersion >= 10) {
-            FloatArray(gridSize * gridSize)
-        } else {
-            FloatArray(0)
-        }
+        // Sampling grids from the per-thread scratch
+        // (v1.43.0); ecosystem noises only feed generator v9+
+        // decisions, masks only v3+, spawn distance only v10.
+        // Older saves skip the sampling entirely and keep
+        // their exact old code paths (boolean gates replace
+        // the old empty-array checks).
+        val heightGrid = scratch.heightGrid
+        val tempGrid = scratch.tempGrid
+        val humidityGrid = scratch.humidityGrid
+        val riverGrid = scratch.riverGrid
+        val ecoGrid = scratch.ecoGrid
+        val eco2Grid = scratch.eco2Grid
+        val ecoRareGrid = scratch.ecoRareGrid
+        val plateauGrid = scratch.plateauGrid
+        val valleyGrid = scratch.valleyGrid
+        val mountainGrid = scratch.mountainGrid
+        val spawnDistGrid = scratch.spawnDistGrid
+        val hasEco = generatorVersion >= 9
+        val hasMasks = generatorVersion >= 3
+        val hasSpawnDist = generatorVersion >= 10
         for (gz in 0 until gridSize) {
             for (gx in 0 until gridSize) {
                 val x = baseX - margin + gx
@@ -2597,21 +2692,21 @@ class World(
                 tempGrid[cell] = temperatureAt(x, z)
                 humidityGrid[cell] = humidityAt(x, z)
                 riverGrid[cell] = riverMask(x, z)
-                if (ecoGrid.isNotEmpty()) {
+                if (hasEco) {
                     ecoGrid[cell] = ecoNoise(x, z)
                     eco2Grid[cell] = ecoNoise2(x, z)
                     ecoRareGrid[cell] = ecoRare(x, z)
                 }
-                if (spawnDistGrid.isNotEmpty()) {
+                if (hasSpawnDist) {
                     spawnDistGrid[cell] = spawnDist(x, z)
                 }
-                if (plateauGrid.isNotEmpty()) {
+                if (hasMasks) {
                     // One spawn fade per cell for all three
                     // masks (v1.33.0): each mask used to run
                     // the same square root again. v10 fade is
                     // smoothstep over the sampled distance
                     // (v1.35.0), the exact spawnFade formula.
-                    val fade = if (spawnDistGrid.isNotEmpty()) {
+                    val fade = if (hasSpawnDist) {
                         smoothstep(60f, 280f, spawnDistGrid[cell])
                     } else {
                         spawnFade(x, z)
@@ -2625,7 +2720,7 @@ class World(
         // One reused sample holder (v1.33.0): was one
         // ColumnSample allocation per grid cell. The height
         // formula only reads it during the call.
-        val sample = ColumnSample(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        val sample = scratch.sample
         for (gz in 0 until gridSize) {
             for (gx in 0 until gridSize) {
                 val x = baseX - margin + gx
@@ -2635,12 +2730,12 @@ class World(
                     sample.temperature = tempGrid[cell]
                     sample.humidity = humidityGrid[cell]
                     sample.river = riverGrid[cell]
-                    sample.eco2 = if (eco2Grid.isNotEmpty()) {
+                    sample.eco2 = if (hasEco) {
                         eco2Grid[cell]
                     } else {
                         0f
                     }
-                    sample.ecoRare = if (ecoRareGrid.isNotEmpty()) {
+                    sample.ecoRare = if (hasEco) {
                         ecoRareGrid[cell]
                     } else {
                         0f
@@ -2649,7 +2744,7 @@ class World(
                     sample.valley = valleyGrid[cell]
                     sample.mountain = mountainGrid[cell]
                     sample.spawnDist =
-                        if (spawnDistGrid.isNotEmpty()) {
+                        if (hasSpawnDist) {
                             spawnDistGrid[cell]
                         } else {
                             -1f
@@ -2668,7 +2763,7 @@ class World(
             humidityGrid[cellOf(x, z)]
         fun gridRiver(x: Int, z: Int): Float = riverGrid[cellOf(x, z)]
         fun gridBiome(x: Int, z: Int): Survival.Biome =
-            if (ecoGrid.isNotEmpty()) {
+            if (hasEco) {
                 val cell = cellOf(x, z)
                 biomeForGenSampled(
                     tempGrid[cell], humidityGrid[cell],
@@ -2683,13 +2778,13 @@ class World(
             }
         // Cave district per chunk column (v1.28.0): was
         // recomputed for every voxel row of the ore/cave loop.
-        val caveDistrictGrid = FloatArray(CHUNK * CHUNK)
+        val caveDistrictGrid = scratch.caveDistrictGrid
         // Per-chunk constants (v1.41.0): snowLineLocal/exK() were
         // re-read several times per column below.
         val snowLineLocal = snowLine()
         val plateauMinY = (29f + 23f * exK()).toInt()
         val spawn = spawnBlock()
-        val heights = IntArray(CHUNK * CHUNK)
+        val heights = scratch.heights
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
@@ -2713,7 +2808,7 @@ class World(
                 // of their ~ten calls per column.
                 val colTemp = tempGrid[cell]
                 val colHumidity = humidityGrid[cell]
-                val biomeRaw = if (ecoGrid.isNotEmpty()) {
+                val biomeRaw = if (hasEco) {
                     biomeForGenSampled(
                         colTemp, colHumidity, hi,
                         ecoGrid[cell], eco2Grid[cell],
@@ -2724,7 +2819,7 @@ class World(
                         x, z, colTemp, colHumidity, hi
                     )
                 }
-                val biomeJittered = if (ecoGrid.isNotEmpty()) {
+                val biomeJittered = if (hasEco) {
                     biomeForGenSampled(
                         colTemp + jitter,
                         colHumidity - jitter, hi,
@@ -2748,7 +2843,7 @@ class World(
                 } else {
                     biomeJittered
                 }
-                val plateau = (if (plateauGrid.isNotEmpty()) {
+                val plateau = (if (hasMasks) {
                     plateauGrid[cell]
                 } else {
                     plateauMask(x, z)
@@ -3230,10 +3325,10 @@ class World(
                 // isSnowPlateau (v1.28.0, same booleans from
                 // the sampling grid; generator >= 10 here).
                 val treeCell = cellOf(gx, gz)
-                val gridValley = plateauGrid.isNotEmpty() &&
+                val gridValley = hasMasks &&
                     valleyGrid[treeCell] > 0.55f &&
                     plateauGrid[treeCell] <= 0.55f
-                val gridSnowPlateau = plateauGrid.isNotEmpty() &&
+                val gridSnowPlateau = hasMasks &&
                     plateauGrid[treeCell] > 0.55f &&
                         if (generatorVersion >= 4) {
                             gridTemp(gx, gz) < 0.34f ||
@@ -4969,6 +5064,12 @@ class World(
         /** Sampling-grid margin around a chunk while generating
          *  (v1.33.0; see generateChunk for why 4 is enough). */
         const val GEN_MARGIN = 4
+        /** Sampling-grid cells per chunk generation (24x24). */
+        private const val GEN_GRID_CELLS =
+            (CHUNK + GEN_MARGIN * 2) * (CHUNK + GEN_MARGIN * 2)
+        /** Per-thread generation scratch (v1.43.0). */
+        private val genScratch =
+            ThreadLocal.withInitial { GenScratch() }
         private const val LEGACY_SX = 96
         private const val LEGACY_SZ = 96
 

@@ -845,6 +845,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private val cartData = FloatList(8192)
+    private val bobberData = FloatList(512)
+    private val bobberLine = FloatArray(12)
 
     /** Minecarts: steel tub, rim, seat and four wheels (v1.27.0). */
     private fun drawCarts() {
@@ -888,7 +890,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         if (data.size == 0) return
         GLES30.glUseProgram(lineProgram)
-        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+        drawColoredIndexed(data.arr, 1f, data.size)
     }
 
     /** Pressure plates (v1.23.0): player/monster feet at 10Hz. */
@@ -1057,7 +1059,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var rainReportTimer = 0f
     private val precip = FloatArray(1600 * 4) // x,y,z,speed relative offsets
     private var precipInit = false
-    private val precipData = FloatArray(1600 * 36)
+    // Indexed quads (v1.43.0): 4 corners x 6 floats.
+    private val precipData = FloatArray(1600 * 24)
     // v1.32.0 weather extras, all fixed pools / buffers.
     private var lastBiome = Survival.Biome.PLAINS
     // Biome column cache (v1.33.0): biomeAt runs temperature,
@@ -1069,7 +1072,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var biomeCacheZ = Int.MIN_VALUE
     private val leafPool = FloatArray(220 * 4) // x,y,z,phase offsets
     private var leafInit = false
-    private val leafData = FloatArray(220 * 36)
+    private val leafData = FloatArray(220 * 24)
     private val rainbowData = FloatArray(28 * 7 * 36)
     private val boltData = FloatArray(14 * 2 * 6)
 
@@ -1238,8 +1241,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * visible band per frame; visibleKeys/visibleMeshes were
      * written every frame and read nowhere, now removed.
      */
-    private val visibleBandMeshes = ArrayList<ChunkMesh>(512)
-    private val visibleBandList = ArrayList<ChunkMesh.Band>(512)
+    // Parallel arrays + count (v1.43.0): two ArrayList adds
+    // per visible band per frame (hundreds to thousands at
+    // large radius) became direct array writes; order is the
+    // same snapshot order as before.
+    private var visibleBandMeshes = arrayOfNulls<ChunkMesh>(512)
+    private var visibleBandList =
+        arrayOfNulls<ChunkMesh.Band>(512)
+    private var visibleBandCount = 0
     /**
      * Draw snapshots (v1.35.0): the draw loop walked both
      * HashMaps every frame — at view radius 32 that is ~3.4k
@@ -1775,7 +1784,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var sunG = 1f
         var sunB = 1f
         if (state.lightingIndex != 0 && !state.world.isDimension) {
-            val sunH = sin(state.timeOfDay * Math.PI.toFloat() * 2f)
+            val sunH = sunSin()
             val dawn = max(0f, 1f - abs(sunH) * 3.2f)
             val night = max(0f, -sunH)
             val k = if (state.lightingIndex >= 2) 1f else 0.55f
@@ -1831,8 +1840,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // GPU drew chunks behind and beside the camera every frame.
         Perf.frustumPlanes(mvp, frustumPlanes)
         refreshSnapshots()
-        visibleBandMeshes.clear()
-        visibleBandList.clear()
+        visibleBandCount = 0
         for (mi in 0 until chunkSnapshotCount) {
             val mesh = chunkSnapshot[mi]!!
             if (mesh.opaqueCount == 0 && mesh.transCount == 0) continue
@@ -1875,8 +1883,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         minZ + World.CHUNK
                     )
                 ) {
-                    visibleBandMeshes.add(mesh)
-                    visibleBandList.add(band)
+                    if (visibleBandCount ==
+                        visibleBandList.size
+                    ) {
+                        visibleBandMeshes =
+                            visibleBandMeshes.copyOf(
+                                visibleBandList.size * 2
+                            )
+                        visibleBandList =
+                            visibleBandList.copyOf(
+                                visibleBandList.size * 2
+                            )
+                    }
+                    visibleBandMeshes[visibleBandCount] = mesh
+                    visibleBandList[visibleBandCount] = band
+                    visibleBandCount++
                 }
             }
         }
@@ -1987,8 +2008,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // once per mesh instead of a division per band per pass.
         var fadeMesh: ChunkMesh? = null
         var fadeValue = 1f
-        for (i in visibleBandList.indices) {
-            val band = visibleBandList[i]
+        for (i in 0 until visibleBandCount) {
+            val band = visibleBandList[i]!!
             val vao = if (trans) band.transVao else band.opaqueVao
             val count = if (trans) {
                 band.transCount
@@ -1996,7 +2017,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 band.opaqueCount
             }
             if (vao == 0 || count == 0) continue
-            val mesh = visibleBandMeshes[i]
+            val mesh = visibleBandMeshes[i]!!
             if (mesh !== fadeMesh) {
                 fadeMesh = mesh
                 fadeValue = chunkFade(mesh, nowMs)
@@ -2298,9 +2319,38 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     // ---- day / night ---------------------------------------------------
 
+    // Sun trig cache (v1.43.0): sin/cos of the day angle were
+    // recomputed by daylight, sky colour, the sun tint,
+    // weather, stars and the sun/moon billboards — about six
+    // sin calls a frame for one value that only changes when
+    // timeOfDay does. Same floats, computed once per value.
+    private var sunCacheTime = Float.NaN
+    private var sunSinCache = 0f
+    private var sunCosCache = 1f
+
+    private fun refreshSunCache() {
+        val t = state.timeOfDay
+        if (t != sunCacheTime) {
+            sunCacheTime = t
+            val angle = t * Math.PI.toFloat() * 2f
+            sunSinCache = sin(angle)
+            sunCosCache = cos(angle)
+        }
+    }
+
+    private fun sunSin(): Float {
+        refreshSunCache()
+        return sunSinCache
+    }
+
+    private fun sunCos(): Float {
+        refreshSunCache()
+        return sunCosCache
+    }
+
     private fun daylight(): Float {
         // timeOfDay: 0 sunrise, 0.25 noon, 0.5 sunset, 0.75 midnight
-        val s = sin(state.timeOfDay * Math.PI.toFloat() * 2f)
+        val s = sunSin()
         return ((s + 0.25f) / 1.1f).coerceIn(0f, 1f)
     }
 
@@ -2325,7 +2375,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return skyScratch
         }
         val d = daylight()
-        val s = sin(state.timeOfDay * Math.PI.toFloat() * 2f)
+        val s = sunSin()
         val dawn = max(0f, 1f - abs(s) * 3.2f) // warm band near sunrise/sunset
         // Neutral-warm noon sky (v1.25.0): less blue dominance,
         // brighter horizon; dawn band unchanged in spirit.
@@ -3163,9 +3213,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // rain). Corners inline (v1.28.0): was 7 arrays per
             // drop, ~11k allocations/frame at full rain.
             val slant = if (snow) 0f else -0.08f
-            for (ci in 0 until 6) {
+            // Four indexed corners (v1.43.0): BL, BR, TR, TL;
+            // the shared index pattern expands them to the
+            // exact two triangles the six-corner form drew.
+            // Top corners take the rain slant.
+            for (ci in 0 until 4) {
                 val cornerX = QUAD_X_SIGN[ci] * halfW +
-                    QUAD_SLANT[ci] * slant
+                    if (ci >= 2) slant else 0f
                 val cornerY = QUAD_Y_SIGN[ci] * halfH
                 precipData[o++] = wx + rx * cornerX
                 precipData[o++] = wy + cornerY
@@ -3179,9 +3233,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
-        drawColored(
-            precipData, GLES30.GL_TRIANGLES,
-            (if (snow) 0.9f else 0.62f) * weather.intensity, count = o
+        drawColoredIndexed(
+            precipData,
+            (if (snow) 0.9f else 0.62f) * weather.intensity, o
         )
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -3261,6 +3315,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         fish.variant = rnd.nextInt(3)
                         fish.dirX = sin(n * 1.7f)
                         fish.dirZ = cos(n * 1.7f)
+                        fish.facing =
+                            kotlin.math.atan2(fish.dirX, fish.dirZ)
                         animals.add(fish)
                     }
                     spawned = true
@@ -3333,7 +3389,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val fleeSpeed = Animals.fleeSpeed(a.kind)
                 moveX = a.fleeX * fleeSpeed * adt
                 moveZ = a.fleeZ * fleeSpeed * adt
-                a.facing = kotlin.math.atan2(a.fleeX, a.fleeZ)
+                // Facing set when the flee direction was
+                // assigned (v1.43.0): atan2 ran per animal
+                // per tick for a value that never changed.
                 a.walkPhase += adt * 13f
                 a.grazeTimer = 0f
             } else {
@@ -3346,6 +3404,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     } else {
                         val ang = rnd.nextFloat() * Math.PI.toFloat() * 2f
                         a.dirX = sin(ang); a.dirZ = cos(ang)
+                        a.facing = kotlin.math.atan2(a.dirX, a.dirZ)
                         a.grazeTimer = 0f
                     }
                 }
@@ -3372,7 +3431,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 moveX = a.dirX * wanderSpeed * adt
                 moveZ = a.dirZ * wanderSpeed * adt
                 if (a.dirX != 0f || a.dirZ != 0f) {
-                    a.facing = kotlin.math.atan2(a.dirX, a.dirZ)
                     a.walkPhase += adt * 7f
                 }
             }
@@ -3462,6 +3520,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val flee = Animals.fleeDirection(a.x, a.z, state.px, state.pz)
         a.fleeX = flee[0]
         a.fleeZ = flee[1]
+        a.facing = kotlin.math.atan2(a.fleeX, a.fleeZ)
         a.fleeTimer = Animals.FLEE_SECONDS
         a.vy = max(a.vy, 3.4f)
         onMonsterHit?.invoke()
@@ -3983,7 +4042,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         GLES30.glUseProgram(lineProgram)
-        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+        drawColoredIndexed(data.arr, 1f, data.size)
     }
 
     private fun drawAnimals() {
@@ -4400,7 +4459,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         GLES30.glUseProgram(lineProgram)
-        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+        drawColoredIndexed(data.arr, 1f, data.size)
     }
 
     // LAN remote players (v1.21.0): blocky person + name plate.
@@ -4544,7 +4603,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         if (!any) return
         GLES30.glUseProgram(lineProgram)
-        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+        drawColoredIndexed(data.arr, 1f, data.size)
         // Name plates: camera-facing textured quads above heads.
         val rx = cos(state.yaw)
         val rz = sin(state.yaw)
@@ -4718,7 +4777,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 mixFlash(0.14f, flash), mixFlash(0.38f, flash), mixFlash(0.41f, flash))
         }
         GLES30.glUseProgram(lineProgram)
-        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+        drawColoredIndexed(data.arr, 1f, data.size)
     }
 
     /** Hurt-flash colour mix; member function so drawing 28
@@ -4745,7 +4804,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val sinF = boxSinF
         val cosF = boxCosF
-        out.ensure(36 * 6)
+        out.ensure(24 * 6)
         val arr = out.arr
         var at = out.size
         // Static corner/face tables (v1.28.0): this allocated
@@ -4756,8 +4815,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val sr = r * shade
             val sg = g * shade
             val sb = b * shade
-            for (oi in 0 until 6) {
-                val c = BOX_FACES[f * 4 + BOX_ORDER[oi]]
+            // Four indexed corners per face (v1.43.0):
+            // BOX_ORDER was 0,1,2,0,2,3, exactly the shared
+            // quad index pattern, so writing each corner once
+            // and drawing indexed reproduces the same
+            // triangles for a third less vertex data written
+            // and copied per box (216 -> 144 floats).
+            for (oi in 0 until 4) {
+                val c = BOX_FACES[f * 4 + oi]
                 val lx = cx + BOX_SIGN_X[c] * hx
                 val lz = cz + BOX_SIGN_Z[c] * hz
                 arr[at++] = mx + lx * cosF + lz * sinF
@@ -4822,8 +4887,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Top-block colour of a column; unloaded chunks use terrain estimate
      *  so sampling never triggers chunk generation. */
     private fun minimapColorAt(w: World, x: Int, z: Int): Int {
-        if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
-            val b = w.topBlockAt(x, z)
+        // One column lookup (v1.43.0): was isChunkLoaded +
+        // topBlockAt, two map lookups per sampled cell.
+        val top = w.loadedTopBlock(x, z)
+        if (top >= 0) {
+            val b = top.toByte()
             return if (b == Blocks.AIR) {
                 Blocks.color(Blocks.WATER)
             } else {
@@ -5386,7 +5454,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (!fishing.active) return
         val bob = sin(fishing.age * 2.6f) * 0.04f
         val cy = fishing.bobberY + bob - fishing.dip()
-        val data = FloatList(2048)
+        // Scratch (v1.43.0): was a fresh FloatList(2048) and
+        // line array every frame while fishing.
+        val data = bobberData
+        data.clear()
         emitBox(
             data, fishing.bobberX, cy - 0.09f, fishing.bobberZ, 0f,
             0f, 0.09f, 0f, 0.09f, 0.09f, 0.09f, 0.82f, 0.16f, 0.20f
@@ -5396,12 +5467,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             0f, 0.07f, 0f, 0.07f, 0.07f, 0.07f, 0.96f, 0.96f, 0.96f
         )
         GLES30.glUseProgram(lineProgram)
-        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+        drawColoredIndexed(data.arr, 1f, data.size)
         // Line from rod height to the bobber.
-        val line = floatArrayOf(
-            state.px, state.eyeY() - 0.25f, state.pz, 0.9f, 0.9f, 0.9f,
-            fishing.bobberX, cy + 0.16f, fishing.bobberZ, 0.9f, 0.9f, 0.9f
-        )
+        val line = bobberLine
+        line[0] = state.px; line[1] = state.eyeY() - 0.25f
+        line[2] = state.pz; line[3] = 0.9f
+        line[4] = 0.9f; line[5] = 0.9f
+        line[6] = fishing.bobberX; line[7] = cy + 0.16f
+        line[8] = fishing.bobberZ; line[9] = 0.9f
+        line[10] = 0.9f; line[11] = 0.9f
         GLES30.glLineWidth(2f)
         drawColored(line, GLES30.GL_LINES, 0.75f, count = line.size)
     }
@@ -5880,11 +5954,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (Blocks.isShape(b)) {
                 // Shape blocks collide by their boxes (slab half height,
                 // fence posts/rails, door panel); fence tops at 1.5.
-                val topOverride = if (b == Blocks.FENCE ||
-                    b == Blocks.STONE_WALL ||
-                    (Building.isFenceGate(b) &&
-                        !Building.isGateOpen(b))
-                ) {
+                // Tall barriers (v1.43.0): one predicate in
+                // Blocks; the inline list here missed the
+                // v1.42 mossy/brick walls, so they could be
+                // jumped (shape top 1.0 < jump apex ~1.25)
+                // while the stone wall could not.
+                val topOverride = if (Blocks.isTallBarrier(b)) {
                     y + Blocks.collisionHeight(b)
                 } else {
                     Float.NaN
@@ -6229,10 +6304,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
         if (colorData.size > 0) {
-            drawColored(
-                colorData.arr, GLES30.GL_TRIANGLES, 1f,
-                count = colorData.size
-            )
+            drawColoredIndexed(colorData.arr, 1f, colorData.size)
         }
         if (cubeData.size > 0) {
             GLES30.glUseProgram(program)
@@ -6444,9 +6516,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             sunDirScratch[2] = -0.62f
             drawBillboard(eye, sunDirScratch, 17f, 0.86f, 0.66f, 1f, 0.95f)
         } else {
-            val angle = state.timeOfDay * Math.PI.toFloat() * 2f
-            sunDirScratch[0] = cos(angle) * 0.55f
-            sunDirScratch[1] = sin(angle)
+            sunDirScratch[0] = sunCos() * 0.55f
+            sunDirScratch[1] = sunSin()
             sunDirScratch[2] = -0.62f
             drawBillboard(eye, sunDirScratch, 13f, 1f, 0.86f, 0.42f, 0.95f)
             sunDirScratch[0] = -sunDirScratch[0]
@@ -6510,8 +6581,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun drawRainbow(eye: FloatArray) {
         val alpha = weather.rainbow
         if (alpha <= 0.01f || !state.playing) return
-        val angle = state.timeOfDay * Math.PI.toFloat() * 2f
-        var dx = -cos(angle) * 0.55f
+        var dx = -sunCos() * 0.55f
         var dz = 0.62f
         val len = kotlin.math.sqrt(dx * dx + dz * dz)
             .coerceAtLeast(0.001f)
@@ -6672,7 +6742,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val wx = state.px + x
             val wy = state.py + leafPool[i * 4 + 1] + bob
             val wz = state.pz + z
-            for (ci in 0 until 6) {
+            for (ci in 0 until 4) {
                 val cx2 = QUAD_X_SIGN[ci] * half
                 val cornerY = QUAD_Y_SIGN[ci] * half
                 leafData[o++] = wx + rx * cx2
@@ -6689,10 +6759,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA
         )
         GLES30.glDepthMask(false)
-        drawColored(
-            leafData, GLES30.GL_TRIANGLES,
-            if (fog) 0.16f * weather.intensity else 0.85f,
-            count = o
+        drawColoredIndexed(
+            leafData,
+            if (fog) 0.16f * weather.intensity else 0.85f, o
         )
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
@@ -6753,6 +6822,49 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glDrawArrays(mode, 0, count / 6)
         GLES30.glDisableVertexAttribArray(aPos)
         GLES30.glDisableVertexAttribArray(aColor)
+    }
+
+    /**
+     * Indexed variant of [drawColored] (v1.43.0) for quad
+     * streams written as 4 corners per quad (24 floats):
+     * entity boxes, precipitation, wind leaves. The shared
+     * quad index buffer expands each quad to the same two
+     * triangles (0,1,2, 0,2,3) the six-corner form drew, so
+     * the picture is unchanged for a third less vertex data
+     * written per frame and copied into the direct buffer.
+     * If the index buffer cannot be created the draw is
+     * skipped for this frame (chunk bands do the same).
+     */
+    private fun drawColoredIndexed(
+        data: FloatArray, alpha: Float, count: Int
+    ) {
+        val faces = count / 24
+        if (faces <= 0) return
+        ensureQuadIndexBuffer(faces)
+        if (quadIbo == 0) return
+        GLES30.glUniformMatrix4fv(lineUMvp, 1, false, mvp, 0)
+        GLES30.glUniform1f(lineUAlpha, alpha)
+        val buf = directBuffer(count)
+        buf.put(data, 0, count).position(0)
+        GLES30.glEnableVertexAttribArray(lineAPos)
+        GLES30.glVertexAttribPointer(
+            lineAPos, 3, GLES30.GL_FLOAT, false, 24, buf
+        )
+        buf.position(3)
+        GLES30.glEnableVertexAttribArray(lineAColor)
+        GLES30.glVertexAttribPointer(
+            lineAColor, 3, GLES30.GL_FLOAT, false, 24, buf
+        )
+        GLES30.glBindBuffer(
+            GLES30.GL_ELEMENT_ARRAY_BUFFER, quadIbo
+        )
+        GLES30.glDrawElements(
+            GLES30.GL_TRIANGLES, faces * 6,
+            GLES30.GL_UNSIGNED_INT, 0
+        )
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+        GLES30.glDisableVertexAttribArray(lineAPos)
+        GLES30.glDisableVertexAttribArray(lineAColor)
     }
 
     /** Reused direct buffer for line/point drawing. */
@@ -7557,7 +7669,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 return 0
             }
         }
-        val buf = directBuffer(max(1, data.size))
+        // Buffer sized for the grown capacity too (v1.43.0):
+        // cap can exceed data.size (headroom growth), and
+        // glBufferData(cap * 4) read past a buffer sized only
+        // for the data whenever the shared direct buffer had
+        // not already grown larger for other reasons.
+        val grownCap = max(data.size, oldCap + oldCap / 2)
+        val buf = directBuffer(max(1, grownCap))
         buf.put(data).position(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         if (oldVbo != 0 && data.size <= oldCap) {
@@ -7566,7 +7684,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
             lastUploadCap = oldCap
         } else {
-            val cap = max(data.size, oldCap + oldCap / 2)
+            val cap = grownCap
             // Static usage (v1.28.0): chunk/far meshes are drawn
             // many frames per upload; dynamic told the driver
             // the opposite.
@@ -7868,17 +7986,15 @@ void main() {
             -1f, -1f, 1f, -1f, 1f, 1f, -1f, 1f
         )
         private val BILLBOARD_ORDER = intArrayOf(0, 1, 2, 0, 2, 3)
-        // Precipitation / wind-leaf quad corners (v1.35.0):
+        // Precipitation / wind-leaf quad corners (v1.35.0,
+        // indexed four-corner form v1.43.0: BL, BR, TR, TL):
         // sign tables replace a per-corner when branch inside
         // the 1600-drop / 220-leaf loops. Values identical.
         private val QUAD_X_SIGN = floatArrayOf(
-            -1f, 1f, 1f, -1f, 1f, -1f
+            -1f, 1f, 1f, -1f
         )
         private val QUAD_Y_SIGN = floatArrayOf(
-            -1f, -1f, 1f, -1f, 1f, 1f
-        )
-        private val QUAD_SLANT = floatArrayOf(
-            0f, 0f, 1f, 0f, 1f, 1f
+            -1f, -1f, 1f, 1f
         )
         // Entity box tables (v1.28.0, see emitBox): corner signs,
         // face corner indices (top/bottom/front/back/right/left)
