@@ -212,7 +212,9 @@ enum Label {
     L_WOOD_HOE, L_STONE_HOE, L_BERRY_SEEDS, L_WHEAT_SEEDS, L_WHEAT, L_BREAD,
     // v1.12.0 fishing + iron (113..)
     L_IRON_ORE, L_FISHING_ROD, L_RAW_FISH, L_COOKED_FISH, L_IRON_INGOT,
-    L_IRON_PICK, L_IRON_AXE, L_IRON_HOE
+    L_IRON_PICK, L_IRON_AXE, L_IRON_HOE,
+    // v1.13.0 tree variety (121..)
+    L_LEAVES_DARK, L_LEAVES_LIGHT, L_FLOWER, L_GRASS_TUFT
 };
 
 int itemLabel(int item) {
@@ -243,6 +245,10 @@ int itemLabel(int item) {
     if (item == 64) return L_WHEAT_CROP_2;
     if (item == 65) return L_WHEAT_CROP_3;
     if (item == 66) return L_IRON_ORE;
+    if (item == 67) return L_LEAVES_DARK;
+    if (item == 68) return L_LEAVES_LIGHT;
+    if (item == 69) return L_FLOWER;
+    if (item == 70) return L_GRASS_TUFT;
     switch (item) {
         case 101: return L_STICK;
         case 102: return L_WOOD_PICK;
@@ -327,6 +333,9 @@ int tileSide(int block) {
         case 64: return 37;           // young wheat
         case 65: return 38;           // mature wheat
         case 66: return 39;           // iron ore
+        case 67: case 68: return 7;   // leaf species
+        case 69: return 27;           // flower
+        case 70: return 35;           // grass tuft
         default: return 3;
     }
 }

@@ -71,7 +71,9 @@ object Textures {
         Blocks.STONE -> T_STONE
         Blocks.SAND -> T_SAND
         Blocks.LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_LOG_SIDE
-        Blocks.LEAVES -> T_LEAVES
+        Blocks.LEAVES, Blocks.LEAVES_DARK, Blocks.LEAVES_LIGHT -> T_LEAVES
+        Blocks.FLOWER -> T_BERRY_BUSH
+        Blocks.GRASS_TUFT -> T_SPROUT
         Blocks.PLANKS -> T_PLANKS
         Blocks.GLASS -> T_GLASS
         Blocks.BRICK -> T_BRICK

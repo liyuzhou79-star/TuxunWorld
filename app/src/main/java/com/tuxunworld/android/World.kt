@@ -82,6 +82,11 @@ object Blocks {
     const val WHEAT_CROP_3: Byte = 65
     // Fishing + iron (v1.12.0).
     const val IRON_ORE: Byte = 66
+    // Tree variety + ground cover (v1.13.0, generator v4).
+    const val LEAVES_DARK: Byte = 67
+    const val LEAVES_LIGHT: Byte = 68
+    const val FLOWER: Byte = 69
+    const val GRASS_TUFT: Byte = 70
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -110,7 +115,9 @@ object Blocks {
         BERRY_CROP_3 to "成熟浆果",
         WHEAT_CROP_1 to "小麦幼苗", WHEAT_CROP_2 to "小麦苗",
         WHEAT_CROP_3 to "成熟小麦",
-        IRON_ORE to "铁矿石"
+        IRON_ORE to "铁矿石",
+        LEAVES_DARK to "深绿树叶", LEAVES_LIGHT to "浅绿树叶",
+        FLOWER to "小花", GRASS_TUFT to "草丛"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -208,7 +215,8 @@ object Blocks {
 
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when (b) {
-        LEAVES, GLASS, BERRY_BUSH, WOOL -> 0.12f
+        LEAVES, LEAVES_DARK, LEAVES_LIGHT, GLASS, BERRY_BUSH,
+        WOOL, FLOWER, GRASS_TUFT -> 0.12f
         BERRY_CROP_1, BERRY_CROP_2, BERRY_CROP_3,
         WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3 -> 0.08f
         GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS,
@@ -232,19 +240,20 @@ object Blocks {
     }
 
     fun isSolid(b: Byte): Boolean =
-        b != AIR && b != WATER && b != TORCH && !isDoorOpen(b) && !isCrop(b)
+        b != AIR && b != WATER && b != TORCH && !isDoorOpen(b) &&
+            !isCrop(b) && b != FLOWER && b != GRASS_TUFT
 
     fun isTransparent(b: Byte): Boolean =
         b == AIR || b == WATER || b == GLASS || b == ICE ||
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
-            isFarmland(b) || isCrop(b)
+            isFarmland(b) || isCrop(b) || b == FLOWER || b == GRASS_TUFT
 
     /** True for non-cube building blocks rendered from shape boxes. */
     fun isShape(b: Byte): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
-            isFarmland(b) || isCrop(b)
+            isFarmland(b) || isCrop(b) || b == FLOWER || b == GRASS_TUFT
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -294,6 +303,13 @@ object Blocks {
             )
             isFarmland(b) ->
                 listOf(floatArrayOf(0f, 0f, 0f, 1f, 0.94f, 1f))
+            b == FLOWER -> listOf(
+                floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.4f, 0.54f),
+                floatArrayOf(0.32f, 0.4f, 0.32f, 0.68f, 0.66f, 0.68f)
+            )
+            b == GRASS_TUFT -> listOf(
+                floatArrayOf(0.22f, 0f, 0.22f, 0.78f, 0.42f, 0.78f)
+            )
             isCrop(b) -> {
                 val stage = Farming.stageOf(b)
                 val top = when (stage) {
@@ -967,7 +983,14 @@ class World(
         // Valleys: blend down toward a low, gentle floor between ranges.
         val valley = valleyMask(x, z)
         if (valley > 0f && h > SEA + 2f) {
-            val floor = SEA + 1.5f + hills * 2.5f
+            // v4: valley floors dip below sea level so lakes fill the
+            // whole basin to SEA instead of a dry sand bowl with a
+            // puddle (true-device screenshot, v1.13.0).
+            val floor = if (generatorVersion >= 4) {
+                SEA - 3.5f + hills * 2f
+            } else {
+                SEA + 1.5f + hills * 2.5f
+            }
             h = h * (1f - valley * 0.85f) + floor * (valley * 0.85f)
         }
         // Plateaus: whole districts blended to a slowly varying level.
@@ -1158,7 +1181,10 @@ class World(
                                 Survival.Biome.DESERT -> Blocks.SANDSTONE
                                 else -> Blocks.GRASS
                             }
-                            hi <= SEA + 1 -> Blocks.SAND
+                            hi <= SEA + 1 &&
+                                !(generatorVersion >= 4 && hi == SEA + 1 &&
+                                    hash2(x * 31 + 5, z * 31 + 9) >= 0.55f) ->
+                                Blocks.SAND
                             // Shore transition: patchy sand one block
                             // above the beach line (v4).
                             generatorVersion >= 4 && hi == SEA + 2 &&
@@ -1422,6 +1448,17 @@ class World(
                                 gz + if (alongX) 0 else i, Blocks.LOG
                             )
                         }
+                    }
+                    // Flowers and grass tufts: sparse ground cover.
+                    (biome == Survival.Biome.PLAINS ||
+                        biome == Survival.Biome.JUNGLE) &&
+                        hi < snowLine() - 4 && slope <= 2 &&
+                        roll in 0.972f..0.984f -> {
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.979f) Blocks.FLOWER
+                            else Blocks.GRASS_TUFT
+                        )
                     }
                     // Scattered gravel patch on gentle ground.
                     slope <= 2 && roll in 0.984f..0.9885f &&
@@ -1701,16 +1738,32 @@ class World(
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
         }
+        // Species variety (v4): tall-thin, wide oak, round light,
+        // dark conifer-ish and the classic shape mix in one forest.
+        val species = if (generatorVersion >= 4 && !jungle && !pine) {
+            (hash2(x * 41 + 3, z * 41 + 7) * 5f).toInt()
+        } else {
+            0
+        }
+        val leafBlock = when (species) {
+            3 -> Blocks.LEAVES_LIGHT
+            4 -> Blocks.LEAVES_DARK
+            else -> Blocks.LEAVES
+        }
         val trunk = (when {
             jungle -> 7
             pine -> 6
+            species == 1 -> 7
+            species == 2 -> 3
             else -> 4
         }) + (hash2(x, z) * 2f).toInt()
         for (dy in trunk - 2..trunk + 1) {
-            val r = if (dy >= trunk) {
-                if (jungle) 2 else 1
-            } else {
-                if (jungle) 3 else 2
+            val r = when {
+                species == 1 -> if (dy >= trunk) 1 else 1
+                species == 2 -> if (dy >= trunk) 2 else 3
+                species == 3 -> if (dy == trunk - 1 || dy == trunk) 2 else 1
+                dy >= trunk -> if (jungle) 2 else 1
+                else -> if (jungle) 3 else 2
             }
             for (dx in -r..r) {
                 for (dz in -r..r) {
@@ -1721,7 +1774,7 @@ class World(
                     // Pines carry a dusting of snow on the canopy.
                     val leaf = if (pine && dy == trunk + 1 &&
                         hash3(x + dx, baseY + dy, z + dz) > 0.45f
-                    ) Blocks.SNOW else Blocks.LEAVES
+                    ) Blocks.SNOW else leafBlock
                     put(x + dx, baseY + dy, z + dz, leaf, onlyAir = true)
                 }
             }

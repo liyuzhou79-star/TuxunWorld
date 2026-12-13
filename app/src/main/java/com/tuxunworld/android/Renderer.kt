@@ -315,6 +315,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val billboardData = FloatArray(36)
     private var coloredBuf: java.nio.FloatBuffer? = null
     private var lastFrameStartNs = 0L
+    private var fpsWindowStartNs = 0L
+    private var fpsWindowFrames = 0
 
     // Background chunk pipeline (v1.9.0): terrain generation AND mesh
     // building run on worker threads, nearest first; the GL thread only
@@ -512,9 +514,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var dt = if (lastNs == 0L) 0.016f else (now - lastNs) / 1e9f
         lastNs = now
         dt = dt.coerceIn(0.001f, 0.05f)
-        if (dt > 0f) {
-            val instant = 1f / dt
-            state.fps = if (state.fps == 0f) instant else state.fps * 0.92f + instant * 0.08f
+        // Real rendered FPS (v1.13.0): count drawn frames over a
+        // 500ms window. The old 1/dt EMA inflated past the cap
+        // (201 shown at a 144 cap) whenever dt hit its 1ms floor.
+        if (fpsWindowStartNs == 0L) fpsWindowStartNs = now
+        fpsWindowFrames++
+        val windowNs = now - fpsWindowStartNs
+        if (windowNs >= 500_000_000L) {
+            state.fps = fpsWindowFrames * 1e9f / windowNs
+            fpsWindowStartNs = now
+            fpsWindowFrames = 0
         }
 
         if (state.playing && !state.frozen) {

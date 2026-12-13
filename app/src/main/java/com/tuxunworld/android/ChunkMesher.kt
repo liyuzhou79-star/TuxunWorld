@@ -129,7 +129,7 @@ object ChunkMesher {
                         if (!faceVisible(b, nb)) continue
                         emitFace(
                             target, x, y, z, dir,
-                            Textures.tileFor(b, dir), light
+                            Textures.tileFor(b, dir), light, b
                         )
                     }
                 }
@@ -140,11 +140,17 @@ object ChunkMesher {
 
     private fun emitFace(
         out: FloatList, x: Int, y: Int, z: Int, dir: Int, tile: Int,
-        light: Float
+        light: Float, block: Byte = Blocks.AIR
     ) {
         val corners = FACES[dir]
         val uv = Textures.uv(tile)
-        val shade = min(2f, SHADES[dir] + light)
+        // Leaf species tint (v1.13.0): same tile, different canopy tone.
+        val tint = when (block) {
+            Blocks.LEAVES_DARK -> 0.68f
+            Blocks.LEAVES_LIGHT -> 1.22f
+            else -> 1f
+        }
+        val shade = min(2f, SHADES[dir] + light) * tint
         val uvs = arrayOf(
             floatArrayOf(uv[0], uv[3]), floatArrayOf(uv[2], uv[3]),
             floatArrayOf(uv[2], uv[1]), floatArrayOf(uv[0], uv[1])
