@@ -49,7 +49,13 @@ class WorldTest {
             }
         }
         assertTrue("expected grass, got $grass", grass > 500)
-        assertTrue("expected sea, got $water", water > 100)
+        // Spawn country is flattened dry land; oceans appear further out.
+        var seaColumns = 0
+        for (z in -400..400 step 8) for (x in -400..400 step 8) {
+            if (w.terrainHeight(x, z) < World.SEA) seaColumns++
+        }
+        assertTrue("expected sea columns, got $seaColumns (water blocks $water)",
+            seaColumns > 50)
         assertTrue("expected trees, got $trees", trees > 10)
     }
 
