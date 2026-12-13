@@ -21,7 +21,7 @@ class V130Test {
         assertEquals(52, ids.toSet().size)
         for (b in ids) {
             val unsigned = b.toInt() and 0xFF
-            assertTrue(unsigned in 194..235)
+            assertTrue(unsigned in 194..245 // v1.42.0)
             assertTrue(Building.isAny(b))
             assertFalse(Piston.isAny(b))
             assertFalse(Rail.isRail(b))
