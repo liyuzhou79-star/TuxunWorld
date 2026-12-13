@@ -1,0 +1,54 @@
+name: Build Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Run unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Build release APK (pinned test signing)
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify pinned signing certificate fingerprint
+        run: |
+          set -euo pipefail
+          ls -la app/build/outputs/apk/release/
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "APK: $APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
+          EXPECTED="51:64:d4:f3:b2:7b:bd:2c:d9:63:a8:8c:4b:ae:bd:f8:b7:f5:00:77:1a:3c:f6:44:71:da:a5:34:83:76:ef:a5"
+          grep -qi "$EXPECTED" /tmp/certs.txt || { echo "Certificate fingerprint mismatch"; exit 1; }
+          echo "Certificate fingerprint OK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TuxunWorld-apk
+          path: app/build/outputs/apk/release/*.apk

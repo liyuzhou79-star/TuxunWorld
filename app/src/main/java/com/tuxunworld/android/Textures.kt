@@ -1,0 +1,270 @@
+package com.tuxunworld.android
+
+import android.graphics.Bitmap
+import kotlin.math.abs
+import kotlin.random.Random
+
+/**
+ * Procedurally painted pixel-art texture atlas. Every tile is drawn here in
+ * code with its own palette and pattern — no image files are shipped.
+ */
+object Textures {
+    const val COLS = 8
+    const val ROWS = 4
+    const val TILE = 32
+
+    private const val T_GRASS_TOP = 0
+    private const val T_GRASS_SIDE = 1
+    private const val T_DIRT = 2
+    private const val T_STONE = 3
+    private const val T_SAND = 4
+    private const val T_LOG_SIDE = 5
+    private const val T_LOG_TOP = 6
+    private const val T_LEAVES = 7
+    private const val T_PLANKS = 8
+    private const val T_GLASS = 9
+    private const val T_BRICK = 10
+    private const val T_WATER = 11
+    private const val T_COAL = 12
+    private const val T_CRYSTAL = 13
+    private const val T_BEDROCK = 14
+    private const val T_GRAVEL = 15
+    private const val T_SNOW = 16
+    private const val T_STONE_BRICK = 17
+    private const val T_GOLD = 18
+
+    /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
+    fun tileFor(block: Byte, dir: Int): Int = when (block) {
+        Blocks.GRASS -> if (dir == 2) T_GRASS_TOP else if (dir == 3) T_DIRT else T_GRASS_SIDE
+        Blocks.DIRT -> T_DIRT
+        Blocks.STONE -> T_STONE
+        Blocks.SAND -> T_SAND
+        Blocks.LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_LOG_SIDE
+        Blocks.LEAVES -> T_LEAVES
+        Blocks.PLANKS -> T_PLANKS
+        Blocks.GLASS -> T_GLASS
+        Blocks.BRICK -> T_BRICK
+        Blocks.WATER -> T_WATER
+        Blocks.COAL -> T_COAL
+        Blocks.CRYSTAL -> T_CRYSTAL
+        Blocks.BEDROCK -> T_BEDROCK
+        Blocks.GRAVEL -> T_GRAVEL
+        Blocks.SNOW -> T_SNOW
+        Blocks.STONE_BRICK -> T_STONE_BRICK
+        Blocks.GOLD -> T_GOLD
+        else -> T_STONE
+    }
+
+    /** UV rect (u0,v0,u1,v1) for a tile, inset half a texel to stop bleeding. */
+    fun uv(tile: Int): FloatArray {
+        val col = tile % COLS
+        val row = tile / COLS
+        val inset = 0.5f / (COLS * TILE)
+        val u0 = col.toFloat() / COLS + inset
+        val u1 = (col + 1).toFloat() / COLS - inset
+        val v0 = row.toFloat() / ROWS + inset * 2
+        val v1 = (row + 1).toFloat() / ROWS - inset * 2
+        return floatArrayOf(u0, v0, u1, v1)
+    }
+
+    private fun argb(r: Int, g: Int, b: Int, a: Int = 255): Int =
+        (a shl 24) or (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
+
+    private class Canvas(val px: IntArray, val tile: Int) {
+        val ox = (tile % COLS) * TILE
+        val oy = (tile / COLS) * TILE
+        fun set(x: Int, y: Int, c: Int) {
+            if (x in 0 until TILE && y in 0 until TILE) {
+                px[(oy + y) * COLS * TILE + ox + x] = c
+            }
+        }
+        fun fill(c: Int) {
+            for (y in 0 until TILE) for (x in 0 until TILE) set(x, y, c)
+        }
+        /** Base colour with per-pixel brightness noise. */
+        fun noisy(r: Int, g: Int, b: Int, spread: Int, rnd: Random) {
+            for (y in 0 until TILE) for (x in 0 until TILE) {
+                val d = rnd.nextInt(-spread, spread + 1)
+                set(x, y, argb(r + d, g + d, b + d))
+            }
+        }
+        fun speckle(rnd: Random, count: Int, c: Int, size: Int = 2) {
+            repeat(count) {
+                val x = rnd.nextInt(TILE)
+                val y = rnd.nextInt(TILE)
+                for (dy in 0 until size) for (dx in 0 until size) set(x + dx, y + dy, c)
+            }
+        }
+    }
+
+    fun buildAtlas(): Bitmap {
+        val w = COLS * TILE
+        val h = ROWS * TILE
+        val px = IntArray(w * h)
+
+        fun tile(id: Int, draw: (Canvas, Random) -> Unit) {
+            draw(Canvas(px, id), Random(1234L + id * 7919L))
+        }
+
+        tile(T_GRASS_TOP) { c, r ->
+            c.noisy(86, 160, 58, 16, r)
+            c.speckle(r, 90, argb(64, 128, 42))
+            c.speckle(r, 60, argb(116, 190, 76))
+        }
+        tile(T_DIRT) { c, r ->
+            c.noisy(134, 92, 56, 14, r)
+            c.speckle(r, 70, argb(104, 68, 40))
+            c.speckle(r, 40, argb(164, 120, 78))
+        }
+        tile(T_GRASS_SIDE) { c, r ->
+            c.noisy(134, 92, 56, 14, r)
+            c.speckle(r, 50, argb(104, 68, 40))
+            for (x in 0 until TILE) {
+                val depth = 7 + r.nextInt(5)
+                for (y in 0 until depth) {
+                    val d = r.nextInt(-14, 15)
+                    c.set(x, y, argb(86 + d, 160 + d, 58 + d))
+                }
+            }
+        }
+        tile(T_STONE) { c, r ->
+            c.noisy(122, 122, 128, 9, r)
+            c.speckle(r, 46, argb(100, 100, 108), 3)
+            c.speckle(r, 30, argb(142, 142, 150), 3)
+        }
+        tile(T_SAND) { c, r ->
+            c.noisy(226, 208, 152, 10, r)
+            c.speckle(r, 80, argb(206, 188, 128))
+            c.speckle(r, 50, argb(242, 228, 178))
+        }
+        tile(T_LOG_SIDE) { c, r ->
+            c.noisy(104, 76, 42, 10, r)
+            for (x in 0 until TILE step 6) {
+                for (y in 0 until TILE) {
+                    c.set(x, y, argb(78, 54, 28))
+                    c.set(x + 1, y, argb(88, 62, 34))
+                }
+            }
+            c.speckle(r, 24, argb(70, 48, 24), 3)
+        }
+        tile(T_LOG_TOP) { c, r ->
+            c.noisy(186, 152, 98, 8, r)
+            for (y in 0 until TILE) for (x in 0 until TILE) {
+                val d = maxOf(abs(x - 15), abs(y - 15))
+                if (d % 5 == 0) c.set(x, y, argb(140, 108, 62))
+                if (d >= 14) c.set(x, y, argb(96, 68, 38))
+            }
+        }
+        tile(T_LEAVES) { c, r ->
+            c.noisy(56, 118, 44, 18, r)
+            c.speckle(r, 110, argb(36, 84, 30), 3)
+            c.speckle(r, 70, argb(84, 152, 60), 2)
+        }
+        tile(T_PLANKS) { c, r ->
+            c.noisy(194, 152, 92, 9, r)
+            for (y in 0 until TILE step 8) {
+                for (x in 0 until TILE) c.set(x, y, argb(150, 112, 62))
+            }
+            for (row in 0 until 4) {
+                val seamX = (row * 13 + 7) % TILE
+                for (y in row * 8 until row * 8 + 8) c.set(seamX, y, argb(150, 112, 62))
+            }
+            c.speckle(r, 26, argb(168, 128, 74), 3)
+        }
+        tile(T_GLASS) { c, r ->
+            c.fill(argb(190, 230, 242, 46))
+            for (i in 0 until TILE) {
+                c.set(i, 0, argb(225, 246, 252, 220)); c.set(i, TILE - 1, argb(225, 246, 252, 220))
+                c.set(0, i, argb(225, 246, 252, 220)); c.set(TILE - 1, i, argb(225, 246, 252, 220))
+                c.set(i, 1, argb(210, 238, 248, 160)); c.set(1, i, argb(210, 238, 248, 160))
+            }
+            for (i in 4..14) {
+                c.set(i, 22 - i, argb(255, 255, 255, 150))
+                c.set(i + 8, 30 - i, argb(255, 255, 255, 110))
+            }
+            r.nextInt() // keep the seeded stream shape stable
+        }
+        tile(T_BRICK) { c, r ->
+            c.fill(argb(196, 188, 178))
+            val bh = 8
+            for (row in 0 until TILE / bh) {
+                val offset = if (row % 2 == 0) 0 else 8
+                for (bx in -1..2) {
+                    val x0 = bx * 16 + offset
+                    for (y in row * bh + 1 until row * bh + bh - 1) {
+                        for (x in x0 + 1 until x0 + 15) {
+                            val d = r.nextInt(-10, 11)
+                            c.set(x, y, argb(162 + d, 74 + d, 56 + d))
+                        }
+                    }
+                }
+            }
+        }
+        tile(T_WATER) { c, r ->
+            c.noisy(46, 110, 214, 10, r)
+            for (i in 0 until 26) {
+                val x = r.nextInt(TILE - 6)
+                val y = r.nextInt(TILE)
+                for (dx in 0 until 5) c.set(x + dx, y, argb(110, 176, 244, 200))
+            }
+            // Make the whole tile translucent.
+            for (y in 0 until TILE) for (x in 0 until TILE) {
+                val p = px[(c.oy + y) * COLS * TILE + c.ox + x]
+                px[(c.oy + y) * COLS * TILE + c.ox + x] = (p and 0x00FFFFFF) or (178 shl 24)
+            }
+        }
+        fun ore(id: Int, sr: Int, sg: Int, sb: Int) {
+            tile(id) { c, r ->
+                c.noisy(122, 122, 128, 9, r)
+                c.speckle(r, 40, argb(100, 100, 108), 3)
+                repeat(7) {
+                    val x = 2 + r.nextInt(TILE - 7)
+                    val y = 2 + r.nextInt(TILE - 7)
+                    for (dy in 0 until 4) for (dx in 0 until 4) {
+                        if (dx == 0 && dy == 0) continue
+                        val d = r.nextInt(-16, 17)
+                        c.set(x + dx, y + dy, argb(sr + d, sg + d, sb + d))
+                    }
+                }
+            }
+        }
+        ore(T_COAL, 38, 38, 44)
+        ore(T_CRYSTAL, 64, 206, 238)
+        ore(T_GOLD, 242, 196, 52)
+        tile(T_BEDROCK) { c, r ->
+            c.noisy(52, 52, 58, 12, r)
+            c.speckle(r, 60, argb(28, 28, 34), 5)
+            c.speckle(r, 34, argb(84, 84, 92), 4)
+        }
+        tile(T_GRAVEL) { c, r ->
+            c.noisy(138, 130, 118, 16, r)
+            c.speckle(r, 80, argb(104, 98, 90), 3)
+            c.speckle(r, 60, argb(172, 164, 150), 3)
+            c.speckle(r, 30, argb(122, 96, 80), 2)
+        }
+        tile(T_SNOW) { c, r ->
+            c.noisy(242, 247, 250, 5, r)
+            c.speckle(r, 40, argb(220, 232, 240))
+        }
+        tile(T_STONE_BRICK) { c, r ->
+            c.fill(argb(96, 96, 104))
+            val bh = 8
+            for (row in 0 until TILE / bh) {
+                val offset = if (row % 2 == 0) 0 else 8
+                for (bx in -1..2) {
+                    val x0 = bx * 16 + offset
+                    for (y in row * bh + 1 until row * bh + bh - 1) {
+                        for (x in x0 + 1 until x0 + 15) {
+                            val d = r.nextInt(-7, 8)
+                            c.set(x, y, argb(136 + d, 136 + d, 144 + d))
+                        }
+                    }
+                }
+            }
+        }
+
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(px, 0, w, 0, 0, w, h)
+        return bmp
+    }
+}
