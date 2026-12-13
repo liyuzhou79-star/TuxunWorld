@@ -38,8 +38,8 @@ class V117Test {
             assertTrue(Blocks.isBed(Blocks.BED))
             assertTrue(Blocks.isTransparent(foot))
             assertTrue(Blocks.isShape(head))
-            assertEquals("床", Blocks.nameOf(foot))
-            assertEquals("床", Blocks.nameOf(head))
+            assertEquals("床", Blocks.NAMES[foot])
+            assertEquals("床", Blocks.NAMES[head])
         }
         // Bed variants never appear as separate placeable items.
         assertFalse(Blocks.bedFootId(0).toInt() in Blocks.PLACEABLE)
