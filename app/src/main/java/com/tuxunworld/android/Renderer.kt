@@ -88,6 +88,8 @@ class GameState(var world: World) {
     @Volatile var buttonScale = 1f
     /** Last HUD touch time (ms), for hotbar idle fade. */
     @Volatile var lastTouchMs = System.currentTimeMillis()
+    /** Custom HUD layout offsets in dp (HudLayout indices). */
+    @Volatile var hudLayout: FloatArray = HudLayout.defaultLayout()
     /** UI coordinate space (view pixels), independent of render scale. */
     @Volatile var uiWidth = 0
     @Volatile var uiHeight = 0
@@ -500,7 +502,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     state.buttonScale,
                     HudLayout.idleAlpha(
                         (System.currentTimeMillis() - state.lastTouchMs) / 1000f
-                    )
+                    ),
+                    state.hudLayout
                 )
             } else {
                 NativeUi.nativeDrawMenu(state.hasSaveUi)

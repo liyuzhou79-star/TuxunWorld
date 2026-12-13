@@ -58,6 +58,7 @@ class HudView(
     private val tracker = PointerTracker()
     private var lookLastX = 0f
     private var lookLastY = 0f
+    private val pointerLast = HashMap<Int, Pair<Float, Float>>()
     private var joyKnobX = 0f
     private var joyKnobY = 0f
     var joyScale: Float
@@ -72,8 +73,18 @@ class HudView(
     // ---- layout ------------------------------------------------------------
 
     private fun joyRadius(): Float = dp(64f) * joyScale
-    private fun joyCenterX(): Float = dp(18f) + joyRadius()
-    private fun joyCenterY(): Float = height - dp(64f) - joyRadius()
+    private fun layoutOff(index: Int): Pair<Float, Float> {
+        val l = state.hudLayout
+        return if (l.size >= (index + 1) * 2) {
+            dp(l[index * 2]) to dp(l[index * 2 + 1])
+        } else {
+            0f to 0f
+        }
+    }
+
+    private fun joyCenterX(): Float = dp(18f) + joyRadius() + layoutOff(8).first
+    private fun joyCenterY(): Float =
+        height - dp(64f) - joyRadius() + layoutOff(8).second
 
     private fun buttonRect(role: TouchRole): RectF {
         // v1.1.0 minimal sizes, mirroring the C++ HUD.
@@ -88,17 +99,22 @@ class HudView(
             val sz = dp(size) * s
             return RectF(w - dp(right) - sz, dp(8f), w - dp(right), dp(8f) + sz)
         }
-        return when (role) {
-            TouchRole.JUMP -> btn(14f, 14f, 68f)
-            TouchRole.DIG -> btn(92f, 96f, 60f)
-            TouchRole.PLACE -> btn(96f, 22f, 60f)
-            TouchRole.DOWN -> btn(20f, 92f, 50f)
-            TouchRole.CRAFT -> top(168f, 48f)
-            TouchRole.BAG -> top(112f, 48f)
-            TouchRole.FLY -> top(56f, 48f)
-            TouchRole.PAUSE -> top(8f, 44f)
-            else -> RectF()
+        val (rect, index) = when (role) {
+            TouchRole.JUMP -> btn(14f, 14f, 68f) to 0
+            TouchRole.DIG -> btn(92f, 96f, 60f) to 1
+            TouchRole.PLACE -> btn(96f, 22f, 60f) to 2
+            TouchRole.DOWN -> btn(20f, 92f, 50f) to 3
+            TouchRole.CRAFT -> top(168f, 48f) to 4
+            TouchRole.BAG -> top(112f, 48f) to 5
+            TouchRole.FLY -> top(56f, 48f) to 6
+            TouchRole.PAUSE -> top(8f, 44f) to 7
+            else -> RectF() to -1
         }
+        if (index >= 0) {
+            val (dx, dy) = layoutOff(index)
+            rect.offset(dx, dy)
+        }
+        return rect
     }
 
     private fun hotbarSlotSize(): Float {
@@ -110,8 +126,8 @@ class HudView(
     private fun hotbarRect(index: Int): RectF {
         val size = hotbarSlotSize()
         val total = size * state.hotbar.size
-        val startX = (width - total) / 2f
-        val top = height - dp(4f) - size * 1.08f
+        val startX = (width - total) / 2f + layoutOff(9).first
+        val top = height - dp(4f) - size * 1.08f + layoutOff(9).second
         val selected = index == state.selected
         val raise = if (selected) dp(3f) else 0f
         val grow = if (selected) size * 0.04f else 0f
@@ -159,6 +175,7 @@ class HudView(
                 val y = event.getY(i)
                 val role = hitRole(x, y)
                 tracker.assign(id, role)
+                pointerLast[id] = x to y
                 when (role) {
                     TouchRole.LOOK -> {
                         lookLastX = x
@@ -184,10 +201,10 @@ class HudView(
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.pointerCount) {
                     val id = event.getPointerId(i)
+                    val x = event.getX(i)
+                    val y = event.getY(i)
                     when (tracker.roleOf(id)) {
                         TouchRole.LOOK -> {
-                            val x = event.getX(i)
-                            val y = event.getY(i)
                             val sens = 0.0042f * state.sensitivity
                             state.yaw += (x - lookLastX) * sens
                             state.pitch = World.clampPitch(
@@ -196,13 +213,28 @@ class HudView(
                             lookLastX = x
                             lookLastY = y
                         }
-                        TouchRole.JOYSTICK -> updateJoystick(event.getX(i), event.getY(i))
+                        // Hold-and-slide: action held + move = look,
+                        // held state (dig/place/jump/down) untouched.
+                        TouchRole.JUMP, TouchRole.DIG,
+                        TouchRole.PLACE, TouchRole.DOWN -> {
+                            val last = pointerLast[id]
+                            if (last != null) {
+                                val sens = 0.0042f * state.sensitivity
+                                state.yaw += (x - last.first) * sens
+                                state.pitch = World.clampPitch(
+                                    state.pitch - (y - last.second) * sens
+                                )
+                            }
+                            pointerLast[id] = x to y
+                        }
+                        TouchRole.JOYSTICK -> updateJoystick(x, y)
                         else -> Unit
                     }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val id = event.getPointerId(event.actionIndex)
+                pointerLast.remove(id)
                 releaseRole(tracker.release(id))
             }
             MotionEvent.ACTION_CANCEL -> {

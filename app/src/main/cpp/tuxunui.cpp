@@ -375,11 +375,17 @@ float gJoyScale = 1.0f;
 float gJoyAlpha = 0.85f;
 float gButtonScale = 1.0f;
 float gHotbarAlpha = 1.0f;
+float gLayout[20] = {0};
 int gHotbarCount = 12;
 
+float layoutDx(int index) { return dp(gLayout[index * 2]); }
+float layoutDy(int index) { return dp(gLayout[index * 2 + 1]); }
+
 float joyRadius() { return dp(64) * gJoyScale; }
-float joyCenterX() { return dp(18) + joyRadius(); }
-float joyCenterY() { return gHeight - dp(64) - joyRadius(); }
+float joyCenterX() { return dp(18) + joyRadius() + layoutDx(8); }
+float joyCenterY() {
+    return gHeight - dp(64) - joyRadius() + layoutDy(8);
+}
 
 RectF buttonRect(int role) {
     // v1.1.0 minimal HUD: smaller, tighter, scaled by the setting.
@@ -393,17 +399,22 @@ RectF buttonRect(int role) {
         float sz = dp(size) * s;
         return RectF{w - dp(right) - sz, dp(8), sz, sz};
     };
+    RectF r{0, 0, 0, 0};
+    int layoutIndex = -1;
     switch (role) {
-        case ROLE_JUMP: return btn(14, 14, 68);
-        case ROLE_DIG: return btn(92, 96, 60);
-        case ROLE_PLACE: return btn(96, 22, 60);
-        case ROLE_DOWN: return btn(20, 92, 50);
-        case ROLE_CRAFT: return top(168, 48);
-        case ROLE_BAG: return top(112, 48);
-        case ROLE_FLY: return top(56, 48);
-        case ROLE_PAUSE: return top(8, 44);
-        default: return {0, 0, 0, 0};
+        case ROLE_JUMP: r = btn(14, 14, 68); layoutIndex = 0; break;
+        case ROLE_DIG: r = btn(92, 96, 60); layoutIndex = 1; break;
+        case ROLE_PLACE: r = btn(96, 22, 60); layoutIndex = 2; break;
+        case ROLE_DOWN: r = btn(20, 92, 50); layoutIndex = 3; break;
+        case ROLE_CRAFT: r = top(168, 48); layoutIndex = 4; break;
+        case ROLE_BAG: r = top(112, 48); layoutIndex = 5; break;
+        case ROLE_FLY: r = top(56, 48); layoutIndex = 6; break;
+        case ROLE_PAUSE: r = top(8, 44); layoutIndex = 7; break;
+        default: return r;
     }
+    r.x += layoutDx(layoutIndex);
+    r.y += layoutDy(layoutIndex);
+    return r;
 }
 
 float hotbarSlotSize() {
@@ -415,8 +426,8 @@ float hotbarSlotSize() {
 RectF hotbarRect(int index, int selected) {
     float size = hotbarSlotSize();
     float total = size * gHotbarCount;
-    float startX = (gWidth - total) * 0.5f;
-    float top = gHeight - dp(4) - size * 1.08f;
+    float startX = (gWidth - total) * 0.5f + layoutDx(9);
+    float top = gHeight - dp(4) - size * 1.08f + layoutDy(9);
     bool sel = index == selected;
     float raise = sel ? dp(3) : 0.0f;
     float grow = sel ? size * 0.04f : 0.0f;
@@ -1299,7 +1310,8 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         jint health, jfloat air, jfloat hurtFlash,
         jfloatArray durability, jintArray minimapColors, jint minimapMode,
         jfloat yaw, jfloat markerDx, jfloat markerDz, jfloat sleepFade,
-        jint hunger, jfloat buttonScale, jfloat hotbarAlpha) {
+        jint hunger, jfloat buttonScale, jfloat hotbarAlpha,
+        jfloatArray layout) {
     if (gWidth == 0 || gHeight == 0) return;
     gJoyScale = joyScale;
     gJoyAlpha = joyAlpha;
@@ -1317,6 +1329,9 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
     gMinimapMode = minimapMode;
     gButtonScale = buttonScale;
     gHotbarAlpha = hotbarAlpha;
+    if (layout != nullptr && env->GetArrayLength(layout) >= 20) {
+        env->GetFloatArrayRegion(layout, 0, 20, gLayout);
+    }
 
     beginUi();
 
@@ -1351,8 +1366,8 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
     // Hotbar backing + slots.
     float slot = hotbarSlotSize();
     float total = slot * count;
-    float startX = (gWidth - total) * 0.5f;
-    float top = gHeight - dp(4) - slot * 1.08f;
+    float startX = (gWidth - total) * 0.5f + layoutDx(9);
+    float top = gHeight - dp(4) - slot * 1.08f + layoutDy(9);
     float ha = gHotbarAlpha;
     rect(startX - dp(4), top - dp(4), total + dp(8), slot * 1.08f + dp(8),
          argb(0xFF0A1620, 0.25f * ha));
@@ -1588,12 +1603,16 @@ Java_com_tuxunworld_android_NativeUi_nativeTouchHud(JNIEnv *, jobject,
     auto it = gPointers.find(pointerId);
     if (it == gPointers.end()) return 0;
     if (action == 1) {
-        if (it->second.role == ROLE_LOOK) {
+        int role = it->second.role;
+        // Hold-and-slide: action buttons held + finger move = look,
+        // without interrupting the held action (v1.1.0).
+        if (role == ROLE_LOOK || role == ROLE_JUMP || role == ROLE_DIG ||
+            role == ROLE_PLACE || role == ROLE_DOWN) {
             gLookDX += x - it->second.lastX;
             gLookDY += y - it->second.lastY;
             it->second.lastX = x;
             it->second.lastY = y;
-        } else if (it->second.role == ROLE_JOYSTICK) {
+        } else if (role == ROLE_JOYSTICK) {
             updateJoystick(x, y);
         }
     } else if (action == 2) {

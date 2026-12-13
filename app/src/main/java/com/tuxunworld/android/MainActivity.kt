@@ -1060,7 +1060,7 @@ class MainActivity : Activity() {
                 infoText.text = currentSaveName +
                     " · 坐标 ${state.px.toInt()}, ${state.py.toInt()}, ${state.pz.toInt()}" +
                     (if (state.showFps) {
-                        " · ${state.fps.toInt()} 帧 · ${state.refreshRate.toInt()}Hz"
+                        " · ${state.fps.toInt()} 帧"
                     } else {
                         ""
                     }) +
@@ -1306,6 +1306,7 @@ class MainActivity : Activity() {
         state.buttonScale = HudLayout.clampButtonScale(
             prefs.getFloat("buttonScale", 1f)
         )
+        state.hudLayout = HudLayout.decodeLayout(prefs.getString("hudLayout", null))
         state.fpsCap = prefs.getInt("fpsCap", 144)
         if (state.fpsCap !in Perf.FPS_CAPS) state.fpsCap = 144
         state.renderScaleIndex = prefs.getInt("renderScaleIndex", 1)
@@ -1326,6 +1327,7 @@ class MainActivity : Activity() {
             .putBoolean("showFps", state.showFps)
             .putBoolean("showMinimap", state.showMinimap)
             .putFloat("buttonScale", state.buttonScale)
+            .putString("hudLayout", HudLayout.encodeLayout(state.hudLayout))
             .putFloat("joyScale", hudView.joyScale)
             .putFloat("joyAlpha", hudView.joyAlpha)
             .putInt("fpsCap", state.fpsCap)
@@ -1488,6 +1490,12 @@ class MainActivity : Activity() {
         }
         minimapSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(minimapSwitch)
+        val layoutButton = menuButton("按钮布局")
+        layoutButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+            topMargin = dp(10)
+        }
+        layoutButton.setOnClickListener { openLayoutEditor() }
+        content.addView(layoutButton)
 
         val scrollContent = ScrollView(this)
         scrollContent.addView(content)
@@ -1946,6 +1954,12 @@ class MainActivity : Activity() {
                 )
                 rows.add(
                     NativeUi.PanelRow(
+                        type = NativeUi.ROW_BUTTON,
+                        dyn1 = dyn.add("按钮布局")
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
                         type = NativeUi.ROW_TEXT,
                         dyn1 = dyn.add("高帧更耗电、更发热，发热明显时调低帧率上限")
                     )
@@ -2263,6 +2277,7 @@ class MainActivity : Activity() {
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
+                    11 -> openLayoutEditor()
                 }
             }
             NativeUi.PANEL_INVENTORY -> {
@@ -2314,8 +2329,192 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---- button layout editor (v1.1.0) ------------------------------------
+
+    private var layoutEditorOverlay: FrameLayout? = null
+    private var layoutSnapshot: FloatArray? = null
+
+    private fun openLayoutEditor() {
+        if (layoutEditorOverlay != null) return
+        layoutSnapshot = state.hudLayout.copyOf()
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(0x99000000.toInt())
+        val editor = LayoutEditorView(this, state)
+        overlay.addView(editor, FrameLayout.LayoutParams(-1, -1))
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER
+        val hint = TextView(this)
+        hint.text = "拖动按钮到想要的位置"
+        hint.textSize = 16f
+        hint.setTextColor(Color.WHITE)
+        hint.setShadowLayer(3f, 0f, 1f, Color.BLACK)
+        bar.addView(hint)
+        fun barButton(text: String, action: () -> Unit): Button {
+            val b = menuButton(text)
+            b.layoutParams = LinearLayout.LayoutParams(dp(150), dp(52)).apply {
+                leftMargin = dp(12)
+            }
+            b.setOnClickListener { action() }
+            return b
+        }
+        bar.addView(barButton("恢复默认") {
+            state.hudLayout = HudLayout.defaultLayout()
+            editor.invalidate()
+            SoundFx.playClick()
+        })
+        bar.addView(barButton("取消") {
+            layoutSnapshot?.let { state.hudLayout = it }
+            closeLayoutEditor()
+        })
+        bar.addView(barButton("保存") {
+            persistSettings()
+            SoundFx.playClick()
+            showPickupToast("按钮布局已保存")
+            closeLayoutEditor()
+        })
+        val barLp = FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP)
+        barLp.topMargin = dp(6)
+        overlay.addView(bar, barLp)
+        (window.decorView as? FrameLayout)?.addView(
+            overlay, FrameLayout.LayoutParams(-1, -1)
+        ) ?: run {
+            // Fallback: attach to the content root.
+            val root = findViewById<FrameLayout>(android.R.id.content)
+            root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        }
+        layoutEditorOverlay = overlay
+        editor.bringToFront()
+        bar.bringToFront()
+    }
+
+    private fun closeLayoutEditor() {
+        layoutEditorOverlay?.let { overlay ->
+            (overlay.parent as? android.view.ViewGroup)?.removeView(overlay)
+        }
+        layoutEditorOverlay = null
+        layoutSnapshot = null
+        hudView.invalidate()
+    }
+
     companion object {
         private const val DEFAULT_SEED = 20261213L
+    }
+}
+
+/**
+ * Drag placeholders for the custom HUD layout. Offsets are stored in dp
+ * relative to default positions and clamped inside the safe area.
+ */
+class LayoutEditorView(
+    context: Context,
+    private val state: GameState
+) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setShadowLayer(3f, 0f, 1f, Color.BLACK)
+    }
+    private var dragging = -1
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var startDx = 0f
+    private var startDy = 0f
+
+    private fun dpF(v: Float): Float = v * resources.displayMetrics.density
+    private fun widthDp(): Float = width / resources.displayMetrics.density
+    private fun heightDp(): Float = height / resources.displayMetrics.density
+
+    private fun rectOf(index: Int): RectF {
+        val r = HudLayout.defaultRect(
+            index, widthDp(), heightDp(), state.buttonScale, state.joyScale
+        )
+        val dx = state.hudLayout[index * 2]
+        val dy = state.hudLayout[index * 2 + 1]
+        return RectF(
+            dpF(r[0] + dx), dpF(r[1] + dy),
+            dpF(r[0] + dx + r[2]), dpF(r[1] + dy + r[3])
+        )
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        for (i in 0 until HudLayout.LAYOUT_COUNT) {
+            val rect = rectOf(i)
+            paint.style = Paint.Style.FILL
+            paint.color = if (i == dragging) {
+                0x8857B84A.toInt()
+            } else {
+                0x662E5A3E.toInt()
+            }
+            if (i == 8 || i == 0 || i == 1 || i == 2 || i == 3 ||
+                i == 4 || i == 5 || i == 6 || i == 7
+            ) {
+                canvas.drawCircle(
+                    rect.centerX(), rect.centerY(),
+                    minOf(rect.width(), rect.height()) / 2f, paint
+                )
+            } else {
+                canvas.drawRoundRect(rect, dpF(10f), dpF(10f), paint)
+            }
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dpF(2f)
+            paint.color = 0xCCFFFFFF.toInt()
+            canvas.drawRoundRect(rect, dpF(10f), dpF(10f), paint)
+            textPaint.textSize = dpF(15f)
+            canvas.drawText(
+                HudLayout.LAYOUT_NAMES[i], rect.centerX(),
+                rect.centerY() + dpF(5f), textPaint
+            )
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragging = -1
+                // Topmost (last drawn) wins.
+                for (i in HudLayout.LAYOUT_COUNT - 1 downTo 0) {
+                    if (rectOf(i).contains(event.x, event.y)) {
+                        dragging = i
+                        break
+                    }
+                }
+                if (dragging >= 0) {
+                    dragStartX = event.x
+                    dragStartY = event.y
+                    startDx = state.hudLayout[dragging * 2]
+                    startDy = state.hudLayout[dragging * 2 + 1]
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (dragging >= 0) {
+                    val density = resources.displayMetrics.density
+                    val rect = HudLayout.defaultRect(
+                        dragging, widthDp(), heightDp(),
+                        state.buttonScale, state.joyScale
+                    )
+                    val clamped = HudLayout.clampOffset(
+                        rect,
+                        startDx + (event.x - dragStartX) / density,
+                        startDy + (event.y - dragStartY) / density,
+                        widthDp(), heightDp()
+                    )
+                    val layout = state.hudLayout.copyOf()
+                    layout[dragging * 2] = clamped[0]
+                    layout[dragging * 2 + 1] = clamped[1]
+                    state.hudLayout = layout
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = -1
+                invalidate()
+            }
+        }
+        return true
     }
 }
 

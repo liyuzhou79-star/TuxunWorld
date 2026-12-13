@@ -45,7 +45,8 @@ object NativeUi {
         // v0.9.0: per-slot durability fraction (-1 = none), minimap.
         durability: FloatArray, minimapColors: IntArray, minimapMode: Int,
         yaw: Float, markerDx: Float, markerDz: Float, sleepFade: Float,
-        hunger: Int, buttonScale: Float, hotbarAlpha: Float
+        hunger: Int, buttonScale: Float, hotbarAlpha: Float,
+        layout: FloatArray
     )
 
     external fun nativeDrawMenu(hasSave: Boolean)
