@@ -36,6 +36,7 @@ Color argb(uint32_t c, float alphaScale = 1.0f) {
 int gWidth = 0;
 int gHeight = 0;
 float gDensity = 2.0f;
+float gFontScale = 1.15f;  // v1.17.0 default large
 GLuint gProgram = 0;
 GLint gSizeLoc = -1;
 GLint gTexLoc = -1;
@@ -137,6 +138,7 @@ constexpr float kLabelCellW = 256.0f / 1536.0f;
 constexpr float kLabelCellH = 96.0f / 2112.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
+    heightPx *= gFontScale;
     int col = index % kLabelCols;
     int row = index / kLabelCols;
     float u0 = col * kLabelCellW, v0 = row * kLabelCellH;
@@ -161,6 +163,7 @@ std::vector<float> gDynWidths;
 
 void dynText(int index, float x, float cy, float heightPx, Color tint) {
     if (index < 0) return;
+    heightPx *= gFontScale;
     int col = index % 4;
     int row = index / 4;
     float frac = (index < (int) gDynWidths.size()) ? gDynWidths[index] : 1.0f;
@@ -177,6 +180,7 @@ void dynText(int index, float x, float cy, float heightPx, Color tint) {
 
 float dynTextWidth(int index, float heightPx) {
     if (index < 0) return 0.0f;
+    heightPx *= gFontScale;
     float frac = (index < (int) gDynWidths.size()) ? gDynWidths[index] : 1.0f;
     return heightPx * (512.0f / 48.0f) * frac;
 }
@@ -920,12 +924,13 @@ void drawIcon(int role, float cx, float cy, float s) {
     }
 }
 
-void drawButton(int role, int labelIndex, uint32_t fill, bool pressed) {
+void drawButton(int role, int labelIndex, uint32_t fill, bool pressed,
+                float alphaScale = 1.0f) {
     // Minimal round translucent button: soft fill + thin ring.
     RectF r = buttonRect(role);
     float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
     float radius = std::min(r.w, r.h) * 0.5f;
-    circle(cx, cy, radius, argb(fill, pressed ? 0.62f : 0.42f), 40);
+    circle(cx, cy, radius, argb(fill, (pressed ? 0.62f : 0.42f) * alphaScale), 40);
     ring(cx, cy, radius, dp(1.5f),
          argb(0xFFFFFFFF, pressed ? 0.55f : 0.30f), 40);
     drawIcon(role, cx, cy - r.h * 0.10f, std::min(r.w, r.h) * 0.92f);
@@ -987,7 +992,9 @@ enum PanelKind {
 };
 enum RowType {
     ROW_BUTTON = 0, ROW_SLIDER = 1, ROW_TOGGLE = 2, ROW_ITEM = 3,
-    ROW_RECIPE = 4, ROW_SAVE = 5, ROW_TEXT = 6, ROW_CYCLE = 7
+    ROW_RECIPE = 4, ROW_SAVE = 5, ROW_TEXT = 6, ROW_CYCLE = 7,
+    // v1.17.0 inventory: category tabs, character preview, hotbar.
+    ROW_TABS = 8, ROW_PREVIEW = 9, ROW_HOTBAR = 10
 };
 
 int gPanelKind = 0;
@@ -1038,31 +1045,54 @@ PanelLayout panelLayout() {
 }
 
 float panelRowHeight(const PanelRow &row) {
+    float textScale = 1.0f + (gFontScale - 1.0f) * 0.7f;
     switch (row.type) {
-        case ROW_SLIDER: return dp(68);
-        case ROW_TOGGLE: return dp(54);
+        case ROW_SLIDER: return dp(68) * textScale;
+        case ROW_TOGGLE: return dp(54) * textScale;
         case ROW_RECIPE: return dp(80);
         case ROW_SAVE: return dp(74);
-        case ROW_TEXT: return dp(42);
+        case ROW_TEXT: return dp(42) * textScale;
         case ROW_ITEM: return dp(108);
-        default: return dp(58);
+        case ROW_TABS: return dp(56) * textScale;
+        case ROW_PREVIEW: return dp(150);
+        case ROW_HOTBAR: return dp(96);
+        default: return dp(58) * textScale;
     }
 }
 
 int panelGridCols() { return 6; }
 
+bool isGridRow(const PanelRow &row) {
+    return row.type == ROW_ITEM || row.type == ROW_HOTBAR;
+}
+
 float panelContentHeight() {
     if (gPanelKind == PANEL_INVENTORY) {
-        int rows = (gPanelTotalRows + panelGridCols() - 1) / panelGridCols();
-        // First row may be a full-width mode button (type ROW_BUTTON).
+        // Full-width rows stack; grid rows pack 6 per line (v1.17.0
+        // tabs/preview/hotbar rows share the same flow).
         float h = 0.0f;
-        int itemRows = gPanelTotalRows;
-        if (!gPanelRows.empty() && gPanelRows[0].type == ROW_BUTTON) {
-            h += panelRowHeight(gPanelRows[0]) + dp(8);
-            itemRows = gPanelTotalRows - 1;
-            rows = (itemRows + panelGridCols() - 1) / panelGridCols();
+        int gridInLine = 0;
+        float gridLineH = 0.0f;
+        for (const PanelRow &row : gPanelRows) {
+            if (isGridRow(row)) {
+                gridLineH = std::max(gridLineH, panelRowHeight(row));
+                gridInLine++;
+                if (gridInLine == panelGridCols()) {
+                    h += gridLineH + dp(6);
+                    gridInLine = 0;
+                    gridLineH = 0.0f;
+                }
+            } else {
+                if (gridInLine > 0) {
+                    h += gridLineH + dp(6);
+                    gridInLine = 0;
+                    gridLineH = 0.0f;
+                }
+                h += panelRowHeight(row) + dp(8);
+            }
         }
-        return h + rows * dp(108);
+        if (gridInLine > 0) h += gridLineH + dp(6);
+        return h;
     }
     // Rows outside the sent window use the height of a typical row.
     float typical = dp(58);
@@ -1088,14 +1118,29 @@ float panelMaxScroll(const PanelLayout &L) {
 // Y offset (content space, before scroll) of an absolute row.
 float panelRowOffsetY(int absRow) {
     if (gPanelKind == PANEL_INVENTORY) {
-        float base = 0.0f;
-        int itemIndex = absRow;
-        if (!gPanelRows.empty() && gPanelRows[0].type == ROW_BUTTON) {
-            if (absRow == 0) return 0.0f;
-            base = panelRowHeight(gPanelRows[0]) + dp(8);
-            itemIndex = absRow - 1;
+        float y = 0.0f;
+        int gridInLine = 0;
+        float gridLineH = 0.0f;
+        for (int i = 0; i < absRow && i < (int) gPanelRows.size(); i++) {
+            const PanelRow &row = gPanelRows[i];
+            if (isGridRow(row)) {
+                gridLineH = std::max(gridLineH, panelRowHeight(row));
+                gridInLine++;
+                if (gridInLine == panelGridCols()) {
+                    y += gridLineH + dp(6);
+                    gridInLine = 0;
+                    gridLineH = 0.0f;
+                }
+            } else {
+                if (gridInLine > 0) {
+                    y += gridLineH + dp(6);
+                    gridInLine = 0;
+                    gridLineH = 0.0f;
+                }
+                y += panelRowHeight(row) + dp(8);
+            }
         }
-        return base + (itemIndex / panelGridCols()) * dp(108);
+        return y;
     }
     float typical = dp(58);
     if (!gPanelRows.empty()) typical = panelRowHeight(gPanelRows[0]);
@@ -1114,13 +1159,16 @@ float panelRowOffsetY(int absRow) {
 
 RectF panelRowRect(const PanelLayout &L, int absRow, const PanelRow &row) {
     float y = L.contentY + panelRowOffsetY(absRow) - gPanelScroll;
-    if (gPanelKind == PANEL_INVENTORY && row.type == ROW_ITEM) {
-        int itemIndex = absRow;
-        if (!gPanelRows.empty() && gPanelRows[0].type == ROW_BUTTON) itemIndex = absRow - 1;
-        int col = itemIndex % panelGridCols();
+    if (gPanelKind == PANEL_INVENTORY && isGridRow(row)) {
+        int gridIndex = 0;
+        for (int i = absRow - 1; i >= 0 && i < (int) gPanelRows.size(); i--) {
+            if (!isGridRow(gPanelRows[i])) break;
+            gridIndex++;
+        }
+        int col = gridIndex % panelGridCols();
         float cellW = L.contentW / panelGridCols();
         return {L.contentX + col * cellW + dp(3), y + dp(3),
-                cellW - dp(6), dp(102)};
+                cellW - dp(6), panelRowHeight(row) - dp(6)};
     }
     return {L.contentX, y, L.contentW, panelRowHeight(row)};
 }
@@ -1307,6 +1355,82 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             }
             break;
         }
+        case ROW_TABS: {
+            // Four category tabs; row.item = selected, dyn1 = first
+            // of four consecutive category texts.
+            float tabW = r.w / 4.0f;
+            for (int t = 0; t < 4; t++) {
+                bool sel = row.item == t;
+                RectF tr{r.x + tabW * t + dp(3), r.y + dp(4),
+                         tabW - dp(6), r.h - dp(8)};
+                bevel(tr.x, tr.y, tr.w, tr.h,
+                      argb(sel ? 0xFF2E7A3E : 0xFF16262E), pressed && sel);
+                if (row.dyn1 >= 0) {
+                    dynTextCenter(row.dyn1 + t, tr.x + tr.w * 0.5f,
+                                  tr.y + tr.h * 0.5f, dp(26),
+                                  argb(0xFFFFFFFF));
+                }
+            }
+            break;
+        }
+        case ROW_PREVIEW: {
+            // Original pixel character preview holding the selected
+            // item; dyn1 = held name, dyn2 = mode/count line.
+            bevel(r.x, r.y, r.w, r.h, argb(0x593E5A44), false);
+            float cx = r.x + dp(86);
+            float top = r.y + dp(16);
+            float u = dp(11);
+            rect(cx - u, top, u * 2, u * 2, argb(0xFFF2C894));       // head
+            rect(cx - u, top, u * 2, u * 0.7f, argb(0xFF4A3220));    // hair
+            rect(cx - u * 0.45f, top + u * 0.95f, u * 0.3f, u * 0.3f,
+                 argb(0xFF202020));
+            rect(cx + u * 0.2f, top + u * 0.95f, u * 0.3f, u * 0.3f,
+                 argb(0xFF202020));
+            rect(cx - u * 1.1f, top + u * 2.1f, u * 2.2f, u * 3.0f,
+                 argb(0xFF2E7A3E));                                   // torso
+            rect(cx - u * 1.9f, top + u * 2.1f, u * 0.8f, u * 2.8f,
+                 argb(0xFF2E7A3E));                                   // arms
+            rect(cx + u * 1.1f, top + u * 2.1f, u * 0.8f, u * 2.8f,
+                 argb(0xFF2E7A3E));
+            rect(cx - u * 1.05f, top + u * 5.2f, u * 0.95f, u * 3.4f,
+                 argb(0xFF33506E));                                   // legs
+            rect(cx + u * 0.1f, top + u * 5.2f, u * 0.95f, u * 3.4f,
+                 argb(0xFF33506E));
+            if (row.item > 0) {
+                drawCube(cx + u * 2.6f, top + u * 4.6f, dp(44), row.item, 1.0f);
+            }
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(190), r.y + dp(44), dp(32), white);
+            }
+            if (row.dyn2 >= 0) {
+                dynText(row.dyn2, r.x + dp(190), r.y + dp(88), dp(26), pale);
+            }
+            break;
+        }
+        case ROW_HOTBAR: {
+            bool sel = (row.flags & 4) != 0;
+            bevel(r.x, r.y, r.w, r.h,
+                  argb(sel ? 0xAA2E7A3E : 0x593E5A44, alpha), pressed);
+            if (sel) {
+                frame(r.x + dp(2), r.y + dp(2), r.w - dp(4), r.h - dp(4),
+                      dp(2), argb(0xFFE3B84A));
+            }
+            if (row.item > 0) {
+                drawCube(r.x + r.w * 0.5f, r.y + dp(34), dp(50),
+                         row.item, alpha);
+                label(itemLabel(row.item), r.x + r.w * 0.5f, r.y + dp(70),
+                      dp(20), white);
+            }
+            if (row.count < 0) {
+                label(L_INFINITY, r.x + r.w - dp(16), r.y + dp(14), dp(22),
+                      argb(0xFFFFD54A, alpha));
+            } else if (row.item > 0) {
+                drawNumber((float) row.count, 0, false,
+                           r.x + r.w - dp(6), r.y + dp(14), dp(22),
+                           argb(0xFFFFD98A, alpha));
+            }
+            break;
+        }
         case ROW_RECIPE: {
             bevel(r.x, r.y, r.w, r.h,
                   argb(pressed ? 0xAA3E7A4E : 0x593E5A44, alpha), pressed);
@@ -1439,6 +1563,12 @@ int panelHitRow(const PanelLayout &L, float x, float y,
             if (ren.contains(x, y)) subAction = 1;
             else if (del.contains(x, y)) subAction = 2;
         }
+        if (row.type == ROW_TABS) {
+            int tab = (int) ((x - r.x) / (r.w / 4.0f));
+            if (tab < 0) tab = 0;
+            if (tab > 3) tab = 3;
+            subAction = 10 + tab;
+        }
         if (row.type == ROW_SLIDER) sliderHit = true;
         return absRow;
     }
@@ -1482,6 +1612,12 @@ Java_com_tuxunworld_android_NativeUi_nativeResize(JNIEnv *, jobject,
     gWidth = width;
     gHeight = height;
     if (density > 0) gDensity = density;
+}
+
+JNIEXPORT void JNICALL
+Java_com_tuxunworld_android_NativeUi_nativeSetFontScale(
+        JNIEnv *, jobject, jfloat scale) {
+    if (scale >= 0.8f && scale <= 1.6f) gFontScale = scale;
 }
 
 JNIEXPORT void JNICALL
@@ -1541,8 +1677,10 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
     drawButton(ROLE_DOWN, L_DOWN, 0xFF16262E, (pressedMask & 8) != 0);
     drawButton(ROLE_CRAFT, L_CRAFT_FULL, 0xFF1E4A44, false);
     drawButton(ROLE_BAG, L_BAG_FULL, 0xFF5A4028, false);
+    // Survival cannot fly (v1.17.0): button visibly dimmed.
     drawButton(ROLE_FLY, fly ? L_FLY_ON : L_FLY,
-               fly ? 0xFF2E7A3E : 0xFF16262E, false);
+               fly ? 0xFF2E7A3E : 0xFF16262E, false,
+               creative ? 1.0f : 0.35f);
     drawButton(ROLE_PAUSE, L_PAUSE_FULL, 0xFF16262E, false);
 
     // Hotbar backing + slots.
@@ -2056,6 +2194,7 @@ Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
             gPanelRows[local].type != ROW_RECIPE) {
             return 0;  // disabled rows do not fire (recipes toast instead)
         }
+        if (sub >= 10) return 7000 + (sub - 10);
         if (sub == 1) return 2000 + row;
         if (sub == 2) return 3000 + row;
         return 1000 + row;

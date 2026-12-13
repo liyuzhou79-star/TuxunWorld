@@ -49,6 +49,15 @@ class Inventory {
         return remove(item, 1)
     }
 
+    /** Empty-handed survival start (v1.17.0). */
+    fun resetEmpty() {
+        counts.clear()
+    }
+
+    /** Long-press drop size: one stack of 64 (creative: not consumed). */
+    fun dropAmount(item: Int): Int =
+        if (creative) MAX_STACK else minOf(MAX_STACK, count(item))
+
     fun clear() {
         counts.clear()
     }
@@ -91,6 +100,22 @@ class Inventory {
 
     companion object {
         const val STARTER_COUNT = 16
+
+        /** One stack holds at most this many (v1.17.0). Totals in
+         *  old saves are unchanged; only display/drop split by it. */
+        const val MAX_STACK = 64
+
+        /** How many stacks [count] items make (0 when empty). */
+        fun stacksFor(count: Int): Int =
+            if (count <= 0) 0 else (count + MAX_STACK - 1) / MAX_STACK
+
+        /** Count label: "×12", "×192（3组）", creative "∞". */
+        fun countLabel(count: Int, creative: Boolean): String = when {
+            creative -> "∞"
+            count <= 0 -> "×0"
+            count <= MAX_STACK -> "×$count"
+            else -> "×$count（${stacksFor(count)}组）"
+        }
 
         /** Hotbar save encoding helpers (list of item ids). */
         fun encodeHotbar(hotbar: List<Int>): String = hotbar.joinToString(",")

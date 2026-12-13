@@ -23,6 +23,18 @@ object Perf {
     val RENDER_SCALES = listOf(0.70f, 0.85f, 1.0f)
     val RENDER_SCALE_LABELS = listOf("性能 70%", "均衡 85%", "清晰 100%")
 
+    /** Font size choices (v1.17.0): standard / large / extra large.
+     *  Default is large: all game text went up one size. */
+    val FONT_SCALES = listOf(1.0f, 1.15f, 1.3f)
+    val FONT_SCALE_LABELS = listOf("标准", "大", "特大")
+    const val DEFAULT_FONT_SCALE_INDEX = 1
+
+    fun fontScale(index: Int): Float =
+        FONT_SCALES[index.coerceIn(0, FONT_SCALES.size - 1)]
+
+    fun nextFontScaleIndex(index: Int): Int =
+        (index + 1).mod(FONT_SCALES.size)
+
     fun nextRenderScaleIndex(index: Int): Int =
         (index + 1).mod(RENDER_SCALES.size)
 

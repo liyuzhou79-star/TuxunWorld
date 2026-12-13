@@ -37,6 +37,7 @@ object NativeUi {
     external fun nativeVersion(): String
     external fun nativeInit(atlasTex: Int, labelTex: Int)
     external fun nativeResize(width: Int, height: Int, density: Float)
+    external fun nativeSetFontScale(scale: Float)
     external fun nativeDrawHud(
         fly: Boolean, selected: Int, creative: Boolean,
         joyX: Float, joyForward: Float, sprint: Boolean, pressedMask: Int,
@@ -116,6 +117,9 @@ object NativeUi {
     const val ROW_SAVE = 5
     const val ROW_TEXT = 6
     const val ROW_CYCLE = 7
+    const val ROW_TABS = 8
+    const val ROW_PREVIEW = 9
+    const val ROW_HOTBAR = 10
 
     const val FLAG_ENABLED = 1
     const val FLAG_PRIMARY = 2
@@ -171,6 +175,15 @@ object NativeUi {
             if (first) onReady?.invoke()
         } catch (e: Throwable) {
             ready = false
+        }
+    }
+
+    fun setFontScale(scale: Float) {
+        if (!loaded) return
+        try {
+            nativeSetFontScale(scale)
+        } catch (e: Throwable) {
+            // Older library without the symbol: keep default size.
         }
     }
 

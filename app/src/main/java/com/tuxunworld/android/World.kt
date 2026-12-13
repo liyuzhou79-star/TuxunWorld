@@ -94,6 +94,11 @@ object Blocks {
     const val FLOWER_BLUE: Byte = 74
     const val DEAD_BUSH: Byte = 75
     const val REED: Byte = 76
+    // Two-block bed (v1.17.0): foot 77..80, head 81..84, index is
+    // facing (0 south, 1 east, 2 north, 3 west). The old one-block
+    // BED id stays valid in old saves.
+    const val BED_FOOT: Byte = 77
+    const val BED_HEAD: Byte = 81
 
     /** Non-solid ground-cover decorations (flowers, mushrooms, reeds). */
     fun isGroundCover(b: Byte): Boolean =
@@ -131,7 +136,11 @@ object Blocks {
         FLOWER to "小花", GRASS_TUFT to "草丛",
         MUSHROOM_RED to "红蘑菇", MUSHROOM_BROWN to "棕蘑菇",
         FLOWER_YELLOW to "黄花", FLOWER_BLUE to "蓝花",
-        DEAD_BUSH to "枯灌木", REED to "芦苇"
+        DEAD_BUSH to "枯灌木", REED to "芦苇",
+        BED_FOOT to "床", (BED_FOOT + 1).toByte() to "床",
+        (BED_FOOT + 2).toByte() to "床", (BED_FOOT + 3).toByte() to "床",
+        BED_HEAD to "床", (BED_HEAD + 1).toByte() to "床",
+        (BED_HEAD + 2).toByte() to "床", (BED_HEAD + 3).toByte() to "床"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -146,7 +155,10 @@ object Blocks {
         CHEST_EMPTY, CAMPFIRE,
         FARMLAND_DRY, FARMLAND_WET,
         BERRY_CROP_1, BERRY_CROP_2, BERRY_CROP_3,
-        WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3
+        WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3,
+        BED_FOOT, (BED_FOOT + 1).toByte(), (BED_FOOT + 2).toByte(),
+        (BED_FOOT + 3).toByte(), BED_HEAD, (BED_HEAD + 1).toByte(),
+        (BED_HEAD + 2).toByte(), (BED_HEAD + 3).toByte()
     )
 
     /** Blocks shown in the bag (open door is a state, not an item). */
@@ -163,6 +175,42 @@ object Blocks {
         b in DOOR_OPEN_E..DOOR_OPEN_W || b in DOOR_TOP_OPEN..DOOR_TOP_OPEN_W
 
     fun isDoorTop(b: Byte): Boolean = b in DOOR_TOP_CLOSED..DOOR_TOP_OPEN_W
+
+    /** Any bed block: old one-block bed or two-block halves. */
+    fun isBed(b: Byte): Boolean =
+        b == BED || b in BED_FOOT..(BED_HEAD + 3).toByte()
+
+    fun isBedHead(b: Byte): Boolean = b in BED_HEAD..(BED_HEAD + 3).toByte()
+
+    fun isBedFoot(b: Byte): Boolean = b in BED_FOOT..(BED_FOOT + 3).toByte()
+
+    /** Facing 0..3 of a two-block bed half (0 for the old bed). */
+    fun bedFacing(b: Byte): Int = when {
+        isBedFoot(b) -> b - BED_FOOT
+        isBedHead(b) -> b - BED_HEAD
+        else -> 0
+    }
+
+    fun bedFootId(facing: Int): Byte =
+        (BED_FOOT + facing.coerceIn(0, 3)).toByte()
+
+    fun bedHeadId(facing: Int): Byte =
+        (BED_HEAD + facing.coerceIn(0, 3)).toByte()
+
+    /** Offset (dx, dz) from one bed half to its partner. */
+    fun bedPartnerOffset(b: Byte): IntArray {
+        val dir = when (bedFacing(b)) {
+            0 -> intArrayOf(0, 1)
+            1 -> intArrayOf(1, 0)
+            2 -> intArrayOf(0, -1)
+            else -> intArrayOf(-1, 0)
+        }
+        return if (isBedHead(b)) {
+            intArrayOf(-dir[0], -dir[1])
+        } else {
+            dir
+        }
+    }
 
     fun isFarmland(b: Byte): Boolean = b == FARMLAND_DRY || b == FARMLAND_WET
 
@@ -217,6 +265,7 @@ object Blocks {
         b == STAIRS || b in STAIRS_E..STAIRS_W -> STAIRS.toInt()
         b in STONE_STAIRS..STONE_STAIRS_W -> STONE_STAIRS.toInt()
         isDoor(b) -> DOOR_CLOSED.toInt()
+        isBed(b) -> BED.toInt()
         b == CHEST_EMPTY -> CHEST.toInt()
         b == CAMPFIRE -> LOG.toInt()
         isFarmland(b) -> DIRT.toInt()
@@ -228,7 +277,12 @@ object Blocks {
     }
 
     /** Seconds of holding the dig button needed to break the block. */
-    fun hardness(b: Byte): Float = when (b) {
+    fun hardness(b: Byte): Float = when {
+        isBed(b) -> 0.7f
+        else -> hardnessOf(b)
+    }
+
+    private fun hardnessOf(b: Byte): Float = when (b) {
         LEAVES, LEAVES_DARK, LEAVES_LIGHT, GLASS, BERRY_BUSH,
         WOOL, FLOWER, GRASS_TUFT,
         MUSHROOM_RED, MUSHROOM_BROWN, FLOWER_YELLOW, FLOWER_BLUE,
@@ -237,7 +291,7 @@ object Blocks {
         WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3 -> 0.08f
         GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS,
         FARMLAND_DRY, FARMLAND_WET -> 0.35f
-        PLANKS, LOG, WORKBENCH, CACTUS, BED, SLAB, FENCE -> 0.7f
+        PLANKS, LOG, WORKBENCH, CACTUS, SLAB, FENCE -> 0.7f
         STAIRS, STAIRS_E, STAIRS_N, STAIRS_W,
         DOOR_CLOSED, DOOR_OPEN, DOOR_CLOSED_E, DOOR_CLOSED_N, DOOR_CLOSED_W,
         DOOR_OPEN_E, DOOR_OPEN_N, DOOR_OPEN_W,
@@ -263,13 +317,13 @@ object Blocks {
         b == AIR || b == WATER || b == GLASS || b == ICE ||
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
-            isFarmland(b) || isCrop(b) || isGroundCover(b)
+            isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b)
 
     /** True for non-cube building blocks rendered from shape boxes. */
     fun isShape(b: Byte): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
-            isFarmland(b) || isCrop(b) || isGroundCover(b)
+            isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b)
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -319,6 +373,8 @@ object Blocks {
             )
             isFarmland(b) ->
                 listOf(floatArrayOf(0f, 0f, 0f, 1f, 0.94f, 1f))
+            isBed(b) ->
+                listOf(floatArrayOf(0.02f, 0f, 0.02f, 0.98f, 0.55f, 0.98f))
             b == FLOWER -> listOf(
                 floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.4f, 0.54f),
                 floatArrayOf(0.32f, 0.4f, 0.32f, 0.68f, 0.66f, 0.68f)
@@ -1956,6 +2012,194 @@ class World(
         return houses
     }
 
+    /**
+     * Village houses v2 (v1.17.0, generator v6 new saves only; older
+     * villages keep their exact shape): three house types with
+     * different sizes and roofs, chimney, porch, fenced yard with a
+     * lantern, window sills and furniture. Deterministic from the
+     * house position, stamped per chunk like the old houses.
+     */
+    private fun stampHouseV2(
+        put: (Int, Int, Int, Byte) -> Unit,
+        center: IntArray, house: IntArray,
+        wall: Byte, roof: Byte, floor: Byte,
+        biome: Survival.Biome
+    ) {
+        val hx = house[0]
+        val hz = house[2]
+        val base = house[1]
+        val variant = (hash2(hx * 3 + hz, hz * 5 - hx) * 3f).toInt()
+            .coerceIn(0, 2)
+        val halfW = if (variant == 1) 3 else 2
+        val halfD = 2
+        val facing = if (abs(center[0] - hx) >= abs(center[2] - hz)) {
+            if (center[0] > hx) 1 else 3
+        } else {
+            if (center[2] > hz) 0 else 2
+        }
+        val doorDx = when (facing) { 1 -> halfW; 3 -> -halfW; else -> 0 }
+        val doorDz = when (facing) { 0 -> halfD; 2 -> -halfD; else -> 0 }
+        // Foundation, floor, cleared volume, walls.
+        for (dx in -halfW..halfW) for (dz in -halfD..halfD) {
+            val x = hx + dx
+            val z = hz + dz
+            for (y in base - 2 until base) put(x, y, z, floor)
+            put(x, base, z, floor)
+            for (y in base + 1..base + 8) put(x, y, z, Blocks.AIR)
+            if (abs(dx) == halfW || abs(dz) == halfD) {
+                for (y in base + 1..base + 3) put(x, y, z, wall)
+            }
+        }
+        // Corner posts read as timber framing.
+        for (dx in listOf(-halfW, halfW)) for (dz in listOf(-halfD, halfD)) {
+            for (y in base + 1..base + 3) put(hx + dx, y, hz + dz, Blocks.LOG)
+        }
+        // Roofs: pyramid / gable / flat with slab trim.
+        when (variant) {
+            1 -> {
+                for (dx in -halfW - 1..halfW + 1) {
+                    for (dz in -halfD - 1..halfD + 1) {
+                        val lift = (halfD + 1 - abs(dz)).coerceAtLeast(0)
+                        put(hx + dx, base + 3 + lift, hz + dz, roof)
+                    }
+                }
+            }
+            2 -> {
+                for (dx in -halfW - 1..halfW + 1) {
+                    for (dz in -halfD - 1..halfD + 1) {
+                        put(hx + dx, base + 4, hz + dz, roof)
+                    }
+                }
+                for (dx in -halfW..halfW) {
+                    put(hx + dx, base + 5, hz - halfD, Blocks.SLAB)
+                    put(hx + dx, base + 5, hz + halfD, Blocks.SLAB)
+                }
+            }
+            else -> {
+                for (dx in -halfW - 1..halfW + 1) {
+                    for (dz in -halfD - 1..halfD + 1) {
+                        val ring = maxOf(abs(dx), abs(dz))
+                        put(
+                            hx + dx, base + 4 + (halfW + 1 - ring),
+                            hz + dz, roof
+                        )
+                    }
+                }
+            }
+        }
+        // Chimney with slab cap.
+        val chimX = hx + halfW - 1
+        val chimZ = hz - halfD + 1
+        for (y in base + 3..base + 7) {
+            put(chimX, y, chimZ, Blocks.STONE_BRICK)
+        }
+        put(chimX, base + 8, chimZ, Blocks.SLAB)
+        // Windows with sills on every wall except the door cell.
+        val windows = listOf(
+            -halfW to 0, halfW to 0, 0 to -halfD, 0 to halfD,
+            -1 to -halfD, 1 to halfD
+        )
+        for ((dx, dz) in windows) {
+            if (dx == doorDx && dz == doorDz) continue
+            put(hx + dx, base + 2, hz + dz, Blocks.GLASS)
+            val outX = when {
+                dx == -halfW -> -1
+                dx == halfW -> 1
+                else -> 0
+            }
+            val outZ = when {
+                dz == -halfD -> -1
+                dz == halfD -> 1
+                else -> 0
+            }
+            put(
+                hx + dx + outX, base + 1, hz + dz + outZ, Blocks.SLAB
+            )
+        }
+        // Two-high door facing the village centre.
+        put(
+            hx + doorDx, base + 1, hz + doorDz,
+            Blocks.doorId(false, false, facing)
+        )
+        put(
+            hx + doorDx, base + 2, hz + doorDz,
+            Blocks.doorId(false, true, facing)
+        )
+        // Porch: posts + slab canopy + lantern beside the door.
+        val outDx = when (facing) { 1 -> 1; 3 -> -1; else -> 0 }
+        val outDz = when (facing) { 0 -> 1; 2 -> -1; else -> 0 }
+        val sideDx = if (outDx == 0) 1 else 0
+        val sideDz = if (outDz == 0) 1 else 0
+        for (side in listOf(-1, 1)) {
+            val px = hx + doorDx + outDx * 2 + sideDx * side
+            val pz = hz + doorDz + outDz * 2 + sideDz * side
+            val py = terrainHeight(px, pz)
+            put(px, py + 1, pz, Blocks.FENCE)
+            put(px, py + 2, pz, Blocks.FENCE)
+            put(px, base + 3, pz, Blocks.SLAB)
+        }
+        put(
+            hx + doorDx + outDx + sideDx, base + 2,
+            hz + doorDz + outDz + sideDz, Blocks.TORCH
+        )
+        // Fenced yard with a gate gap on the door axis.
+        val yardW = halfW + 2
+        val yardD = halfD + 2
+        for (dx in -yardW..yardW) for (dz in -yardD..yardD) {
+            if (abs(dx) != yardW && abs(dz) != yardD) continue
+            val x = hx + dx
+            val z = hz + dz
+            val isGate = (outDx != 0 && dx == outDx * yardW && dz == 0) ||
+                (outDz != 0 && dz == outDz * yardD && dx == 0)
+            if (isGate) continue
+            val gy = terrainHeight(x, z)
+            if (gy <= SEA) continue
+            val corner = abs(dx) == yardW && abs(dz) == yardD
+            put(x, gy + 1, z, if (corner) Blocks.LOG else Blocks.FENCE)
+            if (corner) put(x, gy + 2, z, Blocks.TORCH)
+        }
+        // Interior: chest, two-block bed, table, chair, shelf, torch.
+        put(hx - halfW + 1, base + 1, hz - halfD + 1, Blocks.CHEST)
+        put(
+            hx + halfW - 1, base + 1, hz - halfD + 1,
+            Blocks.bedFootId(0)
+        )
+        put(
+            hx + halfW - 1, base + 1, hz - halfD + 2,
+            Blocks.bedHeadId(0)
+        )
+        put(hx, base + 1, hz, Blocks.FENCE)
+        put(hx, base + 2, hz, Blocks.SLAB)
+        put(hx - 1, base + 1, hz + 1, Blocks.STAIRS)
+        put(hx - halfW + 1, base + 1, hz + halfD - 1, Blocks.PLANKS)
+        put(hx - halfW + 1, base + 2, hz + halfD - 1, Blocks.WOOL)
+        put(hx + halfW - 1, base + 1, hz + halfD - 1, Blocks.TORCH)
+        // Gravel path from the gate toward the campfire.
+        var px = hx + doorDx + outDx * 3
+        var pz = hz + doorDz + outDz * 3
+        repeat(14) {
+            if (abs(px - center[0]) <= 2 &&
+                abs(pz - center[2]) <= 2
+            ) return@repeat
+            val py = terrainHeight(px, pz)
+            if (py > SEA) {
+                put(
+                    px, py, pz,
+                    if (biome == Survival.Biome.DESERT) {
+                        Blocks.SANDSTONE
+                    } else {
+                        Blocks.GRAVEL
+                    }
+                )
+            }
+            if (abs(center[0] - px) >= abs(center[2] - pz)) {
+                px += if (center[0] > px) 1 else -1
+            } else {
+                pz += if (center[2] > pz) 1 else -1
+            }
+        }
+    }
+
     private fun stampVillages(data: ChunkColumn, baseX: Int, baseZ: Int) {
         fun put(px: Int, py: Int, pz: Int, b: Byte) {
             val lx = px - baseX
@@ -1999,6 +2243,12 @@ class World(
                 val hz = house[2]
                 val base = house[1]
                 if (base <= SEA + 1) continue
+                if (generatorVersion >= 6) {
+                    stampHouseV2(
+                        ::put, center, house, wall, roof, floor, biome
+                    )
+                    continue
+                }
                 // Door faces the village centre (dominant axis).
                 val facing = if (abs(center[0] - hx) >= abs(center[2] - hz)) {
                     if (center[0] > hx) 1 else 3

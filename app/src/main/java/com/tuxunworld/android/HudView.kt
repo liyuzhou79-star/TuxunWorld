@@ -46,8 +46,42 @@ class HudView(
     context: Context,
     private val state: GameState,
     private val onAction: (TouchRole) -> Unit,
-    private val onHotbarTap: (Int) -> Unit
+    private val onHotbarTap: (Int) -> Unit,
+    private val onHotbarLongPress: (Int) -> Unit = {}
 ) : View(context) {
+    // Hotbar long-press drop (v1.17.0): tap selects on release,
+    // holding 500ms drops one stack instead.
+    private val longPressHandler =
+        android.os.Handler(android.os.Looper.getMainLooper())
+    private var hotbarDownSlot = -1
+    private var hotbarDownPointer = -1
+    private var hotbarLongFired = false
+    private val hotbarLongRunnable = Runnable {
+        if (hotbarDownSlot >= 0) {
+            hotbarLongFired = true
+            performHapticFeedback(1)
+            onHotbarLongPress(hotbarDownSlot)
+        }
+    }
+
+    private fun hotbarDown(slot: Int, pointerId: Int) {
+        hotbarDownSlot = slot
+        hotbarDownPointer = pointerId
+        hotbarLongFired = false
+        longPressHandler.removeCallbacks(hotbarLongRunnable)
+        longPressHandler.postDelayed(hotbarLongRunnable, 500)
+    }
+
+    private fun hotbarUp(pointerId: Int) {
+        if (pointerId != hotbarDownPointer) return
+        longPressHandler.removeCallbacks(hotbarLongRunnable)
+        if (!hotbarLongFired && hotbarDownSlot >= 0) {
+            onHotbarTap(hotbarDownSlot)
+        }
+        hotbarDownSlot = -1
+        hotbarDownPointer = -1
+        hotbarLongFired = false
+    }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -190,7 +224,7 @@ class HudView(
                     TouchRole.HOTBAR -> {
                         for (slot in state.hotbar.indices) {
                             if (hotbarRect(slot).contains(x, y)) {
-                                onHotbarTap(slot)
+                                hotbarDown(slot, id)
                                 break
                             }
                         }
@@ -235,9 +269,12 @@ class HudView(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val id = event.getPointerId(event.actionIndex)
                 pointerLast.remove(id)
+                hotbarUp(id)
                 releaseRole(tracker.release(id))
             }
             MotionEvent.ACTION_CANCEL -> {
+                longPressHandler.removeCallbacks(hotbarLongRunnable)
+                hotbarDownSlot = -1
                 tracker.clear()
                 releaseAll()
             }
@@ -263,7 +300,7 @@ class HudView(
                     )
                     when {
                         code == 200 -> onAction(TouchRole.MINIMAP)
-                        code >= 100 -> onHotbarTap(code - 100)
+                        code >= 100 -> hotbarDown(code - 100, event.getPointerId(i))
                         code == 7 -> onAction(TouchRole.FLY)
                         code == 8 -> onAction(TouchRole.PAUSE)
                         code == 9 -> onAction(TouchRole.BAG)
@@ -280,13 +317,17 @@ class HudView(
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                     val i = event.actionIndex
+                    hotbarUp(event.getPointerId(i))
                     NativeUi.nativeTouchHud(
                         2, event.getPointerId(i), event.getX(i), event.getY(i),
                         state.selected
                     )
                 }
-                MotionEvent.ACTION_CANCEL ->
+                MotionEvent.ACTION_CANCEL -> {
+                    longPressHandler.removeCallbacks(hotbarLongRunnable)
+                    hotbarDownSlot = -1
                     NativeUi.nativeTouchHud(3, 0, 0f, 0f, state.selected)
+                }
             }
             NativeUi.nativeHudState(nativeState)
             state.joyX = nativeState[0]
@@ -372,7 +413,12 @@ class HudView(
         drawButton(canvas, TouchRole.BAG, "背包", 0xCC8A5A33.toInt())
         drawButton(
             canvas, TouchRole.FLY, if (state.fly) "飞行开" else "飞行",
-            if (state.fly) 0xE63E8E41.toInt() else 0xCC1E3A4A.toInt()
+            when {
+                state.fly -> 0xE63E8E41.toInt()
+                // Survival cannot fly: visibly dimmed (v1.17.0).
+                !state.inventory.creative -> 0x551E3A4A.toInt()
+                else -> 0xCC1E3A4A.toInt()
+            }
         )
         drawButton(canvas, TouchRole.PAUSE, "暂停", 0xCC1E3A4A.toInt())
         drawHotbar(canvas)
@@ -427,7 +473,7 @@ class HudView(
         path.close()
         paint.color = Color.WHITE
         canvas.drawPath(path, paint)
-        textPaint.textSize = dp(12f)
+        textPaint.textSize = dp((12f) * Perf.fontScale(state.fontScaleIndex))
         canvas.drawText("北", rect.left + dp(11f), rect.top + dp(15f), textPaint)
     }
 
@@ -635,7 +681,7 @@ class HudView(
         }
         canvas.drawPath(path, paint)
         paint.style = Paint.Style.FILL
-        textPaint.textSize = dp(if (label.length > 1) 11f else 13f)
+        textPaint.textSize = dp((if (label.length > 1) * Perf.fontScale(state.fontScaleIndex)) 11f else 13f)
         canvas.drawText(
             label, cx,
             rect.bottom - dp(9f) + if (pressed) dp(3f) else 0f,
@@ -676,7 +722,7 @@ class HudView(
         canvas.drawCircle(kx, ky, knobR, paint)
         paint.style = Paint.Style.FILL
         if (sprinting) {
-            textPaint.textSize = dp(13f)
+            textPaint.textSize = dp((13f) * Perf.fontScale(state.fontScaleIndex))
             textPaint.color = 0xFFFFC46B.toInt()
             canvas.drawText("疾跑", cx, cy - r - dp(8f), textPaint)
             textPaint.color = Color.WHITE
@@ -728,7 +774,7 @@ class HudView(
             Textures.drawBlockIcon(canvas, iconRect, item, paint)
             paint.alpha = 255
             // Name under the icon.
-            textPaint.textSize = dp(10f)
+            textPaint.textSize = dp((10f) * Perf.fontScale(state.fontScaleIndex))
             textPaint.alpha = alpha
             canvas.drawText(
                 Items.name(item), rect.centerX(),
@@ -736,8 +782,8 @@ class HudView(
             )
             textPaint.alpha = 255
             // Count badge, top-right corner, clear of the block.
-            val countText = if (state.inventory.creative) "∞" else have.toString()
-            textPaint.textSize = dp(13f)
+            val countText = Inventory.countLabel(have, state.inventory.creative).removePrefix("×")
+            textPaint.textSize = dp((13f) * Perf.fontScale(state.fontScaleIndex))
             val badgeW = textPaint.measureText(countText) + dp(9f)
             val badge = RectF(
                 rect.right - badgeW + dp(3f), rect.top - dp(3f),

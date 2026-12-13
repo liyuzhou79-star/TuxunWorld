@@ -83,6 +83,22 @@ object Items {
         else -> Blocks.color(item.toByte())
     }
 
+    /** Inventory tab categories (v1.17.0). */
+    const val CAT_ALL = 0
+    const val CAT_BLOCKS = 1
+    const val CAT_TOOLS = 2
+    const val CAT_FOOD = 3
+    val CATEGORY_NAMES = listOf("全部", "方块", "工具", "食物材料")
+
+    fun categoryOf(item: Int): Int = when {
+        item <= 100 -> CAT_BLOCKS
+        isTool(item) -> CAT_TOOLS
+        else -> CAT_FOOD
+    }
+
+    fun inCategory(item: Int, category: Int): Boolean =
+        category == CAT_ALL || categoryOf(item) == category
+
     fun isTool(item: Int): Boolean =
         item == WOOD_PICK || item == STONE_PICK || item == WOOD_AXE ||
             item == STONE_AXE || item == WOOD_HOE || item == STONE_HOE ||

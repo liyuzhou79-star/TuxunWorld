@@ -53,9 +53,13 @@ class MainActivity : Activity() {
     private lateinit var pauseOverlay: FrameLayout
     private lateinit var inventoryOverlay: FrameLayout
     private lateinit var inventoryGrid: LinearLayout
+    private lateinit var inventoryTabs: LinearLayout
+    private lateinit var inventoryPreview: TextView
+    private lateinit var inventoryHotbarRow: LinearLayout
     private lateinit var craftOverlay: FrameLayout
     private lateinit var craftList: LinearLayout
     private lateinit var modeButton: Button
+    private var inventoryCategory = Items.CAT_ALL
     private lateinit var pickupToast: TextView
     private lateinit var hudView: HudView
     private lateinit var settingsOverlay: FrameLayout
@@ -211,6 +215,7 @@ class MainActivity : Activity() {
         glView.setRenderer(renderer)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
 
+        loadSettings()
         val root = FrameLayout(this)
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))
         hudOverlay = buildHud()
@@ -226,7 +231,6 @@ class MainActivity : Activity() {
         root.addView(inventoryOverlay, FrameLayout.LayoutParams(-1, -1))
         craftOverlay = buildCraft()
         root.addView(craftOverlay, FrameLayout.LayoutParams(-1, -1))
-        loadSettings()
         settingsOverlay = buildSettings()
         root.addView(settingsOverlay, FrameLayout.LayoutParams(-1, -1))
         savesOverlay = buildSaves()
@@ -373,7 +377,7 @@ class MainActivity : Activity() {
     private fun menuButton(text: String, primary: Boolean = false): Button {
         val b = Button(this)
         b.text = text
-        b.textSize = 19f
+        b.textSize = fs(19f)
         b.setTextColor(Color.WHITE)
         b.isAllCaps = false
         b.background = rounded(if (primary) 0xE63E8E41.toInt() else 0xCC1E3A4A.toInt(), 16, 0x55FFFFFF, 1)
@@ -396,7 +400,7 @@ class MainActivity : Activity() {
 
         val title = TextView(this)
         title.text = "TuxunWorld"
-        title.textSize = 42f
+        title.textSize = fs(42f)
         title.setTextColor(Color.WHITE)
         title.gravity = Gravity.CENTER
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -404,7 +408,7 @@ class MainActivity : Activity() {
 
         val subtitle = TextView(this)
         subtitle.text = "图寻世界 · 方块沙盒，挖矿盖房"
-        subtitle.textSize = 16f
+        subtitle.textSize = fs(16f)
         subtitle.setTextColor(0xFFBFE3F2.toInt())
         subtitle.gravity = Gravity.CENTER
         panel.addView(subtitle)
@@ -435,7 +439,7 @@ class MainActivity : Activity() {
 
         val version = TextView(this)
         version.text = "v0.6.0 · 免费开源"
-        version.textSize = 13f
+        version.textSize = fs(13f)
         version.setTextColor(0x99FFFFFF.toInt())
         version.gravity = Gravity.CENTER
         val vlp = LinearLayout.LayoutParams(-2, -2)
@@ -538,7 +542,7 @@ class MainActivity : Activity() {
 
         val title = TextView(this)
         title.text = "已暂停"
-        title.textSize = 30f
+        title.textSize = fs(30f)
         title.setTextColor(Color.WHITE)
         title.gravity = Gravity.CENTER
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -617,7 +621,7 @@ class MainActivity : Activity() {
         """.trimIndent()
         val tv = TextView(this)
         tv.text = text
-        tv.textSize = 17f
+        tv.textSize = fs(17f)
         tv.setTextColor(Color.WHITE)
         tv.setPadding(dp(24), dp(16), dp(24), dp(16))
         tv.setLineSpacing(0f, 1.35f)
@@ -634,7 +638,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.15.0\n\n" +
+                "TuxunWorld（图寻世界）v1.17.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -655,7 +659,11 @@ class MainActivity : Activity() {
                 SoundFx.playClick()
                 when (role) {
                     TouchRole.FLY -> {
-                        state.fly = !state.fly
+                        if (!state.inventory.creative) {
+                            showPickupToast("生存模式不能飞行，创造模式才能飞")
+                        } else {
+                            state.fly = !state.fly
+                        }
                         hudView.invalidate()
                     }
                     TouchRole.PAUSE -> pauseGame()
@@ -673,14 +681,15 @@ class MainActivity : Activity() {
                 SoundFx.playClick()
                 hudView.performHapticFeedback(1)
                 hudView.invalidate()
-            }
+            },
+            onHotbarLongPress = { index -> dropHotbarStack(index) }
         )
         hud.addView(hudView, FrameLayout.LayoutParams(-1, -1))
 
         // Crosshair
         val cross = TextView(this)
         cross.text = "+"
-        cross.textSize = 26f
+        cross.textSize = fs(26f)
         cross.setTextColor(0xE6FFFFFF.toInt())
         cross.gravity = Gravity.CENTER
         cross.setShadowLayer(3f, 0f, 0f, Color.BLACK)
@@ -691,7 +700,7 @@ class MainActivity : Activity() {
         targetBox.orientation = LinearLayout.VERTICAL
         targetBox.gravity = Gravity.CENTER_HORIZONTAL
         targetText = TextView(this)
-        targetText.textSize = 15f
+        targetText.textSize = fs(15f)
         targetText.setTextColor(Color.WHITE)
         targetText.gravity = Gravity.CENTER
         targetText.setShadowLayer(3f, 0f, 0f, Color.BLACK)
@@ -707,7 +716,7 @@ class MainActivity : Activity() {
 
         // Info top-left.
         infoText = TextView(this)
-        infoText.textSize = 13f
+        infoText.textSize = fs(13f)
         infoText.setTextColor(0xE6FFFFFF.toInt())
         infoText.setShadowLayer(3f, 0f, 0f, Color.BLACK)
         infoText.background = rounded(0x66000000, 10)
@@ -719,7 +728,7 @@ class MainActivity : Activity() {
 
         // Pickup toast, floats up above the hotbar.
         pickupToast = TextView(this)
-        pickupToast.textSize = 17f
+        pickupToast.textSize = fs(17f)
         pickupToast.setTextColor(Color.WHITE)
         pickupToast.typeface = android.graphics.Typeface.DEFAULT_BOLD
         pickupToast.gravity = Gravity.CENTER
@@ -727,7 +736,7 @@ class MainActivity : Activity() {
         pickupToast.background = rounded(0xAA1E3A4A.toInt(), 12)
         pickupToast.setPadding(dp(14), dp(7), dp(14), dp(7))
         // Villager dialogue + trade is two lines; cap the width so it
-        // wraps instead of running off the screen (v1.15.0).
+        // wraps instead of running off the screen (v1.17.0).
         pickupToast.maxWidth = dp(560)
         pickupToast.alpha = 0f
         val toastLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
@@ -760,6 +769,27 @@ class MainActivity : Activity() {
             }.start()
     }
 
+    /** Long-press a hotbar slot: drop one stack (64) in front. */
+    private fun dropHotbarStack(index: Int) {
+        val item = state.hotbar.getOrNull(index) ?: return
+        val amount = state.inventory.dropAmount(item)
+        if (amount <= 0) {
+            showPickupToast("没有" + itemName(item) + "了，丢不出来")
+            return
+        }
+        if (!state.inventory.creative) {
+            state.inventory.remove(item, amount)
+        }
+        renderer.requestDropStack(item, amount)
+        SoundFx.playClick()
+        showPickupToast(
+            "丢出 " + itemName(item) + " ×" + amount +
+                if (state.inventory.creative) "（创造模式不减数量）" else ""
+        )
+        updateHotbar()
+        scheduleSave()
+    }
+
     // ---- inventory panel ------------------------------------------------------
 
     private fun buildInventory(): FrameLayout {
@@ -772,7 +802,7 @@ class MainActivity : Activity() {
 
         val title = TextView(this)
         title.text = "背包"
-        title.textSize = 28f
+        title.textSize = fs(28f)
         title.setTextColor(Color.WHITE)
         title.gravity = Gravity.CENTER
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -780,7 +810,7 @@ class MainActivity : Activity() {
 
         val hint = TextView(this)
         hint.text = "点一个方块或工具，把它换进当前选中的快捷栏格子"
-        hint.textSize = 14f
+        hint.textSize = fs(14f)
         hint.setTextColor(0xFFBFE3F2.toInt())
         hint.gravity = Gravity.CENTER
         panel.addView(hint)
@@ -788,6 +818,7 @@ class MainActivity : Activity() {
         modeButton = menuButton("模式：生存（放方块消耗数量）")
         modeButton.setOnClickListener {
             state.inventory.creative = !state.inventory.creative
+            if (!state.inventory.creative) state.fly = false
             SoundFx.playClick()
             refreshInventory()
             updateHotbar()
@@ -799,6 +830,18 @@ class MainActivity : Activity() {
         modeButton.layoutParams = modeLp
         panel.addView(modeButton)
 
+        inventoryTabs = LinearLayout(this)
+        inventoryTabs.orientation = LinearLayout.HORIZONTAL
+        inventoryTabs.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+            topMargin = dp(10)
+        }
+        panel.addView(inventoryTabs)
+        inventoryPreview = TextView(this)
+        inventoryPreview.textSize = fs(16f)
+        inventoryPreview.setTextColor(0xFFBFE3F2.toInt())
+        inventoryPreview.gravity = Gravity.CENTER
+        panel.addView(inventoryPreview)
+
         inventoryGrid = LinearLayout(this)
         inventoryGrid.orientation = LinearLayout.VERTICAL
         val gridScroll = ScrollView(this)
@@ -806,6 +849,17 @@ class MainActivity : Activity() {
         val gridLp = LinearLayout.LayoutParams(dp(560), dp(300))
         gridLp.topMargin = dp(14)
         panel.addView(gridScroll, gridLp)
+
+        val hotbarLabel = TextView(this)
+        hotbarLabel.text = "快捷栏（点一格选中，再点上面物品换进来）"
+        hotbarLabel.textSize = fs(15f)
+        hotbarLabel.setTextColor(0xFFBFE3F2.toInt())
+        hotbarLabel.gravity = Gravity.CENTER
+        panel.addView(hotbarLabel)
+        inventoryHotbarRow = LinearLayout(this)
+        inventoryHotbarRow.orientation = LinearLayout.HORIZONTAL
+        inventoryHotbarRow.gravity = Gravity.CENTER
+        panel.addView(inventoryHotbarRow)
 
         val close = menuButton("关闭", primary = true)
         close.setOnClickListener { closeInventory() }
@@ -832,8 +886,64 @@ class MainActivity : Activity() {
         } else {
             "模式：生存（放方块消耗数量）"
         }
+        // Category tabs + preview + hotbar row (v1.17.0).
+        inventoryTabs.removeAllViews()
+        for ((cat, name) in Items.CATEGORY_NAMES.withIndex()) {
+            val tab = menuButton(
+                name, primary = cat == inventoryCategory
+            )
+            tab.layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                leftMargin = dp(3)
+                rightMargin = dp(3)
+            }
+            tab.setOnClickListener {
+                inventoryCategory = cat
+                SoundFx.playClick()
+                refreshInventory()
+            }
+            inventoryTabs.addView(tab)
+        }
+        val held = state.hotbar.getOrNull(state.selected) ?: 0
+        inventoryPreview.text = "手持：" +
+            (if (held > 0) itemName(held) else "空手") +
+            " · 快捷栏第 " + (state.selected + 1) + " 格" +
+            if (state.inventory.creative) " · 创造无限" else " · 一组 64 个"
+        inventoryHotbarRow.removeAllViews()
+        for ((slot, item) in state.hotbar.withIndex()) {
+            val cell = FrameLayout(this)
+            cell.background = rounded(
+                if (slot == state.selected) 0xAA2E7A3E.toInt()
+                else 0x33FFFFFF, 12
+            )
+            val icon = BlockIconView(this, item)
+            cell.addView(
+                icon,
+                FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
+            )
+            val count = TextView(this)
+            count.text = Inventory.countLabel(
+                state.inventory.count(item), state.inventory.creative
+            )
+            count.textSize = fs(13f)
+            count.setTextColor(0xFFFFD98A.toInt())
+            count.gravity = Gravity.END or Gravity.BOTTOM
+            cell.addView(count, FrameLayout.LayoutParams(-1, -1))
+            cell.setOnClickListener {
+                state.selected = slot
+                SoundFx.playClick()
+                refreshInventory()
+                updateHotbar()
+            }
+            cell.layoutParams = LinearLayout.LayoutParams(dp(58), dp(58)).apply {
+                leftMargin = dp(2)
+                rightMargin = dp(2)
+                topMargin = dp(6)
+            }
+            inventoryHotbarRow.addView(cell)
+        }
         inventoryGrid.removeAllViews()
-        val items = Blocks.PLACEABLE + Items.ALL
+        val items = (Blocks.PLACEABLE + Items.ALL)
+            .filter { Items.inCategory(it, inventoryCategory) }
         var row: LinearLayout? = null
         for ((index, item) in items.withIndex()) {
             if (index % 4 == 0) {
@@ -849,7 +959,7 @@ class MainActivity : Activity() {
             cell.addView(swatch, swLp)
             val name = TextView(this)
             name.text = itemName(item)
-            name.textSize = 14f
+            name.textSize = fs(14f)
             name.setTextColor(Color.WHITE)
             name.gravity = Gravity.CENTER
             val nameLp = FrameLayout.LayoutParams(-1, dp(22), Gravity.BOTTOM)
@@ -857,8 +967,8 @@ class MainActivity : Activity() {
             cell.addView(name, nameLp)
             val count = TextView(this)
             val have = state.inventory.count(item)
-            count.text = if (state.inventory.creative) "∞" else "× $have"
-            count.textSize = 15f
+            count.text = Inventory.countLabel(have, state.inventory.creative)
+            count.textSize = fs(15f)
             count.setTextColor(0xFFFFD98A.toInt())
             count.typeface = android.graphics.Typeface.DEFAULT_BOLD
             count.gravity = Gravity.CENTER
@@ -873,6 +983,7 @@ class MainActivity : Activity() {
                 it.performHapticFeedback(1)
                 showPickupToast(itemName(item) + " 已放入快捷栏")
                 scheduleSave()
+                refreshInventory()
             }
             val cellLp = LinearLayout.LayoutParams(dp(128), dp(112))
             cellLp.leftMargin = dp(5)
@@ -917,7 +1028,7 @@ class MainActivity : Activity() {
 
         val title = TextView(this)
         title.text = "合成"
-        title.textSize = 28f
+        title.textSize = fs(28f)
         title.setTextColor(Color.WHITE)
         title.gravity = Gravity.CENTER
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -925,7 +1036,7 @@ class MainActivity : Activity() {
 
         val hint = TextView(this)
         hint.text = "点一行合成一次，材料从背包里扣；做好的工具在背包里换到快捷栏"
-        hint.textSize = 14f
+        hint.textSize = fs(14f)
         hint.setTextColor(0xFFBFE3F2.toInt())
         hint.gravity = Gravity.CENTER
         panel.addView(hint)
@@ -976,13 +1087,13 @@ class MainActivity : Activity() {
             val resultText = TextView(this)
             resultText.text = itemName(recipe.result) + " ×" + recipe.resultCount +
                 "   （背包里有 " + state.inventory.count(recipe.result) + "）"
-            resultText.textSize = 19f
+            resultText.textSize = fs(19f)
             resultText.setTextColor(Color.WHITE)
             resultText.typeface = android.graphics.Typeface.DEFAULT_BOLD
             texts.addView(resultText)
             val costText = TextView(this)
             costText.text = "材料：" + recipe.costText()
-            costText.textSize = 15f
+            costText.textSize = fs(15f)
             costText.setTextColor(
                 if (canCraft) 0xFF9FE8A8.toInt() else 0xFFFF9A8A.toInt()
             )
@@ -994,7 +1105,7 @@ class MainActivity : Activity() {
 
             val action = TextView(this)
             action.text = if (canCraft) "合成" else "材料不够"
-            action.textSize = 17f
+            action.textSize = fs(17f)
             action.setTextColor(Color.WHITE)
             action.typeface = android.graphics.Typeface.DEFAULT_BOLD
             action.gravity = Gravity.CENTER
@@ -1164,6 +1275,16 @@ class MainActivity : Activity() {
         val seedInput = EditText(this)
         seedInput.hint = "种子（留空随机，可填数字或任意文字）"
         layout.addView(seedInput)
+        val modeGroup = android.widget.RadioGroup(this)
+        modeGroup.orientation = LinearLayout.HORIZONTAL
+        val survivalRadio = android.widget.RadioButton(this)
+        survivalRadio.text = "生存（空手开局）"
+        survivalRadio.isChecked = true
+        val creativeRadio = android.widget.RadioButton(this)
+        creativeRadio.text = "创造（全物品无限）"
+        modeGroup.addView(survivalRadio)
+        modeGroup.addView(creativeRadio)
+        layout.addView(modeGroup)
         val exaggeratedCheck = android.widget.CheckBox(this)
         exaggeratedCheck.text = "夸张的地形生成器"
         exaggeratedCheck.isChecked = settingExaggerated
@@ -1171,7 +1292,7 @@ class MainActivity : Activity() {
         val note = TextView(this)
         note.text = "夸张地形：山更高、峡谷更深、巨树更大，只对这个新存档生效。" +
             "同一种子生成的世界完全一样，种子会显示在存档列表里。"
-        note.textSize = 14f
+        note.textSize = fs(14f)
         layout.addView(note)
         AlertDialog.Builder(this)
             .setTitle("新建世界")
@@ -1182,7 +1303,8 @@ class MainActivity : Activity() {
                 newGame(
                     nameInput.text.toString(),
                     seedInput.text.toString(),
-                    exaggeratedCheck.isChecked
+                    exaggeratedCheck.isChecked,
+                    creativeRadio.isChecked
                 )
             }
             .setNegativeButton("取消", null)
@@ -1192,16 +1314,19 @@ class MainActivity : Activity() {
     private fun newGame(
         name: String = "",
         seedText: String = "",
-        exaggerated: Boolean = settingExaggerated
+        exaggerated: Boolean = settingExaggerated,
+        creative: Boolean = false
     ) {
         val seed = SeedParse.parse(seedText) { Random.nextLong() }
-        val world = World(seed, generatorVersion = 5, exaggerated = exaggerated)
+        val world = World(seed, generatorVersion = 6, exaggerated = exaggerated)
         state.world = world
         state.resetPlayerToSpawn()
         state.fly = false
         state.selected = 0
-        state.inventory.resetStarter()
-        state.inventory.creative = false
+        // Survival starts empty-handed; creative has everything.
+        if (creative) state.inventory.resetStarter()
+        else state.inventory.resetEmpty()
+        state.inventory.creative = creative
         state.hotbar = Blocks.HOTBAR.map { it.toInt() }
         state.timeOfDay = 0.08f
         state.health = Survival.MAX_HEALTH
@@ -1292,7 +1417,7 @@ class MainActivity : Activity() {
             state.yaw = meta.yaw
             state.pitch = meta.pitch
             state.timeOfDay = meta.timeOfDay
-            state.fly = meta.fly
+            state.fly = meta.fly && meta.creative
             state.selected = meta.selected.coerceIn(0, Blocks.HOTBAR.size - 1)
             state.inventory.resetStarter()
             state.inventory.decode(meta.inventory.ifEmpty { null })
@@ -1370,7 +1495,7 @@ class MainActivity : Activity() {
         }
         val view = TextView(this)
         view.text = CrashLog.viewText(text)
-        view.textSize = 12f
+        view.textSize = fs(12f)
         view.typeface = android.graphics.Typeface.MONOSPACE
         view.setTextIsSelectable(true)
         view.setPadding(dp(18), dp(12), dp(18), dp(12))
@@ -1482,6 +1607,10 @@ class MainActivity : Activity() {
             ChunkPipeline.MIN_VIEW_CHUNKS, ChunkPipeline.MAX_VIEW_CHUNKS
         )
         state.nativeMeshing = prefs.getBoolean("nativeMeshing", true)
+        state.fontScaleIndex = prefs.getInt(
+            "fontScaleIndex", Perf.DEFAULT_FONT_SCALE_INDEX
+        ).coerceIn(0, Perf.FONT_SCALES.size - 1)
+        NativeUi.setFontScale(Perf.fontScale(state.fontScaleIndex))
         state.sensitivity = prefs.getFloat("sensitivity", 1f).coerceIn(0.4f, 2.2f)
         settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
         settingMuted = prefs.getBoolean("muted", false)
@@ -1510,6 +1639,7 @@ class MainActivity : Activity() {
         getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
             .putInt("viewChunks", state.viewChunks)
             .putBoolean("nativeMeshing", state.nativeMeshing)
+            .putInt("fontScaleIndex", state.fontScaleIndex)
             .putFloat("sensitivity", state.sensitivity)
             .putFloat("volume", settingVolume)
             .putBoolean("muted", settingMuted)
@@ -1537,7 +1667,7 @@ class MainActivity : Activity() {
         onChange: (Int) -> Unit
     ) {
         val label = TextView(this)
-        label.textSize = 17f
+        label.textSize = fs(17f)
         label.setTextColor(Color.WHITE)
         label.text = title + "：" + valueText()
         val labelLp = LinearLayout.LayoutParams(-1, -2)
@@ -1571,7 +1701,7 @@ class MainActivity : Activity() {
         panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
         val title = TextView(this)
         title.text = "设置"
-        title.textSize = 28f
+        title.textSize = fs(28f)
         title.setTextColor(Color.WHITE)
         title.gravity = Gravity.CENTER
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -1587,7 +1717,7 @@ class MainActivity : Activity() {
         val viewNote = TextView(this)
         viewNote.text = "视距越大看得越远，也越吃性能、越发热；" +
             "8 区块以外是简化远景地形。"
-        viewNote.textSize = 14f
+        viewNote.textSize = fs(14f)
         viewNote.setTextColor(0xFFBFE3F2.toInt())
         content.addView(viewNote)
         settingRow(content, "视角灵敏度",
@@ -1647,9 +1777,24 @@ class MainActivity : Activity() {
             SoundFx.playClick()
         }
         content.addView(scaleButton)
+        val fontButton = menuButton(
+            "字体大小：" + Perf.FONT_SCALE_LABELS[state.fontScaleIndex]
+        )
+        fontButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+            topMargin = dp(10)
+        }
+        fontButton.setOnClickListener {
+            state.fontScaleIndex = Perf.nextFontScaleIndex(state.fontScaleIndex)
+            fontButton.text =
+                "字体大小：" + Perf.FONT_SCALE_LABELS[state.fontScaleIndex]
+            NativeUi.setFontScale(Perf.fontScale(state.fontScaleIndex))
+            persistSettings()
+            SoundFx.playClick()
+        }
+        content.addView(fontButton)
         val fpsNote = TextView(this)
         fpsNote.text = "高帧更耗电、更发热；发热明显时把帧率上限调低一点。"
-        fpsNote.textSize = 14f
+        fpsNote.textSize = fs(14f)
         fpsNote.setTextColor(0xFFBFE3F2.toInt())
         fpsNote.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = dp(8)
@@ -1657,7 +1802,7 @@ class MainActivity : Activity() {
         content.addView(fpsNote)
         val muteSwitch = Switch(this)
         muteSwitch.text = "静音"
-        muteSwitch.textSize = 17f
+        muteSwitch.textSize = fs(17f)
         muteSwitch.setTextColor(Color.WHITE)
         muteSwitch.isChecked = settingMuted
         muteSwitch.setOnCheckedChangeListener { _, checked ->
@@ -1671,7 +1816,7 @@ class MainActivity : Activity() {
         content.addView(muteSwitch)
         val fpsSwitch = Switch(this)
         fpsSwitch.text = "显示帧率"
-        fpsSwitch.textSize = 17f
+        fpsSwitch.textSize = fs(17f)
         fpsSwitch.setTextColor(Color.WHITE)
         fpsSwitch.isChecked = state.showFps
         fpsSwitch.setOnCheckedChangeListener { _, checked ->
@@ -1682,7 +1827,7 @@ class MainActivity : Activity() {
         content.addView(fpsSwitch)
         val minimapSwitch = Switch(this)
         minimapSwitch.text = "小地图"
-        minimapSwitch.textSize = 17f
+        minimapSwitch.textSize = fs(17f)
         minimapSwitch.setTextColor(Color.WHITE)
         minimapSwitch.isChecked = state.showMinimap
         minimapSwitch.setOnCheckedChangeListener { _, checked ->
@@ -1693,7 +1838,7 @@ class MainActivity : Activity() {
         content.addView(minimapSwitch)
         val weatherSwitch = Switch(this)
         weatherSwitch.text = "天气（雨雪）"
-        weatherSwitch.textSize = 17f
+        weatherSwitch.textSize = fs(17f)
         weatherSwitch.setTextColor(Color.WHITE)
         weatherSwitch.isChecked = state.weatherEnabled
         weatherSwitch.setOnCheckedChangeListener { _, checked ->
@@ -1705,7 +1850,7 @@ class MainActivity : Activity() {
         content.addView(weatherSwitch)
         val exaggeratedSwitch = Switch(this)
         exaggeratedSwitch.text = "夸张的地形生成器（新建存档生效）"
-        exaggeratedSwitch.textSize = 17f
+        exaggeratedSwitch.textSize = fs(17f)
         exaggeratedSwitch.setTextColor(Color.WHITE)
         exaggeratedSwitch.isChecked = settingExaggerated
         exaggeratedSwitch.setOnCheckedChangeListener { _, checked ->
@@ -1716,7 +1861,7 @@ class MainActivity : Activity() {
         content.addView(exaggeratedSwitch)
         val styleSwitch = Switch(this)
         styleSwitch.text = "写实风贴图（关=像素风，立即生效）"
-        styleSwitch.textSize = 17f
+        styleSwitch.textSize = fs(17f)
         styleSwitch.setTextColor(Color.WHITE)
         styleSwitch.isChecked = settingStyle == 1
         styleSwitch.setOnCheckedChangeListener { _, checked ->
@@ -1729,7 +1874,7 @@ class MainActivity : Activity() {
         content.addView(styleSwitch)
         val nativeSwitch = Switch(this)
         nativeSwitch.text = "原生网格构建（C++）"
-        nativeSwitch.textSize = 17f
+        nativeSwitch.textSize = fs(17f)
         nativeSwitch.setTextColor(Color.WHITE)
         nativeSwitch.isChecked = state.nativeMeshing
         nativeSwitch.setOnCheckedChangeListener { _, checked ->
@@ -1806,14 +1951,14 @@ class MainActivity : Activity() {
         panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
         val title = TextView(this)
         title.text = "存档列表"
-        title.textSize = 28f
+        title.textSize = fs(28f)
         title.setTextColor(Color.WHITE)
         title.gravity = Gravity.CENTER
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
         panel.addView(title)
 
         saveTotalText = TextView(this)
-        saveTotalText.textSize = 15f
+        saveTotalText.textSize = fs(15f)
         saveTotalText.setTextColor(0xFFBFE3F2.toInt())
         saveTotalText.gravity = Gravity.CENTER
         panel.addView(saveTotalText)
@@ -1922,7 +2067,7 @@ class MainActivity : Activity() {
             val nameView = texts.findViewWithTag<TextView>("name")
             nameView.text = entry.name +
                 if (entry.id == currentSaveId) "（当前）" else ""
-            nameView.textSize = 19f
+            nameView.textSize = fs(19f)
             nameView.setTextColor(Color.WHITE)
             nameView.typeface = android.graphics.Typeface.DEFAULT_BOLD
             val detailView = texts.findViewWithTag<TextView>("detail")
@@ -1932,7 +2077,7 @@ class MainActivity : Activity() {
                 (if (entry.exaggerated) " · 夸张地形" else "") +
                 " · 大小 " + SaveStore.formatSize(entry.sizeBytes) +
                 " · 上次游玩 " + date
-            detailView.textSize = 14f
+            detailView.textSize = fs(14f)
             detailView.setTextColor(0xFFBFE3F2.toInt())
             row.findViewWithTag<Button>("rename").setOnClickListener {
                 renameSaveDialog(entry)
@@ -2192,6 +2337,15 @@ class MainActivity : Activity() {
                 )
                 rows.add(
                     NativeUi.PanelRow(
+                        type = NativeUi.ROW_CYCLE,
+                        dyn1 = dyn.add("字体大小"),
+                        dyn2 = dyn.add(
+                            Perf.FONT_SCALE_LABELS[state.fontScaleIndex]
+                        )
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
                         type = NativeUi.ROW_TOGGLE,
                         dyn1 = dyn.add("静音"),
                         flags = NativeUi.FLAG_ENABLED or
@@ -2321,7 +2475,7 @@ class MainActivity : Activity() {
             NativeUi.PANEL_INVENTORY -> {
                 title = NativeUi.L_BAG_FULL
                 footer0 = NativeUi.L_CLOSE
-                subtitle = dyn.add("点一个方块或工具，换进快捷栏")
+                subtitle = dyn.add("点物品换进快捷栏，点下方快捷栏格选格")
                 rows.add(
                     NativeUi.PanelRow(
                         type = NativeUi.ROW_BUTTON,
@@ -2335,7 +2489,40 @@ class MainActivity : Activity() {
                         flags = NativeUi.FLAG_ENABLED or NativeUi.FLAG_PRIMARY
                     )
                 )
-                val items = Blocks.PLACEABLE + Items.ALL
+                // Category tabs (v1.17.0): four consecutive texts.
+                val tabBase = dyn.add(Items.CATEGORY_NAMES[0])
+                dyn.add(Items.CATEGORY_NAMES[1])
+                dyn.add(Items.CATEGORY_NAMES[2])
+                dyn.add(Items.CATEGORY_NAMES[3])
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_TABS,
+                        item = inventoryCategory,
+                        dyn1 = tabBase,
+                        flags = NativeUi.FLAG_ENABLED
+                    )
+                )
+                // Character preview holding the selected item.
+                val held = state.hotbar.getOrNull(state.selected) ?: 0
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_PREVIEW,
+                        item = held,
+                        dyn1 = dyn.add(
+                            "手持：" + if (held > 0) itemName(held) else "空手"
+                        ),
+                        dyn2 = dyn.add(
+                            (if (state.inventory.creative) {
+                                "创造模式 · 物品无限"
+                            } else {
+                                "生存模式 · 一组 64 个"
+                            }) + " · 快捷栏第 " + (state.selected + 1) + " 格"
+                        ),
+                        flags = NativeUi.FLAG_ENABLED
+                    )
+                )
+                val items = (Blocks.PLACEABLE + Items.ALL)
+                    .filter { Items.inCategory(it, inventoryCategory) }
                 for (item in items) {
                     val have = state.inventory.count(item)
                     rows.add(
@@ -2349,6 +2536,31 @@ class MainActivity : Activity() {
                             } else {
                                 NativeUi.FLAG_ENABLED
                             }
+                        )
+                    )
+                }
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_TEXT,
+                        dyn1 = dyn.add("快捷栏（点一格选中，再点上面物品换进来）")
+                    )
+                )
+                for ((slot, item) in state.hotbar.withIndex()) {
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_HOTBAR,
+                            item = item,
+                            count = if (state.inventory.creative) {
+                                -1
+                            } else {
+                                state.inventory.count(item)
+                            },
+                            flags = NativeUi.FLAG_ENABLED or
+                                if (slot == state.selected) {
+                                    NativeUi.FLAG_ON
+                                } else {
+                                    0
+                                }
                         )
                     )
                 }
@@ -2463,6 +2675,11 @@ class MainActivity : Activity() {
             code in 3000..3999 -> {
                 val entry = filteredSaves.getOrNull(code - 3000) ?: return
                 deleteSaveDialog(entry)
+            }
+            code in 7000..7003 -> {
+                inventoryCategory = code - 7000
+                SoundFx.playClick()
+                queueNativePanel(kind)
             }
             code == 900 || code == 901 -> onNativePanelFooter(kind, code - 900)
             code >= 1000 -> onNativePanelRow(kind, code - 1000)
@@ -2582,40 +2799,54 @@ class MainActivity : Activity() {
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
                     8 -> {
+                        state.fontScaleIndex =
+                            Perf.nextFontScaleIndex(state.fontScaleIndex)
+                        NativeUi.setFontScale(
+                            Perf.fontScale(state.fontScaleIndex)
+                        )
+                        persistSettings()
+                        showPickupToast(
+                            "字体大小：" +
+                                Perf.FONT_SCALE_LABELS[state.fontScaleIndex] +
+                                "（菜单文字重启后全生效）"
+                        )
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    9 -> {
                         settingMuted = !settingMuted
                         applyVolume()
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    9 -> {
+                    10 -> {
                         state.showFps = !state.showFps
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    10 -> {
+                    11 -> {
                         state.showMinimap = !state.showMinimap
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    11 -> {
+                    12 -> {
                         state.weatherEnabled = !state.weatherEnabled
                         if (!state.weatherEnabled) SoundFx.setRain(0f)
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    12 -> {
+                    13 -> {
                         settingExaggerated = !settingExaggerated
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    13 -> {
+                    14 -> {
                         settingStyle = if (settingStyle == 1) 0 else 1
                         Textures.setStyle(settingStyle)
                         rebuildHotbar()
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    14 -> {
+                    15 -> {
                         state.nativeMeshing = !state.nativeMeshing
                         if (state.nativeMeshing) {
                             ChunkMesher.resetNativeFailure()
@@ -2623,28 +2854,45 @@ class MainActivity : Activity() {
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    15 -> openLayoutEditor()
-                    16 -> showCrashLogDialog()
+                    16 -> openLayoutEditor()
+                    17 -> showCrashLogDialog()
                 }
             }
             NativeUi.PANEL_INVENTORY -> {
-                if (row == 0) {
-                    state.inventory.creative = !state.inventory.creative
-                    SoundFx.playClick()
-                    updateHotbar()
-                    scheduleSave()
-                    queueNativePanel(kind, restoreScroll = panelScroll())
-                } else {
-                    val items =
-                        Blocks.PLACEABLE + Items.ALL
-                    val item = items.getOrNull(row - 1) ?: return
-                    val hotbar = state.hotbar.toMutableList()
-                    hotbar[state.selected.coerceIn(0, hotbar.size - 1)] = item
-                    state.hotbar = hotbar
-                    rebuildHotbar()
-                    SoundFx.playClick()
-                    showPickupToast(itemName(item) + " 已放入快捷栏")
-                    scheduleSave()
+                val items = (Blocks.PLACEABLE + Items.ALL)
+                    .filter { Items.inCategory(it, inventoryCategory) }
+                when {
+                    row == 0 -> {
+                        state.inventory.creative = !state.inventory.creative
+                        if (!state.inventory.creative) state.fly = false
+                        SoundFx.playClick()
+                        updateHotbar()
+                        scheduleSave()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    row in 3 until 3 + items.size -> {
+                        val item = items[row - 3]
+                        val hotbar = state.hotbar.toMutableList()
+                        hotbar[state.selected.coerceIn(0, hotbar.size - 1)] =
+                            item
+                        state.hotbar = hotbar
+                        rebuildHotbar()
+                        SoundFx.playClick()
+                        showPickupToast(itemName(item) + " 已放入快捷栏")
+                        scheduleSave()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    row > 3 + items.size -> {
+                        val slot = row - (4 + items.size)
+                        if (slot in state.hotbar.indices) {
+                            state.selected = slot
+                            SoundFx.playClick()
+                            updateHotbar()
+                            queueNativePanel(
+                                kind, restoreScroll = panelScroll()
+                            )
+                        }
+                    }
                 }
             }
             NativeUi.PANEL_CRAFT -> {
@@ -2693,7 +2941,7 @@ class MainActivity : Activity() {
         bar.gravity = Gravity.CENTER
         val hint = TextView(this)
         hint.text = "拖动按钮到想要的位置"
-        hint.textSize = 16f
+        hint.textSize = fs(16f)
         hint.setTextColor(Color.WHITE)
         hint.setShadowLayer(3f, 0f, 1f, Color.BLACK)
         bar.addView(hint)

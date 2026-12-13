@@ -71,6 +71,9 @@ object Textures {
     private const val T_FLOWER_BLUE = 43
     private const val T_DEAD_BUSH = 44
     private const val T_REED = 45
+    // Two-block bed tops (v1.17.0), last two atlas slots.
+    private const val T_BED_HEAD = 46
+    private const val T_BED_FOOT = 47
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -98,6 +101,12 @@ object Textures {
         Blocks.SANDSTONE -> T_SANDSTONE
         Blocks.ICE -> T_ICE
         Blocks.BED -> if (dir == 2) T_BED_TOP else if (dir == 3) T_PLANKS else T_BED_SIDE
+        Blocks.BED_HEAD, (Blocks.BED_HEAD + 1).toByte(),
+        (Blocks.BED_HEAD + 2).toByte(), (Blocks.BED_HEAD + 3).toByte() ->
+            if (dir == 2) T_BED_HEAD else if (dir == 3) T_PLANKS else T_BED_SIDE
+        Blocks.BED_FOOT, (Blocks.BED_FOOT + 1).toByte(),
+        (Blocks.BED_FOOT + 2).toByte(), (Blocks.BED_FOOT + 3).toByte() ->
+            if (dir == 2) T_BED_FOOT else if (dir == 3) T_PLANKS else T_BED_SIDE
         Blocks.JUNGLE_GRASS -> if (dir == 2) T_JUNGLE_TOP else if (dir == 3) T_DIRT else T_JUNGLE_SIDE
         Blocks.BERRY_BUSH -> T_BERRY_BUSH
         Blocks.WOOL -> T_WOOL
@@ -825,19 +834,66 @@ object Textures {
         }
 
         tile(T_DOOR) { c, r ->
-            // Vertical planks with a cross brace and a dark handle.
-            c.noisy(138, 90, 48, 11, r)
-            for (x in listOf(7, 15, 23)) {
-                for (y in 0 until PTILE) c.set(x, y, argb(104, 64, 32))
+            // Unmistakable door (v1.17.0): deep brown panel, pale
+            // frame, two recessed panels, bright brass handle and a
+            // small window slit — never confused with house walls.
+            c.noisy(104, 62, 30, 8, r)
+            for (i in 0 until PTILE) {
+                c.set(i, 0, argb(196, 150, 92)); c.set(i, 1, argb(196, 150, 92))
+                c.set(i, PTILE - 1, argb(70, 42, 20))
+                c.set(i, PTILE - 2, argb(196, 150, 92))
+                c.set(0, i, argb(196, 150, 92)); c.set(1, i, argb(196, 150, 92))
+                c.set(PTILE - 1, i, argb(70, 42, 20))
+                c.set(PTILE - 2, i, argb(196, 150, 92))
             }
-            for (x in 0 until PTILE) {
-                c.set(x, 5, argb(104, 64, 32))
-                c.set(x, 26, argb(104, 64, 32))
+            // Recessed panels with light top edge.
+            for ((py0, py1) in listOf(4 to 13, 18 to 27)) {
+                for (x in 5..PTILE - 6) {
+                    c.set(x, py0, argb(150, 100, 56))
+                    c.set(x, py1, argb(64, 38, 18))
+                }
+                for (y in py0..py1) {
+                    c.set(5, y, argb(150, 100, 56))
+                    c.set(PTILE - 6, y, argb(64, 38, 18))
+                }
+            }
+            // Window slit with pale glass.
+            for (y in 6..10) for (x in 13..18) {
+                c.set(x, y, argb(168, 214, 232))
+            }
+            // Brass handle: bright knob + plate.
+            for (dy in 0 until 6) for (dx in 0 until 3) {
+                c.set(25 + dx, 13 + dy, argb(120, 92, 40))
             }
             for (dy in 0 until 4) for (dx in 0 until 4) {
-                c.set(25 + dx, 14 + dy, argb(52, 40, 30))
+                c.set(24 + dx, 14 + dy, argb(240, 196, 84))
             }
-            c.speckle(r, 40, argb(160, 110, 62))
+            c.set(25, 15, argb(255, 236, 160))
+            c.speckle(r, 26, argb(128, 80, 42))
+        }
+        tile(T_BED_HEAD) { c, r ->
+            // Pillow end: white pillow over red blanket.
+            c.noisy(186, 52, 52, 9, r)
+            for (x in 3 until PTILE - 3) for (y in 2 until 13) {
+                val d = r.nextInt(-6, 7)
+                c.set(x, y, argb(246 + d, 244 + d, 236 + d))
+            }
+            for (x in 0 until PTILE) c.set(x, 13, argb(140, 36, 36))
+            for (y in 17 until PTILE step 6) {
+                for (x in 0 until PTILE) c.set(x, y, argb(164, 44, 44))
+            }
+        }
+        tile(T_BED_FOOT) { c, r ->
+            // Blanket end with a folded pale band.
+            c.noisy(186, 52, 52, 9, r)
+            for (y in 6 until PTILE step 6) {
+                for (x in 0 until PTILE) c.set(x, y, argb(164, 44, 44))
+            }
+            for (x in 0 until PTILE) for (y in PTILE - 6 until PTILE) {
+                val d = r.nextInt(-8, 9)
+                c.set(x, y, argb(232 + d, 210 + d, 170 + d))
+            }
+            c.speckle(r, 24, argb(210, 84, 84), 2)
         }
         tile(T_TORCH) { c, r ->
             // Warm flame head over a dark stick (whole tile, stretched).

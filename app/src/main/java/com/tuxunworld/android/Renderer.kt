@@ -69,6 +69,8 @@ class GameState(var world: World) {
     @Volatile var renderScaleIndex = 1
     /** Native C++ chunk meshing on/off (v1.16.0, default on). */
     @Volatile var nativeMeshing = true
+    /** Font size index into Perf.FONT_SCALES (v1.17.0). */
+    @Volatile var fontScaleIndex = Perf.DEFAULT_FONT_SCALE_INDEX
     /** Current display refresh rate (Hz), for the FPS readout. */
     @Volatile var refreshRate = 60f
     /** Survival state (v0.8.0): health 0..20, air 0..1, hurt flash 0..1. */
@@ -158,7 +160,9 @@ private class FarMesh {
 private class DropItem(
     var x: Float, var y: Float, var z: Float,
     var vx: Float, var vy: Float, var vz: Float,
-    val item: Int, var age: Float = 0f
+    val item: Int, var age: Float = 0f,
+    /** Stack size carried by this drop (v1.17.0, up to 64). */
+    val count: Int = 1
 )
 
 private class Particle(
@@ -212,6 +216,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var regenTimer = 0f
     private var sinceHurt = 99f
     private var hurtCooldown = 0f
+    private var fallProtectTimer = 0f
     private var attackCooldown = 0f
     private var knockX = 0f
     private var knockZ = 0f
@@ -998,6 +1003,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // ---- gameplay tick ---------------------------------------------------
 
     private fun tick(dt: Float) {
+        // Survival never flies (v1.17.0): switching modes or loading
+        // an old save with flight on lands the player safely.
+        if (!state.inventory.creative && state.fly) {
+            state.fly = false
+            fallProtectTimer = 3f
+            onToast?.invoke("生存模式不能飞行，已落地")
+        }
+        if (fallProtectTimer > 0f) fallProtectTimer -= dt
+        processPendingDrop()
         // Deferred death (v1.13.0): hurtPlayer can run inside the
         // monster iterator; clearing monsters there crashed with
         // ConcurrentModificationException on the next it.next().
@@ -1148,7 +1162,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 floor(state.respawnX).toInt(),
                 floor(state.respawnY - 1f).toInt(),
                 floor(state.respawnZ).toInt()
-            ) == Blocks.BED
+            ).let { Blocks.isBed(it) }
         if (bedOk) {
             state.px = state.respawnX
             state.py = state.respawnY
@@ -1180,7 +1194,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         sinceHurt += dt
 
         // Fall damage on landing (not in water, not flying, not creative).
-        if (!wasOnGround && state.onGround && !inWater && !state.fly) {
+        if (!wasOnGround && state.onGround && !inWater && !state.fly &&
+            fallProtectTimer <= 0f
+        ) {
             val damage = Survival.fallDamage(prevVy)
             if (damage > 0) hurtPlayer(damage, state.px, state.pz + 0.1f)
         }
@@ -2267,12 +2283,49 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
+    /** Long-press hotbar drop request from the UI thread (v1.17.0). */
+    @Volatile private var pendingDropItem = -1
+    @Volatile private var pendingDropCount = 0
+
+    /** Drop one stack in front of the player as a 3D pickup. */
+    fun requestDropStack(item: Int, count: Int) {
+        if (item <= 0 || count <= 0) return
+        pendingDropItem = item
+        pendingDropCount = count.coerceAtMost(Inventory.MAX_STACK)
+    }
+
+    private fun processPendingDrop() {
+        val item = pendingDropItem
+        if (item < 0) return
+        val count = pendingDropCount
+        pendingDropItem = -1
+        pendingDropCount = 0
+        val dir = state.lookDir()
+        addDrop(
+            DropItem(
+                state.px + dir[0] * 1.2f,
+                state.py + 1.1f,
+                state.pz + dir[2] * 1.2f,
+                dir[0] * 3.2f, 2.6f, dir[2] * 3.2f,
+                item, count = count
+            )
+        )
+    }
+
     /** Bed interaction from the place button aimed at a bed. */
     private fun useBed(hit: Hit) {
         state.hasRespawn = true
-        state.respawnX = hit.x + 0.5f
+        // Respawn beside the pillow (head half) for two-block beds.
+        var rx = hit.x
+        var rz = hit.z
+        if (Blocks.isBedFoot(hit.block)) {
+            val off = Blocks.bedPartnerOffset(hit.block)
+            rx += off[0]
+            rz += off[1]
+        }
+        state.respawnX = rx + 0.5f
         state.respawnY = hit.y + 1.01f
-        state.respawnZ = hit.z + 0.5f
+        state.respawnZ = rz + 0.5f
         if (Survival.canSleep(state.timeOfDay)) {
             state.timeOfDay = Survival.WAKE_TIME
             monsters.clear()
@@ -2420,6 +2473,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         if (state.digProgress >= 1f) {
             state.world.set(hit.x, hit.y, hit.z, Blocks.AIR)
+            if (Blocks.isBed(hit.block) && hit.block != Blocks.BED) {
+                // Digging either half removes the whole bed; the
+                // drop below yields one bed item.
+                val off = Blocks.bedPartnerOffset(hit.block)
+                val px = hit.x + off[0]
+                val pz = hit.z + off[1]
+                if (Blocks.isBed(state.world.get(px, hit.y, pz))) {
+                    state.world.set(px, hit.y, pz, Blocks.AIR)
+                    markDirtyAt(px, pz)
+                }
+            }
             if (Blocks.isDoor(hit.block)) {
                 val otherY = if (Blocks.isDoorTop(hit.block)) {
                     hit.y - 1
@@ -2627,6 +2691,55 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (placeCooldown > 0f) return
         // Aimed at a villager: talk and trade (v1.15.0).
         if (talkToVillager(hit)) return
+        // Interactables first (v1.17.0): chest/door/bed must win
+        // over eating and the fishing rod, or aiming at a chest with
+        // food selected never opens it.
+        if (hit != null) {
+            if (Blocks.isDoor(hit.block)) {
+                placeCooldown = 0.35f
+                val next = Blocks.toggledDoor(hit.block)
+                state.world.set(hit.x, hit.y, hit.z, next)
+                val otherY = if (Blocks.isDoorTop(hit.block)) hit.y - 1 else hit.y + 1
+                val other = state.world.get(hit.x, otherY, hit.z)
+                if (Blocks.isDoor(other)) {
+                    state.world.set(hit.x, otherY, hit.z, Blocks.toggledDoor(other))
+                }
+                markDirtyAt(hit.x, hit.z)
+                onPlace?.invoke()
+                onToast?.invoke(if (Blocks.isDoorOpen(next)) "门开了" else "门关了")
+                onEdit?.invoke()
+                return
+            }
+            if (hit.block == Blocks.CHEST || hit.block == Blocks.CHEST_EMPTY) {
+                placeCooldown = 0.5f
+                if (hit.block == Blocks.CHEST_EMPTY) {
+                    onToast?.invoke("宝箱已经空了")
+                } else {
+                    val loot = state.world.lootFor(hit.x, hit.y, hit.z)
+                    for ((item, count) in loot) {
+                        if (!state.inventory.creative) {
+                            state.inventory.add(item, count)
+                        }
+                    }
+                    state.world.set(hit.x, hit.y, hit.z, Blocks.CHEST_EMPTY)
+                    markDirtyAt(hit.x, hit.z)
+                    spawnParticles(hit.x, hit.y, hit.z, Blocks.CHEST, 18)
+                    onPickup?.invoke(loot.first().first)
+                    onToast?.invoke(
+                        "开箱得到：" + loot.joinToString("、") {
+                            "${Items.name(it.first)}×${it.second}"
+                        }
+                    )
+                    onEdit?.invoke()
+                }
+                return
+            }
+            if (Blocks.isBed(hit.block)) {
+                placeCooldown = 0.5f
+                useBed(hit)
+                return
+            }
+        }
         // Eating: selected food + place button eats one, anywhere.
         val held = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
         if (Items.isFood(held)) {
@@ -2650,50 +2763,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             spawnParticles(hit.x, hit.y, hit.z, Blocks.BERRY_BUSH, 14)
             onPickup?.invoke(Items.BERRY)
             onEdit?.invoke()
-            return
-        }
-        if (Blocks.isDoor(hit.block)) {
-            placeCooldown = 0.35f
-            val next = Blocks.toggledDoor(hit.block)
-            state.world.set(hit.x, hit.y, hit.z, next)
-            val otherY = if (Blocks.isDoorTop(hit.block)) hit.y - 1 else hit.y + 1
-            val other = state.world.get(hit.x, otherY, hit.z)
-            if (Blocks.isDoor(other)) {
-                state.world.set(hit.x, otherY, hit.z, Blocks.toggledDoor(other))
-            }
-            markDirtyAt(hit.x, hit.z)
-            onPlace?.invoke()
-            onToast?.invoke(if (Blocks.isDoorOpen(next)) "门开了" else "门关了")
-            onEdit?.invoke()
-            return
-        }
-        if (hit.block == Blocks.CHEST || hit.block == Blocks.CHEST_EMPTY) {
-            placeCooldown = 0.5f
-            if (hit.block == Blocks.CHEST_EMPTY) {
-                onToast?.invoke("宝箱已经空了")
-            } else {
-                val loot = state.world.lootFor(hit.x, hit.y, hit.z)
-                for ((item, count) in loot) {
-                    if (!state.inventory.creative) {
-                        state.inventory.add(item, count)
-                    }
-                }
-                state.world.set(hit.x, hit.y, hit.z, Blocks.CHEST_EMPTY)
-                markDirtyAt(hit.x, hit.z)
-                spawnParticles(hit.x, hit.y, hit.z, Blocks.CHEST, 18)
-                onPickup?.invoke(loot.first().first)
-                onToast?.invoke(
-                    "开箱得到：" + loot.joinToString("、") {
-                        "${Items.name(it.first)}×${it.second}"
-                    }
-                )
-                onEdit?.invoke()
-            }
-            return
-        }
-        if (hit.block == Blocks.BED) {
-            placeCooldown = 0.5f
-            useBed(hit)
             return
         }
         // Gentle harvest: mature crop + place button, plant stays.
@@ -2786,7 +2855,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             Blocks.STAIRS -> Blocks.stairsId(false, facing)
             Blocks.STONE_STAIRS -> Blocks.stairsId(true, facing)
             Blocks.DOOR_CLOSED -> Blocks.doorId(false, false, facing)
+            Blocks.BED -> Blocks.bedFootId(facing)
             else -> item.toByte()
+        }
+        // Two-block bed: head cell in front must be free.
+        var bedHeadX = x
+        var bedHeadZ = z
+        if (Blocks.isBedFoot(block)) {
+            val off = Blocks.bedPartnerOffset(block)
+            bedHeadX = x + off[0]
+            bedHeadZ = z + off[1]
+            val headExisting = state.world.get(bedHeadX, y, bedHeadZ)
+            if (headExisting != Blocks.AIR &&
+                headExisting != Blocks.WATER
+            ) {
+                placeCooldown = 0.35f
+                onToast?.invoke("床要两格长，前面被挡住了")
+                return
+            }
         }
         if (Blocks.isDoor(block)) {
             val above = state.world.get(x, y + 1, z)
@@ -2814,6 +2900,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return
         }
         state.world.set(x, y, z, block)
+        if (Blocks.isBedFoot(block)) {
+            state.world.set(
+                bedHeadX, y, bedHeadZ,
+                Blocks.bedHeadId(Blocks.bedFacing(block))
+            )
+            markDirtyAt(bedHeadX, bedHeadZ)
+        }
         if (Blocks.isDoor(block)) {
             state.world.set(
                 x, y + 1, z,
@@ -3046,7 +3139,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 d.vx *= 0.7f; d.vz *= 0.7f
             }
             if (d.age > 0.3f && dist < 0.95f) {
-                state.inventory.add(d.item, 1)
+                state.inventory.add(d.item, d.count)
                 onPickup?.invoke(d.item)
                 it.remove()
             }
