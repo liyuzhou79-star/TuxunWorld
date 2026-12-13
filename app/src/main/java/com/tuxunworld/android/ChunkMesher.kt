@@ -45,6 +45,64 @@ object ChunkMesher {
         val isEmpty: Boolean get() = opaque.isEmpty() && trans.isEmpty()
     }
 
+    /**
+     * One vertical band of a chunk mesh (v1.26.0): faces whose
+     * lowest vertex sits in [minY, maxY). Bands draw with their
+     * own frustum test, so high-altitude views skip low bands
+     * and ground views skip high bands instead of drawing the
+     * whole 512-tall column. Partitioning runs on the meshing
+     * worker; face count is conserved exactly.
+     */
+    class BandData(
+        val minY: Float,
+        val maxY: Float,
+        val opaque: FloatArray,
+        val trans: FloatArray
+    ) {
+        val totalFloats: Int get() = opaque.size + trans.size
+    }
+
+    /** Band height in blocks for vertical culling. */
+    const val BAND_HEIGHT = 32
+
+    fun partitionBands(mesh: MeshData): List<BandData> {
+        if (mesh.isEmpty) return emptyList()
+        // Face = 6 vertices x 6 floats; band by lowest vertex y.
+        fun bandIndex(data: FloatArray, faceAt: Int): Int {
+            var minY = Float.MAX_VALUE
+            for (v in 0 until 6) {
+                val y = data[faceAt + v * 6 + 1]
+                if (y < minY) minY = y
+            }
+            return (minY / BAND_HEIGHT).toInt().coerceAtLeast(0)
+        }
+        val opaqueBands = HashMap<Int, FloatList>()
+        val transBands = HashMap<Int, FloatList>()
+        fun split(data: FloatArray, into: HashMap<Int, FloatList>) {
+            var at = 0
+            while (at + 36 <= data.size) {
+                val list = into.getOrPut(bandIndex(data, at)) {
+                    FloatList(4096)
+                }
+                for (i in at until at + 36) list.add(data[i])
+                at += 36
+            }
+        }
+        split(mesh.opaque, opaqueBands)
+        split(mesh.trans, transBands)
+        val indices = (opaqueBands.keys + transBands.keys).sorted()
+        return indices.map { index ->
+            BandData(
+                minY = (index * BAND_HEIGHT).toFloat(),
+                maxY = ((index + 1) * BAND_HEIGHT).toFloat(),
+                opaque = opaqueBands[index]?.toArray()
+                    ?: FloatArray(0),
+                trans = transBands[index]?.toArray()
+                    ?: FloatArray(0)
+            )
+        }
+    }
+
     private class FloatList(initial: Int) {
         var arr = FloatArray(initial)
         var size = 0

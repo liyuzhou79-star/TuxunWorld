@@ -2715,6 +2715,7 @@ class MainActivity : Activity() {
             ChunkPipeline.MIN_VIEW_CHUNKS, ChunkPipeline.MAX_VIEW_CHUNKS
         )
         state.nativeMeshing = prefs.getBoolean("nativeMeshing", true)
+        state.autoSimplify = prefs.getBoolean("autoSimplify", true)
         state.fontScaleIndex = prefs.getInt(
             "fontScaleIndex", Perf.DEFAULT_FONT_SCALE_INDEX
         ).coerceIn(0, Perf.FONT_SCALES.size - 1)
@@ -2765,6 +2766,7 @@ class MainActivity : Activity() {
         getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
             .putInt("viewChunks", state.viewChunks)
             .putBoolean("nativeMeshing", state.nativeMeshing)
+            .putBoolean("autoSimplify", state.autoSimplify)
             .putInt("fontScaleIndex", state.fontScaleIndex)
             .putFloat("sensitivity", state.sensitivity)
             .putFloat("volume", settingVolume)
@@ -3101,6 +3103,18 @@ class MainActivity : Activity() {
         }
         nativeSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(nativeSwitch)
+        val simplifySwitch = Switch(this)
+        simplifySwitch.text = "高空自动简化（飞高时远处变简略保帧率）"
+        simplifySwitch.textSize = fs(17f)
+        simplifySwitch.setTextColor(Color.WHITE)
+        simplifySwitch.isChecked = state.autoSimplify
+        simplifySwitch.setOnCheckedChangeListener { _, checked ->
+            state.autoSimplify = checked
+            persistSettings()
+        }
+        simplifySwitch.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(simplifySwitch)
         val layoutButton = menuButton("按钮布局")
         layoutButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(10)
@@ -3636,6 +3650,7 @@ class MainActivity : Activity() {
                         toggle("显示帧率", state.showFps)
                         toggle("小地图", state.showMinimap)
                         toggle("原生网格构建（C++）", state.nativeMeshing)
+                        toggle("高空自动简化", state.autoSimplify)
                         rows.add(
                             NativeUi.PanelRow(
                                 type = NativeUi.ROW_TEXT,
@@ -4175,6 +4190,17 @@ class MainActivity : Activity() {
                                 ChunkMesher.resetNativeFailure()
                             }
                             persistSettings(); refresh()
+                        }
+                        10 -> {
+                            state.autoSimplify = !state.autoSimplify
+                            persistSettings(); refresh()
+                            showPickupToast(
+                                if (state.autoSimplify) {
+                                    "高空自动简化：开，飞高时远处变简略保帧率"
+                                } else {
+                                    "高空自动简化：关，高空全细节会很卡"
+                                }
+                            )
                         }
                     }
                     2 -> when (row) {

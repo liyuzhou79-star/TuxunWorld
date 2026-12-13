@@ -263,3 +263,96 @@ object Movement {
     fun canStepUp(targetTopY: Float, startY: Float): Boolean =
         targetTopY <= startY + 1.05f
 }
+
+/**
+ * Altitude detail scaling (v1.26.0 hotfix): exaggerated terrain
+ * chunks carry ~20x the faces of normal chunks (measured ~27k
+ * faces per chunk near a peak vs ~1.4k), and the higher the
+ * camera flies the more whole columns the frustum holds, so
+ * frame rate collapsed with altitude. The full-detail radius
+ * now shrinks with height above the surface (far heightfield
+ * terrain covers the ring beyond it) and recovers on descent.
+ * Shrinking is immediate; growing waits out a hysteresis delay
+ * so chunks do not thrash generate/unload at a threshold.
+ * Pure logic, unit tested; the renderer feeds it a cached
+ * height-above-surface sampled twice a second.
+ */
+object DetailScale {
+    /** Height above surface where scaling starts. */
+    const val START_HEIGHT = 24f
+    const val MID_HEIGHT = 48f
+    const val HIGH_HEIGHT = 96f
+    /** Delay before the radius grows back after descent. */
+    const val GROW_DELAY_MS = 3000L
+
+    /**
+     * Target full-detail radius for a view distance, height
+     * above surface and measured fps. [autoSimplify] off keeps
+     * the classic radius at any altitude (user setting).
+     */
+    fun targetRadius(
+        viewRadius: Int,
+        heightAbove: Float,
+        fps: Float,
+        autoSimplify: Boolean
+    ): Int {
+        val base = ChunkPipeline.fullDetailRadius(viewRadius)
+        if (!autoSimplify) return base
+        var cap = when {
+            heightAbove <= START_HEIGHT -> base
+            heightAbove <= MID_HEIGHT -> 3
+            heightAbove <= HIGH_HEIGHT -> 2
+            else -> 1
+        }
+        // Sustained low fps while airborne squeezes one more
+        // ring; on the ground the classic radius stays, so
+        // close-up building never loses detail.
+        if (fps in 1f..25f && heightAbove > 16f) cap -= 1
+        return cap.coerceIn(1, base)
+    }
+
+    /** Far heightfield quad edge for a detail mode. */
+    fun farStep(simplified: Boolean): Int = if (simplified) 4 else 2
+}
+
+/** Stateful radius with grow hysteresis (see [DetailScale]). */
+class DetailRadiusController {
+    var radius: Int = ChunkPipeline.DEFAULT_VIEW_CHUNKS
+        private set
+    private var growSinceMs: Long = -1L
+
+    /**
+     * Feed the current conditions; returns the radius to stream
+     * and draw full detail at. [nowMs] is a monotonic-ish clock
+     * supplied by the caller so tests stay deterministic.
+     */
+    fun update(
+        viewRadius: Int,
+        heightAbove: Float,
+        fps: Float,
+        autoSimplify: Boolean,
+        nowMs: Long
+    ): Int {
+        val target = DetailScale.targetRadius(
+            viewRadius, heightAbove, fps, autoSimplify
+        )
+        when {
+            target < radius -> {
+                radius = target
+                growSinceMs = -1L
+            }
+            target > radius -> {
+                if (growSinceMs < 0L) {
+                    growSinceMs = nowMs
+                } else if (nowMs - growSinceMs >=
+                    DetailScale.GROW_DELAY_MS
+                ) {
+                    radius = target
+                    growSinceMs = -1L
+                }
+            }
+            else -> growSinceMs = -1L
+        }
+        return radius
+    }
+}

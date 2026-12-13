@@ -69,6 +69,9 @@ class GameState(var world: World) {
     @Volatile var renderScaleIndex = 1
     /** Native C++ chunk meshing on/off (v1.16.0, default on). */
     @Volatile var nativeMeshing = true
+    /** Altitude auto-simplify (v1.26.0, default on): full-detail
+     *  radius shrinks with height above the surface. */
+    @Volatile var autoSimplify = true
     /** Font size index into Perf.FONT_SCALES (v1.17.0). */
     @Volatile var fontScaleIndex = Perf.DEFAULT_FONT_SCALE_INDEX
     /** Lighting quality index into Perf.LIGHTING_LABELS (v1.24.0). */
@@ -158,13 +161,21 @@ private class FloatList(capacity: Int = 8192) {
 }
 
 private class ChunkMesh {
-    var opaqueVbo = 0
+    /** One uploaded vertical band (v1.26.0 section culling). */
+    class Band {
+        var minY = 0f
+        var maxY = 0f
+        var opaqueVbo = 0
+        var opaqueCount = 0
+        var opaqueCap = 0
+        var transVbo = 0
+        var transCount = 0
+        var transCap = 0
+    }
+
+    val bands = ArrayList<Band>()
     var opaqueCount = 0
-    var transVbo = 0
     var transCount = 0
-    /** Allocated VBO capacity in floats (glBufferSubData reuse). */
-    var opaqueCap = 0
-    var transCap = 0
     /** Edited while far/unloaded: remesh when back in range (v1.14.0). */
     var needsRemesh = false
     /** Mesh built and legitimately empty: never rebuild until edited. */
@@ -184,6 +195,8 @@ private class FarMesh {
     var cap = 0
     var minY = 0f
     var maxY = 0f
+    /** Quad edge this mesh was built with (LOD step, v1.26.0). */
+    var step = FarTerrain.STEP
 }
 
 private class DropItem(
@@ -739,6 +752,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val frustumPlanes = FloatArray(24)
     private val visibleKeys = ArrayList<Long>(128)
     private val visibleMeshes = ArrayList<ChunkMesh>(128)
+    /** Visible (mesh, band) pairs after section culling (v1.26.0). */
+    private val visibleBands =
+        ArrayList<Pair<ChunkMesh, ChunkMesh.Band>>(512)
+    /** Altitude detail scaling state (v1.26.0). */
+    private val detailController = DetailRadiusController()
+    @Volatile private var detailRadius =
+        ChunkPipeline.DEFAULT_VIEW_CHUNKS
+    private var heightAboveCache = 0f
+    private var heightAboveAtMs = 0L
     private val dropCubeData = FloatList(4096)
     private val dropColorData = FloatList(4096)
     /** Streaming centre/radius, read by background tasks to skip
@@ -804,7 +826,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private class MeshResult(
         val world: World, val token: Long, val cx: Int, val cz: Int,
         val mesh: ChunkMesher.MeshData, val urgent: Boolean,
-        val topY: Int = 0
+        val topY: Int = 0,
+        /** Vertical bands partitioned on the worker (v1.26.0). */
+        val bands: List<ChunkMesher.BandData> = emptyList()
     )
     private val genResults = ConcurrentLinkedQueue<GenResult>()
     private val meshResults = ConcurrentLinkedQueue<MeshResult>()
@@ -814,7 +838,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // heightfields beyond the full-detail radius.
     private class FarResult(
         val world: World, val token: Long, val cx: Int, val cz: Int,
-        val data: FarTerrain.FarMeshData
+        val data: FarTerrain.FarMeshData, val step: Int
     )
     private val farChunks = HashMap<Long, FarMesh>()
     private val farResults = ConcurrentLinkedQueue<FarResult>()
@@ -1174,21 +1198,41 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         Perf.frustumPlanes(mvp, frustumPlanes)
         visibleKeys.clear()
         visibleMeshes.clear()
+        visibleBands.clear()
         for ((k, mesh) in chunks) {
             if (mesh.opaqueCount == 0 && mesh.transCount == 0) continue
             val cx = (k shr 32).toInt()
             val cz = k.toInt()
             val minX = cx * World.CHUNK.toFloat()
             val minZ = cz * World.CHUNK.toFloat()
-            if (Perf.aabbVisible(
+            if (!Perf.aabbVisible(
                     frustumPlanes,
                     minX, 0f, minZ,
                     minX + World.CHUNK, mesh.topY + 1f,
                     minZ + World.CHUNK
                 )
             ) {
-                visibleKeys.add(k)
-                visibleMeshes.add(mesh)
+                continue
+            }
+            visibleKeys.add(k)
+            visibleMeshes.add(mesh)
+            // Vertical section culling (v1.26.0): each 32-block
+            // band tests its own box, so a high camera looking
+            // level never draws the low/underground bands and a
+            // ground camera never draws the high bands.
+            for (band in mesh.bands) {
+                if (band.opaqueCount == 0 && band.transCount == 0) {
+                    continue
+                }
+                if (Perf.aabbVisible(
+                        frustumPlanes,
+                        minX, band.minY, minZ,
+                        minX + World.CHUNK, band.maxY,
+                        minZ + World.CHUNK
+                    )
+                ) {
+                    visibleBands.add(mesh to band)
+                }
             }
         }
 
@@ -1208,9 +1252,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var lastFade = -1f
         val nowMs = System.currentTimeMillis()
         fun drawPass(trans: Boolean) {
-            for (mesh in visibleMeshes) {
-                val vbo = if (trans) mesh.transVbo else mesh.opaqueVbo
-                val count = if (trans) mesh.transCount else mesh.opaqueCount
+            for ((mesh, band) in visibleBands) {
+                val vbo = if (trans) band.transVbo else band.opaqueVbo
+                val count = if (trans) {
+                    band.transCount
+                } else {
+                    band.opaqueCount
+                }
                 if (vbo == 0 || count == 0) continue
                 val fade = chunkFade(mesh, nowMs)
                 if (fade != lastFade) {
@@ -1241,7 +1289,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // Full-detail chunks cover the near field; far mesh
                 // under them would only z-fight at the seam.
                 if (ChunkPipeline.distance(cx, cz, streamCenterX, streamCenterZ) <=
-                    ChunkPipeline.fullDetailRadius(state.viewChunks)
+                    detailRadius
                 ) {
                     continue
                 }
@@ -5074,11 +5122,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Full-detail generation reaches the detail radius plus one
         // ring so the fog edge always has terrain behind it; beyond
         // that, simplified far terrain covers the view (v1.16.0).
+        // The detail radius shrinks with altitude (v1.26.0): the
+        // height above the surface is sampled twice a second, not
+        // per frame, and growing back is hysteresis-delayed.
         val viewRadius = state.viewChunks.coerceIn(
             ChunkPipeline.MIN_VIEW_CHUNKS, ChunkPipeline.MAX_VIEW_CHUNKS
         )
-        val radius = ChunkPipeline.fullDetailRadius(viewRadius) + 1
         val nowMs = System.currentTimeMillis()
+        if (nowMs - heightAboveAtMs >= 500L) {
+            heightAboveAtMs = nowMs
+            heightAboveCache = if (state.world.isDimension) {
+                max(0f, state.py - 48f)
+            } else {
+                val surface = state.world.surfaceEstimate(
+                    floor(state.px).toInt(), floor(state.pz).toInt()
+                )[0]
+                max(0f, state.eyeY() - (surface + 1f))
+            }
+        }
+        detailRadius = detailController.update(
+            viewRadius, heightAboveCache, state.fps,
+            state.autoSimplify, nowMs
+        )
+        val radius = detailRadius + 1
         var submits = 0
         // Time-sliced budget (v1.16.0): counts are ceilings, the hard
         // limiter is a GL-thread deadline checked between items. Low
@@ -5304,7 +5370,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             }
         }
-        streamFarTerrain(w, ccx, ccz, viewRadius, nowMs) { sliceLeft() }
+        streamFarTerrain(
+            w, ccx, ccz, viewRadius, detailRadius, nowMs
+        ) { sliceLeft() }
     }
 
     /**
@@ -5315,9 +5383,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      */
     private fun streamFarTerrain(
         w: World, ccx: Int, ccz: Int, viewRadius: Int,
-        nowMs: Long, sliceLeft: () -> Boolean
+        detail: Int, nowMs: Long, sliceLeft: () -> Boolean
     ) {
-        val detail = ChunkPipeline.fullDetailRadius(viewRadius)
+        // Far quads merge coarser while altitude simplification
+        // is active (v1.26.0): 4-block quads, quarter the faces.
+        val farStep = DetailScale.farStep(
+            detail < ChunkPipeline.fullDetailRadius(viewRadius)
+        )
         if (viewRadius <= detail) {
             if (farChunks.isNotEmpty()) {
                 for ((_, far) in farChunks) {
@@ -5394,6 +5466,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 far.count = result.data.vertices.size / 6
                 far.minY = result.data.minY
                 far.maxY = result.data.maxY
+                far.step = result.step
                 farUploads++
             }
         }
@@ -5405,7 +5478,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val cx = candidate[0]
             val cz = candidate[1]
             val k = key(cx, cz)
-            if (farChunks.containsKey(k)) continue
+            val existingFar = farChunks[k]
+            if (existingFar != null && existingFar.step == farStep) {
+                continue
+            }
             if (!farGate.tryAcquire(k, nowMs)) continue
             farSubmits++
             val token = worldToken
@@ -5416,9 +5492,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     farGate.release(k)
                 } else {
                     try {
-                        val data = FarTerrain.build(worldRef, cx, cz)
+                        val data = FarTerrain.build(
+                            worldRef, cx, cz, farStep
+                        )
                         farResults.add(
-                            FarResult(worldRef, token, cx, cz, data)
+                            FarResult(
+                                worldRef, token, cx, cz, data, farStep
+                            )
                         )
                     } catch (e: Throwable) {
                         farGate.fail(k, System.currentTimeMillis())
@@ -5429,15 +5509,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private fun deleteMeshBuffers(mesh: ChunkMesh) {
-        val ids = intArrayOf(mesh.opaqueVbo, mesh.transVbo)
-            .filter { it != 0 }.toIntArray()
-        if (ids.isNotEmpty()) GLES30.glDeleteBuffers(ids.size, ids, 0)
-        mesh.opaqueVbo = 0
-        mesh.transVbo = 0
+        val ids = ArrayList<Int>()
+        for (band in mesh.bands) {
+            if (band.opaqueVbo != 0) ids.add(band.opaqueVbo)
+            if (band.transVbo != 0) ids.add(band.transVbo)
+        }
+        if (ids.isNotEmpty()) {
+            GLES30.glDeleteBuffers(ids.size, ids.toIntArray(), 0)
+        }
+        mesh.bands.clear()
         mesh.opaqueCount = 0
         mesh.transCount = 0
-        mesh.opaqueCap = 0
-        mesh.transCap = 0
         mesh.uploadedAtMs = 0L
         mesh.topY = 0
     }
@@ -5484,7 +5566,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     meshResults.add(
                         MeshResult(
                             w, token, cx, cz, mesh, urgent,
-                            snapshot.topY
+                            snapshot.topY,
+                            ChunkMesher.partitionBands(mesh)
                         )
                     )
                 } catch (e: Throwable) {
@@ -5565,19 +5648,48 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      */
     private fun uploadMesh(result: MeshResult): Boolean {
         val mesh = chunks.getOrPut(key(result.cx, result.cz)) { ChunkMesh() }
-        val opaqueVbo = upload(mesh.opaqueVbo, mesh.opaqueCap, result.mesh.opaque)
-        mesh.opaqueCap = lastUploadCap
-        val transVbo = upload(mesh.transVbo, mesh.transCap, result.mesh.trans)
-        mesh.transCap = lastUploadCap
-        val opaqueOk = result.mesh.opaque.isEmpty() || opaqueVbo != 0
-        val transOk = result.mesh.trans.isEmpty() || transVbo != 0
-        if (!opaqueOk || !transOk) {
+        // Upload band by band (v1.26.0), reusing band VBOs by
+        // index; surplus bands from a taller previous mesh are
+        // deleted so GPU memory tracks the current mesh.
+        var ok = true
+        for ((index, bandData) in result.bands.withIndex()) {
+            while (mesh.bands.size <= index) {
+                mesh.bands.add(ChunkMesh.Band())
+            }
+            val band = mesh.bands[index]
+            band.minY = bandData.minY
+            band.maxY = bandData.maxY
+            val opaqueVbo = upload(
+                band.opaqueVbo, band.opaqueCap, bandData.opaque
+            )
+            band.opaqueCap = lastUploadCap
+            val transVbo = upload(
+                band.transVbo, band.transCap, bandData.trans
+            )
+            band.transCap = lastUploadCap
+            if ((bandData.opaque.isNotEmpty() && opaqueVbo == 0) ||
+                (bandData.trans.isNotEmpty() && transVbo == 0)
+            ) {
+                ok = false
+            }
+            band.opaqueVbo = opaqueVbo
+            band.opaqueCount = bandData.opaque.size / 6
+            band.transVbo = transVbo
+            band.transCount = bandData.trans.size / 6
+        }
+        while (mesh.bands.size > result.bands.size) {
+            val surplus = mesh.bands.removeAt(mesh.bands.size - 1)
+            val ids = intArrayOf(surplus.opaqueVbo, surplus.transVbo)
+                .filter { it != 0 }.toIntArray()
+            if (ids.isNotEmpty()) {
+                GLES30.glDeleteBuffers(ids.size, ids, 0)
+            }
+        }
+        if (!ok) {
             synchronized(dirty) { dirty.add(key(result.cx, result.cz)) }
             return false
         }
-        mesh.opaqueVbo = opaqueVbo
         mesh.opaqueCount = result.mesh.opaque.size / 6
-        mesh.transVbo = transVbo
         mesh.transCount = result.mesh.trans.size / 6
         mesh.meshedEmpty = result.mesh.isEmpty
         mesh.needsRemesh = false

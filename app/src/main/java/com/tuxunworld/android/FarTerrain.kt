@@ -19,13 +19,22 @@ object FarTerrain {
         val maxY: Float
     )
 
-    /** Blocks per far quad edge. */
+    /** Blocks per far quad edge (normal mode). */
     const val STEP = 2
 
-    fun build(world: World, cx: Int, cz: Int): FarMeshData {
+    /**
+     * Build one far chunk. [step] is the quad edge in blocks:
+     * 2 normally, 4 while altitude simplification is active
+     * (v1.26.0), merging four quads into one and quartering
+     * both faces and surface samples.
+     */
+    fun build(
+        world: World, cx: Int, cz: Int, step: Int = STEP
+    ): FarMeshData {
+        val quadStep = step.coerceIn(1, World.CHUNK)
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
-        val cells = World.CHUNK / STEP
+        val cells = World.CHUNK / quadStep
         // Corner heights, (cells+1) x (cells+1).
         val heights = FloatArray((cells + 1) * (cells + 1))
         var minY = Float.MAX_VALUE
@@ -33,7 +42,7 @@ object FarTerrain {
         for (gz in 0..cells) {
             for (gx in 0..cells) {
                 val est = world.surfaceEstimate(
-                    x0 + gx * STEP, z0 + gz * STEP
+                    x0 + gx * quadStep, z0 + gz * quadStep
                 )
                 val h = est[0]
                 val y = if (h < World.SEA) {
@@ -51,8 +60,8 @@ object FarTerrain {
         for (gz in 0 until cells) {
             for (gx in 0 until cells) {
                 val est = world.surfaceEstimate(
-                    x0 + gx * STEP + STEP / 2,
-                    z0 + gz * STEP + STEP / 2
+                    x0 + gx * quadStep + quadStep / 2,
+                    z0 + gz * quadStep + quadStep / 2
                 )
                 val block = est[1].toByte()
                 val uv = Textures.uv(Textures.tileFor(block, 2))
@@ -66,9 +75,9 @@ object FarTerrain {
                 ) + max(abs(y11 - y10), abs(y11 - y01))
                 val shade = (1f - min(0.38f, slope * 0.035f))
                     .coerceIn(0.55f, 1f)
-                val px = (x0 + gx * STEP).toFloat()
-                val pz = (z0 + gz * STEP).toFloat()
-                val s = STEP.toFloat()
+                val px = (x0 + gx * quadStep).toFloat()
+                val pz = (z0 + gz * quadStep).toFloat()
+                val s = quadStep.toFloat()
                 // Two triangles, counter-clockwise seen from above.
                 val verts = floatArrayOf(
                     px, y00, pz, uv[0], uv[3], shade,

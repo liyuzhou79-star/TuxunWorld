@@ -324,4 +324,98 @@ class V126Test {
         )
         assertEquals(0, tables.flags[unsigned].toInt())
     }
+
+    // ---- altitude performance hotfix (v1.26.0) ----
+
+    @Test
+    fun detailRadiusShrinksWithAltitude() {
+        // Ground and low flight keep the classic radius.
+        assertEquals(4, DetailScale.targetRadius(4, 0f, 80f, true))
+        assertEquals(4, DetailScale.targetRadius(4, 24f, 80f, true))
+        assertEquals(3, DetailScale.targetRadius(4, 40f, 80f, true))
+        assertEquals(2, DetailScale.targetRadius(4, 80f, 80f, true))
+        assertEquals(1, DetailScale.targetRadius(4, 200f, 80f, true))
+        // Bigger view distances cap the same way.
+        assertEquals(8, DetailScale.targetRadius(32, 0f, 80f, true))
+        assertEquals(1, DetailScale.targetRadius(32, 300f, 80f, true))
+        // Small view distances never grow past the setting.
+        assertEquals(3, DetailScale.targetRadius(3, 0f, 80f, true))
+        assertEquals(1, DetailScale.targetRadius(3, 300f, 80f, true))
+    }
+
+    @Test
+    fun detailRadiusSettingOffAndLowFps() {
+        // Setting off: classic radius at any altitude.
+        assertEquals(4, DetailScale.targetRadius(4, 300f, 3f, false))
+        // Sustained low fps airborne squeezes one more ring.
+        assertEquals(2, DetailScale.targetRadius(4, 40f, 15f, true))
+        assertEquals(1, DetailScale.targetRadius(4, 80f, 15f, true))
+        // On the ground low fps never loses close-up detail.
+        assertEquals(4, DetailScale.targetRadius(4, 4f, 15f, true))
+        // No fps sample yet (0) does not squeeze.
+        assertEquals(3, DetailScale.targetRadius(4, 40f, 0f, true))
+    }
+
+    @Test
+    fun detailRadiusGrowHysteresis() {
+        val c = DetailRadiusController()
+        assertEquals(4, c.update(4, 0f, 80f, true, 0L))
+        // Shrink is immediate.
+        assertEquals(1, c.update(4, 200f, 80f, true, 100L))
+        // Descent: radius waits out the hysteresis delay.
+        assertEquals(1, c.update(4, 0f, 80f, true, 1000L))
+        assertEquals(1, c.update(4, 0f, 80f, true, 3999L))
+        assertEquals(4, c.update(4, 0f, 80f, true, 4000L))
+        // Bouncing at a threshold restarts the wait.
+        assertEquals(1, c.update(4, 200f, 80f, true, 5000L))
+        assertEquals(1, c.update(4, 0f, 80f, true, 6000L))
+        assertEquals(1, c.update(4, 200f, 80f, true, 7000L))
+        assertEquals(1, c.update(4, 0f, 80f, true, 8000L))
+        assertEquals(1, c.update(4, 0f, 80f, true, 10999L))
+        assertEquals(4, c.update(4, 0f, 80f, true, 11000L))
+    }
+
+    @Test
+    fun bandPartitionConservesFaces() {
+        // Two opaque faces (y 5 and y 100) + one trans face (y 40).
+        fun face(y: Float): FloatArray {
+            val out = FloatArray(36)
+            for (v in 0 until 6) out[v * 6 + 1] = y
+            return out
+        }
+        val mesh = ChunkMesher.MeshData(
+            face(5f) + face(100f), face(40f)
+        )
+        val bands = ChunkMesher.partitionBands(mesh)
+        assertEquals(3, bands.size)
+        assertEquals(
+            mesh.totalFloats, bands.sumOf { it.totalFloats }
+        )
+        assertEquals(0f, bands[0].minY, 0.001f)
+        assertEquals(32f, bands[0].maxY, 0.001f)
+        assertEquals(36, bands[0].opaque.size)
+        assertEquals(32f, bands[1].minY, 0.001f)
+        assertEquals(36, bands[1].trans.size)
+        assertEquals(96f, bands[2].minY, 0.001f)
+        assertEquals(128f, bands[2].maxY, 0.001f)
+        assertTrue(
+            ChunkMesher.partitionBands(
+                ChunkMesher.MeshData(FloatArray(0), FloatArray(0))
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun farTerrainStepMergesQuads() {
+        val world = World(
+            7L, generatorVersion = 9, exaggerated = true,
+            exaggeratedLevel = 0.3f
+        )
+        val fine = FarTerrain.build(world, 3, -2, 2)
+        val coarse = FarTerrain.build(world, 3, -2, 4)
+        // 8x8 quads vs 4x4: quarter the vertices.
+        assertEquals(fine.vertices.size, coarse.vertices.size * 4)
+        assertEquals(2, DetailScale.farStep(false))
+        assertEquals(4, DetailScale.farStep(true))
+    }
 }

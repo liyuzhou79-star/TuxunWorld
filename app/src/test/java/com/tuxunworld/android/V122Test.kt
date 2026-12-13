@@ -103,7 +103,10 @@ class V122Test {
         assertNull(LanProtocol.decode("TW1 POS 2 0 NaN 20 0 0"))
         assertNull(LanProtocol.decode("TW1 POS 2 0 Infinity 20 0 0"))
         assertNull(LanProtocol.decode("TW1 EDIT 0 1 2 3 999"))
-        assertNull(LanProtocol.decode("TW1 EDIT 0 1 2 3 -1"))
+        assertTrue(
+            LanProtocol.decode("TW1 EDIT 0 1 2 3 -1")
+                is LanProtocol.Msg.Edit
+        ) // negative byte: piston variant (v1.26.0)
         assertTrue(
             LanProtocol.decode("TW1 EDIT 0 1 2 3 93")
                 is LanProtocol.Msg.Edit
