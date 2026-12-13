@@ -782,10 +782,24 @@ class Hit(
  * Index formula (y*16+lz)*16+lx matches the pre-v1.2 save format.
  */
 class ChunkColumn {
-    val sections = HashMap<Int, ByteArray>()
+    /**
+     * Fixed section table (v1.31.0): HEIGHT/SECTION slots, null
+     * when empty. The old HashMap cost two hash lookups per
+     * voxel write, and generation writes every voxel of the
+     * column (tens of thousands per peak chunk). Save format
+     * is untouched: only player edits are persisted.
+     */
+    val sections = arrayOfNulls<ByteArray>(World.HEIGHT / World.SECTION)
 
     /** Non-air cells per section, so empty sections can be freed. */
-    private val sectionCounts = HashMap<Int, Int>()
+    private val sectionCounts = IntArray(World.HEIGHT / World.SECTION)
+
+    /** Allocated section count (memory checks/tests). */
+    fun sectionCount(): Int {
+        var n = 0
+        for (section in sections) if (section != null) n++
+        return n
+    }
 
     operator fun get(index: Int): Byte {
         val y = index / 256
@@ -814,14 +828,14 @@ class ChunkColumn {
         val old = existing[local]
         if (old == block) return
         existing[local] = block
-        val count = (sectionCounts[sectionIndex] ?: 0) +
+        val count = sectionCounts[sectionIndex] +
             (if (block != Blocks.AIR) 1 else 0) -
             (if (old != Blocks.AIR) 1 else 0)
         if (count <= 0) {
             // Dug/carved completely empty: free the section so
             // topY() drops and meshing stops scanning empty sky.
-            sections.remove(sectionIndex)
-            sectionCounts.remove(sectionIndex)
+            sections[sectionIndex] = null
+            sectionCounts[sectionIndex] = 0
         } else {
             sectionCounts[sectionIndex] = count
         }
@@ -829,11 +843,10 @@ class ChunkColumn {
 
     /** All allocated section bytes concatenated (tests/diagnostics). */
     fun snapshot(): ByteArray {
-        val keys = sections.keys.sorted()
-        val out = ByteArray(keys.size * World.SECTION * 16 * 16)
+        val out = ByteArray(sectionCount() * World.SECTION * 16 * 16)
         var at = 0
-        for (k in keys) {
-            val section = sections[k]!!
+        for (section in sections) {
+            if (section == null) continue
             section.copyInto(out, at)
             at += section.size
         }
@@ -842,16 +855,22 @@ class ChunkColumn {
 
     /** Highest allocated section top y, or -1 when empty. */
     fun topY(): Int {
-        val maxSection = sections.keys.maxOrNull() ?: return -1
-        return maxSection * World.SECTION + World.SECTION - 1
+        for (i in sections.size - 1 downTo 0) {
+            if (sections[i] != null) {
+                return i * World.SECTION + World.SECTION - 1
+            }
+        }
+        return -1
     }
 
     /** Deep copy for background meshing (v1.9.0): edits after the copy
      *  never leak into a mesh that is already being built. */
     fun copy(): ChunkColumn {
         val out = ChunkColumn()
-        for ((key, section) in sections) out.sections[key] = section.copyOf()
-        out.sectionCounts.putAll(sectionCounts)
+        for (i in sections.indices) {
+            out.sections[i] = sections[i]?.copyOf()
+        }
+        sectionCounts.copyInto(out.sectionCounts)
         return out
     }
 }
@@ -1035,13 +1054,23 @@ class World(
      * exaggerated terrain, generator v8 scales it by the slider.
      * Older generators keep k = 0/1 so their formulas are exact.
      */
-    fun exK(): Float = when {
+    /**
+     * Cached at construction (v1.31.0): the factor runs ln/exp
+     * and exK() is called several times per generated column
+     * (temperature, humidity, snow line, biome, height), so a
+     * chunk paid thousands of transcendental calls for one
+     * constant. Inputs are immutable; the cached float is the
+     * exact value the formula returns, terrain unchanged.
+     */
+    private val exKCached: Float = when {
         !exaggerated -> 0f
         generatorVersion >= 9 ->
             TerrainScale.factorV9(exaggeratedLevel)
         generatorVersion >= 8 -> TerrainScale.factor(exaggeratedLevel)
         else -> 1f
     }
+
+    fun exK(): Float = exKCached
 
     /**
      * Ecosystem patch noises: district / medium / rare.
@@ -1210,7 +1239,8 @@ class World(
             column: ChunkColumn, srcLx: Int, srcLz: Int,
             dstLx: Int, dstLz: Int
         ) {
-            for ((sectionIndex, section) in column.sections) {
+            for (sectionIndex in column.sections.indices) {
+                val section = column.sections[sectionIndex] ?: continue
                 val baseY = sectionIndex * SECTION
                 if (baseY > topY) continue
                 for (ly in 0 until SECTION) {
@@ -1222,7 +1252,8 @@ class World(
             }
         }
         // Centre: whole rows at once.
-        for ((sectionIndex, section) in centre.sections) {
+        for (sectionIndex in centre.sections.indices) {
+            val section = centre.sections[sectionIndex] ?: continue
             val baseY = sectionIndex * SECTION
             if (baseY > topY) continue
             for (ly in 0 until SECTION) {
@@ -1264,7 +1295,7 @@ class World(
 
     /** Allocated vertical sections in a loaded chunk (memory check). */
     fun chunkSectionCount(cx: Int, cz: Int): Int =
-        chunks[chunkKey(cx, cz)]?.sections?.size ?: 0
+        chunks[chunkKey(cx, cz)]?.sectionCount() ?: 0
 
     /**
      * Topmost non-air block at a column (loaded chunks only). Reads
@@ -1323,17 +1354,26 @@ class World(
      */
     fun surfaceEstimate(x: Int, z: Int): IntArray {
         val h = terrainHeight(x, z)
+        return intArrayOf(h, surfaceBlockAt(x, z, h).toInt())
+    }
+
+    /**
+     * Surface block for a column of known height [h] (v1.31.0):
+     * far terrain only needs the block, and the IntArray the
+     * estimate returned was allocated per far cell and thrown
+     * away. Same decision as [surfaceEstimate], value for value.
+     */
+    fun surfaceBlockAt(x: Int, z: Int, h: Int): Byte {
         if (isDimension) {
-            val block = when {
+            return when {
                 h < SEA -> Blocks.LAVA
                 h >= SEA + 12 -> Blocks.EMBER_ROCK
                 else -> Blocks.STAR_SAND
             }
-            return intArrayOf(h, block.toInt())
         }
-        if (h < SEA) return intArrayOf(h, Blocks.WATER.toInt())
+        if (h < SEA) return Blocks.WATER
         val biome = biomeForGen(x, z, temperatureAt(x, z), humidityAt(x, z), h)
-        val block = when {
+        return when {
             biome == Survival.Biome.DESERT -> Blocks.SAND
             h <= SEA + 1 -> Blocks.SAND
             biome == Survival.Biome.SNOW || h >= snowLine() -> Blocks.SNOW
@@ -1346,7 +1386,6 @@ class World(
             biome == Survival.Biome.CANYON -> Blocks.SANDSTONE
             else -> Blocks.GRASS
         }
-        return intArrayOf(h, block.toInt())
     }
 
     /** Player edit: recorded per chunk for the save file. */
@@ -1611,11 +1650,14 @@ class World(
         return stretched.coerceIn(0f, 1f)
     }
 
-    /** Height where snow takes over (snow peaks). */
-    fun snowLine(): Int = when {
+    /** Cached snow line (v1.31.0), same value as the formula. */
+    private val snowLineCached: Int = when {
         generatorVersion < 2 -> 30
-        else -> (42f + 46f * exK()).toInt().coerceAtMost(190)
+        else -> (42f + 46f * exKCached).toInt().coerceAtMost(190)
     }
+
+    /** Height where snow takes over (snow peaks). */
+    fun snowLine(): Int = snowLineCached
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
         if (isDimension) {

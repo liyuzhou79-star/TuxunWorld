@@ -314,14 +314,21 @@ object Textures {
 
     /** UV rect (u0,v0,u1,v1) for a tile, inset half a texel to stop bleeding. */
     fun uv(tile: Int): FloatArray {
+        val out = FloatArray(4)
+        uvInto(tile, out)
+        return out
+    }
+
+    /** [uv] into a caller scratch (v1.31.0): far terrain and
+     *  drops asked per cell/per drop and threw the array away. */
+    fun uvInto(tile: Int, out: FloatArray) {
         val col = tile % COLS
         val row = tile / COLS
         val inset = 0.5f / (COLS * TILE)
-        val u0 = col.toFloat() / COLS + inset
-        val u1 = (col + 1).toFloat() / COLS - inset
-        val v0 = row.toFloat() / ROWS + inset * 2
-        val v1 = (row + 1).toFloat() / ROWS - inset * 2
-        return floatArrayOf(u0, v0, u1, v1)
+        out[0] = col.toFloat() / COLS + inset
+        out[1] = row.toFloat() / ROWS + inset * 2
+        out[2] = (col + 1).toFloat() / COLS - inset
+        out[3] = (row + 1).toFloat() / ROWS - inset * 2
     }
 
     private fun argb(r: Int, g: Int, b: Int, a: Int = 255): Int =

@@ -163,6 +163,42 @@ object ChunkPipeline {
     /** Full-detail streaming radius for a view distance. */
     fun fullDetailRadius(viewRadius: Int): Int =
         viewRadius.coerceIn(MIN_VIEW_CHUNKS, FULL_DETAIL_RADIUS)
+
+    /**
+     * Circular streaming (v1.31.0): candidates used to fill the
+     * whole square of side 2r+1, but the corner chunks' nearest
+     * point sits far past the fog end (the shader's ring term is
+     * exactly 1 there, so the whole chunk is flat fog colour)
+     * while still costing generation, meshing, upload and a draw
+     * every frame. A chunk is streamed when its centre is within
+     * radius + 0.75 chunks: edge chunks (r, 0) and (r, 1) stay,
+     * corners go. Radius 32 drops 4225 candidates to 3365.
+     */
+    fun inStreamCircle(dx: Int, dz: Int, radius: Int): Boolean {
+        val limit = radius + 0.75f
+        return dx * dx + dz * dz <= limit * limit
+    }
+
+    /**
+     * Circular unload with hysteresis (v1.31.0): a chunk leaves
+     * only well outside the stream circle, so walking a circle
+     * boundary never thrashes generate/unload.
+     */
+    fun shouldUnloadCircle(dx: Int, dz: Int, radius: Int): Boolean {
+        val limit = radius + 2.75f
+        return dx * dx + dz * dz > limit * limit
+    }
+
+    /**
+     * Fog-end draw culling (v1.31.0): when the nearest point of
+     * a chunk's XZ box is past the fog end, every fragment's
+     * ring term is 1 and the chunk renders as flat fog colour,
+     * identical to the sky behind it. [nearestDistSq] is the
+     * squared XZ distance from the eye to that nearest point;
+     * 3D distance is never smaller, so the test is exact.
+     */
+    fun fogCulled(nearestDistSq: Float, fogEnd: Float): Boolean =
+        fogEnd > 0f && nearestDistSq > fogEnd * fogEnd
 }
 
 /**

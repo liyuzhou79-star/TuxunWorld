@@ -92,7 +92,12 @@ object ChunkMesher {
 
     fun partitionBands(mesh: MeshData): List<BandData> {
         if (mesh.isEmpty) return emptyList()
-        // Face = 6 vertices x 7 floats; band by lowest vertex y.
+        // Two-pass exact partition (v1.31.0): the old split ran
+        // a HashMap of growable lists, one intArrayOf allocation
+        // per face and a copy per band on the meshing worker.
+        // Count faces per band, allocate exact arrays, fill by
+        // cursor; band order and face order inside a band are
+        // exactly what the old split produced.
         fun bandIndex(data: FloatArray, faceAt: Int): Int {
             var minY = Float.MAX_VALUE
             for (v in 0 until 6) {
@@ -101,40 +106,75 @@ object ChunkMesher {
             }
             return (minY / BAND_HEIGHT).toInt().coerceAtLeast(0)
         }
-        val opaqueBands = HashMap<Int, FloatList>()
-        val transBands = HashMap<Int, FloatList>()
-        fun split(data: FloatArray, into: HashMap<Int, FloatList>) {
+        val maxBands = World.HEIGHT / BAND_HEIGHT + 1
+        val opaqueCounts = IntArray(maxBands)
+        val transCounts = IntArray(maxBands)
+        fun count(data: FloatArray, counts: IntArray) {
             var at = 0
             while (at + FACE_FLOATS <= data.size) {
-                val list = into.getOrPut(bandIndex(data, at)) {
-                    FloatList(4096)
-                }
-                // Indexed form: unique corners 0,1,2,5 (the
-                // mesher emits ORDER 0,1,2,0,2,3, so slots 3
-                // and 4 duplicate slots 0 and 2 exactly).
-                for (slot in intArrayOf(0, 1, 2, 5)) {
-                    val base = at + slot * VERTEX_FLOATS
-                    for (i in base until base + VERTEX_FLOATS) {
-                        list.add(data[i])
-                    }
-                }
+                val band = bandIndex(data, at)
+                    .coerceAtMost(maxBands - 1)
+                counts[band]++
                 at += FACE_FLOATS
             }
         }
-        split(mesh.opaque, opaqueBands)
-        split(mesh.trans, transBands)
-        val indices = (opaqueBands.keys + transBands.keys).sorted()
-        return indices.map { index ->
-            BandData(
-                minY = (index * BAND_HEIGHT).toFloat(),
-                maxY = ((index + 1) * BAND_HEIGHT).toFloat(),
-                opaque = opaqueBands[index]?.toArray()
-                    ?: FloatArray(0),
-                trans = transBands[index]?.toArray()
-                    ?: FloatArray(0)
+        count(mesh.opaque, opaqueCounts)
+        count(mesh.trans, transCounts)
+        val opaqueBands = arrayOfNulls<FloatArray>(maxBands)
+        val transBands = arrayOfNulls<FloatArray>(maxBands)
+        for (i in 0 until maxBands) {
+            if (opaqueCounts[i] > 0) {
+                opaqueBands[i] =
+                    FloatArray(opaqueCounts[i] * INDEXED_FACE_FLOATS)
+            }
+            if (transCounts[i] > 0) {
+                transBands[i] =
+                    FloatArray(transCounts[i] * INDEXED_FACE_FLOATS)
+            }
+        }
+        fun fill(data: FloatArray, bands: Array<FloatArray?>) {
+            val cursors = IntArray(maxBands)
+            var at = 0
+            while (at + FACE_FLOATS <= data.size) {
+                val band = bandIndex(data, at)
+                    .coerceAtMost(maxBands - 1)
+                val out = bands[band]!!
+                var dst = cursors[band]
+                // Indexed form: unique corners 0,1,2,5 (the
+                // mesher emits ORDER 0,1,2,0,2,3, so slots 3
+                // and 4 duplicate slots 0 and 2 exactly).
+                for (slot in INDEXED_SLOTS) {
+                    data.copyInto(
+                        out, dst,
+                        at + slot * VERTEX_FLOATS,
+                        at + (slot + 1) * VERTEX_FLOATS
+                    )
+                    dst += VERTEX_FLOATS
+                }
+                cursors[band] = dst
+                at += FACE_FLOATS
+            }
+        }
+        fill(mesh.opaque, opaqueBands)
+        fill(mesh.trans, transBands)
+        val result = ArrayList<BandData>()
+        for (i in 0 until maxBands) {
+            if (opaqueBands[i] == null && transBands[i] == null) {
+                continue
+            }
+            result.add(
+                BandData(
+                    minY = (i * BAND_HEIGHT).toFloat(),
+                    maxY = ((i + 1) * BAND_HEIGHT).toFloat(),
+                    opaque = opaqueBands[i] ?: FloatArray(0),
+                    trans = transBands[i] ?: FloatArray(0)
+                )
             )
         }
+        return result
     }
+
+    private val INDEXED_SLOTS = intArrayOf(0, 1, 2, 5)
 
     /**
      * Shared quad index pattern for [faceCount] indexed faces:
@@ -163,7 +203,7 @@ object ChunkMesher {
         var dst = 0
         for (f in 0 until faces) {
             val base = f * INDEXED_FACE_FLOATS
-            for (slot in intArrayOf(0, 1, 2, 0, 2, 3)) {
+            for (slot in ORDER) {
                 val src = base + slot * VERTEX_FLOATS
                 for (i in 0 until VERTEX_FLOATS) {
                     out[dst++] = data[src + i]
@@ -179,6 +219,15 @@ object ChunkMesher {
         fun add(v: Float) {
             if (size >= arr.size) arr = arr.copyOf(arr.size * 2)
             arr[size++] = v
+        }
+
+        /** Grow once for a whole face (v1.31.0 bulk emit). */
+        fun ensure(extra: Int) {
+            if (size + extra > arr.size) {
+                var cap = arr.size * 2
+                while (cap < size + extra) cap *= 2
+                arr = arr.copyOf(cap)
+            }
         }
         fun toArray(): FloatArray = arr.copyOf(size)
         fun reset() { size = 0 }
@@ -758,6 +807,7 @@ object ChunkMesher {
         val aSign = DIR_A_SIGN[dir]
         val bSign = DIR_B_SIGN[dir]
         val planeCoord = plane + DIR_PLANE_OFF[dir]
+        out.ensure(FACE_FLOATS)
         for (i in ORDER) {
             val lu = if (i == 0 || i == 3) 0 else 1
             val lv = if (i < 2) 1 else 0
@@ -789,13 +839,16 @@ object ChunkMesher {
                 1 -> py = bCoord
                 else -> pz = bCoord
             }
-            out.add((px + x0).toFloat())
-            out.add(py.toFloat())
-            out.add((pz + z0).toFloat())
-            out.add(if (lu == 0) 0f else w - UV_EPS)
-            out.add(if (lv == 0) 0f else h - UV_EPS)
-            out.add(shade)
-            out.add(tile.toFloat())
+            val arr = out.arr
+            var at = out.size
+            arr[at++] = (px + x0).toFloat()
+            arr[at++] = py.toFloat()
+            arr[at++] = (pz + z0).toFloat()
+            arr[at++] = if (lu == 0) 0f else w - UV_EPS
+            arr[at++] = if (lv == 0) 0f else h - UV_EPS
+            arr[at++] = shade
+            arr[at++] = tile.toFloat()
+            out.size = at
         }
     }
 
@@ -822,21 +875,27 @@ object ChunkMesher {
         // Worker scratch (v1.28.0): this allocated 13 arrays
         // per face; the caller consumes the result immediately.
         val out = aoScratch.get()
-        val o1 = IntArray(3)
-        val o2 = IntArray(3)
-        val oc = IntArray(3)
+        // Scalar offsets (v1.31.0): three IntArray allocations
+        // per face on the Kotlin fallback path.
+        val nx = n[0]
+        val ny = n[1]
+        val nz = n[2]
         for (i in 0..3) {
             val c = FACES[dir][i]
             val s1 = if (c[t1] > 0.5f) 1 else -1
             val s2 = if (c[t2] > 0.5f) 1 else -1
-            o1.fill(0); o1[axis] = n[axis]; o1[t1] = s1
-            o2.fill(0); o2[axis] = n[axis]; o2[t2] = s2
-            oc.fill(0)
-            oc[axis] = n[axis]; oc[t1] = s1; oc[t2] = s2
+            val d1x = if (t1 == 0) s1 else 0
+            val d1y = if (t1 == 1) s1 else 0
+            val d1z = if (t1 == 2) s1 else 0
+            val d2x = if (t2 == 0) s2 else 0
+            val d2y = if (t2 == 1) s2 else 0
+            val d2z = if (t2 == 2) s2 else 0
             out[i] = aoFactor(
-                occludes(o1[0], o1[1], o1[2]),
-                occludes(o2[0], o2[1], o2[2]),
-                occludes(oc[0], oc[1], oc[2])
+                occludes(nx + d1x, ny + d1y, nz + d1z),
+                occludes(nx + d2x, ny + d2y, nz + d2z),
+                occludes(
+                    nx + d1x + d2x, ny + d1y + d2y, nz + d1z + d2z
+                )
             )
         }
         return out
@@ -854,16 +913,20 @@ object ChunkMesher {
         // 2:(1,0) 3:(0,0), far edge shaved by UV_EPS; the chunk
         // shader maps it into the atlas tile named by the last
         // float. Same sampled texels as the old atlas UVs.
+        out.ensure(FACE_FLOATS)
+        val arr = out.arr
+        var at = out.size
         for (i in ORDER) {
             val c = corners[i]
-            out.add(x + c[0])
-            out.add(y + if (c[1] > 0.5f) topH else c[1])
-            out.add(z + c[2])
-            out.add(if (i == 0 || i == 3) 0f else 1f - UV_EPS)
-            out.add(if (i < 2) 1f - UV_EPS else 0f)
-            out.add(baseShade * (ao?.get(i) ?: 1f) + glow)
-            out.add(tile.toFloat())
+            arr[at++] = x + c[0]
+            arr[at++] = y + if (c[1] > 0.5f) topH else c[1]
+            arr[at++] = z + c[2]
+            arr[at++] = if (i == 0 || i == 3) 0f else 1f - UV_EPS
+            arr[at++] = if (i < 2) 1f - UV_EPS else 0f
+            arr[at++] = baseShade * (ao?.get(i) ?: 1f) + glow
+            arr[at++] = tile.toFloat()
         }
+        out.size = at
     }
 
     /** Emit every face of a shape block's boxes (stairs/slab/fence/door). */
@@ -883,16 +946,20 @@ object ChunkMesher {
                         0f
                     }
                 val corners = FACES[dir]
+                out.ensure(FACE_FLOATS)
+                val arr = out.arr
+                var at = out.size
                 for (i in ORDER) {
                     val c = corners[i]
-                    out.add(x + box[0] + c[0] * (box[3] - box[0]))
-                    out.add(y + box[1] + c[1] * (box[4] - box[1]))
-                    out.add(z + box[2] + c[2] * (box[5] - box[2]))
-                    out.add(if (i == 0 || i == 3) 0f else 1f - UV_EPS)
-                    out.add(if (i < 2) 1f - UV_EPS else 0f)
-                    out.add(shade)
-                    out.add(tile.toFloat())
+                    arr[at++] = x + box[0] + c[0] * (box[3] - box[0])
+                    arr[at++] = y + box[1] + c[1] * (box[4] - box[1])
+                    arr[at++] = z + box[2] + c[2] * (box[5] - box[2])
+                    arr[at++] = if (i == 0 || i == 3) 0f else 1f - UV_EPS
+                    arr[at++] = if (i < 2) 1f - UV_EPS else 0f
+                    arr[at++] = shade
+                    arr[at++] = tile.toFloat()
                 }
+                out.size = at
             }
         }
     }

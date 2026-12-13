@@ -103,26 +103,26 @@ class V114Test {
         fun idx(x: Int, y: Int, z: Int) = (y * 16 + z) * 16 + x
         // Writing air into empty space allocates nothing.
         column[idx(1, 100, 1)] = Blocks.AIR
-        assertEquals(0, column.sections.size)
+        assertEquals(0, column.sectionCount())
         assertEquals(-1, column.topY())
         // One block allocates one section; digging it out frees it.
         column[idx(1, 100, 1)] = Blocks.STONE
-        assertEquals(1, column.sections.size)
+        assertEquals(1, column.sectionCount())
         assertTrue(column.topY() >= 100)
         column[idx(1, 100, 1)] = Blocks.AIR
-        assertEquals(0, column.sections.size)
+        assertEquals(0, column.sectionCount())
         assertEquals(-1, column.topY())
         // Overwriting the same cell keeps the count honest.
         column[idx(2, 40, 2)] = Blocks.DIRT
         column[idx(2, 40, 2)] = Blocks.STONE
         column[idx(2, 40, 2)] = Blocks.AIR
-        assertEquals(0, column.sections.size)
+        assertEquals(0, column.sectionCount())
         // Copy preserves counts: freeing in the copy works too.
         column[idx(3, 40, 3)] = Blocks.DIRT
         val copy = column.copy()
         copy[idx(3, 40, 3)] = Blocks.AIR
-        assertEquals(0, copy.sections.size)
-        assertEquals(1, column.sections.size)
+        assertEquals(0, copy.sectionCount())
+        assertEquals(1, column.sectionCount())
     }
 
     @Test

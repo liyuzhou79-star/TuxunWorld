@@ -61,14 +61,18 @@ object FarTerrain {
         }
         val out = FloatArray(cells * cells * 4 * 6)
         var at = 0
+        val uv = FloatArray(4)
         for (gz in 0 until cells) {
             for (gx in 0 until cells) {
-                val est = world.surfaceEstimate(
-                    x0 + gx * quadStep + quadStep / 2,
-                    z0 + gz * quadStep + quadStep / 2
+                // Block only (v1.31.0): the estimate's height
+                // half and its IntArray were thrown away, and
+                // the vertex array below was allocated per cell.
+                val cx = x0 + gx * quadStep + quadStep / 2
+                val cz = z0 + gz * quadStep + quadStep / 2
+                val block = world.surfaceBlockAt(
+                    cx, cz, world.terrainHeight(cx, cz)
                 )
-                val block = est[1].toByte()
-                val uv = Textures.uv(Textures.tileFor(block, 2))
+                Textures.uvInto(Textures.tileFor(block, 2), uv)
                 val y00 = heights[gz * (cells + 1) + gx]
                 val y10 = heights[gz * (cells + 1) + gx + 1]
                 val y01 = heights[(gz + 1) * (cells + 1) + gx]
@@ -85,14 +89,14 @@ object FarTerrain {
                 // Indexed quad A,B,C,D (v1.28.0): pattern
                 // 0,1,2,0,2,3 gives the same two triangles,
                 // counter-clockwise seen from above.
-                val verts = floatArrayOf(
-                    px, y00, pz, uv[0], uv[3], shade,
-                    px, y01, pz + s, uv[0], uv[1], shade,
-                    px + s, y11, pz + s, uv[2], uv[1], shade,
-                    px + s, y10, pz, uv[2], uv[3], shade
-                )
-                verts.copyInto(out, at)
-                at += verts.size
+                out[at++] = px; out[at++] = y00; out[at++] = pz
+                out[at++] = uv[0]; out[at++] = uv[3]; out[at++] = shade
+                out[at++] = px; out[at++] = y01; out[at++] = pz + s
+                out[at++] = uv[0]; out[at++] = uv[1]; out[at++] = shade
+                out[at++] = px + s; out[at++] = y11; out[at++] = pz + s
+                out[at++] = uv[2]; out[at++] = uv[1]; out[at++] = shade
+                out[at++] = px + s; out[at++] = y10; out[at++] = pz
+                out[at++] = uv[2]; out[at++] = uv[3]; out[at++] = shade
             }
         }
         return FarMeshData(out, minY, maxY)
