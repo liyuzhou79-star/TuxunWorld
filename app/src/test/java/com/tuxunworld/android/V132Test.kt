@@ -177,8 +177,14 @@ class V132Test {
         assertEquals(
             Animals.BIRD, Animals.kindFor(Survival.Biome.CHERRY, 0.2f)
         )
+        // Maple woods gained the maple deer in v1.40.0; birds
+        // still share the woods at higher rolls.
         assertEquals(
-            Animals.BIRD, Animals.kindFor(Survival.Biome.MAPLE, 0.2f)
+            Animals.MAPLE_DEER,
+            Animals.kindFor(Survival.Biome.MAPLE, 0.2f)
+        )
+        assertEquals(
+            Animals.BIRD, Animals.kindFor(Survival.Biome.MAPLE, 0.6f)
         )
         assertEquals(
             Animals.LIZARD, Animals.kindFor(Survival.Biome.DESERT, 0.6f)
@@ -211,7 +217,7 @@ class V132Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.LAVA_BEAST)
+                assertTrue(kind in Animals.SHEEP..Animals.MUSHROOM_BEAST)
                 roll += 0.01f
             }
         }

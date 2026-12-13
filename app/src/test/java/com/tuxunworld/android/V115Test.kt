@@ -366,7 +366,7 @@ class V115Test {
     @Test
     fun newBlockTilesAndAtlasShape() {
         assertEquals(8, Textures.COLS)
-        assertEquals(14, Textures.ROWS) // rows 8-9 added v1.24.0
+        assertEquals(15, Textures.ROWS) // rows 8-9 added v1.24.0
         assertEquals(40, Textures.tileFor(Blocks.MUSHROOM_RED, 4))
         assertEquals(41, Textures.tileFor(Blocks.MUSHROOM_BROWN, 4))
         assertEquals(42, Textures.tileFor(Blocks.FLOWER_YELLOW, 4))

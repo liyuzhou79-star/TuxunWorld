@@ -656,6 +656,7 @@ object Blocks {
         // stairs now render/collide in their placed direction).
         val turns = when {
             Building.isBuildingStairs(b) -> Building.stairsFacing(b)
+            Building.isChair(b) -> Building.chairFacing(b)
             isStairs(b) || isDoor(b) -> facingOf(b)
             else -> 0
         }
@@ -673,6 +674,11 @@ object Blocks {
             if (Building.isGateOpen(b)) 0f else 1.5f
         // Flower pot is stepped over; frame blocks like a panel.
         Building.isFlowerPot(b) -> 0.45f
+        // Furniture (v1.40.0): hop onto the table, step over
+        // the bench, chair back blocks like a panel.
+        Building.isTable(b) -> 0.75f
+        Building.isBench(b) -> 0.5f
+        Building.isChair(b) -> 1f
         b == CAMPFIRE -> 0.5f
         b == TORCH || b == AIR || b == WATER || b == WATERFALL ||
             b == LAVA || isStarGate(b) ||

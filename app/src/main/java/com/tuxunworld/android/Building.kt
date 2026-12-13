@@ -27,10 +27,15 @@ package com.tuxunworld.android
  * cube), picture frame (222/223 axis, thin shape), flower pot
  * (224, shape, needs support), brick stairs (225..228 facing,
  * shape). Bag items 149..152.
+ *
+ * v1.40.0 adds 229..235: wooden table (229, shape, needs
+ * support), wooden chair (230..233 facing, shape, needs
+ * support), bench (234/235 axis, shape, needs support).
+ * Bag items 153..155.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 35
+    const val COUNT = 42
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -55,12 +60,17 @@ object Building {
     const val FRAME = 17
     const val FLOWER_POT = 18
     const val BRICK_STAIRS = 19
+    // v1.40.0 kinds.
+    const val TABLE = 20
+    const val CHAIR = 21
+    const val BENCH = 22
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
         "瓦顶楼梯", "木窗", "石柱", "木梁", "灯笼",
         "红地毯", "蓝地毯", "篱笆门", "烟囱砖", "青玻璃", "粉玻璃",
-        "书架", "画框", "花盆", "砖楼梯"
+        "书架", "画框", "花盆", "砖楼梯",
+        "木桌", "木椅", "长凳"
     )
 
     private fun id(unsigned: Int): Byte = unsigned.toByte()
@@ -98,6 +108,9 @@ object Building {
             222, 223 -> FRAME
             224 -> FLOWER_POT
             in 225..228 -> BRICK_STAIRS
+            229 -> TABLE
+            in 230..233 -> CHAIR
+            234, 235 -> BENCH
             else -> -1
         }
     }
@@ -120,6 +133,9 @@ object Building {
     fun isFrame(b: Byte): Boolean = kindOf(b) == FRAME
     fun isFlowerPot(b: Byte): Boolean = kindOf(b) == FLOWER_POT
     fun isBrickStairs(b: Byte): Boolean = kindOf(b) == BRICK_STAIRS
+    fun isTable(b: Byte): Boolean = kindOf(b) == TABLE
+    fun isChair(b: Byte): Boolean = kindOf(b) == CHAIR
+    fun isBench(b: Byte): Boolean = kindOf(b) == BENCH
     /** Stairs-profile building variants (roof + brick). */
     fun isBuildingStairs(b: Byte): Boolean =
         isRoofStairs(b) || isBrickStairs(b)
@@ -140,13 +156,14 @@ object Building {
      * on a surface too (v1.38.0).
      */
     fun needsSupport(b: Byte): Boolean =
-        isCarpet(b) || isFenceGate(b) || isFrame(b) || isFlowerPot(b)
+        isCarpet(b) || isFenceGate(b) || isFrame(b) ||
+            isFlowerPot(b) || isTable(b) || isChair(b) || isBench(b)
 
     /** Shape-box kinds (everything except the full cubes). */
     fun isShape(b: Byte): Boolean = when (kindOf(b)) {
         ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN,
         CARPET_RED, CARPET_BLUE, FENCE_GATE,
-        FRAME, FLOWER_POT, BRICK_STAIRS -> true
+        FRAME, FLOWER_POT, BRICK_STAIRS, TABLE, CHAIR, BENCH -> true
         else -> false
     }
 
@@ -166,9 +183,13 @@ object Building {
     fun bookshelfFacing(b: Byte): Int =
         if (isBookshelf(b)) (b.toInt() and 0xFF) - 218 else 0
 
-    /** Axis of a window/beam variant: 0 = thin-z / long-z, 1 = x. */
+    /** Facing 0..3 of a chair variant, 0 otherwise. */
+    fun chairFacing(b: Byte): Int =
+        if (isChair(b)) (b.toInt() and 0xFF) - 230 else 0
+
+    /** Axis of a window/beam/bench variant: 0 = z, 1 = x. */
     fun axisOf(b: Byte): Int = when (b.toInt() and 0xFF) {
-        204, 206, 212, 214, 223 -> 1
+        204, 206, 212, 214, 223, 235 -> 1
         else -> 0
     }
 
@@ -206,6 +227,11 @@ object Building {
             Items.FRAME -> id(if (f == 1 || f == 3) 223 else 222)
             Items.FLOWER_POT -> id(224)
             Items.BRICK_STAIRS -> id(225 + f)
+            Items.TABLE -> id(229)
+            // Chair seat faces the look direction (backrest
+            // behind); bench seat runs along the look direction.
+            Items.CHAIR -> id(230 + f)
+            Items.BENCH -> id(if (f == 1 || f == 3) 235 else 234)
             else -> Blocks.AIR
         }
     }
@@ -214,7 +240,7 @@ object Building {
     fun iconBlock(item: Int): Byte = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.BRICK_STAIRS
+        item in Items.WOOL_RED..Items.BENCH
 
     /** Bag item a variant drops as. */
     fun itemOf(b: Byte): Int = when (kindOf(b)) {
@@ -238,6 +264,9 @@ object Building {
         FRAME -> Items.FRAME
         FLOWER_POT -> Items.FLOWER_POT
         BRICK_STAIRS -> Items.BRICK_STAIRS
+        TABLE -> Items.TABLE
+        CHAIR -> Items.CHAIR
+        BENCH -> Items.BENCH
         else -> b.toInt()
     }
 
@@ -253,7 +282,7 @@ object Building {
         CARPET_RED, CARPET_BLUE -> 0.12f
         CHIMNEY_BRICK, BRICK_STAIRS -> 2.6f
         GLASS_CYAN, GLASS_PINK -> 0.25f
-        BOOKSHELF, FRAME -> 1.6f
+        BOOKSHELF, FRAME, TABLE, CHAIR, BENCH -> 1.6f
         FLOWER_POT -> 0.5f
         else -> 1.2f
     }
@@ -265,7 +294,8 @@ object Building {
     }
 
     fun isWoodLike(b: Byte): Boolean = when (kindOf(b)) {
-        WINDOW, BEAM, FENCE_GATE, BOOKSHELF, FRAME -> true
+        WINDOW, BEAM, FENCE_GATE, BOOKSHELF, FRAME,
+        TABLE, CHAIR, BENCH -> true
         else -> false
     }
 
@@ -290,6 +320,9 @@ object Building {
         FRAME -> 0xFFC8A86A.toInt()
         FLOWER_POT -> 0xFFB85A3A.toInt()
         BRICK_STAIRS -> 0xFF8A4A3A.toInt()
+        TABLE -> 0xFFA8743E.toInt()
+        CHAIR -> 0xFF96683A.toInt()
+        BENCH -> 0xFFB0824A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -395,6 +428,40 @@ object Building {
             floatArrayOf(0.38f, 0.74f, 0.38f, 0.62f, 0.90f, 0.62f),
             floatArrayOf(0.46f, 0.82f, 0.46f, 0.54f, 0.96f, 0.54f)
         )
+        TABLE -> listOf(
+            // Top slab, apron rails and four legs.
+            floatArrayOf(0.02f, 0.66f, 0.02f, 0.98f, 0.75f, 0.98f),
+            floatArrayOf(0.10f, 0.54f, 0.10f, 0.90f, 0.66f, 0.20f),
+            floatArrayOf(0.10f, 0.54f, 0.80f, 0.90f, 0.66f, 0.90f),
+            floatArrayOf(0.10f, 0f, 0.10f, 0.22f, 0.66f, 0.22f),
+            floatArrayOf(0.78f, 0f, 0.10f, 0.90f, 0.66f, 0.22f),
+            floatArrayOf(0.10f, 0f, 0.78f, 0.22f, 0.66f, 0.90f),
+            floatArrayOf(0.78f, 0f, 0.78f, 0.90f, 0.66f, 0.90f)
+        )
+        CHAIR -> listOf(
+            // Seat, backrest at -z (sitter faces +z at facing
+            // 0; caller rotates by chairFacing), four legs.
+            floatArrayOf(0.16f, 0.42f, 0.16f, 0.84f, 0.52f, 0.84f),
+            floatArrayOf(0.16f, 0.52f, 0.14f, 0.84f, 1f, 0.24f),
+            floatArrayOf(0.20f, 0.72f, 0.24f, 0.80f, 0.84f, 0.28f),
+            floatArrayOf(0.18f, 0f, 0.18f, 0.28f, 0.42f, 0.28f),
+            floatArrayOf(0.72f, 0f, 0.18f, 0.82f, 0.42f, 0.28f),
+            floatArrayOf(0.18f, 0f, 0.72f, 0.28f, 0.42f, 0.82f),
+            floatArrayOf(0.72f, 0f, 0.72f, 0.82f, 0.42f, 0.82f)
+        )
+        BENCH -> {
+            // Long seat along z at axis 0, end leg panels and a
+            // stretcher; transposed for axis 1.
+            val alongZ = listOf(
+                floatArrayOf(0.22f, 0.40f, 0.02f, 0.78f, 0.50f, 0.98f),
+                floatArrayOf(0.26f, 0f, 0.08f, 0.74f, 0.40f, 0.20f),
+                floatArrayOf(0.26f, 0f, 0.80f, 0.74f, 0.40f, 0.92f),
+                floatArrayOf(0.44f, 0.14f, 0.20f, 0.56f, 0.24f, 0.80f)
+            )
+            if (axisOf(b) == 0) alongZ else alongZ.map {
+                floatArrayOf(it[2], it[1], it[0], it[5], it[4], it[3])
+            }
+        }
         else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
     }
 }

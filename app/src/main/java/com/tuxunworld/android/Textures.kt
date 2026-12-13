@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 14
+    const val ROWS = 15
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -161,6 +161,12 @@ object Textures {
     private const val T_BOOKSHELF = 109
     private const val T_FRAME = 110
     private const val T_FLOWER_POT = 111
+    // Building tiles IV (v1.40.0); atlas grows to 8x15, tiles
+    // 112..114, original drawing in both art styles
+    // (tools/paint_v140_tiles.py).
+    private const val T_TABLE = 112
+    private const val T_CHAIR = 113
+    private const val T_BENCH = 114
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int {
@@ -204,6 +210,9 @@ object Textures {
                 }
                 Building.FRAME -> T_FRAME
                 Building.FLOWER_POT -> T_FLOWER_POT
+                Building.TABLE -> T_TABLE
+                Building.CHAIR -> T_CHAIR
+                Building.BENCH -> T_BENCH
                 else -> T_CHIMNEY_BRICK
             }
         }
@@ -2294,6 +2303,44 @@ object Textures {
                 c.set(x, PTILE - 2, argb(140, 62, 40))
             }
             c.speckle(r, 36, argb(150, 70, 46), 2)
+        }
+
+        // Building tiles IV (v1.40.0), procedural fallback:
+        // table top with cloth edge, chair, bench planks.
+        tile(T_TABLE) { c, r ->
+            c.noisy(168, 116, 62, 8, r)
+            for (y in 0 until PTILE step 8) {
+                for (x in 0 until PTILE) c.set(x, y, argb(128, 84, 42))
+            }
+            for (i in 0 until PTILE) {
+                c.set(i, 0, argb(196, 58, 58))
+                c.set(i, 1, argb(196, 58, 58))
+                c.set(i, PTILE - 1, argb(196, 58, 58))
+                c.set(i, PTILE - 2, argb(196, 58, 58))
+                c.set(0, i, argb(196, 58, 58))
+                c.set(1, i, argb(196, 58, 58))
+                c.set(PTILE - 1, i, argb(196, 58, 58))
+                c.set(PTILE - 2, i, argb(196, 58, 58))
+            }
+        }
+        tile(T_CHAIR) { c, r ->
+            c.noisy(150, 104, 58, 8, r)
+            for (x in 0 until PTILE step 8) {
+                for (y in 0 until PTILE) c.set(x, y, argb(112, 74, 38))
+            }
+            for (y in 10..13) for (x in 0 until PTILE) {
+                c.set(x, y, argb(196, 150, 92))
+            }
+            for (y in 22..25) for (x in 0 until PTILE) {
+                c.set(x, y, argb(196, 150, 92))
+            }
+        }
+        tile(T_BENCH) { c, r ->
+            c.noisy(176, 130, 74, 8, r)
+            for (y in 0 until PTILE step 10) {
+                for (x in 0 until PTILE) c.set(x, y, argb(132, 92, 48))
+            }
+            c.speckle(r, 30, argb(120, 82, 44), 2)
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

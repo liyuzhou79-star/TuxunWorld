@@ -178,8 +178,8 @@ class V130Test {
 
     @Test
     fun tilesAndLabels() {
-        assertEquals(14, Textures.ROWS)
-        assertEquals(177, NativeUi.LABELS.size)
+        assertEquals(15, Textures.ROWS)
+        assertEquals(180, NativeUi.LABELS.size)
         val tiles = HashSet<Int>()
         for (item in Items.WOOL_RED..Items.LANTERN) {
             val b = Building.iconBlock(item)

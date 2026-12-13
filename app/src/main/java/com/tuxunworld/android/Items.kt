@@ -65,6 +65,10 @@ object Items {
     const val FRAME = 150
     const val FLOWER_POT = 151
     const val BRICK_STAIRS = 152
+    // Building expansion IV (v1.40.0): table, chair, bench.
+    const val TABLE = 153
+    const val CHAIR = 154
+    const val BENCH = 155
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -76,7 +80,8 @@ object Items {
         ROOF_TILE, ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN,
         CARPET_RED, CARPET_BLUE, FENCE_GATE, CHIMNEY_BRICK,
         GLASS_CYAN, GLASS_PINK,
-        BOOKSHELF, FRAME, FLOWER_POT, BRICK_STAIRS
+        BOOKSHELF, FRAME, FLOWER_POT, BRICK_STAIRS,
+        TABLE, CHAIR, BENCH
     )
 
     val NAMES = mapOf(
@@ -125,7 +130,10 @@ object Items {
         BOOKSHELF to "书架",
         FRAME to "画框",
         FLOWER_POT to "花盆",
-        BRICK_STAIRS to "砖楼梯"
+        BRICK_STAIRS to "砖楼梯",
+        TABLE to "木桌",
+        CHAIR to "木椅",
+        BENCH to "长凳"
     )
 
     fun name(item: Int): String = when {
@@ -179,6 +187,9 @@ object Items {
         FRAME -> 0xFFC8A86A.toInt()
         FLOWER_POT -> 0xFFB85A3A.toInt()
         BRICK_STAIRS -> 0xFF8A4A3A.toInt()
+        TABLE -> 0xFFA8743E.toInt()
+        CHAIR -> 0xFF96683A.toInt()
+        BENCH -> 0xFFB0824A.toInt()
         else -> Blocks.color(item.toByte())
     }
 
@@ -346,6 +357,12 @@ object Items {
                 "方块 · 花盆，摆在地上或桌上添点绿"
             base == BRICK_STAIRS ->
                 "方块 · 砖楼梯，朝向看放置方向，砌台阶门廊"
+            base == TABLE ->
+                "方块 · 木桌，摆在地上，桌面还能再摆花盆"
+            base == CHAIR ->
+                "方块 · 木椅，椅面朝放置方向，围桌摆一圈"
+            base == BENCH ->
+                "方块 · 长凳，沿朝向横放，摆院子门廊"
             base in 1..127 -> {
                 val h = Blocks.hardness(base.toByte())
                 when {
@@ -625,6 +642,19 @@ object Crafting {
         Recipe(
             Items.BRICK_STAIRS, 4,
             mapOf(Items.CHIMNEY_BRICK to 6)
+        ),
+        // Building expansion IV (v1.40.0), original ratios.
+        Recipe(
+            Items.TABLE, 1,
+            mapOf(Blocks.PLANKS.toInt() to 4, Items.STICK to 2)
+        ),
+        Recipe(
+            Items.CHAIR, 2,
+            mapOf(Blocks.PLANKS.toInt() to 2, Items.STICK to 2)
+        ),
+        Recipe(
+            Items.BENCH, 1,
+            mapOf(Blocks.PLANKS.toInt() to 3, Items.STICK to 2)
         ),
         // Enchanting table (v1.19.0), original ratio.
         Recipe(
