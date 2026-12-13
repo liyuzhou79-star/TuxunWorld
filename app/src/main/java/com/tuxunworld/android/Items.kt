@@ -39,13 +39,27 @@ object Items {
     const val RAIL = 130
     const val POWERED_RAIL = 131
     const val MINECART = 132
+    // Building expansion (v1.30.0): bag items; placed variants
+    // encode kind/facing/axis in negative-byte ids (see Building.kt).
+    const val WOOL_RED = 133
+    const val WOOL_BLUE = 134
+    const val WOOL_YELLOW = 135
+    const val WOOL_GREEN = 136
+    const val ROOF_TILE = 137
+    const val ROOF_STAIRS = 138
+    const val WINDOW = 139
+    const val PILLAR = 140
+    const val BEAM = 141
+    const val LANTERN = 142
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
         WOOD_HOE, STONE_HOE, BERRY_SEEDS, WHEAT_SEEDS, WHEAT, BREAD,
         FISHING_ROD, RAW_FISH, COOKED_FISH, IRON_INGOT,
         IRON_PICK, IRON_AXE, IRON_HOE, EMBER_CRYSTAL,
-        PISTON, STICKY_PISTON, RAIL, POWERED_RAIL, MINECART
+        PISTON, STICKY_PISTON, RAIL, POWERED_RAIL, MINECART,
+        WOOL_RED, WOOL_BLUE, WOOL_YELLOW, WOOL_GREEN,
+        ROOF_TILE, ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN
     )
 
     val NAMES = mapOf(
@@ -74,7 +88,17 @@ object Items {
         STICKY_PISTON to "黏性活塞",
         RAIL to "轨道",
         POWERED_RAIL to "动力轨",
-        MINECART to "矿车"
+        MINECART to "矿车",
+        WOOL_RED to "红羊毛",
+        WOOL_BLUE to "蓝羊毛",
+        WOOL_YELLOW to "黄羊毛",
+        WOOL_GREEN to "绿羊毛",
+        ROOF_TILE to "砖瓦",
+        ROOF_STAIRS to "瓦顶楼梯",
+        WINDOW to "木窗",
+        PILLAR to "石柱",
+        BEAM to "木梁",
+        LANTERN to "灯笼"
     )
 
     fun name(item: Int): String = when {
@@ -109,6 +133,15 @@ object Items {
         RAIL -> 0xFF8A8F9A.toInt()
         POWERED_RAIL -> 0xFFC84A3A.toInt()
         MINECART -> 0xFF6E7684.toInt()
+        WOOL_RED -> 0xFFC83A3A.toInt()
+        WOOL_BLUE -> 0xFF3A5AC8.toInt()
+        WOOL_YELLOW -> 0xFFF2C230.toInt()
+        WOOL_GREEN -> 0xFF4E9A3E.toInt()
+        ROOF_TILE, ROOF_STAIRS -> 0xFF7A4A52.toInt()
+        WINDOW -> 0xFFBFE6F2.toInt()
+        PILLAR -> 0xFF9A9AA2.toInt()
+        BEAM -> 0xFF7A5230.toInt()
+        LANTERN -> 0xFFFFC45C.toInt()
         else -> Blocks.color(item.toByte())
     }
 
@@ -124,7 +157,8 @@ object Items {
         item <= 100 || item in Blocks.PLACEABLE ||
             item == PISTON || item == STICKY_PISTON ||
             item == RAIL || item == POWERED_RAIL ||
-            item == MINECART -> CAT_BLOCKS
+            item == MINECART || Building.isBuildingItem(item) ->
+            CAT_BLOCKS
         isTool(item) -> CAT_TOOLS
         else -> CAT_FOOD
     }
@@ -173,14 +207,15 @@ object Items {
         Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL, Blocks.GRAVEL,
         Blocks.IRON_ORE, Blocks.EMBER_ROCK, Blocks.EMBER_ORE,
         Blocks.EMBER_BLOCK -> true
-        else -> Piston.isAny(block)
+        else -> Piston.isAny(block) || Building.isStoneLike(block)
     }
 
     private fun isWoodLike(block: Byte): Boolean = when (block) {
         Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES,
         Blocks.SLAB, Blocks.FENCE -> true
-        else -> (Blocks.isStairs(block) && block < Blocks.STONE_STAIRS) ||
-            Blocks.isDoor(block)
+        else -> ((Blocks.isStairs(block) &&
+            block < Blocks.STONE_STAIRS && !Building.isAny(block)) ||
+            Blocks.isDoor(block) || Building.isWoodLike(block))
     }
 
     private fun isSoilLike(block: Byte): Boolean = when (block) {
@@ -237,6 +272,16 @@ object Items {
                 "轨道 · 接星辉线通电加速，断电刹车驻车"
             base == MINECART ->
                 "矿车 · 对准轨道点放下，点车乘坐，跳跃下车"
+            base == WOOL_RED || base == WOOL_BLUE ||
+                base == WOOL_YELLOW || base == WOOL_GREEN ->
+                "方块 · 彩色羊毛，铺地毯盖彩墙都好看"
+            base == ROOF_TILE -> "方块 · 砖瓦，盖屋顶铺地面"
+            base == ROOF_STAIRS ->
+                "方块 · 瓦顶楼梯，朝向看放置方向，搭斜屋顶"
+            base == WINDOW -> "方块 · 木框玻璃窗，透光，朝向看放置方向"
+            base == PILLAR -> "方块 · 石柱，撑门廊搭亭子"
+            base == BEAM -> "方块 · 木梁，沿朝向横放，搭房梁"
+            base == LANTERN -> "方块 · 灯笼，夜里照亮周围"
             base in 1..127 -> {
                 val h = Blocks.hardness(base.toByte())
                 when {
@@ -417,6 +462,54 @@ object Crafting {
         Recipe(
             Items.MINECART, 1,
             mapOf(Items.IRON_INGOT to 3, Blocks.PLANKS.toInt() to 2)
+        ),
+        // Building expansion (v1.30.0), original ratios. Dyed
+        // wool: plain wool plus a natural dye source.
+        Recipe(
+            Items.WOOL_RED, 1,
+            mapOf(Blocks.WOOL.toInt() to 1, Items.BERRY to 1)
+        ),
+        Recipe(
+            Items.WOOL_BLUE, 1,
+            mapOf(Blocks.WOOL.toInt() to 1, Blocks.FLOWER_BLUE.toInt() to 1)
+        ),
+        Recipe(
+            Items.WOOL_YELLOW, 1,
+            mapOf(
+                Blocks.WOOL.toInt() to 1,
+                Blocks.FLOWER_YELLOW.toInt() to 1
+            )
+        ),
+        Recipe(
+            Items.WOOL_GREEN, 1,
+            mapOf(Blocks.WOOL.toInt() to 1, Blocks.LEAVES.toInt() to 1)
+        ),
+        Recipe(
+            Items.ROOF_TILE, 4,
+            mapOf(Blocks.BRICK.toInt() to 2, Blocks.STONE.toInt() to 2)
+        ),
+        Recipe(
+            Items.ROOF_STAIRS, 4,
+            mapOf(Items.ROOF_TILE to 6)
+        ),
+        Recipe(
+            Items.WINDOW, 2,
+            mapOf(Blocks.PLANKS.toInt() to 2, Blocks.GLASS.toInt() to 2)
+        ),
+        Recipe(
+            Items.PILLAR, 2,
+            mapOf(Blocks.STONE_BRICK.toInt() to 3)
+        ),
+        Recipe(
+            Items.BEAM, 2,
+            mapOf(Blocks.LOG.toInt() to 2)
+        ),
+        Recipe(
+            Items.LANTERN, 1,
+            mapOf(
+                Items.STICK to 2, Blocks.GLASS.toInt() to 1,
+                Blocks.COAL.toInt() to 1
+            )
         ),
         // Enchanting table (v1.19.0), original ratio.
         Recipe(

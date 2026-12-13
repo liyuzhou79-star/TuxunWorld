@@ -289,6 +289,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (edit.y !in 0 until World.HEIGHT) continue
             state.world.set(edit.x, edit.y, edit.z, edit.block.toByte())
             if (edit.block == Blocks.TORCH.toInt() ||
+                Building.isLantern(edit.block.toByte()) ||
                 edit.block == Blocks.EMBER_BLOCK.toInt() ||
                 edit.block == Blocks.SIGNAL_LAMP_ON.toInt() ||
                 edit.block == Blocks.SIGNAL_LAMP.toInt()
@@ -3215,7 +3216,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         villagerScanTimer -= dt
         if (villagerScanTimer <= 0f) {
             villagerScanTimer = 2f
-            // Spawn a village's three residents when the player is
+            // Spawn a village's four residents when the player is
             // near; identity is seed-deterministic (see Villagers).
             val rx0 = Math.floorDiv(floor(state.px).toInt() - 80, 160)
             val rx1 = Math.floorDiv(floor(state.px).toInt() + 80, 160)
@@ -3443,7 +3444,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (v.y < 1f) it.remove()
         }
         // Forget villages whose residents all despawned, so coming
-        // back later respawns the same three people.
+        // back later respawns the same four people.
         if (spawnedVillages.isNotEmpty()) {
             val alive = HashSet<Long>()
             for (v in villagers) {
@@ -3623,9 +3624,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         for (v in villagers) {
             val swing = sin(v.walkPhase) * 0.14f
             // Profession colours: farmer green + straw hat,
-            // woodcutter russet, fisher blue.
-            val shirt = VILLAGER_SHIRTS[v.profession.coerceIn(0, 2)]
-            val pants = VILLAGER_PANTS[v.profession.coerceIn(0, 2)]
+            // woodcutter russet, fisher blue, mason grey.
+            val shirt = VILLAGER_SHIRTS[v.profession.coerceIn(0, 3)]
+            val pants = VILLAGER_PANTS[v.profession.coerceIn(0, 3)]
             // Legs, torso, arms, head, eyes, hat/hair.
             emitBox(data, v.x, v.y, v.z, v.facing, -0.14f, 0.36f, swing,
                 0.13f, 0.36f, 0.15f, pants[0], pants[1], pants[2])
@@ -4525,7 +4526,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     markDirtyAt(px, pz)
                 }
             }
-            if (hit.block == Blocks.TORCH) {
+            if (hit.block == Blocks.TORCH ||
+                Building.isLantern(hit.block)
+            ) {
                 markDirtyAround(hit.x, hit.z)
             } else {
                 markDirtyAt(hit.x, hit.z)
@@ -5031,7 +5034,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // above id 100 (cherry leaves, bamboo, pistons) are.
         if (item > 100 && item !in Blocks.PLACEABLE &&
             item != Items.PISTON && item != Items.STICKY_PISTON &&
-            item != Items.RAIL && item != Items.POWERED_RAIL
+            item != Items.RAIL && item != Items.POWERED_RAIL &&
+            !Building.isBuildingItem(item)
         ) {
             placeCooldown = 0.35f
             onPlaceDenied?.invoke(item)
@@ -5059,6 +5063,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             item.toByte() == Blocks.DOOR_CLOSED ->
                 Blocks.doorId(false, false, facing)
             item.toByte() == Blocks.BED -> Blocks.bedFootId(facing)
+            Building.isBuildingItem(item) ->
+                Building.placedId(item, facing)
             else -> item.toByte()
         }
         // Two-block bed: head cell in front must be free.
@@ -5135,7 +5141,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             editBlock(x, y + 1, z, Blocks.STAR_GATE_TOP)
             onToast?.invoke("星门已开启，走进去试试")
         }
-        if (block == Blocks.TORCH) markDirtyAround(x, z) else markDirtyAt(x, z)
+        if (block == Blocks.TORCH || Building.isLantern(block)) {
+            markDirtyAround(x, z)
+        } else {
+            markDirtyAt(x, z)
+        }
         if (Piston.isPiston(block)) {
             onToast?.invoke(
                 Piston.nameOf(block) + "朝" +
@@ -6441,6 +6451,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     val found = ArrayList<Int>()
                     for ((index, block) in edits) {
                         if (block == Blocks.TORCH ||
+                            Building.isLantern(block) ||
                             block == Blocks.EMBER_BLOCK ||
                             block == Blocks.SIGNAL_LAMP_ON
                         ) {
@@ -6676,12 +6687,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         private val VILLAGER_SHIRTS = arrayOf(
             floatArrayOf(0.34f, 0.56f, 0.28f),
             floatArrayOf(0.62f, 0.30f, 0.20f),
-            floatArrayOf(0.24f, 0.42f, 0.66f)
+            floatArrayOf(0.24f, 0.42f, 0.66f),
+            floatArrayOf(0.52f, 0.52f, 0.56f)
         )
         private val VILLAGER_PANTS = arrayOf(
             floatArrayOf(0.42f, 0.32f, 0.20f),
             floatArrayOf(0.34f, 0.26f, 0.20f),
-            floatArrayOf(0.26f, 0.30f, 0.40f)
+            floatArrayOf(0.26f, 0.30f, 0.40f),
+            floatArrayOf(0.36f, 0.34f, 0.32f)
         )
         private val DIRS = arrayOf(
             intArrayOf(1, 0, 0), intArrayOf(-1, 0, 0),

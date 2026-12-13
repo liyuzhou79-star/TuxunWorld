@@ -10,7 +10,7 @@ class V111Test {
     @Test
     fun atlasGeometryIs128PxTiles() {
         assertEquals(8, Textures.COLS)
-        assertEquals(12, Textures.ROWS) // rows 8-9 added v1.24.0
+        assertEquals(13, Textures.ROWS) // rows 8-9 added v1.24.0
         assertEquals(128, Textures.TILE)
         // Every used tile maps inside the atlas with a sane inset.
         for (tile in 0..45) {

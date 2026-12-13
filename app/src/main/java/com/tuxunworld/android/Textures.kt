@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 12
+    const val ROWS = 13
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -133,9 +133,45 @@ object Textures {
     private const val T_POWERED_RAIL = 89
     private const val T_POWERED_RAIL_ON = 90
     private const val T_MINECART = 91
+    // Building tiles (v1.30.0); atlas row 12-13, tiles 92..102,
+    // original drawing in both art styles (tools/paint_v130_tiles.py).
+    private const val T_WOOL_RED = 92
+    private const val T_WOOL_BLUE = 93
+    private const val T_WOOL_YELLOW = 94
+    private const val T_WOOL_GREEN = 95
+    private const val T_ROOF = 96
+    private const val T_WINDOW = 97
+    private const val T_PILLAR_SIDE = 98
+    private const val T_PILLAR_TOP = 99
+    private const val T_BEAM_SIDE = 100
+    private const val T_BEAM_END = 101
+    private const val T_LANTERN = 102
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int {
+        if (Building.isAny(block)) {
+            return when (Building.kindOf(block)) {
+                Building.WOOL_RED -> T_WOOL_RED
+                Building.WOOL_BLUE -> T_WOOL_BLUE
+                Building.WOOL_YELLOW -> T_WOOL_YELLOW
+                Building.WOOL_GREEN -> T_WOOL_GREEN
+                Building.ROOF_TILE, Building.ROOF_STAIRS -> T_ROOF
+                Building.WINDOW -> T_WINDOW
+                Building.PILLAR ->
+                    if (dir == 2 || dir == 3) T_PILLAR_TOP
+                    else T_PILLAR_SIDE
+                Building.BEAM -> {
+                    // End grain on the faces the beam points at.
+                    val end = if (Building.axisOf(block) == 1) {
+                        dir == 0 || dir == 1
+                    } else {
+                        dir == 4 || dir == 5
+                    }
+                    if (end) T_BEAM_END else T_BEAM_SIDE
+                }
+                else -> T_LANTERN
+            }
+        }
         if (Rail.isRail(block)) {
             return when {
                 Rail.isPoweredOn(block) -> T_POWERED_RAIL_ON
@@ -671,6 +707,27 @@ object Textures {
             val block = Piston.id(
                 item == Items.STICKY_PISTON, false, false, 4
             )
+            drawFace(canvas, tileBitmap(tileFor(block, 2)), top, 1f, paint)
+            drawFace(canvas, tileBitmap(tileFor(block, 4)), left, 0.72f, paint)
+            drawFace(canvas, tileBitmap(tileFor(block, 0)), right, 0.88f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = maxOf(1.5f, w * 0.035f)
+            paint.color = 0xAA101820.toInt()
+            val path = Path()
+            path.moveTo(cx, topY)
+            path.lineTo(rightX, midY)
+            path.lineTo(rightX, rect.top + h * 0.74f)
+            path.lineTo(cx, botY)
+            path.lineTo(leftX, rect.top + h * 0.74f)
+            path.lineTo(leftX, midY)
+            path.close()
+            canvas.drawPath(path, paint)
+            paint.style = Paint.Style.FILL
+            return
+        }
+        if (Building.isBuildingItem(item)) {
+            // Building block: isometric cube of its placed variant.
+            val block = Building.iconBlock(item)
             drawFace(canvas, tileBitmap(tileFor(block, 2)), top, 1f, paint)
             drawFace(canvas, tileBitmap(tileFor(block, 4)), left, 0.72f, paint)
             drawFace(canvas, tileBitmap(tileFor(block, 0)), right, 0.88f, paint)
@@ -1864,6 +1921,163 @@ object Textures {
             for (x in 1..30) {
                 c.set(x, 29, argb(122, 88, 54))
                 c.set(x, 30, argb(96, 68, 42))
+            }
+        }
+
+        // Building tiles (v1.30.0), procedural fallback: dyed
+        // fleece clumps, overlapping roof tiles, framed window,
+        // fluted pillar, beam grain + end rings, glowing lantern.
+        fun woolTile(id: Int, base: IntArray, hi: IntArray, lo: IntArray) {
+            tile(id) { c, r ->
+                c.noisy(base[0], base[1], base[2], 10, r)
+                repeat(46) {
+                    val x = r.nextInt(PTILE - 4)
+                    val y = r.nextInt(PTILE - 4)
+                    for (dy in 0 until 4) for (dx in 0 until 4) {
+                        if ((dx == 0 || dx == 3) &&
+                            (dy == 0 || dy == 3)) continue
+                        c.set(x + dx, y + dy, argb(hi[0], hi[1], hi[2]))
+                    }
+                    c.set(x + 1, y + 3, argb(lo[0], lo[1], lo[2]))
+                }
+            }
+        }
+        woolTile(
+            T_WOOL_RED, intArrayOf(186, 52, 52),
+            intArrayOf(214, 84, 84), intArrayOf(140, 36, 36)
+        )
+        woolTile(
+            T_WOOL_BLUE, intArrayOf(58, 86, 186),
+            intArrayOf(92, 122, 220), intArrayOf(40, 60, 140)
+        )
+        woolTile(
+            T_WOOL_YELLOW, intArrayOf(232, 186, 52),
+            intArrayOf(250, 214, 96), intArrayOf(190, 146, 32)
+        )
+        woolTile(
+            T_WOOL_GREEN, intArrayOf(72, 150, 62),
+            intArrayOf(106, 184, 92), intArrayOf(48, 112, 42)
+        )
+        tile(T_ROOF) { c, r ->
+            // Rows of overlapping curved tiles with dark seams.
+            c.noisy(122, 74, 82, 8, r)
+            for (row in 0 until 4) {
+                val y0 = row * 8
+                val off = if (row % 2 == 0) 0 else 4
+                for (x in 0 until PTILE) {
+                    c.set(x, y0 + 7, argb(74, 42, 50))
+                    c.set(x, y0, argb(158, 104, 112))
+                }
+                for (x in off until PTILE step 8) {
+                    for (y in y0 until y0 + 8) {
+                        c.set(x, y, argb(86, 50, 58))
+                    }
+                }
+            }
+            c.speckle(r, 40, argb(170, 120, 124), 2)
+        }
+        tile(T_WINDOW) { c, r ->
+            // Pale glass panes in a warm wood frame with mullions.
+            c.noisy(176, 220, 238, 6, r)
+            for (i in 0 until PTILE) {
+                for (t in 0..3) {
+                    c.set(i, t, argb(150, 104, 58))
+                    c.set(i, PTILE - 1 - t, argb(122, 82, 44))
+                    c.set(t, i, argb(150, 104, 58))
+                    c.set(PTILE - 1 - t, i, argb(122, 82, 44))
+                }
+                c.set(15, i, argb(138, 94, 52))
+                c.set(16, i, argb(122, 82, 44))
+                c.set(i, 15, argb(138, 94, 52))
+                c.set(i, 16, argb(122, 82, 44))
+            }
+            for (i in 0 until 10) {
+                c.set(6 + i, 12 - i / 2, argb(240, 250, 252))
+                c.set(20 + i / 2, 26 - i, argb(226, 244, 250))
+            }
+        }
+        tile(T_PILLAR_SIDE) { c, r ->
+            // Fluted stone shaft with capital and plinth bands.
+            c.noisy(154, 154, 162, 7, r)
+            for (x in intArrayOf(4, 11, 18, 25)) {
+                for (y in 0 until PTILE) {
+                    c.set(x, y, argb(118, 118, 128))
+                    c.set(x + 1, y, argb(188, 188, 196))
+                }
+            }
+            for (x in 0 until PTILE) {
+                for (t in 0..3) {
+                    c.set(x, t, argb(176, 176, 184))
+                    c.set(x, PTILE - 1 - t, argb(128, 128, 138))
+                }
+                c.set(x, 4, argb(104, 104, 114))
+                c.set(x, PTILE - 5, argb(104, 104, 114))
+            }
+        }
+        tile(T_PILLAR_TOP) { c, r ->
+            c.noisy(166, 166, 174, 7, r)
+            for (i in 0 until PTILE) {
+                c.set(i, 0, argb(196, 196, 204))
+                c.set(i, PTILE - 1, argb(116, 116, 126))
+                c.set(0, i, argb(196, 196, 204))
+                c.set(PTILE - 1, i, argb(116, 116, 126))
+                c.set(i, 5, argb(132, 132, 142))
+                c.set(i, PTILE - 6, argb(132, 132, 142))
+                c.set(5, i, argb(132, 132, 142))
+                c.set(PTILE - 6, i, argb(132, 132, 142))
+            }
+        }
+        tile(T_BEAM_SIDE) { c, r ->
+            // Long wood grain along the beam.
+            c.noisy(128, 86, 48, 8, r)
+            for (y in intArrayOf(3, 9, 15, 21, 27)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(96, 62, 34))
+                }
+            }
+            for (y in intArrayOf(6, 18, 30)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(160, 112, 66))
+                }
+            }
+            c.speckle(r, 30, argb(84, 54, 30), 2)
+        }
+        tile(T_BEAM_END) { c, r ->
+            // Concentric end-grain rings.
+            c.noisy(196, 154, 96, 7, r)
+            for (y in 0 until PTILE) for (x in 0 until PTILE) {
+                val dx = x - 15.5f
+                val dy = y - 15.5f
+                val d = kotlin.math.sqrt(dx * dx + dy * dy).toInt()
+                if (d % 4 == 0) c.set(x, y, argb(150, 108, 62))
+                if (d <= 2) c.set(x, y, argb(122, 84, 46))
+            }
+            for (i in 0 until PTILE) {
+                c.set(i, 0, argb(110, 74, 42))
+                c.set(i, PTILE - 1, argb(110, 74, 42))
+                c.set(0, i, argb(110, 74, 42))
+                c.set(PTILE - 1, i, argb(110, 74, 42))
+            }
+        }
+        tile(T_LANTERN) { c, r ->
+            // Warm glowing paper body, dark cap/base, rib lines.
+            c.noisy(250, 196, 92, 10, r)
+            c.speckle(r, 70, argb(255, 228, 150), 3)
+            for (x in intArrayOf(5, 12, 19, 26)) {
+                for (y in 0 until PTILE) {
+                    c.set(x, y, argb(214, 140, 52))
+                }
+            }
+            for (x in 0 until PTILE) {
+                for (t in 0..3) {
+                    c.set(x, t, argb(84, 56, 36))
+                    c.set(x, PTILE - 1 - t, argb(84, 56, 36))
+                }
+            }
+            for (dy in -4..4) for (dx in -4..4) {
+                if (dx * dx + dy * dy <= 18) {
+                    c.set(16 + dx, 16 + dy, argb(255, 240, 190))
+                }
             }
         }
 

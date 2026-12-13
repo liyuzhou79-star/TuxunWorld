@@ -284,7 +284,10 @@ class MainActivity : Activity() {
                             "没有" + itemName(item) + "了，挖草或合成种子吧"
                         item > 100 && item !in Blocks.PLACEABLE &&
                             item != Items.PISTON &&
-                            item != Items.STICKY_PISTON ->
+                            item != Items.STICKY_PISTON &&
+                            item != Items.RAIL &&
+                            item != Items.POWERED_RAIL &&
+                            !Building.isBuildingItem(item) ->
                             itemName(item) + "不能当方块放，选中它挖方块更快"
                         else -> "没有" + itemName(item) + "了，挖一点或开创造模式"
                     }

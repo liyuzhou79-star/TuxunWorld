@@ -306,6 +306,7 @@ object ChunkMesher {
             if (b == Blocks.LEAVES_DARK) f = f or FLAG_LEAVES_DARK
             if (b == Blocks.LEAVES_LIGHT) f = f or FLAG_LEAVES_LIGHT
             if (b == Blocks.TORCH || b == Blocks.CAMPFIRE ||
+                Building.isLantern(b) ||
                 b == Blocks.EMBER_BLOCK || b == Blocks.LAVA ||
                 Blocks.isStarGate(b)
             ) {
@@ -874,6 +875,7 @@ object ChunkMesher {
                 val tile = Textures.tileFor(block, dir)
                 val shade = min(2f, SHADES[dir] + light) +
                     if (block == Blocks.TORCH || block == Blocks.CAMPFIRE ||
+                        Building.isLantern(block) ||
                         Blocks.isStarGate(block)
                     ) {
                         0.9f

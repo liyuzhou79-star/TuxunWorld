@@ -8,23 +8,25 @@ package com.tuxunworld.android
  *
  * A villager is identified deterministically by (village centre,
  * index): walking back to the same village always meets the same
- * three people with the same jobs. Villagers are not saved; they
+ * four people with the same jobs. Villagers are not saved; they
  * respawn from the seed when the player comes near, and trade
  * counts do not persist (stated plainly in the release notes).
  */
 object Villagers {
-    const val PER_VILLAGE = 3
+    const val PER_VILLAGE = 4
 
-    /** Professions: 0 farmer, 1 woodcutter, 2 fisher. */
+    /** Professions: 0 farmer, 1 woodcutter, 2 fisher, 3 mason. */
     const val FARMER = 0
     const val WOODCUTTER = 1
     const val FISHER = 2
+    const val MASON = 3
 
-    val PROFESSION_NAMES = listOf("农夫", "樵夫", "渔夫")
+    val PROFESSION_NAMES = listOf("农夫", "樵夫", "渔夫", "石匠")
 
     private val NAMES = listOf(
         "阿禾", "老松", "小渔", "青禾", "大山", "阿蓝",
-        "麦子", "石头", "阿泉", "春芽", "老柏", "小满"
+        "麦子", "石头", "阿泉", "春芽", "老柏", "小满",
+        "老岩", "青砖", "阿瓦", "大柱"
     )
 
     /** Deterministic name for villager [index] of a village. */
@@ -94,6 +96,19 @@ object Villagers {
             Trade(Blocks.LOG.toInt(), 4, Items.STICK, 8),
             Trade(Blocks.PLANKS.toInt(), 2, Items.STICK, 4),
             Trade(Blocks.LOG.toInt(), 8, Blocks.PLANKS.toInt(), 6)
+        )
+        MASON -> listOf(
+            // The mason (v1.30.0) sells building material, tying
+            // village trade into the building expansion.
+            Trade(Blocks.STONE.toInt(), 4, Blocks.STONE_BRICK.toInt(), 2),
+            Trade(
+                mapOf(
+                    Blocks.STONE_BRICK.toInt() to 2,
+                    Blocks.PLANKS.toInt() to 1
+                ),
+                Items.PILLAR, 1
+            ),
+            Trade(Blocks.BRICK.toInt(), 3, Items.ROOF_TILE, 4)
         )
         else -> listOf(
             Trade(Items.RAW_FISH, 2, Items.COOKED_FISH, 1),
@@ -241,6 +256,11 @@ object Villagers {
             "河里鱼多，浮漂下沉的时候再收竿。",
             "雨天鱼咬钩快，就是衣裳容易湿。",
             "鲜鱼烤熟了更顶饿，我这儿能换。"
+        ),
+        MASON to listOf(
+            "盖房先打地基，石柱撑门廊最稳当。",
+            "砖瓦一排压一排，雨水顺着瓦沟走，不漏。",
+            "石头拿来，我给你凿成石砖，比自己合成省料。"
         )
     )
 
