@@ -128,6 +128,19 @@ class ChunkColumn {
         section[local] = block
     }
 
+    /** All allocated section bytes concatenated (tests/diagnostics). */
+    fun snapshot(): ByteArray {
+        val keys = sections.keys.sorted()
+        val out = ByteArray(keys.size * World.SECTION * 16 * 16)
+        var at = 0
+        for (k in keys) {
+            val section = sections[k]!!
+            section.copyInto(out, at)
+            at += section.size
+        }
+        return out
+    }
+
     /** Highest allocated section top y, or -1 when empty. */
     fun topY(): Int {
         val maxSection = sections.keys.maxOrNull() ?: return -1

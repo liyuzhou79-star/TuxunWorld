@@ -10,12 +10,12 @@ class WorldTest {
     fun chunkGenerationIsDeterministic() {
         val a = World(12345L)
         val b = World(12345L)
-        val chunkA = a.ensureChunk(3, -2).copyOf()
-        val chunkB = b.ensureChunk(3, -2).copyOf()
+        val chunkA = a.ensureChunk(3, -2).snapshot()
+        val chunkB = b.ensureChunk(3, -2).snapshot()
         assertTrue(chunkA.contentEquals(chunkB))
         // Far away chunks generate too, identically for the same seed.
-        val farA = a.ensureChunk(1000, -1000).copyOf()
-        val farB = b.ensureChunk(1000, -1000).copyOf()
+        val farA = a.ensureChunk(1000, -1000).snapshot()
+        val farB = b.ensureChunk(1000, -1000).snapshot()
         assertTrue(farA.contentEquals(farB))
         assertTrue(a.loadedChunkCount() == 2)
     }
@@ -40,7 +40,7 @@ class WorldTest {
         var water = 0
         var trees = 0
         for (cz in -4..4) for (cx in -4..4) {
-            for (block in w.ensureChunk(cx, cz)) {
+            for (block in w.ensureChunk(cx, cz).snapshot()) {
                 when (block) {
                     Blocks.GRASS -> grass++
                     Blocks.WATER -> water++
