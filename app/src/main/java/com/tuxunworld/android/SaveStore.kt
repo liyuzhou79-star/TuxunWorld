@@ -216,7 +216,7 @@ class SaveStore(private val dir: File) {
             meta.respawnZ = map["respawnZ"]?.toFloatOrNull() ?: 0f
             meta.hunger = (map["hunger"]?.toFloatOrNull() ?: 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
-                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 2)
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 3)
             meta.exaggerated = map["exaggerated"] == "true"
             return meta
         }

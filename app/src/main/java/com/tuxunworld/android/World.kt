@@ -490,7 +490,9 @@ class ChunkSnapshot(
 class World(
     val seed: Long,
     /** 1 = legacy formula (old saves, never changes);
-     *  2 = warped/ridged terrain for new saves (v1.3.0). */
+     *  2 = warped/ridged terrain (v1.3.0, preserved for its saves);
+     *  3 = volumetric mountains/valleys/snow plateaus (v1.10.0,
+     *  new saves only so existing worlds keep their exact terrain). */
     val generatorVersion: Int = 1,
     /** Exaggerated terrain (only meaningful with generator v2). */
     val exaggerated: Boolean = false
@@ -730,16 +732,93 @@ class World(
             snowLine()
         )
 
-    /** Plateau mask 0..1 (generator v2): flat-topped highland regions. */
+    /** Plateau mask 0..1: flat-topped highland regions. Generator v3
+     *  uses a lower frequency so plateaus are whole districts, and the
+     *  mask edge is wide so the rim is a continuous slope, not steps. */
     fun plateauMask(x: Int, z: Int): Float {
         if (generatorVersion < 2) return 0f
-        val p = fbm(x * 0.0035f + 2000f, z * 0.0035f + 2000f)
-        return ((p - 0.64f) / 0.14f).coerceIn(0f, 1f)
+        return if (generatorVersion >= 3) {
+            val p = fbm(x * 0.0021f + 2000f, z * 0.0021f + 2000f)
+            smoothstep(0.58f, 0.74f, p)
+        } else {
+            val p = fbm(x * 0.0035f + 2000f, z * 0.0035f + 2000f)
+            ((p - 0.64f) / 0.14f).coerceIn(0f, 1f)
+        }
     }
 
     fun isPlateau(x: Int, z: Int): Boolean =
         plateauMask(x, z) > 0.55f &&
             terrainHeight(x, z) >= if (exaggerated) 52 else 29
+
+    private fun smoothstep(edge0: Float, edge1: Float, v: Float): Float {
+        val t = ((v - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /** Mountain district mask 0..1 (generator v3). */
+    fun mountainMask(x: Int, z: Int): Float {
+        if (generatorVersion < 3) return 0f
+        val m = fbm(x * 0.0026f + 4200f, z * 0.0026f + 4200f)
+        return smoothstep(0.52f, 0.72f, m)
+    }
+
+    /** Valley mask 0..1 (generator v3): a winding low band. */
+    fun valleyMask(x: Int, z: Int): Float {
+        if (generatorVersion < 3) return 0f
+        val v = fbm(x * 0.0038f + 6100f, z * 0.0038f + 6100f)
+        val band = 1f - abs(v - 0.5f) * 2f
+        return smoothstep(0.82f, 0.97f, band)
+    }
+
+    /** Snow-covered high plateau (generator v3): plateau country that
+     *  is cold or high enough to hold snow all year. */
+    fun isSnowPlateau(x: Int, z: Int): Boolean {
+        if (generatorVersion < 3) return false
+        if (plateauMask(x, z) <= 0.55f) return false
+        return temperatureAt(x, z) < 0.42f ||
+            terrainHeight(x, z) >= snowLine() - 6
+    }
+
+    fun isValley(x: Int, z: Int): Boolean =
+        generatorVersion >= 3 && valleyMask(x, z) > 0.55f &&
+            plateauMask(x, z) <= 0.55f
+
+    /** Terrain districts for material/tree rules (generator v3). */
+    enum class TerrainZone {
+        PLAINS, HILLS, VALLEY, MOUNTAIN, PLATEAU, SNOW_PLATEAU,
+        DESERT, SNOW, JUNGLE
+    }
+
+    fun terrainZone(x: Int, z: Int): TerrainZone {
+        val biome = biomeAt(x, z)
+        if (generatorVersion < 3) {
+            return when (biome) {
+                Survival.Biome.DESERT -> TerrainZone.DESERT
+                Survival.Biome.SNOW -> TerrainZone.SNOW
+                Survival.Biome.JUNGLE -> TerrainZone.JUNGLE
+                Survival.Biome.PLAINS -> TerrainZone.PLAINS
+            }
+        }
+        if (isSnowPlateau(x, z)) return TerrainZone.SNOW_PLATEAU
+        if (isPlateau(x, z)) return TerrainZone.PLATEAU
+        if (isValley(x, z)) return TerrainZone.VALLEY
+        if (mountainMask(x, z) > 0.55f &&
+            terrainHeight(x, z) > SEA + 10
+        ) {
+            return TerrainZone.MOUNTAIN
+        }
+        return when (biome) {
+            Survival.Biome.DESERT -> TerrainZone.DESERT
+            Survival.Biome.SNOW -> TerrainZone.SNOW
+            Survival.Biome.JUNGLE -> TerrainZone.JUNGLE
+            Survival.Biome.PLAINS ->
+                if (terrainHeight(x, z) > SEA + 7) {
+                    TerrainZone.HILLS
+                } else {
+                    TerrainZone.PLAINS
+                }
+        }
+    }
 
     fun terrainHeight(x: Int, z: Int): Int {
         if (generatorVersion < 2) {
@@ -756,6 +835,7 @@ class World(
             }
             return h.toInt().coerceIn(2, HEIGHT - 16)
         }
+        if (generatorVersion >= 3) return terrainHeightV3(x, z)
         // Generator v2: domain warp bends ranges and coasts, ridged noise
         // sharpens peaks, plateau mask flattens highlands, exaggerated
         // mode scales everything up and carves canyons. No height cap
@@ -793,6 +873,78 @@ class World(
         }
         // Gentle flattening near the origin so spawn country is friendly
         // (also keeps canyons/peaks away from the spawn point).
+        val d = sqrt((x * x + z * z).toFloat())
+        val flatRadius = if (exaggerated) 52f else 40f
+        if (d < flatRadius) {
+            val t = d / flatRadius
+            h = h * (0.3f + 0.7f * t) + (SEA + 4f) * (0.7f - 0.7f * t)
+        }
+        return h.toInt().coerceIn(2, HEIGHT - 16)
+    }
+
+    /**
+     * Generator v3 (v1.10.0): mountains with volume. The old formula let
+     * a cubed ridge term decide height on its own, which produced
+     * three-block-thick sheet mountains with terraced sides. Here a
+     * broad mountain-district uplift carries most of the height, the
+     * ridge term only shapes crests at a lower frequency, plateau and
+     * valley masks blend smoothly, and nothing is quantised into steps.
+     */
+    private fun terrainHeightV3(x: Int, z: Int): Int {
+        val warpAmp = if (exaggerated) 56f else 34f
+        val wx = x + (fbm(x * 0.005f + 900f, z * 0.005f + 900f) - 0.5f) * warpAmp
+        val wz = z + (fbm(x * 0.005f + 1300f, z * 0.005f + 1300f) - 0.5f) * warpAmp
+        val continent = fbm(wx * 0.0042f + 300f, wz * 0.0042f + 300f)
+        val hills = fbm(wx * 0.028f, wz * 0.028f)
+        var h = if (exaggerated) {
+            1f + continent * 30f + hills * 8f
+        } else {
+            1f + continent * 24f + hills * 5f
+        }
+        // Mountain districts: broad uplift (the volume) + crest shaping.
+        val mountain = mountainMask(x, z)
+        if (mountain > 0f) {
+            val ridgeFreq = if (exaggerated) 0.0042f else 0.0052f
+            val ridgeRaw = fbm(wx * ridgeFreq + 100f, wz * ridgeFreq + 100f)
+            val ridge = 1f - abs(2f * ridgeRaw - 1f)
+            val crest = ridge * sqrt(ridge)
+            val uplift = if (exaggerated) 58f else 24f
+            val crestHeight = if (exaggerated) 92f else 34f
+            h += mountain * (uplift + crest * crestHeight)
+        }
+        // Valleys: blend down toward a low, gentle floor between ranges.
+        val valley = valleyMask(x, z)
+        if (valley > 0f && h > SEA + 2f) {
+            val floor = SEA + 2.5f + hills * 3f
+            h = h * (1f - valley * 0.82f) + floor * (valley * 0.82f)
+        }
+        // Plateaus: whole districts blended to a slowly varying level.
+        // Snow plateaus sit higher; the rim follows the wide mask edge.
+        val plateau = plateauMask(x, z)
+        if (plateau > 0f && h > SEA + 6f) {
+            val cold = temperatureAt(x, z) < 0.42f
+            val baseLevel = when {
+                exaggerated && cold -> 104f
+                exaggerated -> 78f
+                cold -> 50f
+                else -> 37f
+            }
+            val level = baseLevel +
+                (fbm(x * 0.006f + 8000f, z * 0.006f + 8000f) - 0.5f) * 7f
+            val blend = plateau * 0.9f
+            h = h * (1f - blend) + max(h, level) * blend
+            if (plateau > 0.55f) {
+                // Flat top: pull peaks above the level back down too.
+                h = h * (1f - plateau * 0.55f) + level * (plateau * 0.55f)
+            }
+        }
+        // Canyons (exaggerated): wider band, smoother walls than v2.
+        if (exaggerated && h > SEA + 5f && plateau <= 0.55f) {
+            val c = fbm(wx * 0.0075f + 3000f, wz * 0.0075f + 3000f)
+            val band = 1f - abs(c - 0.5f) * 2f
+            val depth = smoothstep(0.86f, 1f, band)
+            h -= depth * depth * 38f
+        }
         val d = sqrt((x * x + z * z).toFloat())
         val flatRadius = if (exaggerated) 52f else 40f
         if (d < flatRadius) {
@@ -872,20 +1024,31 @@ class World(
                 }
                 val plateau = plateauMask(x, z) > 0.55f &&
                     hi >= if (exaggerated) 52 else 29
+                val snowPlateau = generatorVersion >= 3 && plateau &&
+                    (gridTemp(x, z) < 0.42f || hi >= snowLine() - 6)
+                val valley = generatorVersion >= 3 && !plateau &&
+                    valleyMask(x, z) > 0.55f
                 val snowPeak = hi >= snowLine()
                 // Steep columns (cliff/canyon walls) expose rock.
                 val slope = maxOf(
                     abs(gridHeight(x + 1, z) - hi),
                     abs(gridHeight(x, z + 1) - hi)
                 )
-                val steep = generatorVersion >= 2 && slope >= 7
+                val steep = generatorVersion >= 2 &&
+                    slope >= if (generatorVersion >= 3) 5 else 7
                 for (y in 0..hi) {
                     val b: Byte = when {
                         y == 0 -> Blocks.BEDROCK
                         y == hi -> when {
-                            // Hard rules first: plateau never sand, snow
-                            // peaks snow, desert never grass.
+                            // Hard rules first: snow plateau always snow,
+                            // plateau never sand, desert never grass.
+                            snowPlateau -> Blocks.SNOW
                             snowPeak -> Blocks.SNOW
+                            valley && hi > SEA + 1 -> when (biome) {
+                                Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
+                                Survival.Biome.SNOW -> Blocks.SNOW
+                                else -> Blocks.GRASS
+                            }
                             plateau -> when (biome) {
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
                                 // Desert plateau: rocky, never grass/sand.
@@ -904,6 +1067,11 @@ class World(
                             else -> Blocks.GRASS
                         }
                         y >= hi - 3 -> when {
+                            snowPlateau -> if (y == hi - 1) {
+                                Blocks.DIRT
+                            } else {
+                                Blocks.STONE
+                            }
                             snowPeak -> if (y == hi - 1 &&
                                 hash3(x, y, z) > 0.82f
                             ) {
@@ -954,10 +1122,10 @@ class World(
                     (biome == Survival.Biome.JUNGLE ||
                         biome == Survival.Biome.PLAINS)
                 ) {
-                    val chance = if (biome == Survival.Biome.JUNGLE) {
-                        0.985f
-                    } else {
-                        0.997f
+                    val chance = when {
+                        valley -> 0.99f
+                        biome == Survival.Biome.JUNGLE -> 0.985f
+                        else -> 0.997f
                     }
                     if ((abs(x - spawn[0]) >= 3 || abs(z - spawn[2]) >= 3) &&
                         hash2(x * 23 + 7, z * 23 + 3) > chance &&
@@ -1008,7 +1176,12 @@ class World(
                 val biome = gridBiome(gx, gz)
                 if (biome == Survival.Biome.DESERT) continue
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
-                val density = if (biome == Survival.Biome.JUNGLE) 0.03f else 0.012f
+                val density = when {
+                    generatorVersion >= 3 && isValley(gx, gz) -> 0.026f
+                    generatorVersion >= 3 && isSnowPlateau(gx, gz) -> 0.004f
+                    biome == Survival.Biome.JUNGLE -> 0.03f
+                    else -> 0.012f
+                }
                 if (hash2(gx * 13 + 5, gz * 13 + 9) > density) continue
                 plantTree(
                     data, baseX, baseZ, gx, hi + 1, gz,
@@ -1267,24 +1440,24 @@ class World(
             data[i] = b
         }
         val trunk = giantTrunkHeight(x, z, exaggerated)
-        // Canopy layers: wide skirt, mid layer, crown.
-        val layers = arrayOf(
-            intArrayOf(trunk - 4, if (exaggerated) 5 else 4),
-            intArrayOf(trunk - 2, if (exaggerated) 4 else 3),
-            intArrayOf(trunk, 3),
-            intArrayOf(trunk + 2, 2)
-        )
-        for ((dy, r) in layers) {
+        // Continuous canopy (v1.10.0): every height level from the skirt
+        // to the crown is filled, radius swelling then tapering, so
+        // there are no empty gaps between layers. Only the outer
+        // corners are hashed away for a natural outline.
+        val profile = if (exaggerated) {
+            intArrayOf(4, 6, 6, 5, 5, 4, 3, 2)
+        } else {
+            intArrayOf(3, 5, 5, 4, 4, 3, 2, 1)
+        }
+        for ((level, r) in profile.withIndex()) {
+            val dy = trunk - 5 + level
             for (dx in -r..r + 1) {
                 for (dz in -r..r + 1) {
                     val corner = abs(dx) >= r && abs(dz) >= r
                     if (corner &&
-                        hash3(x + dx, baseY + dy, z + dz) < 0.65f
+                        hash3(x + dx, baseY + dy, z + dz) < 0.6f
                     ) continue
                     put(x + dx, baseY + dy, z + dz, Blocks.LEAVES, true)
-                    if (dy == trunk - 4) {
-                        put(x + dx, baseY + dy - 1, z + dz, Blocks.LEAVES, true)
-                    }
                 }
             }
         }
