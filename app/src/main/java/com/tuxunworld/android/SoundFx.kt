@@ -6,7 +6,10 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.SoundPool
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -20,7 +23,14 @@ import kotlin.random.Random
 object SoundFx {
     /** 0..1 master volume from settings; 0 = muted. */
     @Volatile var volume: Float = 0.9f
-    private val executor = Executors.newSingleThreadExecutor()
+    // Bounded queue (v1.22.0 audit): the old unbounded executor let
+    // synthesized fallback clips and rain-level updates pile up
+    // without limit; excess work is dropped, never queued forever.
+    private val executor = ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(16)
+    ) { r -> Thread(r, "sound-fx").apply { isDaemon = true } }
+    private val rainQueued = AtomicBoolean(false)
     private val rnd = Random(7)
 
     private var appContext: Context? = null
@@ -164,14 +174,44 @@ object SoundFx {
         applyWaterLoop()
     }
 
+    /** Pause the water loop (app backgrounded, v1.22.0). */
+    fun pauseWaterLoop() {
+        try {
+            executor.execute {
+                try {
+                    rainPlayer?.pause()
+                    rainTrack?.pause()
+                } catch (e: Exception) {
+                    // Best-effort.
+                }
+            }
+        } catch (e: Exception) {
+            // Queue full: the next level update will re-apply.
+        }
+    }
+
     private fun applyWaterLoop() {
+        // Coalesce: one queued update reads the latest levels, so a
+        // burst of level changes cannot flood the queue.
+        if (!rainQueued.compareAndSet(false, true)) return
+        try {
+            executor.execute {
+                rainQueued.set(false)
+                applyWaterLoopNow()
+            }
+        } catch (e: Exception) {
+            rainQueued.set(false)
+        }
+    }
+
+    private fun applyWaterLoopNow() {
         val level = maxOf(rainLevel, waterfallLevel)
-        executor.execute {
+        run {
             try {
                 if (level <= 0.02f || volume <= 0.01f) {
                     rainPlayer?.pause()
                     rainTrack?.pause()
-                    return@execute
+                    return@run
                 }
                 val ctx = appContext
                 if (ctx != null && rainPlayer == null) {
@@ -202,7 +242,7 @@ object SoundFx {
                     val vol = (level * volume * 0.8f).coerceIn(0f, 1f)
                     player.setVolume(vol, vol)
                     if (!player.isPlaying) player.start()
-                    return@execute
+                    return@run
                 }
                 var track = rainTrack
                 if (track == null) {
@@ -278,7 +318,15 @@ object SoundFx {
     private fun play(samples: ShortArray) {
         val vol = volume
         if (vol <= 0.01f) return
-        executor.execute {
+        try {
+            executor.execute { playNow(samples, vol) }
+        } catch (e: Exception) {
+            // Queue full: drop the clip instead of piling up.
+        }
+    }
+
+    private fun playNow(samples: ShortArray, vol: Float) {
+        run {
             var track: AudioTrack? = null
             try {
                 track = AudioTrack.Builder()

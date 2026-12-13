@@ -16,7 +16,8 @@ class Inventory {
 
     fun add(item: Int, amount: Int = 1) {
         if (amount <= 0) return
-        counts[item] = count(item) + amount
+        // Cap totals so a corrupt save cannot overflow Int (v1.22.0).
+        counts[item] = minOf(MAX_COUNT.toLong(), count(item).toLong() + amount).toInt()
     }
 
     /** Remove [amount] if available. Returns false (and changes nothing) when short. */
@@ -85,12 +86,14 @@ class Inventory {
     fun decode(text: String?): Boolean {
         if (text.isNullOrBlank()) return false
         val parsed = HashMap<Int, Int>()
-        for (part in text.split(",")) {
+        val parts = text.split(",")
+        if (parts.size > MAX_ENTRIES) return false
+        for (part in parts) {
             val kv = part.split(":")
             if (kv.size != 2) return false
             val item = kv[0].toIntOrNull() ?: return false
             val amount = kv[1].toIntOrNull() ?: return false
-            if (item <= 0 || amount < 0) return false
+            if (item <= 0 || amount < 0 || amount > MAX_COUNT) return false
             if (amount > 0) parsed[item] = amount
         }
         counts.clear()
@@ -100,6 +103,9 @@ class Inventory {
 
     companion object {
         const val STARTER_COUNT = 16
+        /** Corrupt-save guards (v1.22.0): entry and per-item caps. */
+        const val MAX_ENTRIES = 512
+        const val MAX_COUNT = 1_000_000
 
         /** One stack holds at most this many (v1.17.0). Totals in
          *  old saves are unchanged; only display/drop split by it. */

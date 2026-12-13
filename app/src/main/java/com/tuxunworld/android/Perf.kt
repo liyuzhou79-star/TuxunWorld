@@ -8,6 +8,9 @@ import kotlin.math.roundToInt
  * these decisions to the window and surface; the renderer paces frames.
  */
 object Perf {
+    private val FRUSTUM_AXES = intArrayOf(0, 0, 1, 1, 2, 2)
+    private val FRUSTUM_SIGNS = floatArrayOf(1f, -1f, 1f, -1f, 1f, -1f)
+
     /** Frame-rate cap choices in settings; 0 means unlimited. */
     val FPS_CAPS = listOf(60, 90, 120, 144, 0)
 
@@ -103,17 +106,11 @@ object Perf {
         // Column-major storage: row r is
         // (mvp[r], mvp[4+r], mvp[8+r], mvp[12+r]). Each plane is
         // row3 +/- rowAxis (Gribb-Hartmann).
-        val combos = arrayOf(
-            intArrayOf(0, 1),   // left:   w + x
-            intArrayOf(0, -1),  // right:  w - x
-            intArrayOf(1, 1),   // bottom: w + y
-            intArrayOf(1, -1),  // top:    w - y
-            intArrayOf(2, 1),   // near:   w + z
-            intArrayOf(2, -1)   // far:    w - z
-        )
-        for (i in combos.indices) {
-            val axis = combos[i][0]
-            val sign = combos[i][1].toFloat()
+        // Static table (v1.22.0): this ran every frame and built
+        // seven arrays per call.
+        for (i in 0 until 6) {
+            val axis = FRUSTUM_AXES[i]
+            val sign = FRUSTUM_SIGNS[i]
             var a = mvp[3] + sign * mvp[axis]
             var b = mvp[7] + sign * mvp[4 + axis]
             var c = mvp[11] + sign * mvp[8 + axis]

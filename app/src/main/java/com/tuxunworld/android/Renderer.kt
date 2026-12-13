@@ -125,6 +125,14 @@ class GameState(var world: World) {
         val cp = cos(pitch)
         return floatArrayOf(sin(yaw) * cp, sin(pitch), -cos(yaw) * cp)
     }
+
+    /** Allocation-free look direction into [out] (v1.22.0). */
+    fun lookDirInto(out: FloatArray) {
+        val cp = cos(pitch)
+        out[0] = sin(yaw) * cp
+        out[1] = sin(pitch)
+        out[2] = -cos(yaw) * cp
+    }
 }
 
 private class FloatList(capacity: Int = 8192) {
@@ -217,16 +225,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private val remoteEditQueue =
         java.util.concurrent.ConcurrentLinkedQueue<LanProtocol.Msg.Edit>()
+    // ConcurrentLinkedQueue.size() walks the queue; count instead.
+    private val remoteEditCount =
+        java.util.concurrent.atomic.AtomicInteger(0)
 
     /** Queue a remote LAN edit; applied on the GL thread in tick. */
     fun applyRemoteEdit(edit: LanProtocol.Msg.Edit) {
-        if (remoteEditQueue.size < 4096) remoteEditQueue.add(edit)
+        if (remoteEditCount.get() < 4096) {
+            remoteEditQueue.add(edit)
+            remoteEditCount.incrementAndGet()
+        }
     }
 
     private fun drainRemoteEdits() {
         var budget = 256
         while (budget-- > 0) {
             val edit = remoteEditQueue.poll() ?: break
+            remoteEditCount.decrementAndGet()
             // Edits for the other dimension are dropped (documented):
             // both players should travel together.
             if (edit.dimension != state.world.dimension) continue
@@ -435,6 +450,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var minimapSampleZ = Int.MIN_VALUE
     private var minimapTimer = 0f
     private val eyeScratch = FloatArray(3)
+    private val dirScratch = FloatArray(3)
     private val skyScratch = FloatArray(3)
     private var starPlaced: FloatArray? = null
     private val cloudMvp = FloatArray(16)
@@ -592,6 +608,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         meshGate.clear()
         synchronized(meshDirtyAgain) { meshDirtyAgain.clear() }
         missingCenterX = Int.MIN_VALUE
+        // Name plates are per-session GL textures: free them on
+        // world switch instead of leaking ids (v1.22.0 audit).
+        for ((_, cached) in nameTextures) {
+            if (cached.second != 0) {
+                GLES30.glDeleteTextures(1, intArrayOf(cached.second), 0)
+            }
+        }
+        nameTextures.clear()
+        remotePhase.clear()
+        remotePrev.clear()
     }
 
     fun markDirtyAt(x: Int, z: Int) {
@@ -1304,7 +1330,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         tickFarming(dt)
         tickFishing(dt)
 
-        val dir = state.lookDir()
+        state.lookDirInto(dirScratch)
+        val dir = dirScratch
         val hit = w.raycast(state.px, state.eyeY(), state.pz, dir[0], dir[1], dir[2], 7f)
         state.hit = hit
         tickAttack(dt, hit)
@@ -2464,16 +2491,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val swing = sin(v.walkPhase) * 0.14f
             // Profession colours: farmer green + straw hat,
             // woodcutter russet, fisher blue.
-            val shirt = when (v.profession) {
-                Villagers.FARMER -> floatArrayOf(0.34f, 0.56f, 0.28f)
-                Villagers.WOODCUTTER -> floatArrayOf(0.62f, 0.30f, 0.20f)
-                else -> floatArrayOf(0.24f, 0.42f, 0.66f)
-            }
-            val pants = when (v.profession) {
-                Villagers.FARMER -> floatArrayOf(0.42f, 0.32f, 0.20f)
-                Villagers.WOODCUTTER -> floatArrayOf(0.34f, 0.26f, 0.20f)
-                else -> floatArrayOf(0.26f, 0.30f, 0.40f)
-            }
+            val shirt = VILLAGER_SHIRTS[v.profession.coerceIn(0, 2)]
+            val pants = VILLAGER_PANTS[v.profession.coerceIn(0, 2)]
             // Legs, torso, arms, head, eyes, hat/hair.
             emitBox(data, v.x, v.y, v.z, v.facing, -0.14f, 0.36f, swing,
                 0.13f, 0.36f, 0.15f, pants[0], pants[1], pants[2])
@@ -2535,10 +2554,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     0.045f, 0.045f, 0.02f, 0.08f, 0.08f, 0.10f)
                 emitBox(data, a.x, a.y, a.z, a.facing, 0.10f, 0.76f - graze, 0.71f,
                     0.045f, 0.045f, 0.02f, 0.08f, 0.08f, 0.10f)
-                for ((lx, lz, ph) in listOf(
-                    Triple(-0.22f, 0.30f, swing), Triple(0.22f, 0.30f, -swing),
-                    Triple(-0.22f, -0.30f, -swing), Triple(0.22f, -0.30f, swing)
-                )) {
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.22f else 0.22f
+                    val lz = if (leg < 2) 0.30f else -0.30f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
                     emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.17f, lz + ph,
                         0.09f, 0.17f, 0.09f, mix(0.32f), mix(0.28f), mix(0.26f))
                 }
@@ -2629,6 +2648,26 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun drawRemotePlayers() {
         val players = state.remotePlayers
+        // Recycle name plates / phase state of players who left
+        // (v1.22.0 audit: textures leaked for the whole session).
+        if (nameTextures.isNotEmpty()) {
+            val alive = HashSet<Int>(players.size)
+            for (p in players) alive.add(p.id)
+            val it = nameTextures.entries.iterator()
+            while (it.hasNext()) {
+                val entry = it.next()
+                if (entry.key !in alive) {
+                    if (entry.value.second != 0) {
+                        GLES30.glDeleteTextures(
+                            1, intArrayOf(entry.value.second), 0
+                        )
+                    }
+                    it.remove()
+                    remotePhase.remove(entry.key)
+                    remotePrev.remove(entry.key)
+                }
+            }
+        }
         if (players.isEmpty() || !state.playing) return
         val dim = state.world.dimension
         dropData.clear()
@@ -2647,16 +2686,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (moved in 0.001f..2f) phase += moved * 3.2f
             }
             remotePhase[p.id] = phase
-            remotePrev[p.id] = floatArrayOf(p.x, p.z)
+            val prevArr = remotePrev[p.id]
+            if (prevArr == null) {
+                remotePrev[p.id] = floatArrayOf(p.x, p.z)
+            } else {
+                prevArr[0] = p.x
+                prevArr[1] = p.z
+            }
             val swing = sin(phase) * 0.18f
             // Shirt colour per player id so friends are tellable apart.
-            val shirt = when (p.id % 5) {
-                0 -> floatArrayOf(0.20f, 0.55f, 0.85f)
-                1 -> floatArrayOf(0.85f, 0.35f, 0.30f)
-                2 -> floatArrayOf(0.30f, 0.75f, 0.40f)
-                3 -> floatArrayOf(0.90f, 0.70f, 0.20f)
-                else -> floatArrayOf(0.65f, 0.40f, 0.85f)
-            }
+            val shirt = REMOTE_SHIRTS[(p.id % 5 + 5) % 5]
             val facing = Math.PI.toFloat() - p.yaw
             // Legs, body, head, arms (same proportions as villagers).
             emitBox(data, p.x, p.y, p.z, facing, -0.14f, 0.36f, swing,
@@ -4979,6 +5018,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     companion object {
+        // Static colour tables (v1.22.0): were rebuilt per entity
+        // per frame in the draw paths.
+        private val REMOTE_SHIRTS = arrayOf(
+            floatArrayOf(0.20f, 0.55f, 0.85f),
+            floatArrayOf(0.85f, 0.35f, 0.30f),
+            floatArrayOf(0.30f, 0.75f, 0.40f),
+            floatArrayOf(0.90f, 0.70f, 0.20f),
+            floatArrayOf(0.65f, 0.40f, 0.85f)
+        )
+        private val VILLAGER_SHIRTS = arrayOf(
+            floatArrayOf(0.34f, 0.56f, 0.28f),
+            floatArrayOf(0.62f, 0.30f, 0.20f),
+            floatArrayOf(0.24f, 0.42f, 0.66f)
+        )
+        private val VILLAGER_PANTS = arrayOf(
+            floatArrayOf(0.42f, 0.32f, 0.20f),
+            floatArrayOf(0.34f, 0.26f, 0.20f),
+            floatArrayOf(0.26f, 0.30f, 0.40f)
+        )
         private val DIRS = arrayOf(
             intArrayOf(1, 0, 0), intArrayOf(-1, 0, 0),
             intArrayOf(0, 1, 0), intArrayOf(0, -1, 0),

@@ -1,6 +1,7 @@
 package com.tuxunworld.android
 
 import java.io.File
+import java.io.FileOutputStream
 
 /** One saved world in the save list. */
 data class SaveEntry(
@@ -102,7 +103,9 @@ class SaveStore(private val dir: File) {
         for (meta in metas) {
             val id = meta.name.removeSuffix(".meta")
             val parsed = try {
-                decodeMeta(meta.readText())
+                // A corrupt/huge meta must not be read whole (v1.22.0).
+                if (meta.length() > MAX_META_BYTES) null
+                else decodeMeta(meta.readText())
             } catch (e: Exception) {
                 null
             } ?: continue
@@ -128,22 +131,49 @@ class SaveStore(private val dir: File) {
 
     fun readMeta(id: String): SaveMeta? = try {
         val f = metaFile(id)
-        if (f.exists()) decodeMeta(f.readText()) else null
+        if (f.exists() && f.length() <= MAX_META_BYTES) {
+            decodeMeta(f.readText())
+        } else {
+            null
+        }
     } catch (e: Exception) {
         null
     }
 
     fun write(id: String, worldBytes: ByteArray, meta: SaveMeta) {
         dir.mkdirs()
-        binFile(id).writeBytes(worldBytes)
-        metaFile(id).writeText(encodeMeta(meta))
+        // Atomic replace (v1.22.0 audit): the old direct overwrite
+        // truncated the save first, so a kill/power loss mid-write
+        // destroyed the whole world. Write a temp file, fsync, then
+        // rename over the target; a failed rename keeps the old save.
+        writeAtomic(binFile(id), worldBytes)
+        writeAtomic(metaFile(id), encodeMeta(meta).toByteArray(Charsets.UTF_8))
+    }
+
+    private fun writeAtomic(target: File, bytes: ByteArray) {
+        val tmp = File(dir, target.name + ".tmp")
+        FileOutputStream(tmp).use { out ->
+            out.write(bytes)
+            out.flush()
+            try {
+                out.fd.sync()
+            } catch (e: Exception) {
+                // fsync is best-effort on some filesystems.
+            }
+        }
+        if (!tmp.renameTo(target)) {
+            // Rename-over can fail on exotic filesystems: only then
+            // fall back to a direct copy, and clean the temp up.
+            target.writeBytes(bytes)
+            tmp.delete()
+        }
     }
 
     /** Dimension edits; null bytes removes nothing (keeps old file). */
     fun writeDim(id: String, dimBytes: ByteArray?) {
         if (dimBytes == null) return
         dir.mkdirs()
-        dimFile(id).writeBytes(dimBytes)
+        writeAtomic(dimFile(id), dimBytes)
     }
 
     fun readDimBytes(id: String): ByteArray? = try {
@@ -157,7 +187,7 @@ class SaveStore(private val dir: File) {
         val meta = readMeta(id) ?: return false
         meta.name = sanitizeName(newName)
         return try {
-            metaFile(id).writeText(encodeMeta(meta))
+            writeAtomic(metaFile(id), encodeMeta(meta).toByteArray(Charsets.UTF_8))
             true
         } catch (e: Exception) {
             false
@@ -168,6 +198,9 @@ class SaveStore(private val dir: File) {
         val a = binFile(id).delete()
         val b = metaFile(id).delete()
         val c = dimFile(id).delete()
+        File(dir, "$id.bin.tmp").delete()
+        File(dir, "$id.meta.tmp").delete()
+        File(dir, "$id.dim.tmp").delete()
         return a || b || c
     }
 
@@ -177,6 +210,8 @@ class SaveStore(private val dir: File) {
 
     companion object {
         const val MAX_SAVES = 10000
+        /** Meta files are a few hundred bytes; cap corrupt reads. */
+        const val MAX_META_BYTES = 256 * 1024L
 
         fun sanitizeName(name: String): String {
             val cleaned = name.replace(Regex("[\\r\\n=]"), " ").trim()
@@ -246,15 +281,20 @@ class SaveStore(private val dir: File) {
                 val v = map[key]?.toFloatOrNull() ?: return fallback
                 return if (v.isFinite()) v else fallback
             }
-            meta.px = finite("px", 0f)
-            meta.py = finite("py", 0f)
-            meta.pz = finite("pz", 0f)
+            // Clamp corrupt coordinates (v1.22.0): finite but absurd
+            // values would strand the player outside the world.
+            meta.px = finite("px", 0f).coerceIn(-1e7f, 1e7f)
+            meta.py = finite("py", 0f).coerceIn(0f, 4096f)
+            meta.pz = finite("pz", 0f).coerceIn(-1e7f, 1e7f)
             meta.yaw = finite("yaw", 0.6f)
             meta.pitch = finite("pitch", -0.08f)
                 .coerceIn(-1.55f, 1.55f)
-            meta.timeOfDay = finite("timeOfDay", 0.08f)
+            meta.timeOfDay = finite("timeOfDay", 0.08f).let {
+                val t = it % 1f
+                if (t < 0f) t + 1f else t
+            }
             meta.fly = map["fly"] == "true"
-            meta.selected = map["selected"]?.toIntOrNull() ?: 0
+            meta.selected = (map["selected"]?.toIntOrNull() ?: 0).coerceIn(0, 11)
             meta.inventory = map["inventory"] ?: ""
             meta.creative = map["creative"] == "true"
             meta.hotbar = map["hotbar"] ?: ""
@@ -262,9 +302,9 @@ class SaveStore(private val dir: File) {
             meta.health = (map["health"]?.toIntOrNull() ?: 20).coerceIn(1, 20)
             meta.durability = map["durability"] ?: ""
             meta.hasRespawn = map["hasRespawn"] == "true"
-            meta.respawnX = finite("respawnX", 0f)
-            meta.respawnY = finite("respawnY", 0f)
-            meta.respawnZ = finite("respawnZ", 0f)
+            meta.respawnX = finite("respawnX", 0f).coerceIn(-1e7f, 1e7f)
+            meta.respawnY = finite("respawnY", 0f).coerceIn(0f, 4096f)
+            meta.respawnZ = finite("respawnZ", 0f).coerceIn(-1e7f, 1e7f)
             meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
                 (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 7)
@@ -274,13 +314,13 @@ class SaveStore(private val dir: File) {
             meta.dimension =
                 (map["dimension"]?.toIntOrNull() ?: 0).coerceIn(0, 1)
             meta.hasMainPos = map["hasMainPos"] == "true"
-            meta.mainX = finite("mainX", 0f)
-            meta.mainY = finite("mainY", 0f)
-            meta.mainZ = finite("mainZ", 0f)
+            meta.mainX = finite("mainX", 0f).coerceIn(-1e7f, 1e7f)
+            meta.mainY = finite("mainY", 0f).coerceIn(0f, 4096f)
+            meta.mainZ = finite("mainZ", 0f).coerceIn(-1e7f, 1e7f)
             meta.hasDimPos = map["hasDimPos"] == "true"
-            meta.dimX = finite("dimX", 0f)
-            meta.dimY = finite("dimY", 0f)
-            meta.dimZ = finite("dimZ", 0f)
+            meta.dimX = finite("dimX", 0f).coerceIn(-1e7f, 1e7f)
+            meta.dimY = finite("dimY", 0f).coerceIn(0f, 4096f)
+            meta.dimZ = finite("dimZ", 0f).coerceIn(-1e7f, 1e7f)
             return meta
         }
     }

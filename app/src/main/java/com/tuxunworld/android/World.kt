@@ -2996,22 +2996,37 @@ class World(
 
     private fun applyV2(bytes: ByteArray): Boolean {
         if (bytes.size < 15) return false
+        // Validate the whole payload before mutating anything
+        // (v1.22.0 audit): the old code applied chunk by chunk and
+        // returned false mid-way, leaving a half-applied corrupt
+        // save in the edit table; count * 5 could also overflow Int
+        // and bypass the length check into an out-of-bounds read.
         var p = 11
         val chunkCount = readInt(bytes, p); p += 4
         if (chunkCount < 0 || chunkCount > 1_000_000) return false
+        val maxPerChunk = CHUNK * HEIGHT * CHUNK
+        var scan = p
         repeat(chunkCount) {
-            if (p + 12 > bytes.size) return false
+            if (scan + 12 > bytes.size) return false
+            scan += 8
+            val count = readInt(bytes, scan); scan += 4
+            if (count < 0 || count > maxPerChunk) return false
+            if (scan.toLong() + count.toLong() * 5L > bytes.size) {
+                return false
+            }
+            scan += count * 5
+        }
+        repeat(chunkCount) {
             val cx = readInt(bytes, p); p += 4
             val cz = readInt(bytes, p); p += 4
             val count = readInt(bytes, p); p += 4
-            if (count < 0 || p + count * 5 > bytes.size) return false
             val edits = synchronized(editsLock) {
                 editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }
             }
             repeat(count) {
                 val index = readInt(bytes, p); p += 4
                 val block = bytes[p++]
-                if (index in 0 until CHUNK * HEIGHT * CHUNK) {
+                if (index in 0 until maxPerChunk) {
                     synchronized(editsLock) { edits[index] = block }
                 }
             }
@@ -3027,7 +3042,10 @@ class World(
         if (bytes.size < 12) return false
         var p = 8
         val count = readInt(bytes, p); p += 4
-        if (count < 0 || bytes.size < 12 + count * 5) return false
+        // Long math: count * 5 overflowed Int for corrupt saves.
+        if (count < 0 || bytes.size.toLong() < 12L + count.toLong() * 5L) {
+            return false
+        }
         repeat(count) {
             val index = readInt(bytes, p); p += 4
             val block = bytes[p++]

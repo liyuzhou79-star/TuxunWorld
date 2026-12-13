@@ -1,6 +1,7 @@
 package com.tuxunworld.android
 
 import java.io.BufferedReader
+import java.io.Reader
 import java.io.BufferedWriter
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
@@ -25,6 +26,12 @@ object LanProtocol {
     const val MAX_WORLD_BYTES = 8 * 1024 * 1024
     const val PING_INTERVAL_MS = 3000L
     const val TIMEOUT_MS = 9000L
+    /** Longest accepted line: a full WORLD payload (8MB edits as
+     *  Base64, twice) plus slack. Longer lines drop the peer
+     *  instead of eating memory (v1.22.0 audit). */
+    const val MAX_LINE_CHARS = 24 * 1024 * 1024
+    /** Connections that have not said HELLO yet (thread cap). */
+    const val MAX_PENDING = 8
 
     sealed class Msg {
         data class Hello(val name: String) : Msg()
@@ -92,8 +99,37 @@ object LanProtocol {
         Msg.Pong -> "TW1 PONG"
     }
 
+    /**
+     * Read one line with a hard length cap (v1.22.0). Returns null
+     * at EOF or when the line exceeds [MAX_LINE_CHARS]; the caller
+     * then drops the connection. BufferedReader.readLine() had no
+     * cap, so a peer could grow one line until OOM.
+     */
+    fun readBoundedLine(reader: Reader): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val c = reader.read()
+            if (c < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (c == '\n'.code) {
+                if (sb.isNotEmpty() && sb[sb.length - 1] == '\r') {
+                    sb.setLength(sb.length - 1)
+                }
+                return sb.toString()
+            }
+            sb.append(c.toChar())
+            if (sb.length > MAX_LINE_CHARS) return null
+        }
+    }
+
+    private fun finiteFloat(text: String): Float {
+        val v = text.toFloat()
+        require(v.isFinite()) { "non-finite" }
+        return v
+    }
+
     /** Parse one line; malformed lines return null and are dropped. */
     fun decode(line: String): Msg? {
+        if (line.length > MAX_LINE_CHARS) return null
         val trimmed = line.trim()
         if (!trimmed.startsWith("TW1 ")) return null
         val parts = trimmed.split(" ")
@@ -111,23 +147,29 @@ object LanProtocol {
                     generatorVersion = parts[3].toInt().coerceIn(1, 7),
                     exaggerated = parts[4] == "1",
                     dimension = parts[5].toInt().coerceIn(0, 1),
-                    px = parts[6].toFloat(),
-                    py = parts[7].toFloat(),
-                    pz = parts[8].toFloat(),
+                    px = finiteFloat(parts[6]),
+                    py = finiteFloat(parts[7]),
+                    pz = finiteFloat(parts[8]),
                     editsB64 = parts[9].takeIf { it != "-" } ?: "",
                     dimEditsB64 = parts.getOrNull(10)
                         ?.takeIf { it != "-" } ?: ""
                 )
                 "POS" -> Msg.Pos(
                     parts[2].toInt(), parts[3].toInt().coerceIn(0, 1),
-                    parts[4].toFloat(), parts[5].toFloat(),
-                    parts[6].toFloat(), parts[7].toFloat()
+                    finiteFloat(parts[4]), finiteFloat(parts[5]),
+                    finiteFloat(parts[6]), finiteFloat(parts[7])
                 )
-                "EDIT" -> Msg.Edit(
-                    parts[2].toInt().coerceIn(0, 1),
-                    parts[3].toInt(), parts[4].toInt(),
-                    parts[5].toInt(), parts[6].toInt()
-                )
+                "EDIT" -> {
+                    // Block ids are bytes; an out-of-range value used
+                    // to truncate into an arbitrary block (v1.22.0).
+                    val block = parts[6].toInt()
+                    require(block in 0..127) { "block range" }
+                    Msg.Edit(
+                        parts[2].toInt().coerceIn(0, 1),
+                        parts[3].toInt(), parts[4].toInt(),
+                        parts[5].toInt(), block
+                    )
+                }
                 "CHAT" -> Msg.Chat(
                     parts[2].toInt(),
                     sanitizeChat(parts.drop(3).joinToString(" "))
@@ -227,6 +269,8 @@ class LanSession(private val listener: (Event) -> Unit) {
     }
 
     private val conns = ConcurrentHashMap<Int, Conn>()
+    /** Accepted sockets not yet in [conns] (no HELLO yet). */
+    private val pendingCount = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var worldProvider: (() -> LanProtocol.Msg.WorldMsg)? =
         null
@@ -256,7 +300,9 @@ class LanSession(private val listener: (Event) -> Unit) {
                     } catch (e: Exception) {
                         break
                     }
-                    if (conns.size >= LanProtocol.MAX_GUESTS) {
+                    if (conns.size >= LanProtocol.MAX_GUESTS ||
+                        pendingCount.get() >= LanProtocol.MAX_PENDING
+                    ) {
                         try {
                             socket.close()
                         } catch (e: Exception) {
@@ -265,6 +311,7 @@ class LanSession(private val listener: (Event) -> Unit) {
                         continue
                     }
                     socket.tcpNoDelay = true
+                    pendingCount.incrementAndGet()
                     val conn = Conn(socket, 0, "玩家")
                     Thread({ hostReadLoop(conn) }, "lan-guest").apply {
                         isDaemon = true
@@ -408,7 +455,7 @@ class LanSession(private val listener: (Event) -> Unit) {
                 InputStreamReader(conn.socket.getInputStream(), Charsets.UTF_8)
             )
             while (mode == 1 && conn.open) {
-                val line = reader.readLine() ?: break
+                val line = LanProtocol.readBoundedLine(reader) ?: break
                 conn.lastSeenMs = System.currentTimeMillis()
                 val msg = LanProtocol.decode(line) ?: continue
                 when (msg) {
@@ -479,6 +526,7 @@ class LanSession(private val listener: (Event) -> Unit) {
         } catch (e: Exception) {
             // Guest vanished; cleanup below.
         } finally {
+            pendingCount.decrementAndGet()
             val id = conn.id
             conn.close()
             if (id != 0 && conns.remove(id) != null && mode == 1) {
@@ -498,7 +546,7 @@ class LanSession(private val listener: (Event) -> Unit) {
                 InputStreamReader(conn.socket.getInputStream(), Charsets.UTF_8)
             )
             while (mode == 2 && conn.open) {
-                val line = reader.readLine() ?: break
+                val line = LanProtocol.readBoundedLine(reader) ?: break
                 conn.lastSeenMs = System.currentTimeMillis()
                 val msg = LanProtocol.decode(line) ?: continue
                 when (msg) {

@@ -435,10 +435,16 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         if (state.playing) saveGame()
+        // Rain loop must not keep playing in the background.
+        SoundFx.pauseWaterLoop()
         glView.onPause()
     }
 
     override fun onDestroy() {
+        // Stop the info ticker and pending saves with the activity
+        // (v1.22.0 audit: callbacks outlived the destroyed screen).
+        handler.removeCallbacksAndMessages(null)
+        SoundFx.pauseWaterLoop()
         lanSession.stop(silent = true)
         super.onDestroy()
     }
@@ -732,7 +738,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.21.0\n\n" +
+                "TuxunWorld（图寻世界）v1.22.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
