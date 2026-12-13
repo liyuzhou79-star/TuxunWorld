@@ -252,7 +252,7 @@ class MainActivity : Activity() {
 
     private fun buildPause(): FrameLayout {
         val overlay = FrameLayout(this)
-        overlay.setBackgroundColor(0x88000000)
+        overlay.setBackgroundColor(0x88000000.toInt())
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
         panel.gravity = Gravity.CENTER_HORIZONTAL
