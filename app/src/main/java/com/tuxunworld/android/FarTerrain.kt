@@ -62,6 +62,10 @@ object FarTerrain {
         val out = FloatArray(cells * cells * 4 * 6)
         var at = 0
         val uv = FloatArray(4)
+        // UV reuse (v1.41.0): neighbouring far cells usually
+        // share the surface block, and uvInto ran divisions
+        // per cell. Same block, same rect, value for value.
+        var lastBlock = Int.MIN_VALUE
         for (gz in 0 until cells) {
             for (gx in 0 until cells) {
                 // Block only (v1.31.0): the estimate's height
@@ -72,7 +76,10 @@ object FarTerrain {
                 val block = world.surfaceBlockAt(
                     cx, cz, world.terrainHeight(cx, cz)
                 )
-                Textures.uvInto(Textures.tileFor(block, 2), uv)
+                if (block.toInt() != lastBlock) {
+                    lastBlock = block.toInt()
+                    Textures.uvInto(Textures.tileFor(block, 2), uv)
+                }
                 val y00 = heights[gz * (cells + 1) + gx]
                 val y10 = heights[gz * (cells + 1) + gx + 1]
                 val y01 = heights[(gz + 1) * (cells + 1) + gx]

@@ -168,8 +168,25 @@ object Textures {
     private const val T_CHAIR = 113
     private const val T_BENCH = 114
 
+    /**
+     * Tile table for all 256 ids x 6 dirs (v1.41.0): tileFor
+     * was a long decision chain re-run per face by the Kotlin
+     * mesher, per cell by far terrain and per drop. Built
+     * once from the same decision below, value for value.
+     */
+    private val TILE_TABLE = IntArray(256 * 6) {
+        computeTileFor((it / 6).toByte(), it % 6)
+    }
+
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
-    fun tileFor(block: Byte, dir: Int): Int {
+    fun tileFor(block: Byte, dir: Int): Int =
+        if (dir in 0..5) {
+            TILE_TABLE[(block.toInt() and 0xFF) * 6 + dir]
+        } else {
+            computeTileFor(block, dir)
+        }
+
+    private fun computeTileFor(block: Byte, dir: Int): Int {
         if (Building.isAny(block)) {
             return when (Building.kindOf(block)) {
                 Building.WOOL_RED -> T_WOOL_RED

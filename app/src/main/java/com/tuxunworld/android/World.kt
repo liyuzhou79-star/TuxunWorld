@@ -430,7 +430,28 @@ object Blocks {
         else -> 1.2f
     }
 
-    fun isSolid(b: Byte): Boolean =
+    /**
+     * Rule tables for all 256 ids (v1.41.0): isSolid,
+     * isTransparent, isShape and collisionHeight were long
+     * decision chains re-run per cell by player/entity
+     * collision and the Kotlin mesher (and per shape box by
+     * collides()). Each table is built once from the same
+     * decision logic below (compute*), value for value, so
+     * gameplay, meshing and the native rule tables are
+     * unchanged.
+     */
+    private val SOLID_TABLE =
+        BooleanArray(256) { computeIsSolid(it.toByte()) }
+    private val TRANSPARENT_TABLE =
+        BooleanArray(256) { computeIsTransparent(it.toByte()) }
+    private val SHAPE_TABLE =
+        BooleanArray(256) { computeIsShape(it.toByte()) }
+    private val COLLISION_HEIGHT_TABLE =
+        FloatArray(256) { computeCollisionHeight(it.toByte()) }
+
+    fun isSolid(b: Byte): Boolean = SOLID_TABLE[b.toInt() and 0xFF]
+
+    private fun computeIsSolid(b: Byte): Boolean =
         b != AIR && b != WATER && b != WATERFALL &&
             !WaterFlow.isFlowing(b) && b != TORCH &&
             b != LAVA && !isStarGate(b) &&
@@ -442,6 +463,9 @@ object Blocks {
             !Rail.isRail(b)
 
     fun isTransparent(b: Byte): Boolean =
+        TRANSPARENT_TABLE[b.toInt() and 0xFF]
+
+    private fun computeIsTransparent(b: Byte): Boolean =
         b == AIR || b == WATER || b == WATERFALL ||
             WaterFlow.isFlowing(b) || b == LAVA ||
             isStarGate(b) || b == GLASS ||
@@ -454,7 +478,9 @@ object Blocks {
             Rail.isRail(b) || Building.isShape(b)
 
     /** True for non-cube building blocks rendered from shape boxes. */
-    fun isShape(b: Byte): Boolean =
+    fun isShape(b: Byte): Boolean = SHAPE_TABLE[b.toInt() and 0xFF]
+
+    private fun computeIsShape(b: Byte): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
@@ -664,7 +690,10 @@ object Blocks {
     }
 
     /** Collision top height of a block (fence blocks jumps at 1.5). */
-    fun collisionHeight(b: Byte): Float = when {
+    fun collisionHeight(b: Byte): Float =
+        COLLISION_HEIGHT_TABLE[b.toInt() and 0xFF]
+
+    private fun computeCollisionHeight(b: Byte): Float = when {
         b == SLAB || b == STONE_SLAB -> 0.5f
         b == FENCE || b == STONE_WALL -> 1.5f
         // Carpet is stepped over; a closed gate blocks like a
@@ -850,9 +879,9 @@ class ChunkColumn {
     private fun rescanColumnTop(lx: Int, lz: Int, belowY: Int) {
         var y = belowY
         while (y >= 0) {
-            val section = sections[y / World.SECTION]
+            val section = sections[y shr 4]
             if (section != null) {
-                val local = ((y % World.SECTION) * 16 + lz) * 16 + lx
+                val local = ((y and 15) shl 8) or (lz shl 4) or lx
                 if (section[local] != Blocks.AIR) break
             }
             y--
@@ -867,19 +896,31 @@ class ChunkColumn {
         return n
     }
 
+    // Index math is shifts/masks (v1.41.0): SECTION and CHUNK
+    // are both 16, so y = index shr 8, section = y shr 4 and
+    // the in-section offset is ((y and 15) shl 8) or
+    // (index and 255). The old form ran three divisions and
+    // three remainders per cell read/write on the collision,
+    // entity, raycast and generation paths. Values identical
+    // for every in-range index.
     operator fun get(index: Int): Byte {
-        val y = index / 256
-        val section = sections[y / World.SECTION] ?: return Blocks.AIR
-        val local = ((y % World.SECTION) * 16 + (index % 256) / 16) * 16 +
-            index % 16
-        return section[local]
+        val y = index shr 8
+        val section = sections[y shr 4] ?: return Blocks.AIR
+        return section[((y and 15) shl 8) or (index and 255)]
     }
 
     operator fun set(index: Int, block: Byte) {
-        val y = index / 256
-        val sectionIndex = y / World.SECTION
-        val local = ((y % World.SECTION) * 16 + (index % 256) / 16) * 16 +
-            index % 16
+        val y = index shr 8
+        setCell(
+            y shr 4, ((y and 15) shl 8) or (index and 255),
+            y, index and 255, block
+        )
+    }
+
+    /** Shared cell write behind [set] and [setLocal]. */
+    private fun setCell(
+        sectionIndex: Int, local: Int, y: Int, col: Int, block: Byte
+    ) {
         val existing = sections[sectionIndex]
         if (existing == null) {
             // Writing air into empty space must not allocate a 4KB
@@ -892,7 +933,6 @@ class ChunkColumn {
             if (sectionIndex > highestSection) {
                 highestSection = sectionIndex
             }
-            val col = index % 256
             if (y > columnTops[col]) columnTops[col] = y
             return
         }
@@ -915,24 +955,30 @@ class ChunkColumn {
         } else {
             sectionCounts[sectionIndex] = count
         }
-        val col = index % 256
         if (block != Blocks.AIR) {
             if (y > columnTops[col]) columnTops[col] = y
         } else if (y == columnTops[col]) {
-            rescanColumnTop(col % 16, col / 16, y - 1)
+            rescanColumnTop(col and 15, col shr 4, y - 1)
         }
     }
 
     /** Local-coordinate read (v1.39.0): same cell as the index
      *  operator without the index division/modulo per call. */
     fun getLocal(lx: Int, y: Int, lz: Int): Byte {
-        val section = sections[y / World.SECTION] ?: return Blocks.AIR
-        return section[((y % World.SECTION) * 16 + lz) * 16 + lx]
+        val section = sections[y shr 4] ?: return Blocks.AIR
+        return section[((y and 15) shl 8) or (lz shl 4) or lx]
     }
 
-    /** Local-coordinate write; semantics identical to [set]. */
+    /**
+     * Local-coordinate write; semantics identical to [set]
+     * (v1.41.0: straight into setCell — the old form rebuilt
+     * the flat index and let set() divide it back apart).
+     */
     fun setLocal(lx: Int, y: Int, lz: Int, block: Byte) {
-        set((y * 16 + lz) * 16 + lx, block)
+        setCell(
+            y shr 4, ((y and 15) shl 8) or (lz shl 4) or lx,
+            y, (lz shl 4) or lx, block
+        )
     }
 
     /**
@@ -1050,8 +1096,10 @@ class ChunkSnapshot(
 
     fun get(x: Int, y: Int, z: Int): Byte {
         if (y !in 0 until World.HEIGHT) return Blocks.AIR
-        val chunkX = Math.floorDiv(x, World.CHUNK)
-        val chunkZ = Math.floorDiv(z, World.CHUNK)
+        // CHUNK is 16: shifts/masks are floorDiv/floorMod
+        // exactly, negatives included (v1.41.0).
+        val chunkX = x shr 4
+        val chunkZ = z shr 4
         val data = if (chunkX == cx && chunkZ == cz) {
             centre
         } else {
@@ -1059,9 +1107,7 @@ class ChunkSnapshot(
                 (chunkX.toLong() shl 32) or (chunkZ.toLong() and 0xFFFFFFFFL)
             ] ?: return Blocks.AIR
         }
-        val lx = Math.floorMod(x, World.CHUNK)
-        val lz = Math.floorMod(z, World.CHUNK)
-        return data[(y * World.CHUNK + lz) * World.CHUNK + lx]
+        return data.getLocal(x and 15, y, z and 15)
     }
 
     /**
@@ -1340,14 +1386,14 @@ class World(
     fun chunkKey(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
-    fun chunkXOf(x: Int): Int = Math.floorDiv(x, CHUNK)
-    fun chunkZOf(z: Int): Int = Math.floorDiv(z, CHUNK)
+    // CHUNK is 16, so chunk/local splits are shifts and
+    // masks — exactly floorDiv/floorMod, negatives included
+    // (v1.41.0: get() ran four of them per cell).
+    fun chunkXOf(x: Int): Int = x shr 4
+    fun chunkZOf(z: Int): Int = z shr 4
 
-    private fun localIndex(x: Int, y: Int, z: Int): Int {
-        val lx = Math.floorMod(x, CHUNK)
-        val lz = Math.floorMod(z, CHUNK)
-        return (y * CHUNK + lz) * CHUNK + lx
-    }
+    private fun localIndex(x: Int, y: Int, z: Int): Int =
+        (y shl 8) or ((z and 15) shl 4) or (x and 15)
 
     fun isChunkLoaded(cx: Int, cz: Int): Boolean = chunks.containsKey(chunkKey(cx, cz))
     fun loadedChunkCount(): Int = chunks.size
@@ -1463,9 +1509,9 @@ class World(
 
     fun get(x: Int, y: Int, z: Int): Byte {
         if (y !in 0 until HEIGHT) return Blocks.AIR
-        val data = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
+        val data = chunks[chunkKey(x shr 4, z shr 4)]
             ?: return Blocks.AIR
-        return data[localIndex(x, y, z)]
+        return data.getLocal(x and 15, y, z and 15)
     }
 
     /** Highest allocated y in a loaded chunk column, or -1. */
@@ -1485,22 +1531,20 @@ class World(
     fun topBlockAt(x: Int, z: Int): Byte {
         val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
             ?: return Blocks.AIR
-        val lx = Math.floorMod(x, CHUNK)
-        val lz = Math.floorMod(z, CHUNK)
+        val lx = x and 15
+        val lz = z and 15
         // Maintained column top (v1.37.0): direct read instead
         // of scanning down from the chunk's highest section.
         val y = column.columnTopY(lx, lz)
         if (y < 0) return Blocks.AIR
-        return column[(y * CHUNK + lz) * CHUNK + lx]
+        return column.getLocal(lx, y, lz)
     }
 
     /** Y of the highest non-air block in a loaded column, -1 if none. */
     fun topYAt(x: Int, z: Int): Int {
         val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
             ?: return -1
-        return column.columnTopY(
-            Math.floorMod(x, CHUNK), Math.floorMod(z, CHUNK)
-        )
+        return column.columnTopY(x and 15, z and 15)
     }
 
     /**
@@ -1582,17 +1626,17 @@ class World(
     fun heightAt(x: Int, z: Int): Int {
         val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
             ?: return terrainHeight(x, z)
-        val lx = Math.floorMod(x, CHUNK)
-        val lz = Math.floorMod(z, CHUNK)
+        val lx = x and 15
+        val lz = z and 15
         // Direct section reads from the maintained column top
         // (v1.37.0): was a hash lookup per y through get(),
         // starting at the whole chunk's top section.
         var y = column.columnTopY(lx, lz)
         while (y >= 0) {
-            val section = column.sections[y / SECTION]
+            val section = column.sections[y shr 4]
             if (section != null) {
                 val b = section[
-                    ((y % SECTION) * CHUNK + lz) * CHUNK + lx
+                    ((y and 15) shl 8) or (lz shl 4) or lx
                 ]
                 if (Blocks.isSolid(b)) return y
             }
@@ -2638,6 +2682,10 @@ class World(
         // Cave district per chunk column (v1.28.0): was
         // recomputed for every voxel row of the ore/cave loop.
         val caveDistrictGrid = FloatArray(CHUNK * CHUNK)
+        // Per-chunk constants (v1.41.0): snowLineLocal/exK() were
+        // re-read several times per column below.
+        val snowLineLocal = snowLine()
+        val plateauMinY = (29f + 23f * exK()).toInt()
         val spawn = spawnBlock()
         val heights = IntArray(CHUNK * CHUNK)
         for (lz in 0 until CHUNK) {
@@ -2658,29 +2706,34 @@ class World(
                     else -> 0f
                 }
                 val cell = cellOf(x, z)
+                // Column climate once (v1.41.0): gridTemp/
+                // gridHumidity recomputed cellOf on every one
+                // of their ~ten calls per column.
+                val colTemp = tempGrid[cell]
+                val colHumidity = humidityGrid[cell]
                 val biomeRaw = if (ecoGrid.isNotEmpty()) {
                     biomeForGenSampled(
-                        gridTemp(x, z), gridHumidity(x, z), hi,
+                        colTemp, colHumidity, hi,
                         ecoGrid[cell], eco2Grid[cell],
                         ecoRareGrid[cell]
                     )
                 } else {
                     biomeForGen(
-                        x, z, gridTemp(x, z), gridHumidity(x, z), hi
+                        x, z, colTemp, colHumidity, hi
                     )
                 }
                 val biomeJittered = if (ecoGrid.isNotEmpty()) {
                     biomeForGenSampled(
-                        gridTemp(x, z) + jitter,
-                        gridHumidity(x, z) - jitter, hi,
+                        colTemp + jitter,
+                        colHumidity - jitter, hi,
                         ecoGrid[cell], eco2Grid[cell],
                         ecoRareGrid[cell]
                     )
                 } else {
                     biomeForGen(
                         x, z,
-                        gridTemp(x, z) + jitter,
-                        gridHumidity(x, z) - jitter, hi
+                        colTemp + jitter,
+                        colHumidity - jitter, hi
                     )
                 }
                 // Hard rule: desert columns never get grass, so the
@@ -2697,24 +2750,24 @@ class World(
                     plateauGrid[cell]
                 } else {
                     plateauMask(x, z)
-                }) > 0.55f && hi >= (29f + 23f * exK()).toInt()
+                }) > 0.55f && hi >= plateauMinY
                 val snowPlateau = generatorVersion >= 3 && plateau &&
                     if (generatorVersion >= 4) {
-                        gridTemp(x, z) < 0.34f || hi >= snowLine() - 2
+                        colTemp < 0.34f || hi >= snowLineLocal - 2
                     } else {
-                        gridTemp(x, z) < 0.42f || hi >= snowLine() - 6
+                        colTemp < 0.42f || hi >= snowLineLocal - 6
                     }
                 // Snow cover fraction for the v4 transition band:
                 // patchy snow near the snow line / cold edge instead
                 // of a hard white boundary.
                 val snowCover = if (generatorVersion >= 4) {
                     val byHeight = smoothstep(
-                        (snowLine() - 9).toFloat(), (snowLine() + 3).toFloat(),
+                        (snowLineLocal - 9).toFloat(), (snowLineLocal + 3).toFloat(),
                         hi.toFloat()
                     )
-                    val byTemp = 1f - smoothstep(0.26f, 0.44f, gridTemp(x, z))
+                    val byTemp = 1f - smoothstep(0.26f, 0.44f, colTemp)
                     max(byHeight, byTemp * smoothstep(
-                        (SEA + 4).toFloat(), (snowLine() - 4).toFloat(),
+                        (SEA + 4).toFloat(), (snowLineLocal - 4).toFloat(),
                         hi.toFloat()
                     ))
                 } else {
@@ -2724,7 +2777,7 @@ class World(
                     hash2(x * 19 + 11, z * 19 + 5) < snowCover
                 val valley = generatorVersion >= 3 && !plateau &&
                     valleyGrid[cell] > 0.55f
-                val snowPeak = hi >= snowLine()
+                val snowPeak = hi >= snowLineLocal
                 // Steep columns (cliff/canyon walls) expose rock.
                 val slope = maxOf(
                     abs(gridHeight(x + 1, z) - hi),
@@ -2733,9 +2786,9 @@ class World(
                 val steep = generatorVersion >= 2 &&
                     slope >= if (generatorVersion >= 3) 5 else 7
                 val river = gridRiver(x, z)
-                val desertClimate = gridTemp(x, z) > 0.68f &&
-                    gridHumidity(x, z) <= 0.56f
-                val coldClimate = gridTemp(x, z) < 0.34f
+                val desertClimate = colTemp > 0.68f &&
+                    colHumidity <= 0.56f
+                val coldClimate = colTemp < 0.34f
                 val riverBed = river > 0.55f && hi < SEA
                 val riverBank = river in 0.18f..0.55f &&
                     hi in SEA..SEA + 3 && !plateau
@@ -2959,7 +3012,7 @@ class World(
                     }
                     // Frozen lakes and snow-country rivers: ice sheet.
                     if (!dryRiver &&
-                        (gridTemp(x, z) < 0.32f ||
+                        (colTemp < 0.32f ||
                             (riverBed && coldClimate))
                     ) {
                         data[idx(lx, SEA, lz)] = Blocks.ICE
@@ -3013,7 +3066,7 @@ class World(
                     }
                 }
                 // Berry bushes: common in jungle, rare on plains.
-                if (hi > SEA + 1 && hi < snowLine() - 4 &&
+                if (hi > SEA + 1 && hi < snowLineLocal - 4 &&
                     (biome == Survival.Biome.JUNGLE ||
                         biome == Survival.Biome.RAINFOREST ||
                         biome == Survival.Biome.PLAINS)

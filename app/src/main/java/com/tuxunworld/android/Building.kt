@@ -84,8 +84,20 @@ object Building {
         return unsigned in BASE_UNSIGNED until BASE_UNSIGNED + COUNT
     }
 
-    /** Kind 0..9 of a variant, -1 for anything else. */
-    fun kindOf(b: Byte): Int {
+    /**
+     * Kind table for all 256 ids (v1.41.0): kindOf was a
+     * 23-branch when, and every isX helper (isTable, isChair,
+     * needsSupport, isShape, hardness, colour) re-ran it —
+     * needsSupport alone ran it seven times per call, on the
+     * collision and meshing paths. The table is built once
+     * from the same decision below, value for value.
+     */
+    private val KIND_TABLE = IntArray(256) { computeKind(it.toByte()) }
+
+    /** Kind 0..22 of a variant, -1 for anything else. */
+    fun kindOf(b: Byte): Int = KIND_TABLE[b.toInt() and 0xFF]
+
+    private fun computeKind(b: Byte): Int {
         val unsigned = b.toInt() and 0xFF
         return when (unsigned) {
             194 -> WOOL_RED

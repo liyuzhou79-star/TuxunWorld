@@ -1500,21 +1500,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     fun markDirtyAt(x: Int, z: Int) {
         synchronized(dirty) {
-            val cx = Math.floorDiv(x, World.CHUNK)
-            val cz = Math.floorDiv(z, World.CHUNK)
+            // CHUNK is 16: shifts/masks (v1.41.0).
+            val cx = x shr 4
+            val cz = z shr 4
             dirty.add(key(cx, cz))
-            if (Math.floorMod(x, World.CHUNK) == 0) dirty.add(key(cx - 1, cz))
-            if (Math.floorMod(x, World.CHUNK) == World.CHUNK - 1) dirty.add(key(cx + 1, cz))
-            if (Math.floorMod(z, World.CHUNK) == 0) dirty.add(key(cx, cz - 1))
-            if (Math.floorMod(z, World.CHUNK) == World.CHUNK - 1) dirty.add(key(cx, cz + 1))
+            if ((x and 15) == 0) dirty.add(key(cx - 1, cz))
+            if ((x and 15) == 15) dirty.add(key(cx + 1, cz))
+            if ((z and 15) == 0) dirty.add(key(cx, cz - 1))
+            if ((z and 15) == 15) dirty.add(key(cx, cz + 1))
         }
     }
 
     /** Torch light reaches into neighbouring chunks: rebuild all nine. */
     private fun markDirtyAround(x: Int, z: Int) {
         synchronized(dirty) {
-            val cx = Math.floorDiv(x, World.CHUNK)
-            val cz = Math.floorDiv(z, World.CHUNK)
+            val cx = x shr 4
+            val cz = z shr 4
             for (dz in -1..1) for (dx in -1..1) {
                 dirty.add(key(cx + dx, cz + dz))
             }
@@ -5789,41 +5790,56 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private fun collides(): Boolean {
-        val minX = floor(state.px - 0.3f).toInt()
-        val maxX = floor(state.px + 0.3f).toInt()
-        val minY = floor(state.py).toInt()
-        val maxY = floor(state.py + 1.8f).toInt()
-        val minZ = floor(state.pz - 0.3f).toInt()
-        val maxZ = floor(state.pz + 0.3f).toInt()
+        // Player box hoisted (v1.41.0): the bounds were
+        // recomputed for every cell and every shape box, and
+        // the fence/gate top override was re-decided per box
+        // (a table has seven). Same tests, value for value.
+        val px0 = state.px - 0.3f
+        val px1 = state.px + 0.3f
+        val py0 = state.py
+        val py1 = state.py + 1.8f
+        val pz0 = state.pz - 0.3f
+        val pz1 = state.pz + 0.3f
+        val minX = floor(px0).toInt()
+        val maxX = floor(px1).toInt()
+        val minY = floor(py0).toInt()
+        val maxY = floor(py1).toInt()
+        val minZ = floor(pz0).toInt()
+        val maxZ = floor(pz1).toInt()
         for (y in minY..maxY) for (z in minZ..maxZ) for (x in minX..maxX) {
             val b = state.world.get(x, y, z)
             if (!Blocks.isSolid(b)) continue
             if (Blocks.isShape(b)) {
                 // Shape blocks collide by their boxes (slab half height,
                 // fence posts/rails, door panel); fence tops at 1.5.
+                val topOverride = if (b == Blocks.FENCE ||
+                    b == Blocks.STONE_WALL ||
+                    (Building.isFenceGate(b) &&
+                        !Building.isGateOpen(b))
+                ) {
+                    y + Blocks.collisionHeight(b)
+                } else {
+                    Float.NaN
+                }
                 for (box in Blocks.shapeBoxes(b)) {
-                    val top = if (b == Blocks.FENCE ||
-                        b == Blocks.STONE_WALL ||
-                        (Building.isFenceGate(b) &&
-                            !Building.isGateOpen(b))
-                    ) {
-                        y + Blocks.collisionHeight(b)
-                    } else {
+                    val top = if (topOverride.isNaN()) {
                         y + box[4]
+                    } else {
+                        topOverride
                     }
-                    val overlapX = x + box[3] > state.px - 0.3f &&
-                        x + box[0] < state.px + 0.3f
-                    val overlapY = top > state.py &&
-                        y + box[1] < state.py + 1.8f
-                    val overlapZ = z + box[5] > state.pz - 0.3f &&
-                        z + box[2] < state.pz + 0.3f
+                    val overlapX = x + box[3] > px0 &&
+                        x + box[0] < px1
+                    val overlapY = top > py0 &&
+                        y + box[1] < py1
+                    val overlapZ = z + box[5] > pz0 &&
+                        z + box[2] < pz1
                     if (overlapX && overlapY && overlapZ) return true
                 }
                 continue
             }
-            val overlapX = x + 1 > state.px - 0.3f && x < state.px + 0.3f
-            val overlapY = y + 1 > state.py && y < state.py + 1.8f
-            val overlapZ = z + 1 > state.pz - 0.3f && z < state.pz + 0.3f
+            val overlapX = x + 1 > px0 && x < px1
+            val overlapY = y + 1 > py0 && y < py1
+            val overlapZ = z + 1 > pz0 && z < pz1
             if (overlapX && overlapY && overlapZ) return true
         }
         return false
