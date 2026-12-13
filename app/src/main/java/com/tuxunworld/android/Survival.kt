@@ -26,6 +26,9 @@ object Survival {
     const val MONSTER_MAX_HEALTH = 12
     const val MONSTER_DAMAGE = 3
     const val MONSTER_ATTACK_COOLDOWN = 1.1f
+
+    /** Attack telegraph: arms raise + warning sound before damage. */
+    const val MONSTER_WINDUP_SECONDS = 0.45f
     const val MONSTER_SPEED = 2.6f
     const val MAX_MONSTERS = 6
 

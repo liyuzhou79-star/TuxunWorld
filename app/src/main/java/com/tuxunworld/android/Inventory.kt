@@ -28,11 +28,13 @@ class Inventory {
         return true
     }
 
+    /** Creative mode affords everything: every item is infinite. */
     fun canAfford(cost: Map<Int, Int>): Boolean =
-        cost.all { (item, amount) -> count(item) >= amount }
+        creative || cost.all { (item, amount) -> count(item) >= amount }
 
     /** Pay a crafting cost atomically: either everything is deducted or nothing is. */
     fun pay(cost: Map<Int, Int>): Boolean {
+        if (creative) return true
         if (!canAfford(cost)) return false
         for ((item, amount) in cost) remove(item, amount)
         return true

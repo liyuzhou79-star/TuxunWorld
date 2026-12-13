@@ -437,6 +437,44 @@ class ChunkColumn {
         val maxSection = sections.keys.maxOrNull() ?: return -1
         return maxSection * World.SECTION + World.SECTION - 1
     }
+
+    /** Deep copy for background meshing (v1.9.0): edits after the copy
+     *  never leak into a mesh that is already being built. */
+    fun copy(): ChunkColumn {
+        val out = ChunkColumn()
+        for ((key, section) in sections) out.sections[key] = section.copyOf()
+        return out
+    }
+}
+
+/**
+ * Immutable voxel snapshot for background meshing (v1.9.0): the centre
+ * chunk plus its four neighbours (missing neighbours read as air, so
+ * border faces are emitted instead of culled into a hole).
+ */
+class ChunkSnapshot(
+    val cx: Int,
+    val cz: Int,
+    private val centre: ChunkColumn,
+    private val neighbours: Map<Long, ChunkColumn>
+) {
+    val topY: Int get() = centre.topY()
+
+    fun get(x: Int, y: Int, z: Int): Byte {
+        if (y !in 0 until World.HEIGHT) return Blocks.AIR
+        val chunkX = Math.floorDiv(x, World.CHUNK)
+        val chunkZ = Math.floorDiv(z, World.CHUNK)
+        val data = if (chunkX == cx && chunkZ == cz) {
+            centre
+        } else {
+            neighbours[
+                (chunkX.toLong() shl 32) or (chunkZ.toLong() and 0xFFFFFFFFL)
+            ] ?: return Blocks.AIR
+        }
+        val lx = Math.floorMod(x, World.CHUNK)
+        val lz = Math.floorMod(z, World.CHUNK)
+        return data[(y * World.CHUNK + lz) * World.CHUNK + lx]
+    }
 }
 
 /**
@@ -506,6 +544,24 @@ class World(
     /** Drop a chunk from memory. Its edits stay in [editsByChunk]. */
     fun unloadChunk(cx: Int, cz: Int) {
         chunks.remove(chunkKey(cx, cz))
+    }
+
+    /**
+     * Snapshot a loaded chunk and its neighbours for background meshing,
+     * or null when the centre chunk is not loaded. Main thread only:
+     * the copies are what make the background read race-free.
+     */
+    fun chunkSnapshot(cx: Int, cz: Int): ChunkSnapshot? {
+        val centre = chunks[chunkKey(cx, cz)] ?: return null
+        val neighbours = HashMap<Long, ChunkColumn>()
+        for ((dx, dz) in arrayOf(
+            intArrayOf(1, 0), intArrayOf(-1, 0),
+            intArrayOf(0, 1), intArrayOf(0, -1)
+        )) {
+            val data = chunks[chunkKey(cx + dx, cz + dz)] ?: continue
+            neighbours[chunkKey(cx + dx, cz + dz)] = data.copy()
+        }
+        return ChunkSnapshot(cx, cz, centre.copy(), neighbours)
     }
 
     fun get(x: Int, y: Int, z: Int): Byte {
@@ -753,12 +809,42 @@ class World(
         fun idx(lx: Int, y: Int, lz: Int) = (y * CHUNK + lz) * CHUNK + lx
         val baseX = cx * CHUNK
         val baseZ = cz * CHUNK
+        // Sampling cache (v1.9.0): heights / temperature / humidity for
+        // the chunk plus a 6-block margin are computed once and shared
+        // by columns, slopes, trees and giant trees, instead of every
+        // consumer re-running the same noise fields.
+        val margin = 6
+        val gridSize = CHUNK + margin * 2
+        val heightGrid = IntArray(gridSize * gridSize)
+        val tempGrid = FloatArray(gridSize * gridSize)
+        val humidityGrid = FloatArray(gridSize * gridSize)
+        for (gz in 0 until gridSize) {
+            for (gx in 0 until gridSize) {
+                val x = baseX - margin + gx
+                val z = baseZ - margin + gz
+                val cell = gz * gridSize + gx
+                heightGrid[cell] = terrainHeight(x, z)
+                tempGrid[cell] = temperatureAt(x, z)
+                humidityGrid[cell] = humidityAt(x, z)
+            }
+        }
+        fun gridHeight(x: Int, z: Int): Int =
+            heightGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
+        fun gridTemp(x: Int, z: Int): Float =
+            tempGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
+        fun gridHumidity(x: Int, z: Int): Float =
+            humidityGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
+        fun gridBiome(x: Int, z: Int): Survival.Biome = Survival.biomeFor(
+            gridTemp(x, z), gridHumidity(x, z), gridHeight(x, z), SEA,
+            snowLine()
+        )
+        val spawn = spawnBlock()
         val heights = IntArray(CHUNK * CHUNK)
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
                 val z = baseZ + lz
-                val hi = terrainHeight(x, z)
+                val hi = gridHeight(x, z)
                 heights[lz * CHUNK + lx] = hi
                 // Biome borders blend via a small per-column jitter (v2);
                 // hard material rules below still win over the blend.
@@ -768,11 +854,11 @@ class World(
                     0f
                 }
                 val biomeRaw = Survival.biomeFor(
-                    temperatureAt(x, z), humidityAt(x, z), hi, SEA, snowLine()
+                    gridTemp(x, z), gridHumidity(x, z), hi, SEA, snowLine()
                 )
                 val biomeJittered = Survival.biomeFor(
-                    temperatureAt(x, z) + jitter,
-                    humidityAt(x, z) - jitter, hi, SEA, snowLine()
+                    gridTemp(x, z) + jitter,
+                    gridHumidity(x, z) - jitter, hi, SEA, snowLine()
                 )
                 // Hard rule: desert columns never get grass, so the
                 // border blend may not jitter a desert column away.
@@ -784,12 +870,13 @@ class World(
                 } else {
                     biomeJittered
                 }
-                val plateau = isPlateau(x, z)
+                val plateau = plateauMask(x, z) > 0.55f &&
+                    hi >= if (exaggerated) 52 else 29
                 val snowPeak = hi >= snowLine()
                 // Steep columns (cliff/canyon walls) expose rock.
                 val slope = maxOf(
-                    abs(terrainHeight(x + 1, z) - hi),
-                    abs(terrainHeight(x, z + 1) - hi)
+                    abs(gridHeight(x + 1, z) - hi),
+                    abs(gridHeight(x, z + 1) - hi)
                 )
                 val steep = generatorVersion >= 2 && slope >= 7
                 for (y in 0..hi) {
@@ -847,13 +934,12 @@ class World(
                     for (y in hi + 1..SEA) data[idx(lx, y, lz)] = Blocks.WATER
                     if (hash2(x * 7, z * 7) < 0.25f) data[idx(lx, hi, lz)] = Blocks.GRAVEL
                     // Frozen lakes in cold country: ice sheet on the surface.
-                    if (temperatureAt(x, z) < 0.32f) {
+                    if (gridTemp(x, z) < 0.32f) {
                         data[idx(lx, SEA, lz)] = Blocks.ICE
                     }
                 }
                 // Desert cacti: sparse, 2-3 blocks tall, away from spawn.
                 if (biome == Survival.Biome.DESERT && hi > SEA + 1) {
-                    val spawn = spawnBlock()
                     if ((abs(x - spawn[0]) >= 4 || abs(z - spawn[2]) >= 4) &&
                         hash2(x * 17 + 3, z * 17 + 11) > 0.994f
                     ) {
@@ -868,7 +954,6 @@ class World(
                     (biome == Survival.Biome.JUNGLE ||
                         biome == Survival.Biome.PLAINS)
                 ) {
-                    val spawn = spawnBlock()
                     val chance = if (biome == Survival.Biome.JUNGLE) {
                         0.985f
                     } else {
@@ -911,7 +996,6 @@ class World(
         }
         // Trees: consider origins in a margin around the chunk so canopies
         // crossing chunk borders are identical from either side.
-        val spawn = spawnBlock()
         val treeTop = if (generatorVersion >= 2) {
             if (exaggerated) 78 else 40
         } else {
@@ -919,9 +1003,9 @@ class World(
         }
         for (gz in baseZ - 2 until baseZ + CHUNK + 2) {
             for (gx in baseX - 2 until baseX + CHUNK + 2) {
-                val hi = terrainHeight(gx, gz)
+                val hi = gridHeight(gx, gz)
                 if (hi <= SEA + 1 || hi >= treeTop) continue
-                val biome = biomeAt(gx, gz)
+                val biome = gridBiome(gx, gz)
                 if (biome == Survival.Biome.DESERT) continue
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
                 val density = if (biome == Survival.Biome.JUNGLE) 0.03f else 0.012f
@@ -942,9 +1026,9 @@ class World(
                     if (hash2(gx * 41 + 13, gz * 41 + 29) > giantDensity) {
                         continue
                     }
-                    val hi = terrainHeight(gx, gz)
+                    val hi = gridHeight(gx, gz)
                     if (hi <= SEA + 1 || hi >= treeTop) continue
-                    val biome = biomeAt(gx, gz)
+                    val biome = gridBiome(gx, gz)
                     if (biome != Survival.Biome.PLAINS &&
                         biome != Survival.Biome.JUNGLE
                     ) continue

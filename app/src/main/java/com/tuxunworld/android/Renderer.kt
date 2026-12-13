@@ -17,7 +17,10 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.Executors
+import java.util.concurrent.PriorityBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /** Mutable game state shared between the UI thread (input) and GL thread. */
 class GameState(var world: World) {
@@ -152,6 +155,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onHurt: (() -> Unit)? = null
     var onDeath: (() -> Unit)? = null
     var onMonsterHit: (() -> Unit)? = null
+    var onMonsterWarn: (() -> Unit)? = null
     var onMonsterDie: (() -> Unit)? = null
     var onToast: ((String) -> Unit)? = null
     var onToolBroken: ((Int) -> Unit)? = null
@@ -174,6 +178,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var particleTimer = 0f
     private var stepTimer = 0f
     private var wasInWater = false
+    /** Feet height where the current jump started (step-up guard). */
+    private var jumpStartY = 0f
     private var flowTimer = 0f
     // Survival state.
     private var airLeft = Survival.AIR_SECONDS
@@ -210,6 +216,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             Survival.MONSTER_MAX_HEALTH
         }
         var attackCd = 0f
+        /** Attack wind-up remaining; damage only lands after it (v1.9.0). */
+        var windup = 0f
         var walkPhase = 0f
         var flash = 0f
         var facing = 0f
@@ -221,9 +229,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // Weather (v1.4.0) + precipitation particle pool (fixed, reused).
     private val weather = WeatherSystem()
     private var rainReportTimer = 0f
-    private val precip = FloatArray(700 * 4) // x,y,z,speed relative offsets
+    private val precip = FloatArray(1600 * 4) // x,y,z,speed relative offsets
     private var precipInit = false
-    private val precipData = FloatArray(700 * 12)
+    private val precipData = FloatArray(1600 * 36)
 
     /** Passive animal (v1.4.0): sheep / chicken, wanders and flees. */
     private class Animal(
@@ -264,6 +272,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var uBright = -1
     private var uFogColor = -1
     private var uFogDensity = -1
+    private var uFogStart = -1
+    private var uFogEnd = -1
     private var uTime = -1
     private var uCam = -1
     private var aPosLoc = -1
@@ -297,16 +307,54 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var coloredBuf: java.nio.FloatBuffer? = null
     private var lastFrameStartNs = 0L
 
-    // Background chunk generation: pure terrain data off the GL thread,
-    // installed + meshed on the GL thread a few per frame.
-    private val genExecutor = Executors.newFixedThreadPool(2) { r ->
-        Thread(r, "chunk-gen").apply { isDaemon = true }
+    // Background chunk pipeline (v1.9.0): terrain generation AND mesh
+    // building run on worker threads, nearest first; the GL thread only
+    // installs finished data and uploads finished meshes inside a hard
+    // per-frame budget. Failures release their slot and retry, so a
+    // chunk can never be left as a permanent void.
+    private class PriorityTask(
+        val priority: Int,
+        val sequence: Long,
+        val body: () -> Unit
+    ) : Runnable, Comparable<PriorityTask> {
+        override fun run() = body()
+        override fun compareTo(other: PriorityTask): Int =
+            if (priority != other.priority) {
+                priority - other.priority
+            } else {
+                (sequence - other.sequence).toInt()
+            }
     }
+
+    private val taskSequence = AtomicLong(0)
+    private val chunkExecutor = ThreadPoolExecutor(
+        3, 3, 0L, TimeUnit.MILLISECONDS,
+        PriorityBlockingQueue<Runnable>()
+    ) { r -> Thread(r, "chunk-worker").apply { isDaemon = true } }
+
+    private fun submitChunkTask(priority: Int, body: () -> Unit) {
+        chunkExecutor.execute(
+            PriorityTask(priority, taskSequence.incrementAndGet(), body)
+        )
+    }
+
     private class GenResult(
-        val world: World, val cx: Int, val cz: Int, val data: ChunkColumn
+        val world: World, val token: Long, val cx: Int, val cz: Int,
+        val data: ChunkColumn
+    )
+    private class MeshResult(
+        val world: World, val token: Long, val cx: Int, val cz: Int,
+        val mesh: ChunkMesher.MeshData, val urgent: Boolean
     )
     private val genResults = ConcurrentLinkedQueue<GenResult>()
-    private val genInFlight = HashSet<Long>()
+    private val meshResults = ConcurrentLinkedQueue<MeshResult>()
+    private val pendingMeshUploads = ArrayList<MeshResult>()
+    private val genGate = ChunkTaskGate(ChunkPipeline.MAX_GENERATING)
+    private val meshGate = ChunkTaskGate(ChunkPipeline.MAX_MESHING)
+    /** Chunks edited again while a mesh build was already running. */
+    private val meshDirtyAgain = HashSet<Long>()
+    /** Bumped on world switch; stale background results are discarded. */
+    @Volatile private var worldToken = 0L
     private var missingCache: List<IntArray> = emptyList()
     private var missingCenterX = Int.MIN_VALUE
     private var missingCenterZ = Int.MIN_VALUE
@@ -314,6 +362,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     /** World switched: drop all meshes/drops; streaming rebuilds around the player. */
     fun markAllDirty() {
+        worldToken++
         synchronized(dirty) { dirty.clear() }
         chunks.clear()
         drops.clear()
@@ -325,7 +374,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         state.weatherKind = 0
         onRainLevel?.invoke(0f)
         genResults.clear()
-        synchronized(genInFlight) { genInFlight.clear() }
+        meshResults.clear()
+        pendingMeshUploads.clear()
+        genGate.clear()
+        meshGate.clear()
+        synchronized(meshDirtyAgain) { meshDirtyAgain.clear() }
         missingCenterX = Int.MIN_VALUE
     }
 
@@ -365,18 +418,26 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         uBright = GLES30.glGetUniformLocation(program, "uBright")
         uFogColor = GLES30.glGetUniformLocation(program, "uFogColor")
         uFogDensity = GLES30.glGetUniformLocation(program, "uFogDensity")
+        uFogStart = GLES30.glGetUniformLocation(program, "uFogStart")
+        uFogEnd = GLES30.glGetUniformLocation(program, "uFogEnd")
         uTime = GLES30.glGetUniformLocation(program, "uTime")
         uCam = GLES30.glGetUniformLocation(program, "uCam")
         aPosLoc = GLES30.glGetAttribLocation(program, "aPos")
         aUvLoc = GLES30.glGetAttribLocation(program, "aUv")
         aShadeLoc = GLES30.glGetAttribLocation(program, "aShade")
-        lineUMvp = lineUMvp
-        lineUAlpha = lineUAlpha
+        // v1.9.0 fix: these were self-assignments, leaving both locations
+        // at -1; every line/point draw (rain, drops, monsters, particles,
+        // highlight) silently rendered with an identity MVP and alpha 0.
+        lineUMvp = GLES30.glGetUniformLocation(lineProgram, "uMvp")
+        lineUAlpha = GLES30.glGetUniformLocation(lineProgram, "uAlpha")
         lineAPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
         lineAColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
         textureId = uploadTexture()
         NativeUi.initOnGlThread(textureId)
+        // Surface recreated: old VBO ids are dead. Drop mesh records;
+        // streaming remeshes loaded chunks in the background.
         chunks.clear()
+        pendingMeshUploads.clear()
         synchronized(dirty) { dirty.clear() }
         lastNs = 0L
     }
@@ -447,6 +508,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val fogDensity = (0.020f - state.viewChunks * 0.0022f)
             .coerceIn(0.005f, 0.016f) + weather.fogBonus()
         GLES30.glUniform1f(uFogDensity, fogDensity)
+        // Fog window hides the ungenerated ring beyond the view radius
+        // so distant missing chunks never show as open void (v1.9.0).
+        val radius = state.viewChunks.coerceIn(2, 7)
+        val weatherShrink = 1f - weather.intensity * 0.25f
+        GLES30.glUniform1f(
+            uFogStart, ChunkPipeline.fogStart(radius) * weatherShrink
+        )
+        GLES30.glUniform1f(
+            uFogEnd, ChunkPipeline.fogEnd(radius) * weatherShrink
+        )
         GLES30.glUniform1f(
             uTime,
             (System.nanoTime() / 1_000_000_000.0 % 3600.0).toFloat()
@@ -707,10 +778,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             state.vy += (targetVy - state.vy) * min(1f, dt * 6f)
             state.vy = state.vy.coerceIn(-3.5f, 4.4f)
         } else {
-            state.vy -= 26f * dt
+            state.vy -= Movement.GRAVITY * dt
             if (state.vy < -44f) state.vy = -44f
             if (state.jumpHeld && state.onGround) {
-                state.vy = 8.9f
+                // Apex about 1.25 blocks: up one block, never two (v1.9.0).
+                jumpStartY = state.py
+                state.vy = Movement.JUMP_VELOCITY
                 state.onGround = false
                 onJump?.invoke()
             }
@@ -885,22 +958,30 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun tickMonsters(dt: Float) {
         val w = state.world
-        // Spawn at night on the surface around the player.
+        // Creative mode: no monsters at all (v1.9.0).
+        if (state.inventory.creative) {
+            monsters.clear()
+            return
+        }
+        // Spawn at night on the surface, in the player's front half so
+        // a monster is seen coming instead of hitting from behind.
         monsterSpawnTimer -= dt
         if (Survival.isNight(state.timeOfDay) &&
             monsters.size < Survival.MAX_MONSTERS &&
             monsterSpawnTimer <= 0f
         ) {
             monsterSpawnTimer = 4f
-            val angle = rnd.nextFloat() * Math.PI.toFloat() * 2f
-            val dist = 14f + rnd.nextFloat() * 10f
-            val mx = floor(state.px + cos(angle) * dist).toInt()
-            val mz = floor(state.pz + sin(angle) * dist).toInt()
+            val spread = (rnd.nextFloat() - 0.5f) * 2.4f
+            val angle = state.yaw + spread
+            val dist = 13f + rnd.nextFloat() * 8f
+            val mx = floor(state.px + sin(angle) * dist).toInt()
+            val mz = floor(state.pz - cos(angle) * dist).toInt()
             if (w.isChunkLoaded(w.chunkXOf(mx), w.chunkZOf(mz))) {
                 val groundY = w.heightAt(mx, mz)
                 val surface = w.get(mx, groundY, mz)
                 if (groundY > World.SEA && Blocks.isSolid(surface) &&
-                    surface != Blocks.WATER
+                    surface != Blocks.WATER &&
+                    abs(groundY - state.py) < 7f
                 ) {
                     val kind = if (rnd.nextFloat() < 0.35f) 1 else 0
                     monsters.add(
@@ -994,18 +1075,28 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 it.remove()
                 continue
             }
-            // Attack when close.
+            // Attack with a visible/audible wind-up first (v1.9.0):
+            // arms raise, eyes flare, a warning growl plays, and only
+            // then does damage land if the player is still in reach.
             val dy = (state.py + 0.9f) - (m.y + 0.9f)
-            if (dist < 1.7f && abs(dy) < 1.8f && m.attackCd <= 0f) {
-                m.attackCd = Survival.MONSTER_ATTACK_COOLDOWN
-                hurtPlayer(
-                    if (m.kind == 1) {
-                        Survival.JUMPER_DAMAGE
-                    } else {
-                        Survival.MONSTER_DAMAGE
-                    },
-                    m.x, m.z
-                )
+            if (m.windup > 0f) {
+                m.windup -= dt
+                if (m.windup <= 0f) {
+                    m.attackCd = Survival.MONSTER_ATTACK_COOLDOWN
+                    if (dist < 2.1f && abs(dy) < 1.9f) {
+                        hurtPlayer(
+                            if (m.kind == 1) {
+                                Survival.JUMPER_DAMAGE
+                            } else {
+                                Survival.MONSTER_DAMAGE
+                            },
+                            m.x, m.z
+                        )
+                    }
+                }
+            } else if (dist < 1.7f && abs(dy) < 1.8f && m.attackCd <= 0f) {
+                m.windup = Survival.MONSTER_WINDUP_SECONDS
+                onMonsterWarn?.invoke()
             }
         }
     }
@@ -1127,54 +1218,80 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val kind = weather.kind
         if (kind == WeatherSystem.Kind.CLEAR || weather.intensity <= 0.02f) return
         if (!state.playing) return
+        // Dense, bright, camera-facing streaks/flakes (v1.9.0): the old
+        // 1px lines at low alpha were effectively invisible in daylight.
+        val maxCount = 1600
+        val range = 30f
         if (!precipInit) {
             precipInit = true
-            for (i in 0 until 700) {
-                precip[i * 4] = (rnd.nextFloat() - 0.5f) * 38f
+            for (i in 0 until maxCount) {
+                precip[i * 4] = (rnd.nextFloat() - 0.5f) * range
                 precip[i * 4 + 1] = rnd.nextFloat() * 24f
-                precip[i * 4 + 2] = (rnd.nextFloat() - 0.5f) * 38f
+                precip[i * 4 + 2] = (rnd.nextFloat() - 0.5f) * range
                 precip[i * 4 + 3] = 0.75f + rnd.nextFloat() * 0.5f
             }
         }
         val snow = kind == WeatherSystem.Kind.SNOW
-        val count = (700 * weather.intensity).toInt().coerceIn(1, 700)
-        val fall = if (snow) 2.6f else 23f
-        val drift = if (snow) sin(System.nanoTime() / 700_000_000.0).toFloat() * 0.8f else 1.6f
+        val count = (maxCount * weather.intensity).toInt()
+            .coerceIn(1, maxCount)
+        val fall = if (snow) 2.8f else 24f
+        val drift = if (snow) {
+            sin(System.nanoTime() / 700_000_000.0).toFloat() * 0.9f
+        } else {
+            1.8f
+        }
+        // Camera right vector for billboarding each streak/flake.
+        val rx = cos(state.yaw)
+        val rz = sin(state.yaw)
         var o = 0
         for (i in 0 until count) {
             var y = precip[i * 4 + 1] - fall * precip[i * 4 + 3] * dt
             var x = precip[i * 4] + drift * dt
             if (y < -2f) {
                 y = 22f
-                x = (rnd.nextFloat() - 0.5f) * 38f
-                precip[i * 4 + 2] = (rnd.nextFloat() - 0.5f) * 38f
+                x = (rnd.nextFloat() - 0.5f) * range
+                precip[i * 4 + 2] = (rnd.nextFloat() - 0.5f) * range
             }
-            if (x > 19f) x = -19f
+            if (x > range / 2f) x = -range / 2f
             precip[i * 4] = x
             precip[i * 4 + 1] = y
             val wx = state.px + x
             val wy = state.py + y
             val wz = state.pz + precip[i * 4 + 2]
-            if (snow) {
-                precipData[o++] = wx; precipData[o++] = wy; precipData[o++] = wz
-                precipData[o++] = 0.96f; precipData[o++] = 0.97f; precipData[o++] = 1f
-            } else {
-                // Rain streak: short slanted line segment.
-                precipData[o++] = wx; precipData[o++] = wy; precipData[o++] = wz
-                precipData[o++] = 0.62f; precipData[o++] = 0.72f; precipData[o++] = 0.92f
-                precipData[o++] = wx - 0.05f; precipData[o++] = wy + 0.55f
-                precipData[o++] = wz
-                precipData[o++] = 0.62f; precipData[o++] = 0.72f; precipData[o++] = 0.92f
+            val halfW = if (snow) 0.055f else 0.022f
+            val halfH = if (snow) 0.055f else 0.42f
+            val r = if (snow) 0.98f else 0.72f
+            val g = if (snow) 0.99f else 0.82f
+            val b = 1f
+            // Two triangles: bottom-left, bottom-right, top-right,
+            // bottom-left, top-right, top-left (slight slant for rain).
+            val slant = if (snow) 0f else -0.08f
+            val corners = arrayOf(
+                floatArrayOf(-halfW, -halfH),
+                floatArrayOf(halfW, -halfH),
+                floatArrayOf(halfW + slant, halfH),
+                floatArrayOf(-halfW, -halfH),
+                floatArrayOf(halfW + slant, halfH),
+                floatArrayOf(-halfW + slant, halfH)
+            )
+            for (corner in corners) {
+                precipData[o++] = wx + rx * corner[0]
+                precipData[o++] = wy + corner[1]
+                precipData[o++] = wz + rz * corner[0]
+                precipData[o++] = r
+                precipData[o++] = g
+                precipData[o++] = b
             }
         }
         GLES30.glUseProgram(lineProgram)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
         drawColored(
-            precipData,
-            if (snow) GLES30.GL_POINTS else GLES30.GL_LINES,
-            0.55f * weather.intensity, count = o
+            precipData, GLES30.GL_TRIANGLES,
+            (if (snow) 0.9f else 0.62f) * weather.intensity, count = o
         )
+        GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
@@ -1407,11 +1524,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 emitBox(data, m.x, m.y, m.z, m.facing, 0f, 1.02f * stretch, 0f,
                     0.34f, 0.20f * stretch, 0.32f,
                     mix(0.96f), mix(0.60f), mix(0.22f))
-                // Single big eye.
+                // Single big eye; pupil flares red during wind-up.
                 emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.72f * stretch, 0.41f,
-                    0.16f, 0.16f, 0.03f, 1f, 1f, 1f)
-                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.72f * stretch, 0.44f,
-                    0.07f, 0.07f, 0.02f, 0.08f, 0.08f, 0.12f)
+                    0.20f, 0.20f, 0.04f, 1f, 1f, 1f)
+                if (m.windup > 0f) {
+                    emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.72f * stretch, 0.45f,
+                        0.10f, 0.10f, 0.02f, 1f, 0.15f, 0.1f)
+                } else {
+                    emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.72f * stretch, 0.45f,
+                        0.09f, 0.09f, 0.02f, 0.08f, 0.08f, 0.12f)
+                }
                 // Mouth.
                 emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.36f * stretch, 0.41f,
                     0.14f, 0.035f, 0.03f,
@@ -1428,29 +1550,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 continue
             }
             val swing = sin(m.walkPhase) * 0.16f
-            // Body (deep teal), head, glowing eyes, arms, legs.
-            emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.55f, 0f, 0.34f, 0.42f, 0.22f,
-                mix(0.13f), mix(0.38f), mix(0.40f))
-            emitBox(data, m.x, m.y, m.z, m.facing, 0f, 1.28f, 0f, 0.36f, 0.34f, 0.34f,
-                mix(0.16f), mix(0.46f), mix(0.48f))
-            // Eyes on the facing side.
-            emitBox(data, m.x, m.y, m.z, m.facing, -0.15f, 1.34f, 0.35f, 0.07f, 0.07f, 0.03f,
-                1f, 0.85f, 0.25f)
-            emitBox(data, m.x, m.y, m.z, m.facing, 0.15f, 1.34f, 0.35f, 0.07f, 0.07f, 0.03f,
-                1f, 0.85f, 0.25f)
+            val winding = m.windup > 0f
+            val armLift = if (winding) 0.55f else 0f
+            // Body (bright teal, readable at night), head, glowing
+            // eyes, arms, legs. Eyes flare during the attack wind-up.
+            emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.58f, 0f, 0.38f, 0.46f, 0.25f,
+                mix(0.20f), mix(0.55f), mix(0.58f))
+            emitBox(data, m.x, m.y, m.z, m.facing, 0f, 1.34f, 0f, 0.40f, 0.38f, 0.38f,
+                mix(0.24f), mix(0.64f), mix(0.66f))
+            val eyeR = 1f
+            val eyeG = if (winding) 0.25f else 0.85f
+            val eyeB = if (winding) 0.15f else 0.25f
+            emitBox(data, m.x, m.y, m.z, m.facing, -0.17f, 1.42f, 0.39f, 0.10f, 0.10f, 0.04f,
+                eyeR, eyeG, eyeB)
+            emitBox(data, m.x, m.y, m.z, m.facing, 0.17f, 1.42f, 0.39f, 0.10f, 0.10f, 0.04f,
+                eyeR, eyeG, eyeB)
             // Mouth.
             emitBox(data, m.x, m.y, m.z, m.facing, 0f, 1.12f, 0.35f, 0.16f, 0.04f, 0.03f,
                 mix(0.05f), mix(0.10f), mix(0.12f))
-            // Arms swinging opposite each other.
-            emitBox(data, m.x, m.y, m.z, m.facing, -0.46f, 0.62f, swing, 0.11f, 0.40f, 0.13f,
-                mix(0.11f), mix(0.32f), mix(0.34f))
-            emitBox(data, m.x, m.y, m.z, m.facing, 0.46f, 0.62f, -swing, 0.11f, 0.40f, 0.13f,
-                mix(0.11f), mix(0.32f), mix(0.34f))
+            // Arms swinging opposite each other; both raise overhead
+            // during the attack wind-up so the strike is telegraphed.
+            emitBox(data, m.x, m.y, m.z, m.facing, -0.50f, 0.66f + armLift, swing, 0.12f, 0.44f, 0.14f,
+                mix(0.17f), mix(0.47f), mix(0.50f))
+            emitBox(data, m.x, m.y, m.z, m.facing, 0.50f, 0.66f + armLift, -swing, 0.12f, 0.44f, 0.14f,
+                mix(0.17f), mix(0.47f), mix(0.50f))
             // Legs.
-            emitBox(data, m.x, m.y, m.z, m.facing, -0.17f, 0.16f, -swing * 0.7f, 0.14f, 0.18f, 0.16f,
-                mix(0.09f), mix(0.26f), mix(0.28f))
-            emitBox(data, m.x, m.y, m.z, m.facing, 0.17f, 0.16f, swing * 0.7f, 0.14f, 0.18f, 0.16f,
-                mix(0.09f), mix(0.26f), mix(0.28f))
+            emitBox(data, m.x, m.y, m.z, m.facing, -0.19f, 0.16f, -swing * 0.7f, 0.15f, 0.18f, 0.17f,
+                mix(0.14f), mix(0.38f), mix(0.41f))
+            emitBox(data, m.x, m.y, m.z, m.facing, 0.19f, 0.16f, swing * 0.7f, 0.15f, 0.18f, 0.17f,
+                mix(0.14f), mix(0.38f), mix(0.41f))
         }
         GLES30.glUseProgram(lineProgram)
         drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
@@ -2038,8 +2166,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // against a shore or holding jump against a block.
                 if (axis != 1 && (inWater || state.jumpHeld || state.fly)) {
                     val savedY = state.py
-                    state.py = floor(state.py) + 1.01f
-                    if (!collides()) {
+                    val targetTop = floor(state.py) + 1.01f
+                    // On land the assist may only reach about one block
+                    // above the jump start, so a two-block wall stays a
+                    // wall even at the jump apex (v1.9.0).
+                    val allowed = state.fly || inWater ||
+                        Movement.canStepUp(targetTop, jumpStartY)
+                    state.py = targetTop
+                    if (allowed && !collides()) {
                         if (inWater && state.jumpHeld) state.vy = max(state.vy, 2.2f)
                         return@repeat
                     }
@@ -2179,31 +2313,141 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun drawDrops() {
         if (drops.isEmpty()) return
-        val rx = cos(state.yaw)
-        val rz = sin(state.yaw)
-        dropData.clear()
-        val data = dropData
+        // 3D mini-cubes (v1.9.0): block drops show their real top/side
+        // textures, everything rotates and bobs, and a soft shadow on
+        // the ground makes each drop easy to spot and judge.
+        val shadowData = dropData
+        shadowData.clear()
+        val cubeData = FloatList(4096)
+        val colorData = FloatList(4096)
         for (d in drops) {
-            val bob = sin(d.age * 4.2f) * 0.05f
-            val size = 0.17f + sin(d.age * 6f) * 0.015f
-            val c = Items.color(d.item)
-            val r = ((c shr 16) and 0xFF) / 255f
-            val g = ((c shr 8) and 0xFF) / 255f
-            val b = (c and 0xFF) / 255f
-            val corners = arrayOf(
-                floatArrayOf(-1f, -1f), floatArrayOf(1f, -1f),
-                floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f)
-            )
-            for (idx in intArrayOf(0, 1, 2, 0, 2, 3)) {
-                val corner = corners[idx]
-                data.add(d.x + rx * corner[0] * size)
-                data.add(d.y + bob + corner[1] * size)
-                data.add(d.z + rz * corner[0] * size)
-                data.add(r); data.add(g); data.add(b)
+            val bob = sin(d.age * 3.4f) * 0.06f
+            val cy = d.y + bob
+            // Ground shadow (scan down through loaded blocks only).
+            var groundY = -1f
+            val startY = floor(d.y).toInt()
+            for (yy in startY downTo max(0, startY - 8)) {
+                val b = state.world.get(
+                    floor(d.x).toInt(), yy, floor(d.z).toInt()
+                )
+                if (Blocks.isSolid(b)) {
+                    groundY = yy + Blocks.collisionHeight(b)
+                    break
+                }
+            }
+            if (groundY >= 0f) {
+                val heightAbove = (cy - groundY).coerceIn(0f, 3f)
+                val radius = 0.30f - heightAbove * 0.05f
+                val shade = 0.08f
+                val segments = 12
+                for (seg in 0 until segments) {
+                    val a1 = seg * Math.PI.toFloat() * 2f / segments
+                    val a2 = (seg + 1) * Math.PI.toFloat() * 2f / segments
+                    shadowData.add(d.x); shadowData.add(groundY + 0.02f)
+                    shadowData.add(d.z)
+                    shadowData.add(shade); shadowData.add(shade)
+                    shadowData.add(shade)
+                    shadowData.add(d.x + cos(a1) * radius)
+                    shadowData.add(groundY + 0.02f)
+                    shadowData.add(d.z + sin(a1) * radius)
+                    shadowData.add(shade); shadowData.add(shade)
+                    shadowData.add(shade)
+                    shadowData.add(d.x + cos(a2) * radius)
+                    shadowData.add(groundY + 0.02f)
+                    shadowData.add(d.z + sin(a2) * radius)
+                    shadowData.add(shade); shadowData.add(shade)
+                    shadowData.add(shade)
+                }
+            }
+            val angle = d.age * 2.2f + d.item * 0.7f
+            if (d.item in 1..127 && !Items.isTool(d.item) &&
+                d.item < 100
+            ) {
+                // Textured mini block.
+                val block = d.item.toByte()
+                val half = 0.21f
+                val cosA = cos(angle)
+                val sinA = sin(angle)
+                for (dir in 0..5) {
+                    val tile = Textures.tileFor(block, dir)
+                    val uv = Textures.uv(tile)
+                    val shade = SHADES[dir]
+                    val corners = FACES[dir]
+                    val uvs = arrayOf(
+                        floatArrayOf(uv[0], uv[3]),
+                        floatArrayOf(uv[2], uv[3]),
+                        floatArrayOf(uv[2], uv[1]),
+                        floatArrayOf(uv[0], uv[1])
+                    )
+                    for (i in intArrayOf(0, 1, 2, 0, 2, 3)) {
+                        val c = corners[i]
+                        val lx = (c[0] - 0.5f) * half * 2f
+                        val ly = (c[1] - 0.5f) * half * 2f
+                        val lz = (c[2] - 0.5f) * half * 2f
+                        cubeData.add(d.x + lx * cosA + lz * sinA)
+                        cubeData.add(cy + ly)
+                        cubeData.add(d.z - lx * sinA + lz * cosA)
+                        cubeData.add(uvs[i][0])
+                        cubeData.add(uvs[i][1])
+                        cubeData.add(shade)
+                    }
+                }
+            } else {
+                // Coloured mini cube for tools/food/seeds.
+                val c = Items.color(d.item)
+                val r = ((c shr 16) and 0xFF) / 255f
+                val g = ((c shr 8) and 0xFF) / 255f
+                val b = (c and 0xFF) / 255f
+                emitBox(
+                    colorData, d.x, cy - 0.19f, d.z, angle,
+                    0f, 0.19f, 0f, 0.19f, 0.19f, 0.19f, r, g, b
+                )
             }
         }
+        // Shadows first (translucent), then colour cubes, then blocks.
         GLES30.glUseProgram(lineProgram)
-        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDepthMask(false)
+        drawColored(
+            shadowData.arr, GLES30.GL_TRIANGLES, 0.34f,
+            count = shadowData.size
+        )
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        if (colorData.size > 0) {
+            drawColored(
+                colorData.arr, GLES30.GL_TRIANGLES, 1f,
+                count = colorData.size
+            )
+        }
+        if (cubeData.size > 0) {
+            GLES30.glUseProgram(program)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
+            GLES30.glUniform1i(uTex, 0)
+            GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
+            val buf = directBuffer(cubeData.size)
+            buf.put(cubeData.arr, 0, cubeData.size).position(0)
+            GLES30.glEnableVertexAttribArray(aPosLoc)
+            GLES30.glVertexAttribPointer(
+                aPosLoc, 3, GLES30.GL_FLOAT, false, 24, buf
+            )
+            buf.position(3)
+            GLES30.glEnableVertexAttribArray(aUvLoc)
+            GLES30.glVertexAttribPointer(
+                aUvLoc, 2, GLES30.GL_FLOAT, false, 24, buf
+            )
+            buf.position(5)
+            GLES30.glEnableVertexAttribArray(aShadeLoc)
+            GLES30.glVertexAttribPointer(
+                aShadeLoc, 1, GLES30.GL_FLOAT, false, 24, buf
+            )
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, cubeData.size / 6)
+            GLES30.glDisableVertexAttribArray(aPosLoc)
+            GLES30.glDisableVertexAttribArray(aUvLoc)
+            GLES30.glDisableVertexAttribArray(aShadeLoc)
+        }
     }
 
     // ---- particles -------------------------------------------------------
@@ -2491,6 +2735,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * chunks beyond radius+2. Edits live in the world separately, so
      * returning to an unloaded chunk restores it exactly.
      */
+    /**
+     * Chunk streaming (v1.9.0): generation and meshing run on background
+     * workers, nearest first; the GL thread only installs finished data
+     * and uploads finished meshes inside a hard per-frame budget, so
+     * exploring no longer stalls frames. Failures retry automatically
+     * and empty meshes self-heal — a loaded chunk never stays void.
+     */
     private fun streamChunks() {
         val w = state.world
         val centerX = if (state.playing) state.px else w.spawnX()
@@ -2498,38 +2749,43 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val ccx = Math.floorDiv(floor(centerX).toInt(), World.CHUNK)
         val ccz = Math.floorDiv(floor(centerZ).toInt(), World.CHUNK)
         val radius = state.viewChunks.coerceIn(2, 7)
+        val nowMs = System.currentTimeMillis()
+        var submits = 0
 
         // Unload far chunks (mesh VBOs + voxel data; edits are kept).
+        // Near chunks are never unloaded, whatever the race.
         val unloadKeys = chunks.keys.filter { k ->
             val cx = (k shr 32).toInt()
             val cz = k.toInt()
-            max(abs(cx - ccx), abs(cz - ccz)) > radius + 2
+            ChunkPipeline.shouldUnload(
+                ChunkPipeline.distance(cx, cz, ccx, ccz), radius
+            )
         }
         for (k in unloadKeys) {
             val mesh = chunks.remove(k)
-            if (mesh != null) {
-                val ids = intArrayOf(mesh.opaqueVbo, mesh.transVbo)
-                    .filter { it != 0 }.toIntArray()
-                if (ids.isNotEmpty()) GLES30.glDeleteBuffers(ids.size, ids, 0)
-            }
+            if (mesh != null) deleteMeshBuffers(mesh)
             w.unloadChunk((k shr 32).toInt(), k.toInt())
         }
 
-        // Install finished background generations (a few per frame).
+        // Install finished background generations (budgeted). Data is
+        // installed even if an empty mesh record already exists — the
+        // old code discarded the data in that case and left a void.
         var installed = 0
-        while (installed < 3) {
+        while (installed < ChunkPipeline.MAX_INSTALLS_PER_FRAME) {
             val result = genResults.poll() ?: break
-            synchronized(genInFlight) {
-                genInFlight.remove(key(result.cx, result.cz))
-            }
-            if (result.world !== w) continue
-            if (max(abs(result.cx - ccx), abs(result.cz - ccz)) > radius + 1) continue
-            if (chunks.containsKey(key(result.cx, result.cz))) continue
+            genGate.release(key(result.cx, result.cz))
+            if (result.world !== w || result.token != worldToken) continue
+            val dist = ChunkPipeline.distance(result.cx, result.cz, ccx, ccz)
+            if (!ChunkPipeline.isNear(dist, radius)) continue
             val wasLoaded = w.isChunkLoaded(result.cx, result.cz)
             w.installChunk(result.cx, result.cz, result.data)
-            buildChunk(result.cx, result.cz)
             installed++
+            if (submitMesh(result.cx, result.cz, dist, urgent = false)) {
+                submits++
+            }
             if (!wasLoaded) {
+                // Neighbours may have culled border faces against the
+                // previously missing chunk: remesh them.
                 markDirtyAt(result.cx * World.CHUNK, result.cz * World.CHUNK)
                 markDirtyAt(
                     result.cx * World.CHUNK + World.CHUNK - 1,
@@ -2543,6 +2799,71 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     result.cx * World.CHUNK + World.CHUNK - 1,
                     result.cz * World.CHUNK + World.CHUNK - 1
                 )
+            }
+        }
+
+        // Upload finished meshes inside the frame budget; the rest wait
+        // for the next frame, urgent (edited) chunks first.
+        while (true) {
+            val result = meshResults.poll() ?: break
+            meshGate.release(key(result.cx, result.cz))
+            if (result.world !== w || result.token != worldToken) continue
+            pendingMeshUploads.add(result)
+        }
+        if (pendingMeshUploads.isNotEmpty()) {
+            pendingMeshUploads.sortWith(
+                compareBy<MeshResult> { if (it.urgent) 0 else 1 }
+                    .thenBy {
+                        ChunkPipeline.distance(it.cx, it.cz, ccx, ccz)
+                    }
+            )
+            var uploads = 0
+            var floats = 0
+            val iterator = pendingMeshUploads.iterator()
+            while (iterator.hasNext()) {
+                val result = iterator.next()
+                val dist = ChunkPipeline.distance(
+                    result.cx, result.cz, ccx, ccz
+                )
+                if (!ChunkPipeline.isNear(dist, radius)) {
+                    iterator.remove()
+                    continue
+                }
+                if (!ChunkPipeline.canUpload(
+                        uploads, floats, result.mesh.totalFloats
+                    )
+                ) {
+                    break
+                }
+                iterator.remove()
+                if (uploadMesh(result)) {
+                    uploads++
+                    floats += result.mesh.totalFloats
+                }
+            }
+        }
+
+        // Edited chunks remesh first (urgent), a few submissions a frame.
+        val dirtyNow = synchronized(dirty) {
+            val copy = dirty.toList()
+            dirty.clear()
+            copy
+        }
+        for (k in dirtyNow) {
+            val cx = (k shr 32).toInt()
+            val cz = k.toInt()
+            val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
+            if (!ChunkPipeline.isNear(dist, radius)) continue
+            if (!w.isChunkLoaded(cx, cz)) continue
+            if (submits >= ChunkPipeline.MAX_SUBMITS_PER_FRAME) {
+                synchronized(dirty) { dirty.add(k) }
+                continue
+            }
+            if (submitMesh(cx, cz, dist, urgent = true)) {
+                submits++
+            } else if (!meshGate.isInFlight(k)) {
+                // Gate full: keep it dirty for the next frame.
+                synchronized(dirty) { dirty.add(k) }
             }
         }
 
@@ -2565,64 +2886,85 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             missingCache = candidates
         }
-        var submitted = 0
         for ((cx, cz) in missingCache) {
-            if (submitted >= 4) break
+            if (submits >= ChunkPipeline.MAX_SUBMITS_PER_FRAME) break
             val k = key(cx, cz)
-            if (chunks.containsKey(k)) continue
-            if (w.isChunkLoaded(cx, cz)) {
-                // Voxel data present (e.g. after surface recreation):
-                // mesh it right away on the GL thread.
-                buildChunk(cx, cz)
-                submitted++
+            val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
+            val mesh = chunks[k]
+            if (mesh != null && (mesh.opaqueCount > 0 || mesh.transCount > 0)) {
                 continue
             }
-            val fresh = synchronized(genInFlight) {
-                if (genInFlight.size >= 8 || genInFlight.contains(k)) {
-                    false
-                } else {
-                    genInFlight.add(k)
-                    true
-                }
+            if (w.isChunkLoaded(cx, cz)) {
+                // Voxel data present but no (or an empty) mesh: mesh it
+                // in the background. This also self-heals any chunk
+                // whose mesh came back empty or failed to upload.
+                if (meshGate.isInFlight(k)) continue
+                if (submitMesh(cx, cz, dist, urgent = dist <= 1)) submits++
+                continue
             }
-            if (!fresh) continue
-            submitted++
+            if (!genGate.tryAcquire(k, nowMs)) continue
+            submits++
             val worldRef = w
-            genExecutor.execute {
+            val token = worldToken
+            submitChunkTask(ChunkPipeline.priority(dist, urgent = false)) {
                 try {
                     val data = worldRef.generateChunkData(cx, cz)
-                    genResults.add(GenResult(worldRef, cx, cz, data))
+                    genResults.add(GenResult(worldRef, token, cx, cz, data))
                 } catch (e: Throwable) {
-                    synchronized(genInFlight) { genInFlight.remove(k) }
+                    genGate.fail(k, System.currentTimeMillis())
                 }
             }
-        }
-        // Rebuild edited chunks.
-        var rebuilt = 0
-        while (rebuilt < 3) {
-            val k: Long
-            synchronized(dirty) {
-                if (dirty.isEmpty()) break
-                k = dirty.first()
-                dirty.remove(k)
-            }
-            val cx = (k shr 32).toInt()
-            val cz = k.toInt()
-            if (max(abs(cx - ccx), abs(cz - ccz)) > radius + 1) continue
-            if (!w.isChunkLoaded(cx, cz)) continue
-            buildChunk(cx, cz)
-            rebuilt++
         }
     }
 
-    private fun buildChunk(cx: Int, cz: Int) {
+    private fun deleteMeshBuffers(mesh: ChunkMesh) {
+        val ids = intArrayOf(mesh.opaqueVbo, mesh.transVbo)
+            .filter { it != 0 }.toIntArray()
+        if (ids.isNotEmpty()) GLES30.glDeleteBuffers(ids.size, ids, 0)
+        mesh.opaqueVbo = 0
+        mesh.transVbo = 0
+        mesh.opaqueCount = 0
+        mesh.transCount = 0
+    }
+
+    /**
+     * Queue a background mesh build from a voxel snapshot. Returns true
+     * when a task was submitted. If a build is already running, the
+     * chunk is remembered and remeshed right after it lands.
+     */
+    private fun submitMesh(
+        cx: Int, cz: Int, dist: Int, urgent: Boolean
+    ): Boolean {
+        val k = key(cx, cz)
+        if (meshGate.isInFlight(k)) {
+            synchronized(meshDirtyAgain) { meshDirtyAgain.add(k) }
+            return false
+        }
         val w = state.world
-        val opaque = FloatList(32768)
-        val trans = FloatList(4096)
-        val x0 = cx * World.CHUNK
-        val z0 = cz * World.CHUNK
-        // Torches only come from player edits: collect from the 3x3 chunk
-        // neighbourhood so their simplified light can brighten faces.
+        val snapshot = w.chunkSnapshot(cx, cz) ?: return false
+        val torches = collectTorches(w, cx, cz)
+        if (!meshGate.tryAcquire(k, System.currentTimeMillis())) {
+            return false
+        }
+        val token = worldToken
+        submitChunkTask(ChunkPipeline.priority(dist, urgent)) {
+            try {
+                val mesh = ChunkMesher.build(
+                    cx, cz, snapshot.topY,
+                    { x, y, z -> snapshot.get(x, y, z) },
+                    torches
+                )
+                meshResults.add(MeshResult(w, token, cx, cz, mesh, urgent))
+            } catch (e: Throwable) {
+                meshGate.fail(k, System.currentTimeMillis())
+                synchronized(dirty) { dirty.add(k) }
+            }
+        }
+        return true
+    }
+
+    /** Torch/campfire light sources around a chunk (simplified light). */
+    private fun collectTorches(w: World, cx: Int, cz: Int): List<FloatArray> {
         val torches = ArrayList<FloatArray>()
         for (dz in -1..1) for (dx in -1..1) {
             val edits = w.editsByChunk[w.chunkKey(cx + dx, cz + dz)]
@@ -2643,7 +2985,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 )
             }
         }
-        // Village campfires / house torches (generated, not edits).
         for (light in w.structureLights(cx, cz)) {
             val lx = floor(light[0]).toInt()
             val ly = floor(light[1]).toInt()
@@ -2654,120 +2995,47 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             torches.add(light)
         }
-        fun lightAt(x: Int, y: Int, z: Int): Float {
-            if (torches.isEmpty()) return 0f
-            var best = 0f
-            for (t in torches) {
-                val ddx = t[0] - (x + 0.5f)
-                val ddy = t[1] - (y + 0.5f)
-                val ddz = t[2] - (z + 0.5f)
-                val dist = kotlin.math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
-                val boost = Blocks.torchBoost(dist / t[3])
-                if (boost > best) best = boost
-            }
-            return best
-        }
-        for (y in 0..w.chunkTopY(cx, cz)) {
-            for (z in z0 until z0 + World.CHUNK) {
-                for (x in x0 until x0 + World.CHUNK) {
-                    val b = w.get(x, y, z)
-                    if (b == Blocks.AIR) continue
-                    val target = if (b == Blocks.WATER || b == Blocks.GLASS) trans else opaque
-                    val light = lightAt(x, y, z)
-                    if (Blocks.isShape(b)) {
-                        emitShape(target, x, y, z, b, light)
-                        continue
-                    }
-                    for (dir in 0..5) {
-                        val n = DIRS[dir]
-                        val nb = w.get(x + n[0], y + n[1], z + n[2])
-                        if (!faceVisible(b, nb)) continue
-                        emitFace(
-                            target, x, y, z, dir,
-                            Textures.tileFor(b, dir), light
-                        )
-                    }
-                }
-            }
-        }
-        val mesh = chunks.getOrPut(key(cx, cz)) { ChunkMesh() }
-        mesh.opaqueCount = upload(mesh.opaqueVbo, opaque).also { mesh.opaqueVbo = it }
-            .let { opaque.size / 6 }
-        mesh.transCount = upload(mesh.transVbo, trans).also { mesh.transVbo = it }
-            .let { trans.size / 6 }
+        return torches
     }
 
-    private fun faceVisible(block: Byte, neighbor: Byte): Boolean {
-        if (neighbor == Blocks.AIR) return true
-        if (block == Blocks.WATER) return neighbor != Blocks.WATER && Blocks.isTransparent(neighbor)
-        if (block == Blocks.GLASS) return neighbor != Blocks.GLASS && Blocks.isTransparent(neighbor)
-        return Blocks.isTransparent(neighbor)
-    }
-
-    private fun emitFace(
-        out: FloatList, x: Int, y: Int, z: Int, dir: Int, tile: Int,
-        light: Float = 0f
-    ) {
-        val corners = FACES[dir]
-        val uv = Textures.uv(tile)
-        val shade = min(2f, SHADES[dir] + light)
-        val order = intArrayOf(0, 1, 2, 0, 2, 3)
-        val uvs = arrayOf(
-            floatArrayOf(uv[0], uv[3]), floatArrayOf(uv[2], uv[3]),
-            floatArrayOf(uv[2], uv[1]), floatArrayOf(uv[0], uv[1])
-        )
-        for (i in order) {
-            val c = corners[i]
-            out.add(x + c[0]); out.add(y + c[1]); out.add(z + c[2])
-            out.add(uvs[i][0]); out.add(uvs[i][1])
-            out.add(shade)
+    /**
+     * Upload one finished mesh. Returns false (and queues a rebuild)
+     * when the GL upload fails, instead of leaving an empty record
+     * that blocks the chunk forever.
+     */
+    private fun uploadMesh(result: MeshResult): Boolean {
+        val mesh = chunks.getOrPut(key(result.cx, result.cz)) { ChunkMesh() }
+        val opaqueVbo = upload(mesh.opaqueVbo, result.mesh.opaque)
+        val transVbo = upload(mesh.transVbo, result.mesh.trans)
+        val opaqueOk = result.mesh.opaque.isEmpty() || opaqueVbo != 0
+        val transOk = result.mesh.trans.isEmpty() || transVbo != 0
+        if (!opaqueOk || !transOk) {
+            synchronized(dirty) { dirty.add(key(result.cx, result.cz)) }
+            return false
         }
+        mesh.opaqueVbo = opaqueVbo
+        mesh.opaqueCount = result.mesh.opaque.size / 6
+        mesh.transVbo = transVbo
+        mesh.transCount = result.mesh.trans.size / 6
+        // Edited again while building: remesh with the fresh data.
+        val k = key(result.cx, result.cz)
+        val again = synchronized(meshDirtyAgain) { meshDirtyAgain.remove(k) }
+        if (again) synchronized(dirty) { dirty.add(k) }
+        return true
     }
 
-    /** Emit every face of a shape block's boxes (stairs/slab/fence/door/torch). */
-    private fun emitShape(
-        out: FloatList, x: Int, y: Int, z: Int, block: Byte, light: Float
-    ) {
-        for (box in Blocks.shapeBoxes(block)) {
-            for (dir in 0..5) {
-                val tile = Textures.tileFor(block, dir)
-                val uv = Textures.uv(tile)
-                val shade = min(2f, SHADES[dir] + light) +
-                    if (block == Blocks.TORCH ||
-                        block == Blocks.CAMPFIRE
-                    ) {
-                        0.9f
-                    } else {
-                        0f
-                    }
-                val corners = FACES[dir]
-                val order = intArrayOf(0, 1, 2, 0, 2, 3)
-                val uvs = arrayOf(
-                    floatArrayOf(uv[0], uv[3]), floatArrayOf(uv[2], uv[3]),
-                    floatArrayOf(uv[2], uv[1]), floatArrayOf(uv[0], uv[1])
-                )
-                for (i in order) {
-                    val c = corners[i]
-                    out.add(x + box[0] + c[0] * (box[3] - box[0]))
-                    out.add(y + box[1] + c[1] * (box[4] - box[1]))
-                    out.add(z + box[2] + c[2] * (box[5] - box[2]))
-                    out.add(uvs[i][0]); out.add(uvs[i][1])
-                    out.add(shade)
-                }
-            }
-        }
-    }
-
-    private fun upload(oldVbo: Int, data: FloatList): Int {
+    /** Upload vertex floats; returns the VBO id, or 0 on GL failure. */
+    private fun upload(oldVbo: Int, data: FloatArray): Int {
         var vbo = oldVbo
         if (vbo == 0) {
             val ids = IntArray(1)
             GLES30.glGenBuffers(1, ids, 0)
             vbo = ids[0]
+            if (vbo == 0) return 0
         }
         val buf: FloatBuffer = ByteBuffer.allocateDirect(max(4, data.size * 4))
             .order(ByteOrder.nativeOrder()).asFloatBuffer()
-        buf.put(data.arr, 0, data.size).position(0)
+        buf.put(data).position(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         GLES30.glBufferData(
             GLES30.GL_ARRAY_BUFFER, data.size * 4, buf, GLES30.GL_DYNAMIC_DRAW
@@ -2867,6 +3135,8 @@ uniform sampler2D uTex;
 uniform float uBright;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uFogStart;
+uniform float uFogEnd;
 uniform float uTime;
 in vec2 vUv;
 in float vShade;
@@ -2884,7 +3154,8 @@ void main() {
     if (c.a < 0.05) discard;
     vec3 col = c.rgb * vShade * uBright;
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
-    col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
+    float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    col = mix(col, uFogColor, clamp(max(fog, ring), 0.0, 1.0));
     fragColor = vec4(col, c.a);
 }
 """
