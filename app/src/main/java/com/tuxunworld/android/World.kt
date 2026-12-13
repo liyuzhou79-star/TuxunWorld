@@ -550,60 +550,6 @@ class ChunkSnapshot(
 ) {
     val topY: Int get() = centre.topY()
 
-    /**
-     * Flattened snapshot for background meshing (v1.16.0), or null
-     * when the centre chunk is not loaded. GL/main thread only: the
-     * copy is what makes the background read race-free.
-     */
-    fun chunkFlatSnapshot(cx: Int, cz: Int): FlatChunkSnapshot? {
-        val centre = chunks[chunkKey(cx, cz)] ?: return null
-        val topY = centre.topY()
-        val out = ByteArray(18 * (topY + 3) * 18)
-        fun copyColumn(
-            column: ChunkColumn, srcLx: Int, srcLz: Int,
-            dstLx: Int, dstLz: Int
-        ) {
-            for ((sectionIndex, section) in column.sections) {
-                val baseY = sectionIndex * SECTION
-                if (baseY > topY) continue
-                for (ly in 0 until SECTION) {
-                    val y = baseY + ly
-                    if (y > topY) break
-                    out[((y + 1) * 18 + (dstLz + 1)) * 18 + (dstLx + 1)] =
-                        section[(ly * CHUNK + srcLz) * CHUNK + srcLx]
-                }
-            }
-        }
-        // Centre: whole rows at once.
-        for ((sectionIndex, section) in centre.sections) {
-            val baseY = sectionIndex * SECTION
-            if (baseY > topY) continue
-            for (ly in 0 until SECTION) {
-                val y = baseY + ly
-                if (y > topY) break
-                for (lz in 0 until CHUNK) {
-                    val src = (ly * CHUNK + lz) * CHUNK
-                    val dst = ((y + 1) * 18 + (lz + 1)) * 18 + 1
-                    section.copyInto(out, dst, src, src + CHUNK)
-                }
-            }
-        }
-        // Borders: only the touching column/row of each neighbour.
-        chunks[chunkKey(cx - 1, cz)]?.let { west ->
-            for (lz in 0 until CHUNK) copyColumn(west, CHUNK - 1, lz, -1, lz)
-        }
-        chunks[chunkKey(cx + 1, cz)]?.let { east ->
-            for (lz in 0 until CHUNK) copyColumn(east, 0, lz, CHUNK, lz)
-        }
-        chunks[chunkKey(cx, cz - 1)]?.let { north ->
-            for (lx in 0 until CHUNK) copyColumn(north, lx, CHUNK - 1, lx, -1)
-        }
-        chunks[chunkKey(cx, cz + 1)]?.let { south ->
-            for (lx in 0 until CHUNK) copyColumn(south, lx, 0, lx, CHUNK)
-        }
-        return FlatChunkSnapshot(cx, cz, topY, out)
-    }
-
     fun get(x: Int, y: Int, z: Int): Byte {
         if (y !in 0 until World.HEIGHT) return Blocks.AIR
         val chunkX = Math.floorDiv(x, World.CHUNK)
@@ -762,6 +708,60 @@ class World(
             neighbours[chunkKey(cx + dx, cz + dz)] = data.copy()
         }
         return ChunkSnapshot(cx, cz, centre.copy(), neighbours)
+    }
+
+    /**
+     * Flattened snapshot for background meshing (v1.16.0), or null
+     * when the centre chunk is not loaded. GL/main thread only: the
+     * copy is what makes the background read race-free.
+     */
+    fun chunkFlatSnapshot(cx: Int, cz: Int): FlatChunkSnapshot? {
+        val centre = chunks[chunkKey(cx, cz)] ?: return null
+        val topY = centre.topY()
+        val out = ByteArray(18 * (topY + 3) * 18)
+        fun copyColumn(
+            column: ChunkColumn, srcLx: Int, srcLz: Int,
+            dstLx: Int, dstLz: Int
+        ) {
+            for ((sectionIndex, section) in column.sections) {
+                val baseY = sectionIndex * SECTION
+                if (baseY > topY) continue
+                for (ly in 0 until SECTION) {
+                    val y = baseY + ly
+                    if (y > topY) break
+                    out[((y + 1) * 18 + (dstLz + 1)) * 18 + (dstLx + 1)] =
+                        section[(ly * CHUNK + srcLz) * CHUNK + srcLx]
+                }
+            }
+        }
+        // Centre: whole rows at once.
+        for ((sectionIndex, section) in centre.sections) {
+            val baseY = sectionIndex * SECTION
+            if (baseY > topY) continue
+            for (ly in 0 until SECTION) {
+                val y = baseY + ly
+                if (y > topY) break
+                for (lz in 0 until CHUNK) {
+                    val src = (ly * CHUNK + lz) * CHUNK
+                    val dst = ((y + 1) * 18 + (lz + 1)) * 18 + 1
+                    section.copyInto(out, dst, src, src + CHUNK)
+                }
+            }
+        }
+        // Borders: only the touching column/row of each neighbour.
+        chunks[chunkKey(cx - 1, cz)]?.let { west ->
+            for (lz in 0 until CHUNK) copyColumn(west, CHUNK - 1, lz, -1, lz)
+        }
+        chunks[chunkKey(cx + 1, cz)]?.let { east ->
+            for (lz in 0 until CHUNK) copyColumn(east, 0, lz, CHUNK, lz)
+        }
+        chunks[chunkKey(cx, cz - 1)]?.let { north ->
+            for (lx in 0 until CHUNK) copyColumn(north, lx, CHUNK - 1, lx, -1)
+        }
+        chunks[chunkKey(cx, cz + 1)]?.let { south ->
+            for (lx in 0 until CHUNK) copyColumn(south, lx, 0, lx, CHUNK)
+        }
+        return FlatChunkSnapshot(cx, cz, topY, out)
     }
 
     fun get(x: Int, y: Int, z: Int): Byte {
