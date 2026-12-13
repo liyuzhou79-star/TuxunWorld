@@ -259,6 +259,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onSleep: (() -> Unit)? = null
     var onEat: ((Int) -> Unit)? = null
     var onRainLevel: ((Float) -> Unit)? = null
+    var onThunder: (() -> Unit)? = null
     var onWaterfallLevel: ((Float) -> Unit)? = null
     var onOpenEnchant: (() -> Unit)? = null
     var onLevelUp: ((Int) -> Unit)? = null
@@ -1036,17 +1037,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val precip = FloatArray(1600 * 4) // x,y,z,speed relative offsets
     private var precipInit = false
     private val precipData = FloatArray(1600 * 36)
+    // v1.32.0 weather extras, all fixed pools / buffers.
+    private var lastBiome = Survival.Biome.PLAINS
+    private val leafPool = FloatArray(220 * 4) // x,y,z,phase offsets
+    private var leafInit = false
+    private val leafData = FloatArray(220 * 36)
+    private val rainbowData = FloatArray(28 * 7 * 36)
+    private val boltData = FloatArray(14 * 2 * 6)
 
     /** Passive animal (v1.4.0): sheep / chicken, wanders and flees. */
     private class Animal(
         var x: Float, var y: Float, var z: Float, val kind: Int
     ) {
         var vy = 0f
-        var health = if (kind == Animals.SHEEP) {
-            Animals.SHEEP_HEALTH
-        } else {
-            Animals.CHICKEN_HEALTH
-        }
+        var health = Animals.healthFor(kind)
         var hopTimer = 0f
         var facing = 0f
         var walkPhase = 0f
@@ -1663,7 +1667,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         // Fog window synced to view distance (v1.16.0) hides the
         // ungenerated ring beyond the loaded edge at any setting.
-        val weatherShrink = 1f - weather.intensity * 0.25f
+        val weatherShrink = weather.fogShrink()
         val fogStart = if (eyeInWater) {
             4f
         } else {
@@ -1888,6 +1892,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (state.playing) state.hit?.let { drawHighlight(it) }
         drawParticles()
         drawPrecipitation(dt)
+        drawWindLeaves(dt)
         drawDrops()
         drawBobber()
         drawMonsters()
@@ -2227,9 +2232,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         r = (r + (grey - r) * mixAmt) * dim
         g = (g + (grey - g) * mixAmt) * dim
         b = (b + (grey - b) * mixAmt) * dim
-        skyScratch[0] = min(1f, r)
-        skyScratch[1] = min(1f, g)
-        skyScratch[2] = min(1f, b)
+        // Lightning flash brightens the whole sky briefly.
+        val fl = weather.flash * 0.55f
+        skyScratch[0] = min(1f, r + fl)
+        skyScratch[1] = min(1f, g + fl)
+        skyScratch[2] = min(1f, b + fl * 1.1f)
         return skyScratch
     }
 
@@ -2907,15 +2914,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun tickWeather(dt: Float) {
         val w = state.world
         val biome = w.biomeAt(floor(state.px).toInt(), floor(state.pz).toInt())
-        val kind = weather.tick(dt, biome, state.weatherEnabled)
+        lastBiome = biome
+        val kind = weather.tick(
+            dt, biome, state.weatherEnabled, daylight()
+        )
         state.weatherKind = kind.ordinal
+        if (weather.consumeThunder()) onThunder?.invoke()
         tickSnowCover(dt, kind)
         rainReportTimer -= dt
         if (rainReportTimer <= 0f) {
             rainReportTimer = 0.7f
-            onRainLevel?.invoke(
-                if (kind == WeatherSystem.Kind.RAIN) weather.intensity else 0f
-            )
+            onRainLevel?.invoke(weather.rainLevel())
         }
     }
 
@@ -2994,29 +3003,33 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val count = (maxCount * weather.intensity).toInt()
             .coerceIn(1, maxCount)
         val fall = if (snow) 2.8f else 24f
-        val drift = if (snow) {
-            sin(System.nanoTime() / 700_000_000.0).toFloat() * 0.9f
-        } else {
-            1.8f
-        }
+        // Wind-blown precipitation (v1.32.0): slant follows wind.
+        val driftScale = if (snow) 2.2f else 5.5f
+        val driftX = weather.windX * weather.windStrength * driftScale
+        val driftZ = weather.windZ * weather.windStrength * driftScale
         // Camera right vector for billboarding each streak/flake.
         val rx = cos(state.yaw)
         val rz = sin(state.yaw)
         var o = 0
         for (i in 0 until count) {
             var y = precip[i * 4 + 1] - fall * precip[i * 4 + 3] * dt
-            var x = precip[i * 4] + drift * dt
+            var x = precip[i * 4] + driftX * dt
+            var z = precip[i * 4 + 2] + driftZ * dt
             if (y < -2f) {
                 y = 22f
                 x = (rnd.nextFloat() - 0.5f) * range
-                precip[i * 4 + 2] = (rnd.nextFloat() - 0.5f) * range
+                z = (rnd.nextFloat() - 0.5f) * range
             }
             if (x > range / 2f) x = -range / 2f
+            if (x < -range / 2f) x = range / 2f
+            if (z > range / 2f) z = -range / 2f
+            if (z < -range / 2f) z = range / 2f
             precip[i * 4] = x
             precip[i * 4 + 1] = y
+            precip[i * 4 + 2] = z
             val wx = state.px + x
             val wy = state.py + y
-            val wz = state.pz + precip[i * 4 + 2]
+            val wz = state.pz + z
             val halfW = if (snow) 0.055f else 0.022f
             val halfH = if (snow) 0.055f else 0.42f
             val r = if (snow) 0.98f else 0.72f
@@ -3158,8 +3171,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             var moveZ = 0f
             if (a.fleeTimer > 0f) {
                 a.fleeTimer -= adt
-                moveX = a.fleeX * Animals.FLEE_SPEED * adt
-                moveZ = a.fleeZ * Animals.FLEE_SPEED * adt
+                val fleeSpeed = Animals.fleeSpeed(a.kind)
+                moveX = a.fleeX * fleeSpeed * adt
+                moveZ = a.fleeZ * fleeSpeed * adt
                 a.facing = kotlin.math.atan2(a.fleeX, a.fleeZ)
                 a.walkPhase += adt * 13f
                 a.grazeTimer = 0f
@@ -3179,20 +3193,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (a.grazeTimer > 0f) a.grazeTimer -= adt
                 // Frogs hop, parrots flutter up and settle (v1.24.0).
                 if ((a.kind == Animals.FROG || a.kind == Animals.PARROT ||
-                    a.kind == Animals.RABBIT) && a.onGround
+                    a.kind == Animals.RABBIT ||
+                    a.kind == Animals.BIRD) && a.onGround
                 ) {
                     a.hopTimer -= adt
                     if (a.hopTimer <= 0f) {
                         a.hopTimer = 0.9f + rnd.nextFloat() * 1.6f
                         a.vy = when (a.kind) {
+                            Animals.BIRD -> 7.2f
                             Animals.PARROT -> 6.4f
                             Animals.RABBIT -> 5.8f
                             else -> 5.2f
                         }
                     }
                 }
-                moveX = a.dirX * Animals.WANDER_SPEED * adt
-                moveZ = a.dirZ * Animals.WANDER_SPEED * adt
+                val wanderSpeed = Animals.wanderSpeed(a.kind)
+                moveX = a.dirX * wanderSpeed * adt
+                moveZ = a.dirZ * wanderSpeed * adt
                 if (a.dirX != 0f || a.dirZ != 0f) {
                     a.facing = kotlin.math.atan2(a.dirX, a.dirZ)
                     a.walkPhase += adt * 7f
@@ -3200,6 +3217,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             a.vy -= 26f * adt
             if (a.vy < -40f) a.vy = -40f
+            // Songbirds glide down instead of dropping (v1.32.0).
+            if (a.kind == Animals.BIRD && a.vy < -2.4f) a.vy = -2.4f
             val oldX = a.x
             val oldZ = a.z
             a.x += moveX
@@ -3874,6 +3893,72 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     val ph = if (leg == 0 || leg == 3) swing else -swing
                     emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.17f, lz + ph,
                         0.08f, 0.17f, 0.08f, mix(0.55f), mix(0.52f), mix(0.48f))
+                }
+            } else if (a.kind == Animals.BIRD) {
+                // Songbird: sky-blue body, cream belly, flutter wings.
+                val flap = sin(a.walkPhase * 3.0f) * 0.09f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, 0f,
+                    0.16f, 0.18f, 0.24f, mix(0.36f), mix(0.62f), mix(0.92f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.20f, 0.06f,
+                    0.14f, 0.10f, 0.18f, mix(0.97f), mix(0.94f), mix(0.84f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.52f - graze, 0.18f,
+                    0.14f, 0.14f, 0.14f, mix(0.42f), mix(0.68f), mix(0.96f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.50f - graze, 0.34f,
+                    0.05f, 0.04f, 0.08f, mix(0.96f), mix(0.72f), mix(0.20f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.20f, 0.36f + flap, -0.02f,
+                    0.04f, 0.14f, 0.24f, mix(0.28f), mix(0.50f), mix(0.86f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.20f, 0.36f - flap, -0.02f,
+                    0.04f, 0.14f, 0.24f, mix(0.28f), mix(0.50f), mix(0.86f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, -0.34f,
+                    0.10f, 0.04f, 0.20f, mix(0.30f), mix(0.54f), mix(0.90f))
+            } else if (a.kind == Animals.LIZARD) {
+                // Desert lizard: low sandy body, long tapering tail.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.16f, 0f,
+                    0.22f, 0.12f, 0.40f, mix(0.78f), mix(0.64f), mix(0.38f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.20f, 0.46f,
+                    0.16f, 0.11f, 0.16f, mix(0.82f), mix(0.68f), mix(0.42f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.09f, 0.30f, 0.50f,
+                    0.05f, 0.05f, 0.05f, mix(0.16f), mix(0.14f), mix(0.10f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.09f, 0.30f, 0.50f,
+                    0.05f, 0.05f, 0.05f, mix(0.16f), mix(0.14f), mix(0.10f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.26f, -0.05f,
+                    0.08f, 0.05f, 0.44f, mix(0.62f), mix(0.48f), mix(0.26f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.12f, -0.62f,
+                    0.10f, 0.07f, 0.34f, mix(0.74f), mix(0.60f), mix(0.36f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.08f, -0.98f,
+                    0.05f, 0.04f, 0.30f, mix(0.70f), mix(0.56f), mix(0.34f))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.28f else 0.28f
+                    val lz = if (leg < 2) 0.28f else -0.28f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.07f, lz + ph,
+                        0.14f, 0.05f, 0.08f, mix(0.68f), mix(0.54f), mix(0.32f))
+                }
+            } else if (a.kind == Animals.FOX) {
+                // Snow fox: white-grey coat, pointed ears, bushy
+                // tail with a bright tip, dark legs.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.48f, 0f,
+                    0.28f, 0.26f, 0.44f, mix(0.93f), mix(0.94f), mix(0.96f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.62f - graze, 0.48f,
+                    0.20f, 0.20f, 0.20f, mix(0.95f), mix(0.95f), mix(0.97f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.54f - graze, 0.70f,
+                    0.10f, 0.09f, 0.14f, mix(0.88f), mix(0.89f), mix(0.92f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.56f - graze, 0.86f,
+                    0.05f, 0.05f, 0.04f, mix(0.14f), mix(0.14f), mix(0.16f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.11f, 0.86f - graze, 0.42f,
+                    0.06f, 0.14f, 0.06f, mix(0.90f), mix(0.91f), mix(0.94f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.11f, 0.86f - graze, 0.42f,
+                    0.06f, 0.14f, 0.06f, mix(0.90f), mix(0.91f), mix(0.94f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.44f, -0.58f,
+                    0.20f, 0.22f, 0.34f, mix(0.90f), mix(0.91f), mix(0.94f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.40f, -0.92f,
+                    0.16f, 0.18f, 0.16f, mix(0.99f), mix(0.99f), mix(1f))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.16f else 0.16f
+                    val lz = if (leg < 2) 0.28f else -0.28f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.15f, lz + ph,
+                        0.08f, 0.15f, 0.08f, mix(0.42f), mix(0.44f), mix(0.48f))
                 }
             } else {
                 // Chicken: white body, orange beak, red comb, tail up.
@@ -5888,9 +5973,210 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             lineUMvp, 1, false, cloudMvp, 0
         )
         drawColored(clouds, GLES30.GL_TRIANGLES, 0.5f, keepMvp = true)
+        drawRainbow(eye)
+        drawLightning(eye)
 
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDepthMask(true)
+    }
+
+    /**
+     * Post-rain rainbow (v1.32.0): seven arc bands opposite the
+     * sun, fixed buffer, alpha follows WeatherSystem.rainbow.
+     */
+    private fun drawRainbow(eye: FloatArray) {
+        val alpha = weather.rainbow
+        if (alpha <= 0.01f || !state.playing) return
+        val angle = state.timeOfDay * Math.PI.toFloat() * 2f
+        var dx = -cos(angle) * 0.55f
+        var dz = 0.62f
+        val len = kotlin.math.sqrt(dx * dx + dz * dz)
+            .coerceAtLeast(0.001f)
+        dx /= len; dz /= len
+        val cx = eye[0] + dx * 150f
+        val cz = eye[2] + dz * 150f
+        val cy = eye[1] - 18f
+        // Arc plane: horizontal perpendicular + up.
+        val px = -dz
+        val pz = dx
+        var o = 0
+        val segments = 28
+        for (band in 0 until 7) {
+            val radius = 88f - band * 3.4f
+            val inner = radius - 3.4f
+            val col = RAINBOW_COLORS[band]
+            for (seg in 0 until segments) {
+                val t0 = seg.toFloat() / segments
+                val t1 = (seg + 1).toFloat() / segments
+                val a0 = (0.08f + t0 * 0.84f) * Math.PI.toFloat()
+                val a1 = (0.08f + t1 * 0.84f) * Math.PI.toFloat()
+                // Quad corners: outer0, outer1, inner1 and
+                // outer0, inner1, inner0 (no allocation).
+                val c0 = cos(a0); val s0 = sin(a0)
+                val c1 = cos(a1); val s1 = sin(a1)
+                for (qi in 0 until 6) {
+                    val rr = if (qi == 0 || qi == 1 || qi == 3) {
+                        radius
+                    } else {
+                        inner
+                    }
+                    val c = if (qi == 0 || qi == 3 || qi == 5) c0 else c1
+                    val sn = if (qi == 0 || qi == 3 || qi == 5) s0 else s1
+                    rainbowData[o++] = cx + px * c * rr
+                    rainbowData[o++] = cy + sn * rr
+                    rainbowData[o++] = cz + pz * c * rr
+                    rainbowData[o++] = col[0]
+                    rainbowData[o++] = col[1]
+                    rainbowData[o++] = col[2]
+                }
+            }
+        }
+        GLES30.glUniformMatrix4fv(lineUMvp, 1, false, mvp, 0)
+        drawColored(
+            rainbowData, GLES30.GL_TRIANGLES, alpha * 0.5f,
+            keepMvp = true, count = o
+        )
+    }
+
+    /**
+     * Lightning bolt (v1.32.0): jagged line from cloud height to
+     * the ground at the strike offset, visible while the sky
+     * flash lasts. Purely visual, never harms anything.
+     */
+    private fun drawLightning(eye: FloatArray) {
+        val flash = weather.flash
+        if (flash <= 0.03f || !state.playing) return
+        val bx = state.px + weather.boltX
+        val bz = state.pz + weather.boltZ
+        val topY = eye[1] + 55f
+        val groundY = max(World.SEA.toFloat(), eye[1] - 24f)
+        var seed = weather.boltSeed
+        fun nextRand(): Float {
+            seed = seed * 1103515245 + 12345
+            return ((seed ushr 16) and 0x7FFF) / 32768f
+        }
+        var o = 0
+        var prevX = bx
+        var prevZ = bz
+        var prevY = topY
+        val steps = 14
+        for (i in 1..steps) {
+            val t = i.toFloat() / steps
+            val y = topY + (groundY - topY) * t
+            val jag = (1f - t) * 3.2f + 0.4f
+            val x = if (i == steps) {
+                bx
+            } else {
+                bx + (nextRand() - 0.5f) * 2f * jag
+            }
+            val z = if (i == steps) {
+                bz
+            } else {
+                bz + (nextRand() - 0.5f) * 2f * jag
+            }
+            boltData[o++] = prevX; boltData[o++] = prevY
+            boltData[o++] = prevZ
+            boltData[o++] = 1f; boltData[o++] = 0.98f
+            boltData[o++] = 0.85f
+            boltData[o++] = x; boltData[o++] = y; boltData[o++] = z
+            boltData[o++] = 1f; boltData[o++] = 0.98f
+            boltData[o++] = 0.85f
+            prevX = x; prevY = y; prevZ = z
+        }
+        GLES30.glUniformMatrix4fv(lineUMvp, 1, false, mvp, 0)
+        drawColored(
+            boltData, GLES30.GL_LINES, flash.coerceAtMost(1f),
+            keepMvp = true, count = o
+        )
+    }
+
+    /**
+     * Wind leaves / petals / fog mist (v1.32.0): fixed pool of
+     * 220 camera-facing quads drifting with the wind around the
+     * player; count scales with wind strength (fog = slow mist),
+     * colour follows the biome. Zero allocation per frame.
+     */
+    private fun drawWindLeaves(dt: Float) {
+        if (!state.playing || state.world.isDimension) return
+        val fog = weather.kind == WeatherSystem.Kind.FOG
+        val count = if (fog) {
+            (140 * weather.intensity).toInt()
+        } else {
+            (220 * ((weather.windStrength - 0.18f) / 0.82f)
+                .coerceIn(0f, 1f)).toInt()
+        }
+        if (count <= 0) return
+        val range = 36f
+        if (!leafInit) {
+            leafInit = true
+            for (i in 0 until 220) {
+                leafPool[i * 4] = (rnd.nextFloat() - 0.5f) * range
+                leafPool[i * 4 + 1] = rnd.nextFloat() * 12f - 2f
+                leafPool[i * 4 + 2] = (rnd.nextFloat() - 0.5f) * range
+                leafPool[i * 4 + 3] = rnd.nextFloat() * 6.2832f
+            }
+        }
+        val speed = if (fog) 0.7f else 2f + 7f * weather.windStrength
+        val vx = weather.windX * speed
+        val vz = weather.windZ * speed
+        val col = when {
+            fog -> LEAF_MIST
+            lastBiome == Survival.Biome.CHERRY -> LEAF_PETAL
+            lastBiome == Survival.Biome.MAPLE -> LEAF_MAPLE
+            lastBiome == Survival.Biome.SNOW ||
+                lastBiome == Survival.Biome.GLACIER -> LEAF_SNOW
+            lastBiome == Survival.Biome.DESERT ||
+                lastBiome == Survival.Biome.CANYON -> LEAF_SAND
+            else -> LEAF_GREEN
+        }
+        val rx = cos(state.yaw)
+        val rz = sin(state.yaw)
+        val half = if (fog) 0.55f else 0.09f
+        val now = System.nanoTime() / 1_000_000_000.0
+        var o = 0
+        for (i in 0 until count) {
+            var x = leafPool[i * 4] + vx * dt
+            var z = leafPool[i * 4 + 2] + vz * dt
+            if (x > range / 2f) x -= range
+            if (x < -range / 2f) x += range
+            if (z > range / 2f) z -= range
+            if (z < -range / 2f) z += range
+            leafPool[i * 4] = x
+            leafPool[i * 4 + 2] = z
+            val bob = sin(now * 2.2 + leafPool[i * 4 + 3]).toFloat() *
+                (if (fog) 0.15f else 0.45f)
+            val wx = state.px + x
+            val wy = state.py + leafPool[i * 4 + 1] + bob
+            val wz = state.pz + z
+            for (ci in 0 until 6) {
+                val cornerX = when (ci) {
+                    0, 3 -> -half
+                    1 -> half
+                    else -> half
+                }
+                val cx2 = if (ci == 5) -half else cornerX
+                val cornerY = if (ci < 2 || ci == 3) -half else half
+                leafData[o++] = wx + rx * cx2
+                leafData[o++] = wy + cornerY
+                leafData[o++] = wz + rz * cx2
+                leafData[o++] = col[0]
+                leafData[o++] = col[1]
+                leafData[o++] = col[2]
+            }
+        }
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(
+            GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA
+        )
+        GLES30.glDepthMask(false)
+        drawColored(
+            leafData, GLES30.GL_TRIANGLES,
+            if (fog) 0.16f * weather.intensity else 0.85f,
+            count = o
+        )
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
     }
 
     private fun drawBillboard(
@@ -6814,6 +7100,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     companion object {
+        private val RAINBOW_COLORS = arrayOf(
+            floatArrayOf(0.92f, 0.25f, 0.22f),
+            floatArrayOf(0.95f, 0.55f, 0.18f),
+            floatArrayOf(0.96f, 0.85f, 0.25f),
+            floatArrayOf(0.35f, 0.80f, 0.35f),
+            floatArrayOf(0.25f, 0.55f, 0.92f),
+            floatArrayOf(0.35f, 0.32f, 0.85f),
+            floatArrayOf(0.62f, 0.35f, 0.85f)
+        )
+        private val LEAF_GREEN = floatArrayOf(0.35f, 0.68f, 0.28f)
+        private val LEAF_PETAL = floatArrayOf(0.98f, 0.72f, 0.82f)
+        private val LEAF_MAPLE = floatArrayOf(0.92f, 0.48f, 0.16f)
+        private val LEAF_SNOW = floatArrayOf(0.95f, 0.97f, 1f)
+        private val LEAF_SAND = floatArrayOf(0.90f, 0.78f, 0.52f)
+        private val LEAF_MIST = floatArrayOf(0.88f, 0.92f, 0.96f)
         // Static colour tables (v1.22.0): were rebuilt per entity
         // per frame in the draw paths.
         private val REMOTE_SHIRTS = arrayOf(

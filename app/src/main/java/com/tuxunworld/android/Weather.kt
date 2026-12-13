@@ -10,23 +10,61 @@ import kotlin.random.Random
  * particles and fog; this class only decides what falls and how strongly.
  */
 class WeatherSystem(seed: Long = 20261213L) {
-    enum class Kind { CLEAR, RAIN, SNOW }
+    enum class Kind { CLEAR, RAIN, SNOW, THUNDER, FOG }
 
     var kind: Kind = Kind.CLEAR
         private set
 
-    /** 0..1 fade-in/out of precipitation so changes are gradual. */
+    /** 0..1 fade-in/out so changes are gradual. */
     var intensity: Float = 0f
+        private set
+
+    /** Rainbow strength 0..1 after daytime rain (v1.32.0). */
+    var rainbow: Float = 0f
+        private set
+
+    /** Lightning sky-flash 0..1, decays fast (v1.32.0). */
+    var flash: Float = 0f
+        private set
+
+    /** Wind direction (unit XZ) and strength 0..1 (v1.32.0). */
+    var windX: Float = 1f
+        private set
+    var windZ: Float = 0f
+        private set
+    var windStrength: Float = 0f
+        private set
+
+    /** Last lightning bolt offset from the player (blocks). */
+    var boltX: Float = 60f
+        private set
+    var boltZ: Float = 0f
+        private set
+    var boltSeed: Int = 1
         private set
 
     private val rnd = Random(seed)
     private var timer = 90f + rnd.nextFloat() * 120f // first rain comes soon-ish
-    private var precipitating = false
+    // Episode: 0 clear, 1 precipitation, 2 fog.
+    private var episode = 0
+    private var thunderEpisode = false
+    private var rainbowTimer = 0f
+    private var strikeTimer = 6f
+    private var thunderDelay = -1f
+    private var thunderPending = false
+    private var elapsed = 0f
+    private var windAngle = rnd.nextFloat() * 6.2832f
 
     fun reset() {
         kind = Kind.CLEAR
         intensity = 0f
-        precipitating = false
+        episode = 0
+        thunderEpisode = false
+        rainbow = 0f
+        rainbowTimer = 0f
+        flash = 0f
+        thunderDelay = -1f
+        thunderPending = false
         timer = 90f + rnd.nextFloat() * 120f
     }
 
@@ -38,35 +76,130 @@ class WeatherSystem(seed: Long = 20261213L) {
         else -> Kind.RAIN
     }
 
+    /** Chance a rain episode turns into a thunderstorm (v1.32.0). */
+    fun thunderChance(biome: Survival.Biome): Float = when (biome) {
+        Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE,
+        Survival.Biome.MANGROVE, Survival.Biome.WETLAND -> 0.35f
+        Survival.Biome.PLAINS, Survival.Biome.MEADOW,
+        Survival.Biome.CHERRY, Survival.Biome.MAPLE,
+        Survival.Biome.BAMBOO, Survival.Biome.MUSHROOM_ISLE -> 0.25f
+        Survival.Biome.SNOW, Survival.Biome.GLACIER,
+        Survival.Biome.DESERT, Survival.Biome.VOLCANO,
+        Survival.Biome.CANYON -> 0f
+        else -> 0.15f
+    }
+
+    /** Chance a clear episode turns to fog instead of rain. */
+    fun fogChance(biome: Survival.Biome): Float = when (biome) {
+        Survival.Biome.WETLAND, Survival.Biome.MANGROVE,
+        Survival.Biome.REEF, Survival.Biome.MEADOW,
+        Survival.Biome.MUSHROOM_ISLE -> 0.35f
+        Survival.Biome.SNOW, Survival.Biome.GLACIER -> 0.20f
+        Survival.Biome.DESERT, Survival.Biome.VOLCANO,
+        Survival.Biome.CANYON -> 0f
+        else -> 0.12f
+    }
+
+    /** True once when delayed thunder should sound; consumes it. */
+    fun consumeThunder(): Boolean {
+        if (!thunderPending) return false
+        thunderPending = false
+        return true
+    }
+
     /**
-     * Advance the cycle. [enabled] false forces clear skies immediately.
+     * Advance the cycle. [enabled] false forces clear skies
+     * immediately. [daylight] 0..1 gates the post-rain rainbow.
      * Returns the kind to render this frame.
      */
-    fun tick(dt: Float, biome: Survival.Biome, enabled: Boolean): Kind {
+    fun tick(
+        dt: Float, biome: Survival.Biome, enabled: Boolean,
+        daylight: Float = 1f
+    ): Kind {
+        elapsed += dt
+        flash = (flash - dt * 2.6f).coerceAtLeast(0f)
+        if (thunderDelay > 0f) {
+            thunderDelay -= dt
+            if (thunderDelay <= 0f) thunderPending = true
+        }
+        if (rainbowTimer > 0f) {
+            rainbowTimer -= dt
+            val t = (RAINBOW_SECONDS - rainbowTimer) / RAINBOW_SECONDS
+            rainbow = kotlin.math.sin(
+                (t.coerceIn(0f, 1f) * Math.PI).toFloat()
+            ).coerceIn(0f, 1f)
+            if (rainbowTimer <= 0f) rainbow = 0f
+        }
         if (!enabled) {
-            precipitating = false
+            episode = 0
+            thunderEpisode = false
+            rainbow = 0f
+            rainbowTimer = 0f
+            flash = 0f
+            thunderDelay = -1f
+            thunderPending = false
             timer = 90f + rnd.nextFloat() * 120f
             intensity = (intensity - dt * 0.5f).coerceAtLeast(0f)
             kind = if (intensity > 0.02f) kind else Kind.CLEAR
+            updateWind(dt)
             return kind
         }
         timer -= dt
         if (timer <= 0f) {
-            precipitating = !precipitating
-            // Rainforest (v1.24.0): rain comes far more often and
-            // lasts longer; desert still never precipitates.
+            val wasPrecip = episode == 1
+            val wasRain = wasPrecip &&
+                formFor(biome) == Kind.RAIN
+            episode = when (episode) {
+                0 -> {
+                    // Clear ends: fog roll first, else rain/snow;
+                    // dry biomes (form CLEAR, fog 0) stay clear.
+                    if (rnd.nextFloat() < fogChance(biome)) {
+                        2
+                    } else if (formFor(biome) != Kind.CLEAR) {
+                        1
+                    } else {
+                        0
+                    }
+                }
+                else -> 0
+            }
+            thunderEpisode = episode == 1 &&
+                formFor(biome) == Kind.RAIN &&
+                rnd.nextFloat() < thunderChance(biome)
+            if (episode == 1) strikeTimer = 2f + rnd.nextFloat() * 5f
+            // Rainbow after daytime rain (v1.32.0).
+            if (wasRain && episode == 0 && daylight > 0.35f) {
+                rainbowTimer = RAINBOW_SECONDS
+            }
             val rainforest = biome == Survival.Biome.RAINFOREST ||
                 biome == Survival.Biome.MANGROVE ||
                 biome == Survival.Biome.WETLAND
-            timer = if (precipitating) {
-                if (rainforest) 90f + rnd.nextFloat() * 90f
-                else 45f + rnd.nextFloat() * 55f
-            } else {
-                if (rainforest) 45f + rnd.nextFloat() * 60f
-                else 150f + rnd.nextFloat() * 150f
+            timer = when (episode) {
+                1 -> if (rainforest) {
+                    90f + rnd.nextFloat() * 90f
+                } else {
+                    45f + rnd.nextFloat() * 55f
+                }
+                2 -> 60f + rnd.nextFloat() * 60f
+                else -> if (rainforest) {
+                    45f + rnd.nextFloat() * 60f
+                } else {
+                    150f + rnd.nextFloat() * 150f
+                }
             }
         }
-        val form = if (precipitating) formFor(biome) else Kind.CLEAR
+        val form = when (episode) {
+            1 -> {
+                val f = formFor(biome)
+                if (f == Kind.RAIN && thunderEpisode) {
+                    Kind.THUNDER
+                } else {
+                    f
+                }
+            }
+            2 -> if (fogChance(biome) > 0f) Kind.FOG else Kind.CLEAR
+            else -> Kind.CLEAR
+        }
         if (form == Kind.CLEAR) {
             intensity = (intensity - dt * 0.25f).coerceAtLeast(0f)
             if (intensity <= 0.02f) kind = Kind.CLEAR
@@ -74,27 +207,92 @@ class WeatherSystem(seed: Long = 20261213L) {
             kind = form
             intensity = (intensity + dt * 0.25f).coerceAtMost(1f)
         }
+        // Lightning strikes during thunderstorms (v1.32.0):
+        // distant bolt + sky flash now, thunder sound delayed
+        // by distance. Never harms the player or blocks.
+        if (kind == Kind.THUNDER && intensity > 0.4f) {
+            strikeTimer -= dt
+            if (strikeTimer <= 0f) {
+                strikeTimer = 4f + rnd.nextFloat() * 7f
+                flash = 1f
+                val ang = rnd.nextFloat() * 6.2832f
+                val dist = 40f + rnd.nextFloat() * 50f
+                boltX = kotlin.math.cos(ang) * dist
+                boltZ = kotlin.math.sin(ang) * dist
+                boltSeed = rnd.nextInt()
+                thunderDelay = 0.4f + dist / 90f * 1.4f
+            }
+        }
+        updateWind(dt)
         return kind
     }
 
-    /** Extra fog density from precipitation (rain thicker than snow). */
+    /** Wind veers slowly; strength follows the weather kind. */
+    private fun updateWind(dt: Float) {
+        windAngle += dt * 0.02f *
+            kotlin.math.sin(elapsed * 0.05f)
+        windX = kotlin.math.cos(windAngle)
+        windZ = kotlin.math.sin(windAngle)
+        val gust = 0.5f + 0.5f *
+            kotlin.math.sin(elapsed * 0.45f) *
+            kotlin.math.sin(elapsed * 0.13f + 1.7f)
+        val base = when (kind) {
+            Kind.THUNDER -> 0.75f + 0.25f * gust
+            Kind.RAIN -> 0.40f + 0.30f * gust
+            Kind.SNOW -> 0.30f + 0.25f * gust
+            Kind.FOG -> 0.06f + 0.08f * gust
+            Kind.CLEAR -> 0.14f + 0.30f * gust
+        }
+        val target = base * (0.35f + 0.65f * intensity.coerceAtLeast(
+            if (kind == Kind.CLEAR) 1f else 0f
+        ))
+        windStrength += (target - windStrength) *
+            (dt * 0.8f).coerceAtMost(1f)
+    }
+
+    /** Extra fog density (fog thickest, then thunder/rain). */
     fun fogBonus(): Float = when (kind) {
+        Kind.FOG -> 0.020f * intensity
+        Kind.THUNDER -> 0.013f * intensity
         Kind.RAIN -> 0.010f * intensity
         Kind.SNOW -> 0.006f * intensity
         Kind.CLEAR -> 0f
     }
 
-    /** Sky darkening factor 0..1 multiplied into daylight colour. */
-    fun skyDim(): Float = when (kind) {
-        Kind.RAIN -> 1f - 0.38f * intensity
+    /** Fog-window shrink factor for the view-distance fog. */
+    fun fogShrink(): Float = when (kind) {
+        Kind.FOG -> 1f - 0.55f * intensity
+        Kind.THUNDER -> 1f - 0.32f * intensity
+        Kind.RAIN -> 1f - 0.25f * intensity
         Kind.SNOW -> 1f - 0.18f * intensity
         Kind.CLEAR -> 1f
     }
 
+    /** Sky darkening factor 0..1 multiplied into daylight colour. */
+    fun skyDim(): Float = when (kind) {
+        Kind.THUNDER -> 1f - 0.48f * intensity
+        Kind.RAIN -> 1f - 0.38f * intensity
+        Kind.FOG -> 1f - 0.18f * intensity
+        Kind.SNOW -> 1f - 0.18f * intensity
+        Kind.CLEAR -> 1f
+    }
+
+    /** Rain-sound level: thunder rains too, fog is silent. */
+    fun rainLevel(): Float = when (kind) {
+        Kind.RAIN, Kind.THUNDER -> intensity
+        else -> 0f
+    }
+
     fun label(): String = when (kind) {
+        Kind.THUNDER -> "雷雨"
         Kind.RAIN -> "雨天"
         Kind.SNOW -> "雪天"
+        Kind.FOG -> "雾天"
         Kind.CLEAR -> "晴天"
+    }
+
+    companion object {
+        const val RAINBOW_SECONDS = 45f
     }
 }
 
@@ -169,6 +367,10 @@ object Animals {
     const val RABBIT = 4
     const val CRAB = 5
     const val GOAT = 6
+    // v1.32.0 ecosystem additions.
+    const val BIRD = 7
+    const val LIZARD = 8
+    const val FOX = 9
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -204,23 +406,60 @@ object Animals {
             if (roll < 0.5f) PARROT else FROG
         Survival.Biome.MANGROVE, Survival.Biome.WETLAND ->
             if (roll < 0.55f) CRAB else FROG
-        Survival.Biome.DESERT, Survival.Biome.OASIS ->
-            if (roll < 0.7f) RABBIT else CHICKEN
-        Survival.Biome.SNOW, Survival.Biome.GLACIER ->
-            if (roll < 0.6f) RABBIT else GOAT
-        Survival.Biome.MEADOW, Survival.Biome.STONE_FOREST,
-        Survival.Biome.CANYON ->
-            if (roll < 0.55f) GOAT else SHEEP
+        // Desert lizard (v1.32.0) shares the sand with rabbits.
+        Survival.Biome.DESERT -> when {
+            roll < 0.45f -> RABBIT
+            roll < 0.80f -> LIZARD
+            else -> CHICKEN
+        }
+        Survival.Biome.OASIS ->
+            if (roll < 0.5f) LIZARD else FROG
+        // Snow fox (v1.32.0) in snow country and on glaciers.
+        Survival.Biome.SNOW -> when {
+            roll < 0.40f -> RABBIT
+            roll < 0.75f -> FOX
+            else -> GOAT
+        }
+        Survival.Biome.GLACIER ->
+            if (roll < 0.55f) FOX else GOAT
+        Survival.Biome.MEADOW -> when {
+            roll < 0.45f -> GOAT
+            roll < 0.72f -> SHEEP
+            else -> BIRD
+        }
+        Survival.Biome.STONE_FOREST -> if (roll < 0.55f) GOAT else SHEEP
+        Survival.Biome.CANYON -> if (roll < 0.5f) GOAT else LIZARD
         Survival.Biome.MUSHROOM_ISLE ->
             if (roll < 0.6f) CHICKEN else FROG
         Survival.Biome.BAMBOO ->
             if (roll < 0.5f) CHICKEN else RABBIT
-        else -> if (roll < 0.55f) SHEEP else CHICKEN
+        // Cherry songbirds (v1.32.0), fewer in maple woods.
+        Survival.Biome.CHERRY -> when {
+            roll < 0.55f -> BIRD
+            roll < 0.80f -> CHICKEN
+            else -> RABBIT
+        }
+        Survival.Biome.MAPLE -> when {
+            roll < 0.40f -> BIRD
+            roll < 0.70f -> SHEEP
+            else -> CHICKEN
+        }
+        else -> when {
+            roll < 0.45f -> SHEEP
+            roll < 0.80f -> CHICKEN
+            else -> BIRD
+        }
     }
 
     /** Herd size for a spawn event (v1.27.0: bigger groups). */
     fun herdSize(kind: Int, roll: Float): Int = when (kind) {
         SHEEP, GOAT -> when {
+            roll < 0.30f -> 5
+            roll < 0.60f -> 4
+            roll < 0.85f -> 3
+            else -> 2
+        }
+        BIRD -> when {
             roll < 0.30f -> 5
             roll < 0.60f -> 4
             roll < 0.85f -> 3
@@ -259,10 +498,33 @@ object Animals {
 
     /** Loot item id dropped by an animal kind. */
     fun lootFor(kind: Int): Int = when (kind) {
-        SHEEP, GOAT -> Blocks.WOOL.toInt()
+        SHEEP, GOAT, FOX -> Blocks.WOOL.toInt()
         PARROT -> Blocks.RAIN_FLOWER.toInt()
-        FROG, CRAB -> Items.BERRY
-        RABBIT -> Items.BERRY
+        BIRD -> Items.BERRY_SEEDS
         else -> Items.BERRY
+    }
+
+    /** Health per kind (v1.32.0 table; sheep/chicken unchanged). */
+    fun healthFor(kind: Int): Int = when (kind) {
+        SHEEP, GOAT -> SHEEP_HEALTH
+        FOX -> 6
+        BIRD -> 3
+        else -> CHICKEN_HEALTH
+    }
+
+    /** Wander speed per kind: lizards dart, foxes trot. */
+    fun wanderSpeed(kind: Int): Float = when (kind) {
+        LIZARD -> 2.1f
+        BIRD -> 1.6f
+        FOX -> 1.5f
+        else -> WANDER_SPEED
+    }
+
+    /** Flee speed per kind: the new kinds are quick. */
+    fun fleeSpeed(kind: Int): Float = when (kind) {
+        BIRD -> 5.2f
+        LIZARD -> 4.6f
+        FOX -> 4.4f
+        else -> FLEE_SPEED
     }
 }

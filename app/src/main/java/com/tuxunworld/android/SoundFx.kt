@@ -147,6 +147,35 @@ object SoundFx {
     fun playSleep() {
         if (!playClip("sleep", 0.8f)) play(tone(392f, 0.45f, 0.28f))
     }
+    /**
+     * Distant thunder (v1.32.0): synthesized low rumble with a
+     * slow swell and long decay; follows master volume/mute.
+     */
+    fun playThunder() {
+        play(thunderSamples())
+    }
+
+    private fun thunderSamples(): ShortArray {
+        val rate = 22050
+        val count = (rate * 2.4f).toInt()
+        val out = ShortArray(count)
+        var last = 0f
+        val r = Random(1234)
+        for (i in 0 until count) {
+            val t = i.toFloat() / count
+            val white = r.nextFloat() * 2f - 1f
+            last += 0.045f * (white - last)
+            val swell = minOf(1f, t * 6f)
+            val decay = (1f - t) * (1f - t)
+            val rumble = sin(2.0 * Math.PI * 46.0 * i / rate).toFloat() *
+                0.35f * decay
+            val sample = (last * 2.6f * swell * decay + rumble) * 0.8f
+            out[i] = (sample.coerceIn(-1f, 1f) * 32767f).toInt()
+                .toShort()
+        }
+        return out
+    }
+
     fun playEat() {
         if (!playClip("eat", 0.9f)) play(noiseBurst(0.16f, 500f, 0.35f))
     }

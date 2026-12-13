@@ -256,6 +256,7 @@ class MainActivity : Activity() {
         }
         renderer.onSleep = { SoundFx.playSleep() }
         renderer.onRainLevel = { level -> SoundFx.setRain(level) }
+        renderer.onThunder = { SoundFx.playThunder() }
         renderer.onWaterfallLevel = { level ->
             SoundFx.setWaterfall(level)
         }
@@ -733,7 +734,7 @@ class MainActivity : Activity() {
             往远处走还有丛林：深绿草地、高大树木和浆果丛；沙漠、雪原、平原、丛林四种地貌都有，偶尔还能碰到几十格高的巨树。
             新建世界可以自己填种子（数字或任意文字，留空随机），同一种子生成的世界完全一样；勾选「夸张的地形生成器」后山更高、峡谷更深、高原雪峰更壮观，只对新建存档生效，老存档地形不变。
             白天草原和丛林有小羊和小鸡游荡，准星对准按住「挖」能打，受惊会逃跑；小羊掉羊毛，小鸡掉浆果。
-            天气会变：平原和丛林下雨、雪原下雪、沙漠不下雨，雨天有雨声、雾变浓看得更近；设置里「天气（雨雪）」能关掉。
+            天气会变：平原和丛林下雨、雪原下雪、沙漠不下雨，雨天有雨声、雾变浓看得更近；有时雨会升级成雷雨（远处闪电、雷声晚一点到，不伤人），湿润地方会起雾看不远，白天雨停后可能出现彩虹，风会吹得雨雪斜飘、树叶花瓣跟着飘；设置里「天气（雨雪雷雾）」能关掉。樱花林有成群小鸟、沙漠有蜥蜴、雪原有白狐狸，都是白天出来活动。
             盖房子多了新材料：木楼梯、木半砖、木栅栏、木门和火把，合成面板里都有配方。楼梯和半砖能直接走上去，栅栏跳不过去适合围院子，准星对准木门点「放」开门关门，火把插在家里夜里周围会亮起来。
             种田：合成锄头（木板×2+木棍×2），选中锄头对准草方块或泥土点「放」耕地；挖草有机会掉小麦种子，浆果能合成浆果种子。选中种子对准耕地顶面点「放」播种，作物分幼苗、成长、成熟三阶段；成熟后点「放」收获、植株留下继续长，按住「挖」整株收获。耕地靠近水（4 格内）或淋雨会变湿润深色，湿润时长得约快一倍；小麦×3 合成面包。
             钓鱼：合成钓鱼竿（木棍×3+树叶×2），选中它把准星对准水面点「放」抛竿，红白浮漂落在水面上；等几秒浮漂下沉、水花四溅时再点「放」收竿得鲜鱼，太早收是空竿、太晚鱼会跑，雨天鱼咬钩更快。走太远、切换物品或打开面板会自动收竿。鲜鱼能直接吃，鲜鱼+煤矿石烤成熟鱼更顶饱。
@@ -1694,6 +1695,8 @@ class MainActivity : Activity() {
                         " · " + when (state.weatherKind) {
                             1 -> "雨天"
                             2 -> "雪天"
+                            3 -> "雷雨"
+                            4 -> "雾天"
                             else -> "晴天"
                         }
                     } else {
@@ -3166,7 +3169,7 @@ class MainActivity : Activity() {
         regionSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(regionSwitch)
         val weatherSwitch = Switch(this)
-        weatherSwitch.text = "天气（雨雪）"
+        weatherSwitch.text = "天气（雨雪雷雾）"
         weatherSwitch.textSize = fs(17f)
         weatherSwitch.setTextColor(Color.WHITE)
         weatherSwitch.isChecked = state.weatherEnabled
@@ -3810,7 +3813,7 @@ class MainActivity : Activity() {
                         toggle("静音", settingMuted)
                     }
                     4 -> {
-                        toggle("天气（雨雪）", state.weatherEnabled)
+                        toggle("天气（雨雪雷雾）", state.weatherEnabled)
                         toggle(
                             "夸张的地形生成器（新建存档生效）",
                             settingExaggerated
