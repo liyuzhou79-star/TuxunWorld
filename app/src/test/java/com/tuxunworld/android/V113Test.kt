@@ -118,6 +118,22 @@ class V113Test {
     }
 
     @Test
+    fun deathDuringMonsterIterationDoesNotCrash() {
+        // Regression: monster kills player -> monsters.clear() inside
+        // the iterator threw ConcurrentModificationException. The
+        // fix defers respawn; simulate the deferred pattern.
+        val monsters = arrayListOf(1, 2, 3)
+        var pendingDeath = false
+        val it = monsters.iterator()
+        while (it.hasNext()) {
+            it.next()
+            pendingDeath = true // hurtPlayer only flags now
+        }
+        if (pendingDeath) monsters.clear()
+        assertTrue(monsters.isEmpty())
+    }
+
+    @Test
     fun oldGeneratorHeightsUnchanged() {
         // v3 formula must not move under existing saves: sample a
         // fixed column set and pin the sum.

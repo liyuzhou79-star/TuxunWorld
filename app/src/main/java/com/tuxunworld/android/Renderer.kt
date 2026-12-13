@@ -317,6 +317,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var lastFrameStartNs = 0L
     private var fpsWindowStartNs = 0L
     private var fpsWindowFrames = 0
+    private var pendingDeath = false
 
     // Background chunk pipeline (v1.9.0): terrain generation AND mesh
     // building run on worker threads, nearest first; the GL thread only
@@ -828,6 +829,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // ---- gameplay tick ---------------------------------------------------
 
     private fun tick(dt: Float) {
+        // Deferred death (v1.13.0): hurtPlayer can run inside the
+        // monster iterator; clearing monsters there crashed with
+        // ConcurrentModificationException on the next it.next().
+        // Respawn is processed here, outside every iteration.
+        if (pendingDeath) {
+            pendingDeath = false
+            processDeath()
+        }
         state.timeOfDay = (state.timeOfDay + dt / 600f) % 1f
         if (minimapTimer > 0f) minimapTimer -= dt
         if (hungryToastTimer > 0f) hungryToastTimer -= dt
@@ -951,31 +960,44 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         knockX = dx / len * 6f
         knockZ = dz / len * 6f
         onHurt?.invoke()
-        if (state.health <= 0) {
-            // Death: respawn at the bed if one is set and still there,
-            // else at world spawn; full health, monsters cleared.
-            val w = state.world
-            val bedOk = state.hasRespawn &&
-                w.get(
-                    floor(state.respawnX).toInt(),
-                    floor(state.respawnY - 1f).toInt(),
-                    floor(state.respawnZ).toInt()
-                ) == Blocks.BED
-            if (bedOk) {
-                state.px = state.respawnX
-                state.py = state.respawnY
-                state.pz = state.respawnZ
-            } else {
-                state.px = w.spawnX()
-                state.pz = w.spawnZ()
-                state.py = w.spawnY()
-            }
-            state.vx = 0f; state.vy = 0f; state.vz = 0f
+        if (state.health <= 0 && !pendingDeath) {
+            // Defer to tick() head: never teleport/clear monsters
+            // from inside an iterator (death-respawn crash, v1.13.0).
+            pendingDeath = true
             state.health = Survival.MAX_HEALTH
-            airLeft = Survival.AIR_SECONDS
-            monsters.clear()
-            onDeath?.invoke()
         }
+    }
+
+    /** Death respawn, run only from tick() head (no active iterators). */
+    private fun processDeath() {
+        val w = state.world
+        val bedOk = state.hasRespawn &&
+            state.respawnX.isFinite() && state.respawnY.isFinite() &&
+            state.respawnZ.isFinite() &&
+            w.get(
+                floor(state.respawnX).toInt(),
+                floor(state.respawnY - 1f).toInt(),
+                floor(state.respawnZ).toInt()
+            ) == Blocks.BED
+        if (bedOk) {
+            state.px = state.respawnX
+            state.py = state.respawnY
+            state.pz = state.respawnZ
+        } else {
+            state.px = w.spawnX()
+            state.pz = w.spawnZ()
+            state.py = w.spawnY()
+        }
+        state.vx = 0f; state.vy = 0f; state.vz = 0f
+        knockX = 0f; knockZ = 0f
+        state.health = Survival.MAX_HEALTH
+        state.hunger = max(state.hunger, Hunger.MAX * 0.5f)
+        state.air = 1f
+        airLeft = Survival.AIR_SECONDS
+        hurtCooldown = 2f
+        fishing.cancel()
+        monsters.clear()
+        onDeath?.invoke()
     }
 
     private fun tickSurvival(dt: Float, inWater: Boolean) {
