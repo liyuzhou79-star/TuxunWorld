@@ -111,7 +111,9 @@ object ChunkMesher {
             var f = 0
             if (Blocks.isTransparent(b)) f = f or FLAG_TRANSPARENT
             if (Blocks.isShape(b)) f = f or FLAG_SHAPE
-            if (b == Blocks.WATER) f = f or FLAG_WATER
+            if (b == Blocks.WATER || b == Blocks.WATERFALL) {
+                f = f or FLAG_WATER
+            }
             if (b == Blocks.GLASS) f = f or FLAG_GLASS
             if (b == Blocks.LEAVES_DARK) f = f or FLAG_LEAVES_DARK
             if (b == Blocks.LEAVES_LIGHT) f = f or FLAG_LEAVES_LIGHT
@@ -229,8 +231,10 @@ object ChunkMesher {
 
     fun faceVisible(block: Byte, neighbor: Byte): Boolean {
         if (neighbor == Blocks.AIR) return true
-        if (block == Blocks.WATER) {
-            return neighbor != Blocks.WATER && Blocks.isTransparent(neighbor)
+        if (block == Blocks.WATER || block == Blocks.WATERFALL) {
+            return neighbor != block && neighbor != Blocks.WATER &&
+                neighbor != Blocks.WATERFALL &&
+                Blocks.isTransparent(neighbor)
         }
         if (block == Blocks.GLASS) {
             return neighbor != Blocks.GLASS && Blocks.isTransparent(neighbor)
@@ -272,7 +276,10 @@ object ChunkMesher {
                 for (x in x0 until x0 + World.CHUNK) {
                     val b = get(x, y, z)
                     if (b == Blocks.AIR) continue
-                    val target = if (b == Blocks.WATER || b == Blocks.GLASS) {
+                    val target = if (
+                        b == Blocks.WATER || b == Blocks.WATERFALL ||
+                        b == Blocks.GLASS
+                    ) {
                         trans
                     } else {
                         opaque

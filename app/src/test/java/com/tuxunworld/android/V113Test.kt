@@ -114,7 +114,7 @@ class V113Test {
         assertTrue(meta.px.isFinite() && meta.py.isFinite() &&
             meta.pz.isFinite() && meta.yaw.isFinite())
         assertTrue(meta.pitch in -1.55f..1.55f)
-        assertEquals(6, meta.generatorVersion) // clamp raised to v6 in v1.17.0
+        assertEquals(7, meta.generatorVersion) // clamp raised to v7 in v1.18.0
     }
 
     @Test

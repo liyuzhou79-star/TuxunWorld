@@ -141,13 +141,29 @@ object SoundFx {
     private var rainPlayer: MediaPlayer? = null
     private var rainTrack: AudioTrack? = null
     @Volatile private var rainLevel = 0f
+    @Volatile private var waterfallLevel = 0f
 
-    /** level 0..1; 0 stops the rain loop. Safe to call every second. */
+    /** Rain loop level 0..1. Shares one loop with waterfalls. */
     fun setRain(level: Float) {
         rainLevel = level.coerceIn(0f, 1f)
+        applyWaterLoop()
+    }
+
+    /**
+     * Waterfall loop level 0..1 by distance (v1.18.0): reuses the
+     * CC0 rain recording on the same loop channel, taking the
+     * louder of rain and waterfall so they never stack.
+     */
+    fun setWaterfall(level: Float) {
+        waterfallLevel = level.coerceIn(0f, 1f)
+        applyWaterLoop()
+    }
+
+    private fun applyWaterLoop() {
+        val level = maxOf(rainLevel, waterfallLevel)
         executor.execute {
             try {
-                if (rainLevel <= 0.02f || volume <= 0.01f) {
+                if (level <= 0.02f || volume <= 0.01f) {
                     rainPlayer?.pause()
                     rainTrack?.pause()
                     return@execute
@@ -178,7 +194,7 @@ object SoundFx {
                 }
                 val player = rainPlayer
                 if (player != null) {
-                    val vol = (rainLevel * volume * 0.8f).coerceIn(0f, 1f)
+                    val vol = (level * volume * 0.8f).coerceIn(0f, 1f)
                     player.setVolume(vol, vol)
                     if (!player.isPlaying) player.start()
                     return@execute
@@ -217,7 +233,7 @@ object SoundFx {
                     track.setLoopPoints(0, samples.size, -1)
                     rainTrack = track
                 }
-                track.setVolume((rainLevel * volume * 0.55f).coerceIn(0f, 1f))
+                track.setVolume((level * volume * 0.55f).coerceIn(0f, 1f))
                 if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
             } catch (e: Exception) {
                 // Rain sound must never crash the game.

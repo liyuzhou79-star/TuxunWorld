@@ -47,7 +47,9 @@ data class SaveMeta(
     /** Terrain generator version; old saves default 1 (legacy formula). */
     var generatorVersion: Int = 1,
     /** Exaggerated terrain; only for generator v2 worlds. */
-    var exaggerated: Boolean = false
+    var exaggerated: Boolean = false,
+    /** Villager affection/stock encoding (v1.18.0); old saves empty. */
+    var villagers: String = ""
 )
 
 /**
@@ -183,6 +185,7 @@ class SaveStore(private val dir: File) {
             appendLine("hunger=${meta.hunger}")
             appendLine("generatorVersion=${meta.generatorVersion}")
             appendLine("exaggerated=${meta.exaggerated}")
+            appendLine("villagers=${meta.villagers}")
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -221,8 +224,9 @@ class SaveStore(private val dir: File) {
             meta.respawnZ = finite("respawnZ", 0f)
             meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
-                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 6)
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 7)
             meta.exaggerated = map["exaggerated"] == "true"
+            meta.villagers = map["villagers"] ?: ""
             return meta
         }
     }

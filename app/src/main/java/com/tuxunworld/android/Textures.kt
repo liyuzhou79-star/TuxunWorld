@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 6
+    const val ROWS = 7
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -74,6 +74,9 @@ object Textures {
     // Two-block bed tops (v1.17.0), last two atlas slots.
     private const val T_BED_HEAD = 46
     private const val T_BED_FOOT = 47
+    // Waterfall curtain (v1.18.0); atlas row 7, original drawing in
+    // both art styles (tools/paint_v118_tiles.py, see CREDITS.md).
+    private const val T_WATERFALL = 48
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -139,6 +142,7 @@ object Textures {
         Blocks.FLOWER_BLUE -> T_FLOWER_BLUE
         Blocks.DEAD_BUSH -> T_DEAD_BUSH
         Blocks.REED -> T_REED
+        Blocks.WATERFALL -> T_WATERFALL
         else -> T_STONE
     }
 
@@ -1121,6 +1125,34 @@ object Textures {
                 }
             }
             c.speckle(r, 12, argb(130, 196, 96))
+        }
+
+        tile(T_WATERFALL) { c, r ->
+            // Falling-water sheet: vertical streaks + foam flecks,
+            // denser toward the base (procedural fallback tile).
+            for (x in 0 until PTILE) {
+                val band = (x / 3) % 3
+                val shade = when (band) { 0 -> -24; 1 -> 4; else -> 32 }
+                for (y in 0 until PTILE) {
+                    c.set(x, y, argb(74 + shade, 164 + shade, 214 + shade))
+                }
+            }
+            for (x in listOf(3, 9, 15, 21, 27)) {
+                for (y in 0 until PTILE) c.set(x, y, argb(196, 236, 250))
+            }
+            repeat(90) {
+                val x = r.nextInt(PTILE)
+                val y = (PTILE * (r.nextFloat() * r.nextFloat()))
+                    .toInt().coerceIn(0, PTILE - 1)
+                c.set(x, PTILE - 1 - y / 2, argb(244, 252, 255))
+            }
+            for (y in PTILE - 5 until PTILE) {
+                for (x in 0 until PTILE) {
+                    if (r.nextFloat() < 0.55f) {
+                        c.set(x, y, argb(246, 252, 255))
+                    }
+                }
+            }
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

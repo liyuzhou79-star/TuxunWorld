@@ -99,6 +99,9 @@ object Blocks {
     // BED id stays valid in old saves.
     const val BED_FOOT: Byte = 77
     const val BED_HEAD: Byte = 81
+    // Waterfall curtain (v1.18.0, generator v7): translucent falling
+    // water sheet on a cliff face. Not solid, not a bag item.
+    const val WATERFALL: Byte = 85
 
     /** Non-solid ground-cover decorations (flowers, mushrooms, reeds). */
     fun isGroundCover(b: Byte): Boolean =
@@ -140,7 +143,8 @@ object Blocks {
         BED_FOOT to "床", (BED_FOOT + 1).toByte() to "床",
         (BED_FOOT + 2).toByte() to "床", (BED_FOOT + 3).toByte() to "床",
         BED_HEAD to "床", (BED_HEAD + 1).toByte() to "床",
-        (BED_HEAD + 2).toByte() to "床", (BED_HEAD + 3).toByte() to "床"
+        (BED_HEAD + 2).toByte() to "床", (BED_HEAD + 3).toByte() to "床",
+        WATERFALL to "瀑布水帘"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -158,7 +162,8 @@ object Blocks {
         WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3,
         BED_FOOT, (BED_FOOT + 1).toByte(), (BED_FOOT + 2).toByte(),
         (BED_FOOT + 3).toByte(), BED_HEAD, (BED_HEAD + 1).toByte(),
-        (BED_HEAD + 2).toByte(), (BED_HEAD + 3).toByte()
+        (BED_HEAD + 2).toByte(), (BED_HEAD + 3).toByte(),
+        WATERFALL
     )
 
     /** Blocks shown in the bag (open door is a state, not an item). */
@@ -302,6 +307,7 @@ object Blocks {
         STONE_SLAB, STONE_WALL -> 1.1f
         TORCH -> 0.08f
         CHEST, CHEST_EMPTY, CAMPFIRE -> 0.7f
+        WATERFALL -> 0.3f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
         COAL, GOLD, IRON_ORE -> 1.4f
         CRYSTAL -> 1.8f
@@ -310,11 +316,12 @@ object Blocks {
     }
 
     fun isSolid(b: Byte): Boolean =
-        b != AIR && b != WATER && b != TORCH && !isDoorOpen(b) &&
-            !isCrop(b) && !isGroundCover(b)
+        b != AIR && b != WATER && b != WATERFALL && b != TORCH &&
+            !isDoorOpen(b) && !isCrop(b) && !isGroundCover(b)
 
     fun isTransparent(b: Byte): Boolean =
-        b == AIR || b == WATER || b == GLASS || b == ICE ||
+        b == AIR || b == WATER || b == WATERFALL || b == GLASS ||
+            b == ICE ||
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b)
@@ -431,8 +438,8 @@ object Blocks {
         b == SLAB || b == STONE_SLAB -> 0.5f
         b == FENCE || b == STONE_WALL -> 1.5f
         b == CAMPFIRE -> 0.5f
-        b == TORCH || b == AIR || b == WATER || isDoorOpen(b) ||
-            isCrop(b) || isGroundCover(b) -> 0f
+        b == TORCH || b == AIR || b == WATER || b == WATERFALL ||
+            isDoorOpen(b) || isCrop(b) || isGroundCover(b) -> 0f
         isFarmland(b) -> 0.94f
         else -> 1f
     }
@@ -497,6 +504,7 @@ object Blocks {
         FLOWER_BLUE -> 0xFF5A7AE8.toInt()
         DEAD_BUSH -> 0xFF9A7A4A.toInt()
         REED -> 0xFF6A9A4A.toInt()
+        WATERFALL -> 0xFF7FD4F2.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -684,7 +692,9 @@ class World(
      *  2 = warped/ridged terrain (v1.3.0, preserved for its saves);
      *  3 = volumetric mountains/valleys/snow plateaus (v1.10.0);
      *  4 = transition bands + decorations (v1.13.0);
-     *  5 = rivers + ecology details (v1.15.0). Each version is only
+     *  5 = rivers + ecology details (v1.15.0);
+     *  6 = village house types (v1.17.0);
+     *  7 = waterfalls (v1.18.0). Each version is only
      *  for saves created with it; older formulas never change. */
     val generatorVersion: Int = 1,
     /** Exaggerated terrain (only meaningful with generator v2). */
@@ -1772,6 +1782,7 @@ class World(
                 ::gridRiver, spawn
             )
         }
+        stampWaterfalls(data, baseX, baseZ)
         stampVillages(data, baseX, baseZ)
         return data
     }
@@ -2198,6 +2209,220 @@ class World(
                 pz += if (center[2] > pz) 1 else -1
             }
         }
+    }
+
+    // ---- waterfalls (v1.18.0, generator v7, new saves only) -------------
+    // At most one waterfall per 128x128 region, seed-hash decided, on a
+    // cliff / plateau rim / canyon wall found by a deterministic scan.
+    // Stamped block-by-block into whichever chunk is generating, so a
+    // fall crossing a chunk border is identical from either side.
+    // Player edits overlay at install time and always win: digging the
+    // source or the curtain away is permanent, nothing regrows.
+
+    private val waterfallCache = HashMap<Long, IntArray>()
+
+    /**
+     * Waterfall site for a 128x128 region as
+     * (edgeX, topY, edgeZ, dirX, dirZ, bottomY), or null. The curtain
+     * hangs in the column one step along (dirX, dirZ) from the edge;
+     * the pool sits at bottomY+1. Null for older generators.
+     */
+    fun waterfallSite(rx: Int, rz: Int): IntArray? {
+        if (generatorVersion < 7) return null
+        val key = (rx.toLong() shl 32) or (rz.toLong() and 0xFFFFFFFFL)
+        synchronized(waterfallCache) {
+            waterfallCache[key]?.let {
+                return if (it.isEmpty()) null else it
+            }
+        }
+        val found = findWaterfallSite(rx, rz)
+        synchronized(waterfallCache) {
+            if (waterfallCache.size > 512) waterfallCache.clear()
+            waterfallCache[key] = found ?: IntArray(0)
+        }
+        return found
+    }
+
+    private fun findWaterfallSite(rx: Int, rz: Int): IntArray? {
+        // About half the regions even look for a cliff: falls stay rare.
+        if (hash2(rx * 29 + 2713, rz * 29 - 1877) > 0.52f) return null
+        val spawn = spawnBlock()
+        var best: IntArray? = null
+        var bestScore = -1e9f
+        val dirs = arrayOf(
+            intArrayOf(1, 0), intArrayOf(-1, 0),
+            intArrayOf(0, 1), intArrayOf(0, -1)
+        )
+        var gz = rz * 128 + 10
+        while (gz < rz * 128 + 118) {
+            var gx = rx * 128 + 10
+            while (gx < rx * 128 + 118) {
+                val top = terrainHeight(gx, gz)
+                if (top >= SEA + 11 && top <= snowLine() + 26) {
+                    val sdx = gx - spawn[0]
+                    val sdz = gz - spawn[2]
+                    val desertClimate = temperatureAt(gx, gz) > 0.68f &&
+                        humidityAt(gx, gz) <= 0.56f
+                    if (sdx * sdx + sdz * sdz > 48 * 48 &&
+                        !desertClimate && riverMask(gx, gz) < 0.6f
+                    ) {
+                        for (dir in dirs) {
+                            val bottom = terrainHeight(
+                                gx + dir[0] * 4, gz + dir[1] * 4
+                            )
+                            val behind = terrainHeight(
+                                gx - dir[0] * 2, gz - dir[1] * 2
+                            )
+                            val drop = top - bottom
+                            if (drop < 8 || behind < top - 3) continue
+                            if (nearVillage(gx, gz, 28)) continue
+                            val score = drop -
+                                abs(top - (SEA + 22)) * 0.08f +
+                                hash2(gx * 7 + dir[0], gz * 7 + dir[1]) * 4f
+                            if (score > bestScore) {
+                                bestScore = score
+                                best = intArrayOf(
+                                    gx, top, gz, dir[0], dir[1], bottom
+                                )
+                            }
+                        }
+                    }
+                }
+                gx += 6
+            }
+            gz += 6
+        }
+        return best
+    }
+
+    /** True when a village centre is within [radius] of (x, z). */
+    private fun nearVillage(x: Int, z: Int, radius: Int): Boolean {
+        val rx0 = Math.floorDiv(x - radius, 160)
+        val rx1 = Math.floorDiv(x + radius, 160)
+        val rz0 = Math.floorDiv(z - radius, 160)
+        val rz1 = Math.floorDiv(z + radius, 160)
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val center = villageCenter(rx, rz) ?: continue
+            val dx = center[0] - x
+            val dz = center[2] - z
+            if (dx * dx + dz * dz <= radius * radius) return true
+        }
+        return false
+    }
+
+    /** Waterfall sites whose pool is within [radius] of (x, z). */
+    fun waterfallSitesNear(x: Float, z: Float, radius: Float): List<IntArray> {
+        if (generatorVersion < 7) return emptyList()
+        val out = ArrayList<IntArray>()
+        val rx0 = Math.floorDiv((x - radius).toInt(), 128)
+        val rx1 = Math.floorDiv((x + radius).toInt(), 128)
+        val rz0 = Math.floorDiv((z - radius).toInt(), 128)
+        val rz1 = Math.floorDiv((z + radius).toInt(), 128)
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val site = waterfallSite(rx, rz) ?: continue
+            val dx = site[0] + site[3] * 2 - x
+            val dz = site[2] + site[4] * 2 - z
+            if (dx * dx + dz * dz <= radius * radius) out.add(site)
+        }
+        return out
+    }
+
+    private fun stampWaterfalls(data: ChunkColumn, baseX: Int, baseZ: Int) {
+        if (generatorVersion < 7) return
+        fun put(px: Int, py: Int, pz: Int, b: Byte) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 1 until HEIGHT) return
+            data[(py * CHUNK + lz) * CHUNK + lx] = b
+        }
+        val rx0 = Math.floorDiv(baseX - 16, 128)
+        val rx1 = Math.floorDiv(baseX + CHUNK + 16, 128)
+        val rz0 = Math.floorDiv(baseZ - 16, 128)
+        val rz1 = Math.floorDiv(baseZ + CHUNK + 16, 128)
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val site = waterfallSite(rx, rz) ?: continue
+            val top = site[1]
+            val dirX = site[3]
+            val dirZ = site[4]
+            val bottom = site[5]
+            val perpX = dirZ
+            val perpZ = dirX
+            // Curtain columns: centre always, sides when the cliff
+            // edge continues at a similar height (1-3 wide sheet).
+            for (off in -1..1) {
+                val edgeX = site[0] + perpX * off
+                val edgeZ = site[2] + perpZ * off
+                val edgeH = terrainHeight(edgeX, edgeZ)
+                val landX = edgeX + dirX
+                val landZ = edgeZ + dirZ
+                val landH = terrainHeight(landX, landZ)
+                if (off != 0 && (edgeH < top - 3 || edgeH - landH < 6)) {
+                    continue
+                }
+                val sheetTop = min(top, edgeH)
+                // Source water replaces the cliff-edge surface block.
+                put(edgeX, sheetTop, edgeZ, Blocks.WATER)
+                // Carve a slot through the slope so the sheet hangs
+                // on a real face instead of floating over a ramp:
+                // curtain in the first column, open air behind it.
+                val sheetBottom = max(bottom + 2, SEA + 1)
+                for (y in sheetBottom..sheetTop) {
+                    put(landX, y, landZ, Blocks.WATERFALL)
+                }
+                val slotX = edgeX + dirX * 2
+                val slotZ = edgeZ + dirZ * 2
+                val slotH = terrainHeight(slotX, slotZ)
+                for (y in max(bottom + 2, SEA + 1)..min(slotH, sheetTop)) {
+                    put(slotX, y, slotZ, Blocks.AIR)
+                }
+            }
+            // Plunge pool: gravel floor + one water layer, unless the
+            // fall already lands in the sea / a lake.
+            if (bottom >= SEA) {
+                for (along in 2..5) {
+                    for (off in -2..2) {
+                        if (along == 5 && abs(off) == 2) continue
+                        val px = site[0] + dirX * along + perpX * off
+                        val pz = site[2] + dirZ * along + perpZ * off
+                        val ph = terrainHeight(px, pz)
+                        if (ph in bottom - 2..bottom + 2) {
+                            put(px, bottom, pz, Blocks.GRAVEL)
+                            put(px, bottom + 1, pz, Blocks.WATER)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Door geometry of a village house as
+     * (doorX, baseY, doorZ, facing, halfW, halfD), derived with the
+     * same rules the house stampers use, so villagers can walk
+     * through the real door hole in old and v6 houses alike.
+     */
+    fun houseDoorInfo(center: IntArray, house: IntArray): IntArray {
+        val hx = house[0]
+        val hz = house[2]
+        val base = house[1]
+        val halfW: Int
+        val halfD = 2
+        if (generatorVersion >= 6) {
+            val variant = (hash2(hx * 3 + hz, hz * 5 - hx) * 3f).toInt()
+                .coerceIn(0, 2)
+            halfW = if (variant == 1) 3 else 2
+        } else {
+            halfW = 2
+        }
+        val facing = if (abs(center[0] - hx) >= abs(center[2] - hz)) {
+            if (center[0] > hx) 1 else 3
+        } else {
+            if (center[2] > hz) 0 else 2
+        }
+        val doorDx = when (facing) { 1 -> halfW; 3 -> -halfW; else -> 0 }
+        val doorDz = when (facing) { 0 -> halfD; 2 -> -halfD; else -> 0 }
+        return intArrayOf(hx + doorDx, base, hz + doorDz, facing, halfW, halfD)
     }
 
     private fun stampVillages(data: ChunkColumn, baseX: Int, baseZ: Int) {

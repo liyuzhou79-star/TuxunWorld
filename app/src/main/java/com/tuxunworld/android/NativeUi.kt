@@ -234,7 +234,9 @@ object NativeUi {
         // v1.13.0 tree variety (121..)
         "深绿树叶", "浅绿树叶", "小花", "草丛",
         // v1.15.0 ecology (125..)
-        "红蘑菇", "棕蘑菇", "黄花", "蓝花", "枯灌木", "芦苇"
+        "红蘑菇", "棕蘑菇", "黄花", "蓝花", "枯灌木", "芦苇",
+        // v1.18.0 waterfall (131..)
+        "瀑布水帘"
     )
 
     // Label indices used from Kotlin when building panels.

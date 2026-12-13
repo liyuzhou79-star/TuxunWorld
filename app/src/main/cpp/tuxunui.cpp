@@ -223,7 +223,9 @@ enum Label {
     L_LEAVES_DARK, L_LEAVES_LIGHT, L_FLOWER, L_GRASS_TUFT,
     // v1.15.0 ecology (125..)
     L_MUSHROOM_RED, L_MUSHROOM_BROWN, L_FLOWER_YELLOW, L_FLOWER_BLUE,
-    L_DEAD_BUSH, L_REED
+    L_DEAD_BUSH, L_REED,
+    // v1.18.0 waterfall (131..)
+    L_WATERFALL
 };
 
 int itemLabel(int item) {
@@ -264,6 +266,7 @@ int itemLabel(int item) {
     if (item == 74) return L_FLOWER_BLUE;
     if (item == 75) return L_DEAD_BUSH;
     if (item == 76) return L_REED;
+    if (item == 85) return L_WATERFALL;
     switch (item) {
         case 101: return L_STICK;
         case 102: return L_WOOD_PICK;
@@ -290,7 +293,7 @@ int itemLabel(int item) {
 }
 
 // ---- block tiles -----------------------------------------------------------
-// Same tile numbers as Textures.kt (8x6 atlas).
+// Same tile numbers as Textures.kt (8x7 atlas).
 int tileTop(int block) {
     switch (block) {
         case 1: return 0;   // grass top
@@ -357,17 +360,18 @@ int tileSide(int block) {
         case 74: return 43;           // blue flower
         case 75: return 44;           // dead bush
         case 76: return 45;           // reed
+        case 85: return 48;           // waterfall curtain
         default: return 3;
     }
 }
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 768.0f;
+    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 896.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
-    v0 = row / 6.0f + insetV;
-    v1 = (row + 1) / 6.0f - insetV;
+    v0 = row / 7.0f + insetV;
+    v1 = (row + 1) / 7.0f - insetV;
 }
 
 // Isometric cube: top face unshaded, left 0.72, right 0.88, dark outline.

@@ -60,21 +60,125 @@ object Villagers {
         else -> Phase.WANDER
     }
 
-    /** One trade: pay [giveCount] of [giveItem], receive the goods. */
+    /** One trade tier: pay [cost], receive the goods. */
     class Trade(
-        val giveItem: Int, val giveCount: Int,
+        val cost: Map<Int, Int>,
         val getItem: Int, val getCount: Int
     ) {
-        fun describe(): String =
-            "${Items.name(giveItem)}×$giveCount 换 " +
-                "${Items.name(getItem)}×$getCount"
+        constructor(
+            giveItem: Int, giveCount: Int, getItem: Int, getCount: Int
+        ) : this(mapOf(giveItem to giveCount), getItem, getCount)
+
+        /** First cost entry, for the original one-item deal shape. */
+        val giveItem: Int get() = cost.keys.first()
+        val giveCount: Int get() = cost.values.first()
+
+        fun describe(costOverride: Map<Int, Int> = cost): String =
+            costOverride.entries.joinToString("+") {
+                "${Items.name(it.key)}×${it.value}"
+            } + " 换 ${Items.name(getItem)}×$getCount"
     }
 
-    /** The standing offer of a profession (one clear deal each). */
-    fun tradeFor(profession: Int): Trade = when (profession) {
-        FARMER -> Trade(Items.WHEAT, 3, Items.BREAD, 1)
-        WOODCUTTER -> Trade(Blocks.LOG.toInt(), 4, Items.STICK, 8)
-        else -> Trade(Items.RAW_FISH, 2, Items.COOKED_FISH, 1)
+    /**
+     * Three trade tiers per profession (v1.18.0). Tier 2 (index 2)
+     * unlocks at affection [AFFECTION_UNLOCK]; talking settles the
+     * highest tier the player can pay for and the villager stocks.
+     */
+    fun tradesFor(profession: Int): List<Trade> = when (profession) {
+        FARMER -> listOf(
+            Trade(Items.WHEAT, 3, Items.BREAD, 1),
+            Trade(Items.BERRY, 2, Items.BERRY_BREAD, 1),
+            Trade(Items.WHEAT, 6, Items.BREAD, 2)
+        )
+        WOODCUTTER -> listOf(
+            Trade(Blocks.LOG.toInt(), 4, Items.STICK, 8),
+            Trade(Blocks.PLANKS.toInt(), 2, Items.STICK, 4),
+            Trade(Blocks.LOG.toInt(), 8, Blocks.PLANKS.toInt(), 6)
+        )
+        else -> listOf(
+            Trade(Items.RAW_FISH, 2, Items.COOKED_FISH, 1),
+            Trade(Items.BERRY, 3, Items.RAW_FISH, 1),
+            Trade(
+                mapOf(
+                    Items.RAW_FISH to 2, Blocks.COAL.toInt() to 1
+                ),
+                Items.COOKED_FISH, 2
+            )
+        )
+    }
+
+    /** The original standing offer (tier 0) of a profession. */
+    fun tradeFor(profession: Int): Trade = tradesFor(profession)[0]
+
+    const val MAX_AFFECTION = 10
+    const val AFFECTION_UNLOCK = 3
+    const val AFFECTION_DISCOUNT = 6
+    const val STOCK_PER_TIER = 4
+
+    /** Per-villager affection + remaining stock per tier. */
+    class VillagerState(
+        var affection: Int = 0,
+        val stock: IntArray = IntArray(3) { STOCK_PER_TIER }
+    ) {
+        fun restock() {
+            for (i in stock.indices) stock[i] = STOCK_PER_TIER
+        }
+    }
+
+    /**
+     * Cost of [tier] at [affection]: from [AFFECTION_DISCOUNT] the
+     * first two tiers each cost one less per item (minimum 1).
+     */
+    fun costFor(
+        profession: Int, tier: Int, affection: Int
+    ): Map<Int, Int> {
+        val base = tradesFor(profession)[tier].cost
+        if (affection < AFFECTION_DISCOUNT || tier >= 2) return base
+        return base.mapValues { maxOf(1, it.value - 1) }
+    }
+
+    fun tierUnlocked(tier: Int, affection: Int): Boolean =
+        tier < 2 || affection >= AFFECTION_UNLOCK
+
+    /**
+     * Highest tier that is unlocked, in stock and affordable, or -1.
+     * Creative mode affords everything but still respects stock.
+     */
+    fun chooseTier(
+        inventory: Inventory, profession: Int, state: VillagerState
+    ): Int {
+        for (tier in 2 downTo 0) {
+            if (!tierUnlocked(tier, state.affection)) continue
+            if (state.stock.getOrElse(tier) { 0 } <= 0) continue
+            if (inventory.creative ||
+                inventory.canAfford(
+                    costFor(profession, tier, state.affection)
+                )
+            ) return tier
+        }
+        return -1
+    }
+
+    /**
+     * Settle the chosen tier: deduct, hand over, affection +1,
+     * stock -1. Returns the tier settled, or -1 (nothing changes).
+     */
+    fun applyTrade(
+        inventory: Inventory, profession: Int, state: VillagerState
+    ): Int {
+        val tier = chooseTier(inventory, profession, state)
+        if (tier < 0) return -1
+        val trade = tradesFor(profession)[tier]
+        if (!inventory.creative) {
+            if (!inventory.pay(
+                    costFor(profession, tier, state.affection)
+                )
+            ) return -1
+        }
+        inventory.add(trade.getItem, trade.getCount)
+        state.stock[tier] = maxOf(0, state.stock[tier] - 1)
+        state.affection = minOf(MAX_AFFECTION, state.affection + 1)
+        return tier
     }
 
     fun canTrade(inventory: Inventory, profession: Int): Boolean {
@@ -83,11 +187,7 @@ object Villagers {
         return inventory.count(trade.giveItem) >= trade.giveCount
     }
 
-    /**
-     * Settle a trade: deduct the payment and hand over the goods.
-     * Returns false (and changes nothing) when the player cannot pay.
-     * Creative mode trades free, matching crafting.
-     */
+    /** Original one-deal settle (tier 0), kept for compatibility. */
     fun applyTrade(inventory: Inventory, profession: Int): Boolean {
         val trade = tradeFor(profession)
         if (!inventory.creative) {
@@ -99,6 +199,32 @@ object Villagers {
         inventory.add(trade.getItem, trade.getCount)
         return true
     }
+
+    // ---- going home: door route state machine (v1.18.0) ---------------
+    // Simplified on purpose (stated in the notes): no full pathfinding,
+    // just outside-the-door -> through the door hole -> inside spot,
+    // and the reverse in the morning. The renderer walks each leg,
+    // opens the door, and teleports only when truly stuck for 6s.
+
+    enum class Route { WANDER, TO_DOOR_OUT, ENTER, INSIDE, TO_DOOR_IN, EXIT }
+
+    /** Next route leg from the daily [phase] and leg completion. */
+    fun nextRoute(route: Route, phase: Phase, reached: Boolean): Route =
+        when (phase) {
+            Phase.WANDER -> when (route) {
+                Route.INSIDE -> Route.TO_DOOR_IN
+                Route.TO_DOOR_IN -> if (reached) Route.EXIT else route
+                Route.EXIT -> if (reached) Route.WANDER else route
+                else -> Route.WANDER
+            }
+            Phase.HEAD_HOME, Phase.AT_HOME -> when (route) {
+                Route.WANDER -> Route.TO_DOOR_OUT
+                Route.TO_DOOR_OUT -> if (reached) Route.ENTER else route
+                Route.ENTER -> if (reached) Route.INSIDE else route
+                Route.INSIDE -> Route.INSIDE
+                Route.TO_DOOR_IN, Route.EXIT -> Route.TO_DOOR_OUT
+            }
+        }
 
     private val DAY_LINES = mapOf(
         FARMER to listOf(
@@ -125,5 +251,74 @@ object Villagers {
         if (phaseAt(timeOfDay) == Phase.AT_HOME) return NIGHT_LINE
         val lines = DAY_LINES[profession] ?: DAY_LINES.getValue(FARMER)
         return lines[((talkCount % lines.size) + lines.size) % lines.size]
+    }
+}
+
+/**
+ * Affection/stock book for every villager the player has traded
+ * with, keyed by (village centre, index) so the same person keeps
+ * their affection across visits and saves (v1.18.0). Encoding:
+ * "cx:cz:index:affection:s0-s1-s2;..." — empty means nobody met.
+ */
+class VillagerBook {
+    private val states = HashMap<String, Villagers.VillagerState>()
+
+    private fun key(centerX: Int, centerZ: Int, index: Int): String =
+        "$centerX:$centerZ:$index"
+
+    fun stateFor(
+        centerX: Int, centerZ: Int, index: Int
+    ): Villagers.VillagerState =
+        states.getOrPut(key(centerX, centerZ, index)) {
+            Villagers.VillagerState()
+        }
+
+    /** Dawn restock: every known villager refills every tier. */
+    fun restockAll() {
+        for (state in states.values) state.restock()
+    }
+
+    fun encode(): String = states.entries.sortedBy { it.key }
+        .joinToString(";") { (k, v) ->
+            k + ":" + v.affection + ":" + v.stock.joinToString("-")
+        }
+
+    /** Tolerant decode: garbage entries are skipped, never crash. */
+    fun decode(text: String?) {
+        states.clear()
+        if (text.isNullOrBlank()) return
+        for (entry in text.split(";")) {
+            val parts = entry.split(":")
+            if (parts.size != 5) continue
+            val cx = parts[0].toIntOrNull() ?: continue
+            val cz = parts[1].toIntOrNull() ?: continue
+            val index = parts[2].toIntOrNull() ?: continue
+            val affection = parts[3].toIntOrNull() ?: continue
+            val stockParts = parts[4].split("-")
+            if (stockParts.size != 3) continue
+            val stock = IntArray(3)
+            var ok = true
+            for (i in 0..2) {
+                val v = stockParts[i].toIntOrNull()
+                if (v == null) { ok = false; break }
+                stock[i] = v.coerceIn(0, Villagers.STOCK_PER_TIER)
+            }
+            if (!ok) continue
+            states[key(cx, cz, index)] = Villagers.VillagerState(
+                affection.coerceIn(0, Villagers.MAX_AFFECTION), stock
+            )
+        }
+    }
+}
+
+/** Waterfall splash/sound falloff (v1.18.0, pure and tested). */
+object WaterfallFx {
+    const val AUDIBLE_RADIUS = 48f
+
+    /** 0..1 loop level at [dist] blocks from the plunge pool. */
+    fun levelForDistance(dist: Float): Float {
+        if (dist >= AUDIBLE_RADIUS) return 0f
+        val t = 1f - dist.coerceAtLeast(0f) / AUDIBLE_RADIUS
+        return t * t
     }
 }

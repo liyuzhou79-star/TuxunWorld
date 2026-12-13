@@ -91,6 +91,8 @@ class GameState(var world: World) {
     @Volatile var sleepFade = 0f
     /** Hunger 0..20 (v1.0.0); old saves load full. */
     @Volatile var hunger = 20f
+    /** Villager affection/stock book (v1.18.0), saved per world. */
+    val villagerBook = VillagerBook()
     /** HUD button size scale 0.7..1.3 (v1.1.0, default = new smaller base). */
     @Volatile var buttonScale = 1f
     /** Last HUD touch time (ms), for hotbar idle fade. */
@@ -190,6 +192,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onSleep: (() -> Unit)? = null
     var onEat: ((Int) -> Unit)? = null
     var onRainLevel: ((Float) -> Unit)? = null
+    var onWaterfallLevel: ((Float) -> Unit)? = null
 
     private var program = 0
     private var lineProgram = 0
@@ -292,12 +295,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val animals = ArrayList<Animal>()
     private var animalSpawnTimer = 2f
 
-    /** Village villager (v1.15.0): wanders by day, home at night. */
+    /** Village villager: wanders by day, walks in the door at night. */
     private class VillagerEnt(
         var x: Float, var y: Float, var z: Float,
         val homeX: Float, val homeZ: Float,
         val centerX: Int, val centerZ: Int,
-        val profession: Int, val name: String
+        val profession: Int, val name: String,
+        /** Index within the village (affection book key). */
+        val index: Int,
+        /** Door geometry from World.houseDoorInfo. */
+        val doorX: Int, val baseY: Int, val doorZ: Int,
+        val doorFacing: Int
     ) {
         var vy = 0f
         var facing = 0f
@@ -307,11 +315,33 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var targetX = x
         var targetZ = z
         var retargetTimer = 0f
+        var route = Villagers.Route.WANDER
+        var stuckTimer = 0f
+        var stuckCheckX = x
+        var stuckCheckZ = z
+        var stuckCheckTimer = 0f
+
+        /** Outward unit vector from the house through the door. */
+        val outX: Float get() = when (doorFacing) {
+            1 -> 1f; 3 -> -1f; else -> 0f
+        }
+        val outZ: Float get() = when (doorFacing) {
+            0 -> 1f; 2 -> -1f; else -> 0f
+        }
+        val doorOutX: Float get() = doorX + 0.5f + outX * 1.7f
+        val doorOutZ: Float get() = doorZ + 0.5f + outZ * 1.7f
+        val insideX: Float get() = doorX + 0.5f - outX * 1.7f
+        val insideZ: Float get() = doorZ + 0.5f - outZ * 1.7f
     }
 
     private val villagers = ArrayList<VillagerEnt>()
     private val spawnedVillages = HashSet<Long>()
     private var villagerScanTimer = 1f
+    private var prevTimeOfDay = -1f
+    // Waterfall splash/sound (v1.18.0): nearest site, rescanned slowly.
+    private var waterfallTimer = 0f
+    private var waterfallScanTimer = 0f
+    private var nearestFall: IntArray? = null
     private var flowBudget = 0
     private val flowQueue = ArrayDeque<IntArray>()
     private val flowQueued = HashSet<Long>()
@@ -1020,16 +1050,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             pendingDeath = false
             processDeath()
         }
+        val timeBefore = state.timeOfDay
         state.timeOfDay = (state.timeOfDay + dt / 600f) % 1f
+        // Dawn restock (v1.18.0): crossing sunrise (or sleeping
+        // through the night) refills every villager's trade stock.
+        if (prevTimeOfDay >= 0f &&
+            ((timeBefore < 0.02f && state.timeOfDay >= 0.02f) ||
+                state.timeOfDay < timeBefore - 0.5f)
+        ) {
+            state.villagerBook.restockAll()
+        }
+        prevTimeOfDay = state.timeOfDay
         if (minimapTimer > 0f) minimapTimer -= dt
         if (hungryToastTimer > 0f) hungryToastTimer -= dt
         if (state.sleepFade > 0f) {
             state.sleepFade = max(0f, state.sleepFade - dt * 1.4f)
         }
         val w = state.world
-        val inWater = w.get(
-            floor(state.px).toInt(), floor(state.py + 0.4f).toInt(), floor(state.pz).toInt()
-        ) == Blocks.WATER
+        val feetBlock = w.get(
+            floor(state.px).toInt(), floor(state.py + 0.4f).toInt(),
+            floor(state.pz).toInt()
+        )
+        val inWater = feetBlock == Blocks.WATER ||
+            feetBlock == Blocks.WATERFALL
 
         val canSprint = Hunger.canSprint(
             state.hunger, state.inventory.creative
@@ -1116,6 +1159,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         tickWeather(dt)
         tickAnimals(dt)
         tickVillagers(dt)
+        tickWaterfall(dt)
         tickWaterFlow(dt)
         tickFarming(dt)
         tickFishing(dt)
@@ -1823,8 +1867,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val houses = w.villageHouses(center)
                 if (houses.isEmpty()) continue
                 spawnedVillages.add(key)
+                val phase = Villagers.phaseAt(state.timeOfDay)
                 for (i in 0 until Villagers.PER_VILLAGE) {
                     val house = houses[i % houses.size]
+                    val door = w.houseDoorInfo(center, house)
                     // Home spot: in front of the house, toward the
                     // campfire at the village centre.
                     var hx = (center[0] - house[0]).toFloat()
@@ -1834,15 +1880,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     hx = house[0] + hx / len * 4.5f
                     hz = house[2] + hz / len * 4.5f
                     val gy = w.heightAt(floor(hx).toInt(), floor(hz).toInt())
-                    villagers.add(
-                        VillagerEnt(
-                            hx + 0.5f, gy + 1.01f, hz + 0.5f,
-                            hx + 0.5f, hz + 0.5f,
-                            center[0], center[2],
-                            Villagers.professionFor(center[0], center[2], i),
-                            Villagers.nameFor(center[0], center[2], i)
-                        )
+                    val ent = VillagerEnt(
+                        hx + 0.5f, gy + 1.01f, hz + 0.5f,
+                        hx + 0.5f, hz + 0.5f,
+                        center[0], center[2],
+                        Villagers.professionFor(center[0], center[2], i),
+                        Villagers.nameFor(center[0], center[2], i),
+                        i, door[0], door[1], door[2], door[3]
                     )
+                    if (phase == Villagers.Phase.AT_HOME) {
+                        // Arriving at night: they are already indoors.
+                        ent.x = ent.insideX
+                        ent.z = ent.insideZ
+                        ent.y = ent.baseY + 1.01f
+                        ent.route = Villagers.Route.INSIDE
+                    }
+                    villagers.add(ent)
                 }
             }
         }
@@ -1857,8 +1910,39 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 continue
             }
             v.retargetTimer -= dt
-            when (phase) {
-                Villagers.Phase.WANDER -> {
+            // Route leg target (v1.18.0): door legs walk the real
+            // door hole; wander legs roam the village by day.
+            val legTarget: FloatArray? = when (v.route) {
+                Villagers.Route.TO_DOOR_OUT ->
+                    floatArrayOf(v.doorOutX, v.doorOutZ)
+                Villagers.Route.ENTER ->
+                    floatArrayOf(v.insideX, v.insideZ)
+                Villagers.Route.TO_DOOR_IN ->
+                    floatArrayOf(v.insideX, v.insideZ)
+                Villagers.Route.EXIT ->
+                    floatArrayOf(v.doorOutX, v.doorOutZ)
+                else -> null
+            }
+            val reached = if (legTarget != null) {
+                val dx = legTarget[0] - v.x
+                val dz = legTarget[1] - v.z
+                dx * dx + dz * dz < 0.65f * 0.65f
+            } else {
+                false
+            }
+            val newRoute = Villagers.nextRoute(v.route, phase, reached)
+            if (newRoute != v.route) {
+                v.route = newRoute
+                v.stuckTimer = 0f
+                // Close the door behind them once fully in or out.
+                if (newRoute == Villagers.Route.INSIDE ||
+                    newRoute == Villagers.Route.WANDER
+                ) {
+                    setVillagerDoor(v, open = false)
+                }
+            }
+            when (v.route) {
+                Villagers.Route.WANDER -> {
                     val tdx = v.targetX - v.x
                     val tdz = v.targetZ - v.z
                     if (v.retargetTimer <= 0f ||
@@ -1877,36 +1961,92 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         }
                     }
                 }
-                else -> {
-                    v.targetX = v.homeX
-                    v.targetZ = v.homeZ
+                Villagers.Route.TO_DOOR_OUT, Villagers.Route.EXIT -> {
+                    v.targetX = v.doorOutX
+                    v.targetZ = v.doorOutZ
+                }
+                Villagers.Route.ENTER, Villagers.Route.TO_DOOR_IN -> {
+                    v.targetX = v.insideX
+                    v.targetZ = v.insideZ
+                }
+                Villagers.Route.INSIDE -> {
+                    v.targetX = v.insideX
+                    v.targetZ = v.insideZ
+                }
+            }
+            // Open the door when a crossing leg gets close to it.
+            if (v.route == Villagers.Route.ENTER ||
+                v.route == Villagers.Route.EXIT
+            ) {
+                val ddx = v.doorX + 0.5f - v.x
+                val ddz = v.doorZ + 0.5f - v.z
+                if (ddx * ddx + ddz * ddz < 2.2f * 2.2f) {
+                    setVillagerDoor(v, open = true)
                 }
             }
             var moveX = 0f
             var moveZ = 0f
             val playerNear = pdx * pdx + pdz * pdz < 3.2f * 3.2f
-            if (playerNear && phase == Villagers.Phase.WANDER) {
+            val distToTarget = kotlin.math.sqrt(
+                (v.targetX - v.x) * (v.targetX - v.x) +
+                    (v.targetZ - v.z) * (v.targetZ - v.z)
+            )
+            if (playerNear && v.route == Villagers.Route.WANDER) {
                 // Stop and look at the visitor.
                 v.facing = kotlin.math.atan2(pdx, pdz)
+            } else if (v.route == Villagers.Route.INSIDE &&
+                distToTarget <= 0.55f
+            ) {
+                // Night indoors: stand and face the room.
+                v.facing = kotlin.math.atan2(-v.outX, -v.outZ)
             } else {
                 val tdx = v.targetX - v.x
                 val tdz = v.targetZ - v.z
-                val dist = kotlin.math.sqrt(tdx * tdx + tdz * tdz)
-                if (dist > 0.55f) {
-                    val speed = if (phase == Villagers.Phase.WANDER) {
+                if (distToTarget > 0.55f) {
+                    val speed = if (v.route == Villagers.Route.WANDER) {
                         1.7f
                     } else {
                         2.4f
                     }
-                    moveX = tdx / dist * speed * dt
-                    moveZ = tdz / dist * speed * dt
+                    moveX = tdx / distToTarget * speed * dt
+                    moveZ = tdz / distToTarget * speed * dt
                     v.facing = kotlin.math.atan2(tdx, tdz)
                     v.walkPhase += dt * 8f
-                } else if (phase == Villagers.Phase.AT_HOME) {
-                    // Face the campfire for the night.
-                    v.facing = kotlin.math.atan2(
-                        (v.centerX - v.x), (v.centerZ - v.z)
-                    )
+                }
+            }
+            // Stuck fallback (simplified routing, stated plainly):
+            // blocked by player building for 6s on a door leg means
+            // teleport to that leg's target instead of squeezing
+            // through walls.
+            v.stuckCheckTimer += dt
+            if (v.stuckCheckTimer >= 0.5f) {
+                val movedX = v.x - v.stuckCheckX
+                val movedZ = v.z - v.stuckCheckZ
+                val trying = distToTarget > 0.8f &&
+                    v.route != Villagers.Route.WANDER &&
+                    v.route != Villagers.Route.INSIDE
+                if (trying && movedX * movedX + movedZ * movedZ < 0.01f) {
+                    v.stuckTimer += v.stuckCheckTimer
+                } else {
+                    v.stuckTimer = 0f
+                }
+                v.stuckCheckX = v.x
+                v.stuckCheckZ = v.z
+                v.stuckCheckTimer = 0f
+                if (v.stuckTimer >= 6f) {
+                    v.x = v.targetX
+                    v.z = v.targetZ
+                    v.y = if (v.route == Villagers.Route.ENTER ||
+                        v.route == Villagers.Route.TO_DOOR_IN
+                    ) {
+                        v.baseY + 1.01f
+                    } else {
+                        w.heightAt(
+                            floor(v.x).toInt(), floor(v.z).toInt()
+                        ) + 1.01f
+                    }
+                    v.vy = 0f
+                    v.stuckTimer = 0f
                 }
             }
             v.vy -= 26f * dt
@@ -1947,6 +2087,63 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
+    /** Open/close a villager's house door (both halves). */
+    private fun setVillagerDoor(v: VillagerEnt, open: Boolean) {
+        val w = state.world
+        for (dy in 1..2) {
+            val b = w.get(v.doorX, v.baseY + dy, v.doorZ)
+            if (Blocks.isDoor(b) && Blocks.isDoorOpen(b) != open) {
+                w.set(v.doorX, v.baseY + dy, v.doorZ, Blocks.toggledDoor(b))
+            }
+        }
+        markDirtyAt(v.doorX, v.doorZ)
+    }
+
+    /**
+     * Waterfall splash + loop level (v1.18.0): fixed particle pool
+     * reuse, only within 48 blocks of a pool whose curtain still
+     * stands (a dug-away fall goes quiet).
+     */
+    private fun tickWaterfall(dt: Float) {
+        waterfallScanTimer -= dt
+        if (waterfallScanTimer <= 0f) {
+            waterfallScanTimer = 1.5f
+            nearestFall = state.world.waterfallSitesNear(
+                state.px, state.pz, WaterfallFx.AUDIBLE_RADIUS
+            ).minByOrNull { site ->
+                val dx = site[0] + site[3] * 2 - state.px
+                val dz = site[2] + site[4] * 2 - state.pz
+                dx * dx + dz * dz
+            }
+        }
+        val site = nearestFall
+        if (site == null) {
+            onWaterfallLevel?.invoke(0f)
+            return
+        }
+        val poolX = site[0] + site[3] * 2
+        val poolZ = site[2] + site[4] * 2
+        val poolY = max(site[5] + 1, World.SEA)
+        val dx = poolX + 0.5f - state.px
+        val dz = poolZ + 0.5f - state.pz
+        val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+        val curtainX = site[0] + site[3]
+        val curtainZ = site[2] + site[4]
+        val curtainY = (site[1] + max(site[5], World.SEA)) / 2
+        val standing = state.world.get(curtainX, curtainY, curtainZ) ==
+            Blocks.WATERFALL
+        if (!standing || dist >= WaterfallFx.AUDIBLE_RADIUS) {
+            onWaterfallLevel?.invoke(0f)
+            return
+        }
+        onWaterfallLevel?.invoke(WaterfallFx.levelForDistance(dist))
+        waterfallTimer -= dt
+        if (waterfallTimer <= 0f) {
+            waterfallTimer = 0.12f
+            spawnParticles(poolX, poolY, poolZ, Blocks.WATER, 6)
+        }
+    }
+
     /** Talk/trade with the aimed villager; true when one was aimed at. */
     private fun talkToVillager(hit: Hit?): Boolean {
         if (villagers.isEmpty()) return false
@@ -1979,21 +2176,51 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             v.profession, state.timeOfDay, v.talkCount
         )
         v.talkCount++
-        val trade = Villagers.tradeFor(v.profession)
         val who = v.name + "·" +
             Villagers.PROFESSION_NAMES[v.profession]
-        if (Villagers.applyTrade(state.inventory, v.profession)) {
+        val book = state.villagerBook.stateFor(
+            v.centerX, v.centerZ, v.index
+        )
+        val tier = Villagers.applyTrade(
+            state.inventory, v.profession, book
+        )
+        if (tier >= 0) {
+            val trade = Villagers.tradesFor(v.profession)[tier]
             onPickup?.invoke(trade.getItem)
             onToast?.invoke(
-                who + "：" + line + "\n交易 " + trade.describe() +
-                    "，成交了"
+                who + "：" + line + "\n交易 " +
+                    trade.describe(
+                        Villagers.costFor(
+                            v.profession, tier, book.affection - 1
+                        )
+                    ) + "，成交了（好感 " + book.affection +
+                    "，这档今日还剩 " + book.stock[tier] + " 次）"
             )
             onEdit?.invoke()
         } else {
-            onToast?.invoke(
-                who + "：" + line + "\n交易 " + trade.describe() +
-                    "（材料不够）"
-            )
+            // Nothing settled: say whether it is stock or materials,
+            // and quote the cheapest unlocked in-stock tier.
+            val quoteTier = (0..2).firstOrNull { t ->
+                Villagers.tierUnlocked(t, book.affection) &&
+                    book.stock[t] > 0
+            }
+            if (quoteTier == null) {
+                onToast?.invoke(
+                    who + "：" + line +
+                        "\n今天的货都换完了，明早补货再来吧（好感 " +
+                        book.affection + "）"
+                )
+            } else {
+                val trade = Villagers.tradesFor(v.profession)[quoteTier]
+                onToast?.invoke(
+                    who + "：" + line + "\n交易 " +
+                        trade.describe(
+                            Villagers.costFor(
+                                v.profession, quoteTier, book.affection
+                            )
+                        ) + "（材料不够，好感 " + book.affection + "）"
+                )
+            }
         }
         return true
     }
