@@ -195,13 +195,30 @@ class V116Test {
         assertEquals(8 * 8 * 36, far.vertices.size)
         assertTrue(far.minY <= far.maxY)
         assertTrue(far.vertices.all { it.isFinite() })
-        // Material geography: desert/shore sand, snow high, no sand
-        // on high plateaus.
-        val desert = (0 until 400).firstOrNull { x ->
-            w.surfaceEstimate(x, 0)[1] == Blocks.SAND.toInt() &&
-                w.surfaceEstimate(x, 0)[0] > World.SEA + 4
+        // Material geography over a wide scan: water below sea
+        // level, snow on high ground, and sand never on high
+        // non-desert ground (plateaus stay clean).
+        var sawWater = false
+        var sawSnow = false
+        for (z in -800..800 step 16) {
+            for (x in -800..800 step 16) {
+                val est = w.surfaceEstimate(x, z)
+                if (est[1] == Blocks.WATER.toInt()) {
+                    sawWater = true
+                    assertTrue(est[0] < World.SEA)
+                }
+                if (est[1] == Blocks.SNOW.toInt()) sawSnow = true
+                if (est[1] == Blocks.SAND.toInt() &&
+                    est[0] > World.SEA + 4
+                ) {
+                    assertEquals(
+                        Survival.Biome.DESERT, w.biomeAt(x, z)
+                    )
+                }
+            }
         }
-        assertTrue(desert != null)
+        assertTrue(sawWater)
+        assertTrue(sawSnow)
     }
 
     @Test
