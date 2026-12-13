@@ -257,8 +257,8 @@ class World(val seed: Long) {
         val continent = fbm(x * 0.0045f + 300f, z * 0.0045f + 300f)
         val hills = fbm(x * 0.035f, z * 0.035f)
         val mountains = fbm(x * 0.008f + 100f, z * 0.008f + 100f)
-        var h = 6f + continent * 22f + hills * 7f +
-            max(0f, mountains - 0.62f) * 36f
+        var h = 1f + continent * 24f + hills * 6f +
+            max(0f, mountains - 0.58f) * 40f
         // Gentle flattening near the origin so spawn country is friendly.
         val d = sqrt((x * x + z * z).toFloat())
         if (d < 40f) {
