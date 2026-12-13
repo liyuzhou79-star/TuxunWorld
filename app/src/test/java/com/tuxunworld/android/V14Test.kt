@@ -71,8 +71,11 @@ class V14Test {
     fun animalSpawnRules() {
         assertTrue(Animals.canSpawnIn(Survival.Biome.PLAINS))
         assertTrue(Animals.canSpawnIn(Survival.Biome.JUNGLE))
-        assertFalse(Animals.canSpawnIn(Survival.Biome.DESERT))
-        assertFalse(Animals.canSpawnIn(Survival.Biome.SNOW))
+        // v1.25.0 density: desert/snow have rabbits now; only
+        // volcano/cave/reef stay empty.
+        assertTrue(Animals.canSpawnIn(Survival.Biome.DESERT))
+        assertTrue(Animals.canSpawnIn(Survival.Biome.SNOW))
+        assertFalse(Animals.canSpawnIn(Survival.Biome.VOLCANO))
         assertTrue(Animals.spawnWindow(0.2f))
         assertFalse(Animals.spawnWindow(0.7f)) // monster night
     }
