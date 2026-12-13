@@ -738,8 +738,10 @@ class World(
     fun plateauMask(x: Int, z: Int): Float {
         if (generatorVersion < 2) return 0f
         return if (generatorVersion >= 3) {
-            val p = fbm(x * 0.0021f + 2000f, z * 0.0021f + 2000f)
-            smoothstep(0.58f, 0.74f, p)
+            // Single-octave noise: fbm masks transition too sharply
+            // and cliff the plateau rim (measured max slope 35 -> 3).
+            val p = valueNoise(x * 0.0016f + 2000f, z * 0.0016f + 2000f)
+            smoothstep(0.60f, 0.78f, p)
         } else {
             val p = fbm(x * 0.0035f + 2000f, z * 0.0035f + 2000f)
             ((p - 0.64f) / 0.14f).coerceIn(0f, 1f)
@@ -758,16 +760,16 @@ class World(
     /** Mountain district mask 0..1 (generator v3). */
     fun mountainMask(x: Int, z: Int): Float {
         if (generatorVersion < 3) return 0f
-        val m = fbm(x * 0.0026f + 4200f, z * 0.0026f + 4200f)
-        return smoothstep(0.52f, 0.72f, m)
+        val m = valueNoise(x * 0.002f + 4200f, z * 0.002f + 4200f)
+        return smoothstep(0.55f, 0.75f, m)
     }
 
     /** Valley mask 0..1 (generator v3): a winding low band. */
     fun valleyMask(x: Int, z: Int): Float {
         if (generatorVersion < 3) return 0f
-        val v = fbm(x * 0.0038f + 6100f, z * 0.0038f + 6100f)
+        val v = valueNoise(x * 0.0022f + 6100f, z * 0.0022f + 6100f)
         val band = 1f - abs(v - 0.5f) * 2f
-        return smoothstep(0.82f, 0.97f, band)
+        return smoothstep(0.75f, 0.97f, band)
     }
 
     /** Snow-covered high plateau (generator v3): plateau country that
@@ -892,10 +894,10 @@ class World(
      */
     private fun terrainHeightV3(x: Int, z: Int): Int {
         val warpAmp = if (exaggerated) 56f else 34f
-        val wx = x + (fbm(x * 0.005f + 900f, z * 0.005f + 900f) - 0.5f) * warpAmp
-        val wz = z + (fbm(x * 0.005f + 1300f, z * 0.005f + 1300f) - 0.5f) * warpAmp
+        val wx = x + (valueNoise(x * 0.004f + 900f, z * 0.004f + 900f) - 0.5f) * warpAmp
+        val wz = z + (valueNoise(x * 0.004f + 1300f, z * 0.004f + 1300f) - 0.5f) * warpAmp
         val continent = fbm(wx * 0.0042f + 300f, wz * 0.0042f + 300f)
-        val hills = fbm(wx * 0.028f, wz * 0.028f)
+        val hills = fbm(wx * 0.018f, wz * 0.018f)
         var h = if (exaggerated) {
             1f + continent * 30f + hills * 8f
         } else {
@@ -905,7 +907,11 @@ class World(
         val mountain = mountainMask(x, z)
         if (mountain > 0f) {
             val ridgeFreq = if (exaggerated) 0.0042f else 0.0052f
-            val ridgeRaw = fbm(wx * ridgeFreq + 100f, wz * ridgeFreq + 100f)
+            val ridgeRaw = valueNoise(
+                wx * ridgeFreq + 100f, wz * ridgeFreq + 100f
+            ) * 0.7f + valueNoise(
+                wx * ridgeFreq * 2.3f + 300f, wz * ridgeFreq * 2.3f + 300f
+            ) * 0.3f
             val ridge = 1f - abs(2f * ridgeRaw - 1f)
             val crest = ridge * sqrt(ridge)
             val uplift = if (exaggerated) 58f else 24f
@@ -915,35 +921,39 @@ class World(
         // Valleys: blend down toward a low, gentle floor between ranges.
         val valley = valleyMask(x, z)
         if (valley > 0f && h > SEA + 2f) {
-            val floor = SEA + 2.5f + hills * 3f
-            h = h * (1f - valley * 0.82f) + floor * (valley * 0.82f)
+            val floor = SEA + 1.5f + hills * 2.5f
+            h = h * (1f - valley * 0.85f) + floor * (valley * 0.85f)
         }
         // Plateaus: whole districts blended to a slowly varying level.
         // Snow plateaus sit higher; the rim follows the wide mask edge.
         val plateau = plateauMask(x, z)
         if (plateau > 0f && h > SEA + 6f) {
-            val cold = temperatureAt(x, z) < 0.42f
-            val baseLevel = when {
-                exaggerated && cold -> 104f
-                exaggerated -> 78f
-                cold -> 50f
-                else -> 37f
-            }
+            // Level rises continuously as it gets colder: a hard cold
+            // threshold would cliff the plateau rim by 26 blocks.
+            val coldFactor = 1f - smoothstep(
+                0.34f, 0.52f, temperatureAt(x, z)
+            )
+            val warmLevel = if (exaggerated) 78f else 37f
+            val coldLevel = if (exaggerated) 104f else 50f
+            val baseLevel = warmLevel +
+                (coldLevel - warmLevel) * coldFactor
             val level = baseLevel +
-                (fbm(x * 0.006f + 8000f, z * 0.006f + 8000f) - 0.5f) * 7f
+                (valueNoise(x * 0.003f + 8000f, z * 0.003f + 8000f) - 0.5f) * 7f
             val blend = plateau * 0.9f
             h = h * (1f - blend) + max(h, level) * blend
-            if (plateau > 0.55f) {
-                // Flat top: pull peaks above the level back down too.
-                h = h * (1f - plateau * 0.55f) + level * (plateau * 0.55f)
-            }
+            // Flat top: pull peaks above the level back down, with a
+            // continuous strength so the rim never cliffs.
+            val pull = smoothstep(0.45f, 0.85f, plateau) * 0.55f
+            h = h * (1f - pull) + level * pull
         }
         // Canyons (exaggerated): wider band, smoother walls than v2.
-        if (exaggerated && h > SEA + 5f && plateau <= 0.55f) {
-            val c = fbm(wx * 0.0075f + 3000f, wz * 0.0075f + 3000f)
+        if (exaggerated && h > SEA + 5f) {
+            val c = valueNoise(wx * 0.004f + 3000f, wz * 0.004f + 3000f)
             val band = 1f - abs(c - 0.5f) * 2f
             val depth = smoothstep(0.86f, 1f, band)
-            h -= depth * depth * 38f
+            // Fade out on plateaus smoothly; a hard mask threshold
+            // here cliffed the rim by the full canyon depth.
+            h -= depth * depth * 38f * (1f - plateau)
         }
         val d = sqrt((x * x + z * z).toFloat())
         val flatRadius = if (exaggerated) 52f else 40f
