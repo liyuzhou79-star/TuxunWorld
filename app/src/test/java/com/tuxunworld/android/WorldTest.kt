@@ -43,14 +43,15 @@ class WorldTest {
         val w = World(99L).apply { generate() }
         w.set(10, 30, 10, Blocks.BRICK)
         w.set(11, 30, 10, Blocks.GLASS)
-        w.set(48, w.heightAt(48, 48), 48, Blocks.AIR)
+        val hy = w.heightAt(48, 48)
+        w.set(48, hy, 48, Blocks.AIR)
         val bytes = w.encodeEdits()
         assertEquals(99L, World.seedFromEncoded(bytes))
         val restored = World(99L).apply { generate() }
         assertTrue(restored.applyEncoded(bytes))
         assertEquals(Blocks.BRICK, restored.get(10, 30, 10))
         assertEquals(Blocks.GLASS, restored.get(11, 30, 10))
-        assertEquals(Blocks.AIR, restored.get(48, w.heightAt(48, 48), 48))
+        assertEquals(Blocks.AIR, restored.get(48, hy, 48))
         assertEquals(3, restored.edits.size)
     }
 
