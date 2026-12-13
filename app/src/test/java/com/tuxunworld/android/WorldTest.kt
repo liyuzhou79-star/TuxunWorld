@@ -63,6 +63,7 @@ class WorldTest {
     fun raycastHitsBlockInFront() {
         val w = World(7L)
         val spawn = w.spawnBlock()
+        w.ensureChunk(w.chunkXOf(spawn[0]), w.chunkZOf(spawn[2]))
         val y = w.heightAt(spawn[0], spawn[2])
         val hit = w.raycast(
             spawn[0] + 0.5f, y + 3.5f, spawn[2] + 0.5f, 0f, -1f, 0f, 10f
