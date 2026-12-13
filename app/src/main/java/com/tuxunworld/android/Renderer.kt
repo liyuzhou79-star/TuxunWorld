@@ -1590,6 +1590,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         if (state.digProgress >= 1f) {
             state.world.set(hit.x, hit.y, hit.z, Blocks.AIR)
+            if (Blocks.isDoor(hit.block)) {
+                val otherY = if (Blocks.isDoorTop(hit.block)) {
+                    hit.y - 1
+                } else {
+                    hit.y + 1
+                }
+                if (Blocks.isDoor(state.world.get(hit.x, otherY, hit.z))) {
+                    state.world.set(hit.x, otherY, hit.z, Blocks.AIR)
+                }
+            }
             if (hit.block == Blocks.TORCH) {
                 markDirtyAround(hit.x, hit.z)
             } else {
@@ -1662,17 +1672,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onEdit?.invoke()
             return
         }
-        if (hit.block == Blocks.DOOR_CLOSED || hit.block == Blocks.DOOR_OPEN) {
+        if (Blocks.isDoor(hit.block)) {
             placeCooldown = 0.35f
-            val next = if (hit.block == Blocks.DOOR_CLOSED) {
-                Blocks.DOOR_OPEN
-            } else {
-                Blocks.DOOR_CLOSED
-            }
+            val next = Blocks.toggledDoor(hit.block)
             state.world.set(hit.x, hit.y, hit.z, next)
+            val otherY = if (Blocks.isDoorTop(hit.block)) hit.y - 1 else hit.y + 1
+            val other = state.world.get(hit.x, otherY, hit.z)
+            if (Blocks.isDoor(other)) {
+                state.world.set(hit.x, otherY, hit.z, Blocks.toggledDoor(other))
+            }
             markDirtyAt(hit.x, hit.z)
             onPlace?.invoke()
-            onToast?.invoke(if (next == Blocks.DOOR_OPEN) "门开了" else "门关了")
+            onToast?.invoke(if (Blocks.isDoorOpen(next)) "门开了" else "门关了")
             onEdit?.invoke()
             return
         }
@@ -1692,7 +1703,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onPlaceDenied?.invoke(item)
             return
         }
-        val block = item.toByte()
+        val facing = Blocks.facingFromYaw(state.yaw)
+        val block = when (item.toByte()) {
+            Blocks.STAIRS -> Blocks.stairsId(false, facing)
+            Blocks.STONE_STAIRS -> Blocks.stairsId(true, facing)
+            Blocks.DOOR_CLOSED -> Blocks.doorId(false, false, facing)
+            else -> item.toByte()
+        }
+        if (Blocks.isDoor(block)) {
+            val above = state.world.get(x, y + 1, z)
+            if (above != Blocks.AIR && above != Blocks.WATER) {
+                placeCooldown = 0.35f
+                onToast?.invoke("门要两格高，上面被挡住了")
+                return
+            }
+        }
         if (!state.inventory.canPlace(item)) {
             placeCooldown = 0.35f
             onPlaceDenied?.invoke(item)
@@ -1711,6 +1736,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return
         }
         state.world.set(x, y, z, block)
+        if (Blocks.isDoor(block)) {
+            state.world.set(
+                x, y + 1, z,
+                Blocks.doorId(false, true, Blocks.facingOf(block))
+            )
+        }
         if (block == Blocks.TORCH) markDirtyAround(x, z) else markDirtyAt(x, z)
         queueWaterAround(x, y, z)
         placeCooldown = 0.22f
@@ -1732,7 +1763,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // Shape blocks collide by their boxes (slab half height,
                 // fence posts/rails, door panel); fence tops at 1.5.
                 for (box in Blocks.shapeBoxes(b)) {
-                    val top = if (b == Blocks.FENCE) {
+                    val top = if (b == Blocks.FENCE || b == Blocks.STONE_WALL) {
                         y + Blocks.collisionHeight(b)
                     } else {
                         y + box[4]

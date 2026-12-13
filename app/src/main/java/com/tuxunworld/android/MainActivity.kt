@@ -621,7 +621,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.5.0\n\n" +
+                "TuxunWorld（图寻世界）v1.6.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"

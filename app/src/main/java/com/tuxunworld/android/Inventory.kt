@@ -108,7 +108,6 @@ object Drops {
         Blocks.GRASS -> Blocks.DIRT.toInt()
         Blocks.JUNGLE_GRASS -> Blocks.DIRT.toInt()
         Blocks.BERRY_BUSH -> Items.BERRY
-        Blocks.DOOR_OPEN -> Blocks.DOOR_CLOSED.toInt()
-        else -> block.toInt()
+        else -> Blocks.baseItem(block)
     }
 }

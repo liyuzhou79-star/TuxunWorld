@@ -40,6 +40,32 @@ object Blocks {
     const val DOOR_CLOSED: Byte = 29
     const val DOOR_OPEN: Byte = 30
     const val TORCH: Byte = 31
+    // Orientation variants (v1.6.0): facing is encoded in the block id so
+    // it rides along in chunk edits; old saves keep the base id = south.
+    // Facing turns: 0=south(+z) 1=east(+x) 2=north(-z) 3=west(-x).
+    const val STAIRS_E: Byte = 32
+    const val STAIRS_N: Byte = 33
+    const val STAIRS_W: Byte = 34
+    const val STONE_STAIRS: Byte = 35
+    const val STONE_STAIRS_E: Byte = 36
+    const val STONE_STAIRS_N: Byte = 37
+    const val STONE_STAIRS_W: Byte = 38
+    const val STONE_SLAB: Byte = 39
+    const val STONE_WALL: Byte = 40
+    const val DOOR_CLOSED_E: Byte = 41
+    const val DOOR_CLOSED_N: Byte = 42
+    const val DOOR_CLOSED_W: Byte = 43
+    const val DOOR_OPEN_E: Byte = 44
+    const val DOOR_OPEN_N: Byte = 45
+    const val DOOR_OPEN_W: Byte = 46
+    const val DOOR_TOP_CLOSED: Byte = 47
+    const val DOOR_TOP_CLOSED_E: Byte = 48
+    const val DOOR_TOP_CLOSED_N: Byte = 49
+    const val DOOR_TOP_CLOSED_W: Byte = 50
+    const val DOOR_TOP_OPEN: Byte = 51
+    const val DOOR_TOP_OPEN_E: Byte = 52
+    const val DOOR_TOP_OPEN_N: Byte = 53
+    const val DOOR_TOP_OPEN_W: Byte = 54
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -50,19 +76,110 @@ object Blocks {
         CACTUS to "仙人掌", SANDSTONE to "砂岩", ICE to "冰块", BED to "床",
         JUNGLE_GRASS to "丛林草", BERRY_BUSH to "浆果丛", WOOL to "羊毛",
         STAIRS to "木楼梯", SLAB to "木半砖", FENCE to "木栅栏",
-        DOOR_CLOSED to "木门", DOOR_OPEN to "木门", TORCH to "火把"
+        DOOR_CLOSED to "木门", DOOR_OPEN to "木门", TORCH to "火把",
+        STAIRS_E to "木楼梯", STAIRS_N to "木楼梯", STAIRS_W to "木楼梯",
+        STONE_STAIRS to "石楼梯", STONE_STAIRS_E to "石楼梯",
+        STONE_STAIRS_N to "石楼梯", STONE_STAIRS_W to "石楼梯",
+        STONE_SLAB to "石半砖", STONE_WALL to "石墙",
+        DOOR_CLOSED_E to "木门", DOOR_CLOSED_N to "木门",
+        DOOR_CLOSED_W to "木门", DOOR_OPEN_E to "木门",
+        DOOR_OPEN_N to "木门", DOOR_OPEN_W to "木门",
+        DOOR_TOP_CLOSED to "木门", DOOR_TOP_CLOSED_E to "木门",
+        DOOR_TOP_CLOSED_N to "木门", DOOR_TOP_CLOSED_W to "木门",
+        DOOR_TOP_OPEN to "木门", DOOR_TOP_OPEN_E to "木门",
+        DOOR_TOP_OPEN_N to "木门", DOOR_TOP_OPEN_W to "木门"
+    )
+
+    /** Orientation/state variants that are not separate bag items. */
+    private val VARIANTS = setOf(
+        STAIRS_E, STAIRS_N, STAIRS_W,
+        STONE_STAIRS_E, STONE_STAIRS_N, STONE_STAIRS_W,
+        DOOR_OPEN, DOOR_CLOSED_E, DOOR_CLOSED_N, DOOR_CLOSED_W,
+        DOOR_OPEN_E, DOOR_OPEN_N, DOOR_OPEN_W,
+        DOOR_TOP_CLOSED, DOOR_TOP_CLOSED_E, DOOR_TOP_CLOSED_N,
+        DOOR_TOP_CLOSED_W, DOOR_TOP_OPEN, DOOR_TOP_OPEN_E,
+        DOOR_TOP_OPEN_N, DOOR_TOP_OPEN_W
     )
 
     /** Blocks shown in the bag (open door is a state, not an item). */
     val PLACEABLE: List<Int> =
-        NAMES.keys.filter { it != DOOR_OPEN }.map { it.toInt() }.sorted()
+        NAMES.keys.filter { it !in VARIANTS }.map { it.toInt() }.sorted()
+
+    fun isStairs(b: Byte): Boolean = b == STAIRS || b in STAIRS_E..STAIRS_W ||
+        b in STONE_STAIRS..STONE_STAIRS_W
+
+    fun isDoor(b: Byte): Boolean = b in DOOR_CLOSED..DOOR_OPEN ||
+        b in DOOR_CLOSED_E..DOOR_TOP_OPEN_W
+
+    fun isDoorOpen(b: Byte): Boolean = b == DOOR_OPEN ||
+        b in DOOR_OPEN_E..DOOR_OPEN_W || b in DOOR_TOP_OPEN..DOOR_TOP_OPEN_W
+
+    fun isDoorTop(b: Byte): Boolean = b in DOOR_TOP_CLOSED..DOOR_TOP_OPEN_W
+
+    /** Facing turn 0..3 encoded in a stairs/door variant id. */
+    fun facingOf(b: Byte): Int = when (b) {
+        STAIRS_E, STONE_STAIRS_E, DOOR_CLOSED_E, DOOR_OPEN_E,
+        DOOR_TOP_CLOSED_E, DOOR_TOP_OPEN_E -> 1
+        STAIRS_N, STONE_STAIRS_N, DOOR_CLOSED_N, DOOR_OPEN_N,
+        DOOR_TOP_CLOSED_N, DOOR_TOP_OPEN_N -> 2
+        STAIRS_W, STONE_STAIRS_W, DOOR_CLOSED_W, DOOR_OPEN_W,
+        DOOR_TOP_CLOSED_W, DOOR_TOP_OPEN_W -> 3
+        else -> 0
+    }
+
+    /** Facing turn from a look yaw (forward = sin(yaw), -cos(yaw)). */
+    fun facingFromYaw(yaw: Float): Int {
+        val fx = kotlin.math.sin(yaw)
+        val fz = -kotlin.math.cos(yaw)
+        return if (abs(fz) >= abs(fx)) {
+            if (fz >= 0f) 0 else 2
+        } else {
+            if (fx >= 0f) 1 else 3
+        }
+    }
+
+    fun stairsId(stone: Boolean, facing: Int): Byte {
+        val base = if (stone) STONE_STAIRS else STAIRS
+        return (base + facing.coerceIn(0, 3)).toByte()
+    }
+
+    fun doorId(open: Boolean, top: Boolean, facing: Int): Byte {
+        val f = facing.coerceIn(0, 3)
+        return when {
+            top && open -> (DOOR_TOP_OPEN + f).toByte()
+            top -> (DOOR_TOP_CLOSED + f).toByte()
+            open && f == 0 -> DOOR_OPEN
+            open -> (DOOR_OPEN_E + f - 1).toByte()
+            f == 0 -> DOOR_CLOSED
+            else -> (DOOR_CLOSED_E + f - 1).toByte()
+        }
+    }
+
+    /** Same door half with open state flipped. */
+    fun toggledDoor(b: Byte): Byte =
+        doorId(!isDoorOpen(b), isDoorTop(b), facingOf(b))
+
+    /** Bag item a variant block drops as. */
+    fun baseItem(b: Byte): Int = when {
+        b == STAIRS || b in STAIRS_E..STAIRS_W -> STAIRS.toInt()
+        b in STONE_STAIRS..STONE_STAIRS_W -> STONE_STAIRS.toInt()
+        isDoor(b) -> DOOR_CLOSED.toInt()
+        else -> b.toInt()
+    }
 
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when (b) {
         LEAVES, GLASS, BERRY_BUSH, WOOL -> 0.12f
         GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS -> 0.35f
-        PLANKS, LOG, WORKBENCH, CACTUS, BED, STAIRS, SLAB, FENCE,
-        DOOR_CLOSED, DOOR_OPEN -> 0.7f
+        PLANKS, LOG, WORKBENCH, CACTUS, BED, SLAB, FENCE -> 0.7f
+        STAIRS, STAIRS_E, STAIRS_N, STAIRS_W,
+        DOOR_CLOSED, DOOR_OPEN, DOOR_CLOSED_E, DOOR_CLOSED_N, DOOR_CLOSED_W,
+        DOOR_OPEN_E, DOOR_OPEN_N, DOOR_OPEN_W,
+        DOOR_TOP_CLOSED, DOOR_TOP_CLOSED_E, DOOR_TOP_CLOSED_N,
+        DOOR_TOP_CLOSED_W, DOOR_TOP_OPEN, DOOR_TOP_OPEN_E,
+        DOOR_TOP_OPEN_N, DOOR_TOP_OPEN_W -> 0.7f
+        STONE_STAIRS, STONE_STAIRS_E, STONE_STAIRS_N, STONE_STAIRS_W,
+        STONE_SLAB, STONE_WALL -> 1.1f
         TORCH -> 0.08f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
         COAL, GOLD -> 1.4f
@@ -72,17 +189,17 @@ object Blocks {
     }
 
     fun isSolid(b: Byte): Boolean =
-        b != AIR && b != WATER && b != TORCH && b != DOOR_OPEN
+        b != AIR && b != WATER && b != TORCH && !isDoorOpen(b)
 
     fun isTransparent(b: Byte): Boolean =
         b == AIR || b == WATER || b == GLASS || b == ICE ||
-            b == STAIRS || b == SLAB || b == FENCE ||
-            b == DOOR_CLOSED || b == DOOR_OPEN || b == TORCH
+            isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
+            b == STONE_WALL || isDoor(b) || b == TORCH
 
     /** True for non-cube building blocks rendered from shape boxes. */
     fun isShape(b: Byte): Boolean =
-        b == STAIRS || b == SLAB || b == FENCE ||
-            b == DOOR_CLOSED || b == DOOR_OPEN || b == TORCH
+        isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
+            b == STONE_WALL || isDoor(b) || b == TORCH
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -91,33 +208,51 @@ object Blocks {
      * Door closed: thin panel; open: panel swung to the side.
      * Torch: thin stick + flame head, no collision.
      */
-    fun shapeBoxes(b: Byte): List<FloatArray> = when (b) {
-        STAIRS -> listOf(
-            floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f),
-            floatArrayOf(0f, 0.5f, 0.5f, 1f, 1f, 1f)
-        )
-        SLAB -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f))
-        FENCE -> listOf(
-            floatArrayOf(0.38f, 0f, 0.38f, 0.62f, 1f, 0.62f),
-            floatArrayOf(0f, 0.62f, 0.44f, 1f, 0.78f, 0.56f),
-            floatArrayOf(0f, 0.24f, 0.44f, 1f, 0.40f, 0.56f),
-            floatArrayOf(0.44f, 0.62f, 0f, 0.56f, 0.78f, 1f),
-            floatArrayOf(0.44f, 0.24f, 0f, 0.56f, 0.40f, 1f)
-        )
-        DOOR_CLOSED -> listOf(floatArrayOf(0f, 0f, 0.42f, 1f, 1f, 0.58f))
-        DOOR_OPEN -> listOf(floatArrayOf(0f, 0f, 0f, 0.16f, 1f, 1f))
-        TORCH -> listOf(
-            floatArrayOf(0.44f, 0f, 0.44f, 0.56f, 0.42f, 0.56f),
-            floatArrayOf(0.40f, 0.42f, 0.40f, 0.60f, 0.62f, 0.60f)
-        )
-        else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
+    /** Rotate a shape box by [turns] quarter turns around block centre. */
+    private fun rotateBox(box: FloatArray, turns: Int): FloatArray {
+        var x0 = box[0]; var z0 = box[2]; var x1 = box[3]; var z1 = box[5]
+        repeat(turns and 3) {
+            val nx0 = z0; val nz0 = 1f - x1
+            val nx1 = z1; val nz1 = 1f - x0
+            x0 = nx0; z0 = nz0; x1 = nx1; z1 = nz1
+        }
+        return floatArrayOf(x0, box[1], z0, x1, box[4], z1)
+    }
+
+    fun shapeBoxes(b: Byte): List<FloatArray> {
+        val base: List<FloatArray> = when {
+            isStairs(b) -> listOf(
+                floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f),
+                floatArrayOf(0f, 0.5f, 0.5f, 1f, 1f, 1f)
+            )
+            b == SLAB || b == STONE_SLAB ->
+                listOf(floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f))
+            b == FENCE || b == STONE_WALL -> listOf(
+                floatArrayOf(0.38f, 0f, 0.38f, 0.62f, 1f, 0.62f),
+                floatArrayOf(0f, 0.62f, 0.44f, 1f, 0.78f, 0.56f),
+                floatArrayOf(0f, 0.24f, 0.44f, 1f, 0.40f, 0.56f),
+                floatArrayOf(0.44f, 0.62f, 0f, 0.56f, 0.78f, 1f),
+                floatArrayOf(0.44f, 0.24f, 0f, 0.56f, 0.40f, 1f)
+            )
+            isDoor(b) && isDoorOpen(b) ->
+                listOf(floatArrayOf(0f, 0f, 0f, 0.16f, 1f, 1f))
+            isDoor(b) ->
+                listOf(floatArrayOf(0f, 0f, 0.42f, 1f, 1f, 0.58f))
+            b == TORCH -> listOf(
+                floatArrayOf(0.44f, 0f, 0.44f, 0.56f, 0.42f, 0.56f),
+                floatArrayOf(0.40f, 0.42f, 0.40f, 0.60f, 0.62f, 0.60f)
+            )
+            else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
+        }
+        val turns = if (isStairs(b) || isDoor(b)) facingOf(b) else 0
+        return if (turns == 0) base else base.map { rotateBox(it, turns) }
     }
 
     /** Collision top height of a block (fence blocks jumps at 1.5). */
-    fun collisionHeight(b: Byte): Float = when (b) {
-        SLAB -> 0.5f
-        FENCE -> 1.5f
-        TORCH, DOOR_OPEN, AIR, WATER -> 0f
+    fun collisionHeight(b: Byte): Float = when {
+        b == SLAB || b == STONE_SLAB -> 0.5f
+        b == FENCE || b == STONE_WALL -> 1.5f
+        b == TORCH || b == AIR || b == WATER || isDoorOpen(b) -> 0f
         else -> 1f
     }
 
@@ -152,9 +287,15 @@ object Blocks {
         JUNGLE_GRASS -> 0xFF2E7A34.toInt()
         BERRY_BUSH -> 0xFF3E7A2E.toInt()
         WOOL -> 0xFFF2EFE6.toInt()
-        STAIRS, SLAB -> 0xFFC49A5C.toInt()
+        STAIRS, STAIRS_E, STAIRS_N, STAIRS_W, SLAB -> 0xFFC49A5C.toInt()
+        STONE_STAIRS, STONE_STAIRS_E, STONE_STAIRS_N, STONE_STAIRS_W,
+        STONE_SLAB, STONE_WALL -> 0xFF8B8B92.toInt()
         FENCE -> 0xFFA97C46.toInt()
-        DOOR_CLOSED, DOOR_OPEN -> 0xFF8A5A33.toInt()
+        DOOR_CLOSED, DOOR_OPEN, DOOR_CLOSED_E, DOOR_CLOSED_N, DOOR_CLOSED_W,
+        DOOR_OPEN_E, DOOR_OPEN_N, DOOR_OPEN_W,
+        DOOR_TOP_CLOSED, DOOR_TOP_CLOSED_E, DOOR_TOP_CLOSED_N,
+        DOOR_TOP_CLOSED_W, DOOR_TOP_OPEN, DOOR_TOP_OPEN_E,
+        DOOR_TOP_OPEN_N, DOOR_TOP_OPEN_W -> 0xFF8A5A33.toInt()
         TORCH -> 0xFFFFB84A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }

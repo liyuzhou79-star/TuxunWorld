@@ -60,15 +60,17 @@ object Items {
 
     private fun isStoneLike(block: Byte): Boolean = when (block) {
         Blocks.STONE, Blocks.BRICK, Blocks.STONE_BRICK,
+        Blocks.STONE_STAIRS, Blocks.STONE_STAIRS_E, Blocks.STONE_STAIRS_N,
+        Blocks.STONE_STAIRS_W, Blocks.STONE_SLAB, Blocks.STONE_WALL,
         Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL, Blocks.GRAVEL -> true
         else -> false
     }
 
     private fun isWoodLike(block: Byte): Boolean = when (block) {
         Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES,
-        Blocks.STAIRS, Blocks.SLAB, Blocks.FENCE,
-        Blocks.DOOR_CLOSED, Blocks.DOOR_OPEN -> true
-        else -> false
+        Blocks.SLAB, Blocks.FENCE -> true
+        else -> (Blocks.isStairs(block) && block < Blocks.STONE_STAIRS) ||
+            Blocks.isDoor(block)
     }
 
     /**
@@ -131,6 +133,19 @@ object Crafting {
         Recipe(
             Blocks.TORCH.toInt(), 4,
             mapOf(Items.STICK to 2, Blocks.LEAVES.toInt() to 1)
+        ),
+        // Stone building variants (v1.6.0).
+        Recipe(
+            Blocks.STONE_STAIRS.toInt(), 4,
+            mapOf(Blocks.STONE_BRICK.toInt() to 6)
+        ),
+        Recipe(
+            Blocks.STONE_SLAB.toInt(), 6,
+            mapOf(Blocks.STONE_BRICK.toInt() to 3)
+        ),
+        Recipe(
+            Blocks.STONE_WALL.toInt(), 6,
+            mapOf(Blocks.STONE.toInt() to 6)
         )
     )
 

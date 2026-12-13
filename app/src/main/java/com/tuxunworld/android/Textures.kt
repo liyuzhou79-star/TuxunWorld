@@ -77,8 +77,18 @@ object Textures {
         Blocks.JUNGLE_GRASS -> if (dir == 2) T_JUNGLE_TOP else if (dir == 3) T_DIRT else T_JUNGLE_SIDE
         Blocks.BERRY_BUSH -> T_BERRY_BUSH
         Blocks.WOOL -> T_WOOL
-        Blocks.STAIRS, Blocks.SLAB, Blocks.FENCE -> T_PLANKS
-        Blocks.DOOR_CLOSED, Blocks.DOOR_OPEN -> T_DOOR
+        Blocks.STAIRS, Blocks.STAIRS_E, Blocks.STAIRS_N, Blocks.STAIRS_W,
+        Blocks.SLAB, Blocks.FENCE -> T_PLANKS
+        Blocks.STONE_STAIRS, Blocks.STONE_STAIRS_E, Blocks.STONE_STAIRS_N,
+        Blocks.STONE_STAIRS_W, Blocks.STONE_SLAB, Blocks.STONE_WALL ->
+            T_STONE_BRICK
+        Blocks.DOOR_CLOSED, Blocks.DOOR_OPEN, Blocks.DOOR_CLOSED_E,
+        Blocks.DOOR_CLOSED_N, Blocks.DOOR_CLOSED_W, Blocks.DOOR_OPEN_E,
+        Blocks.DOOR_OPEN_N, Blocks.DOOR_OPEN_W, Blocks.DOOR_TOP_CLOSED,
+        Blocks.DOOR_TOP_CLOSED_E, Blocks.DOOR_TOP_CLOSED_N,
+        Blocks.DOOR_TOP_CLOSED_W, Blocks.DOOR_TOP_OPEN,
+        Blocks.DOOR_TOP_OPEN_E, Blocks.DOOR_TOP_OPEN_N,
+        Blocks.DOOR_TOP_OPEN_W -> T_DOOR
         Blocks.TORCH -> T_TORCH
         else -> T_STONE
     }
