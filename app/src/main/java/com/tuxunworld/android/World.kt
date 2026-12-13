@@ -1171,10 +1171,13 @@ class World(
         if (generatorVersion >= 5) {
             val river = riverMask(x, z)
             if (river > 0f) {
+                // Reach high enough that most of the channel is a
+                // real watercourse through hills, not a dry gully;
+                // only the highest peaks stay uncarved (the source).
                 val reach = if (exaggerated) {
-                    1f - smoothstep(SEA + 62f, SEA + 96f, h)
+                    1f - smoothstep(SEA + 110f, SEA + 165f, h)
                 } else {
-                    1f - smoothstep(SEA + 14f, SEA + 30f, h)
+                    1f - smoothstep(SEA + 38f, SEA + 72f, h)
                 }
                 // Centre of the channel carves fully (mask 0.8+),
                 // edges blend into the banks.
