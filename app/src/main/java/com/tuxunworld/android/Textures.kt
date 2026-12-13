@@ -77,7 +77,7 @@ object Textures {
     private fun argb(r: Int, g: Int, b: Int, a: Int = 255): Int =
         (a shl 24) or (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
 
-    private class Canvas(val px: IntArray, val tile: Int) {
+    private class TileCanvas(val px: IntArray, val tile: Int) {
         val ox = (tile % COLS) * TILE
         val oy = (tile / COLS) * TILE
         fun set(x: Int, y: Int, c: Int) {
@@ -204,8 +204,8 @@ object Textures {
         val h = ROWS * TILE
         val px = IntArray(w * h)
 
-        fun tile(id: Int, draw: (Canvas, Random) -> Unit) {
-            draw(Canvas(px, id), Random(1234L + id * 7919L))
+        fun tile(id: Int, draw: (TileCanvas, Random) -> Unit) {
+            draw(TileCanvas(px, id), Random(1234L + id * 7919L))
         }
 
         tile(T_GRASS_TOP) { c, r ->
