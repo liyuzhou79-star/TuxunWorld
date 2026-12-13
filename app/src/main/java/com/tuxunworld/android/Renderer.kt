@@ -15,6 +15,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.PriorityBlockingQueue
@@ -127,6 +128,9 @@ class GameState(var world: World) {
     @Volatile var uiHeight = 0
     /** LAN remote players (v1.21.0), replaced on join/leave. */
     @Volatile var remotePlayers: List<RemotePlayer> = emptyList()
+    /** Riding a minecart (v1.27.0): HUD/FOV speed feel reads this. */
+    @Volatile var ridingCart = false
+    @Volatile var cartSpeed = 0f
 
     fun resetPlayerToSpawn() {
         px = world.spawnX(); py = world.spawnY(); pz = world.spawnZ()
@@ -288,6 +292,30 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // local circuit too (idempotent, v1.23.0).
             if (Signal.isSignalBlock(edit.block.toByte())) {
                 recomputeSignal(edit.x, edit.y, edit.z)
+            }
+            // Rails (v1.27.0): shape/power arrive in the EDIT id;
+            // neighbours re-orient locally (deterministic, the
+            // peer broadcasts its own neighbour edits too), and a
+            // rail whose support was dug away pops off silently
+            // (the digging side drops the item, no duplication).
+            if (Rail.isRail(edit.block.toByte()) ||
+                edit.block == Blocks.AIR.toInt()
+            ) {
+                reorientRailNeighbours(edit.x, edit.y, edit.z, broadcast = false)
+                val above = state.world.get(edit.x, edit.y + 1, edit.z)
+                if (Rail.isRail(above) &&
+                    !Rail.canSupport(
+                        state.world.get(edit.x, edit.y, edit.z)
+                    )
+                ) {
+                    state.world.set(
+                        edit.x, edit.y + 1, edit.z, Blocks.AIR
+                    )
+                    markDirtyAt(edit.x, edit.z)
+                    reorientRailNeighbours(
+                        edit.x, edit.y + 1, edit.z, broadcast = false
+                    )
+                }
             }
         }
     }
@@ -482,6 +510,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 v.x += d[0]; v.y += d[1]; v.z += d[2]
             }
         }
+        for (cart in carts) {
+            if (cart.dimension == state.world.dimension &&
+                inSwept(cart.x, cart.y, cart.z)
+            ) {
+                cart.x += d[0]; cart.y += d[1]; cart.z += d[2]
+                cart.vx = 0f; cart.vz = 0f
+            }
+        }
         for (drop in drops) {
             if (inSwept(drop.x, drop.y, drop.z)) {
                 drop.x += d[0]; drop.y += d[1]; drop.z += d[2]
@@ -490,6 +526,324 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 drop.vz += d[2] * 1.5f
             }
         }
+    }
+
+
+    // ---- rails + minecarts (v1.27.0) -----------------------------------
+
+    /** Neighbour rail heights per direction for auto-orientation. */
+    private fun railNeighborDy(x: Int, y: Int, z: Int): IntArray {
+        val out = IntArray(4) { Int.MIN_VALUE }
+        val w = state.world
+        for (d in 0..3) {
+            val nx = x + Rail.DIR_X[d]
+            val nz = z + Rail.DIR_Z[d]
+            for (dy in intArrayOf(0, 1, -1)) {
+                if (Rail.isRail(w.get(nx, y + dy, nz))) {
+                    out[d] = dy
+                    break
+                }
+            }
+        }
+        return out
+    }
+
+    /** Re-orient one rail cell from its neighbours, if it changed. */
+    private fun reorientRailAt(
+        x: Int, y: Int, z: Int, broadcast: Boolean
+    ) {
+        val w = state.world
+        val cur = w.get(x, y, z)
+        if (!Rail.isRail(cur)) return
+        val shape = Rail.shapeOf(cur)
+        val axis = if (shape == Rail.SHAPE_EW ||
+            (Rail.isSlope(shape) &&
+                (Rail.slopeDir(shape) == 1 || Rail.slopeDir(shape) == 3))
+        ) {
+            1
+        } else {
+            0
+        }
+        val want = Rail.desiredShape(railNeighborDy(x, y, z), shape, axis)
+        if (want == shape) return
+        val next = Rail.withShape(cur, want)
+        if (broadcast) {
+            editBlock(x, y, z, next)
+        } else {
+            w.set(x, y, z, next)
+        }
+        markDirtyAt(x, z)
+    }
+
+    /** Re-orient every rail touching a cell (place/dig/remote). */
+    private fun reorientRailNeighbours(
+        x: Int, y: Int, z: Int, broadcast: Boolean
+    ) {
+        for (d in 0..3) {
+            for (dy in -1..1) {
+                reorientRailAt(
+                    x + Rail.DIR_X[d], y + dy, z + Rail.DIR_Z[d],
+                    broadcast
+                )
+            }
+        }
+    }
+
+    /** Cart the crosshair points at, or null (place/dig target). */
+    private fun aimedCart(): Rail.Minecart? {
+        if (carts.isEmpty()) return null
+        val dir = state.lookDir()
+        var best: Rail.Minecart? = null
+        var bestT = 4.6f
+        for (cart in carts) {
+            if (cart.dimension != state.world.dimension) continue
+            val cx = cart.x - state.px
+            val cy = (cart.y + 0.35f) - state.eyeY()
+            val cz = cart.z - state.pz
+            val t = cx * dir[0] + cy * dir[1] + cz * dir[2]
+            if (t < 0.3f || t > bestT) continue
+            val px = cx - dir[0] * t
+            val py = cy - dir[1] * t
+            val pz = cz - dir[2] * t
+            if (px * px + py * py + pz * pz < 0.85f * 0.85f) {
+                best = cart
+                bestT = t
+            }
+        }
+        return best
+    }
+
+    private fun mountCart(cart: Rail.Minecart) {
+        if (!ride.mount(cart.id)) return
+        rideCooldown = 0.6f
+        state.fly = false
+        Breadcrumbs.add("矿车上车")
+        onPlace?.invoke()
+        onToast?.invoke("已上车：摇杆前推加速，跳跃下车")
+        refreshCartSnapshot()
+        onEdit?.invoke()
+    }
+
+    private fun dismountCart(hop: Boolean) {
+        val cart = ridingCart()
+        if (!ride.dismount()) return
+        rideCooldown = 0.6f
+        state.ridingCart = false
+        state.cartSpeed = 0f
+        Breadcrumbs.add("矿车下车")
+        if (cart != null) {
+            val perpX = -cart.headingZ
+            val perpZ = cart.headingX
+            val offsets = arrayOf(
+                floatArrayOf(perpX * 1.15f, perpZ * 1.15f),
+                floatArrayOf(-perpX * 1.15f, -perpZ * 1.15f),
+                floatArrayOf(-cart.headingX * 1.15f, -cart.headingZ * 1.15f)
+            )
+            for (off in offsets) {
+                val nx = cart.x + off[0]
+                val nz = cart.z + off[1]
+                val feet = state.world.get(
+                    floor(nx).toInt(), floor(cart.y + 0.2f).toInt(),
+                    floor(nz).toInt()
+                )
+                val head = state.world.get(
+                    floor(nx).toInt(), floor(cart.y + 1.2f).toInt(),
+                    floor(nz).toInt()
+                )
+                if (!Blocks.isSolid(feet) && !Blocks.isSolid(head)) {
+                    state.px = nx
+                    state.pz = nz
+                    break
+                }
+            }
+            state.py = cart.y + 0.25f
+            state.vx = cart.vx * 0.4f
+            state.vz = cart.vz * 0.4f
+            state.vy = if (hop) 4.6f else 0f
+            fallProtectTimer = max(fallProtectTimer, 1.5f)
+        }
+        onToast?.invoke("已下车")
+        refreshCartSnapshot()
+        onEdit?.invoke()
+    }
+
+    /**
+     * Advance every cart in this dimension near the player
+     * (v1.27.0). Far carts park where they are; the cap and the
+     * distance gate keep the frame cost flat.
+     */
+    private fun tickCarts(dt: Float, wishX: Float, wishZ: Float) {
+        if (carts.isEmpty()) return
+        val dim = state.world.dimension
+        var i = carts.size - 1
+        while (i >= 0) {
+            val cart = carts[i]
+            if (cart.dimension == dim &&
+                (cart.id == ride.cartId ||
+                    (cart.x - state.px) * (cart.x - state.px) +
+                    (cart.z - state.pz) * (cart.z - state.pz) < 96f * 96f)
+            ) {
+                val ridingThis = cart.id == ride.cartId
+                val result = Rail.stepCart(
+                    { gx, gy, gz -> state.world.get(gx, gy, gz) },
+                    cart, dt,
+                    if (ridingThis) wishX else 0f,
+                    if (ridingThis) wishZ else 0f
+                )
+                if (result.hitEnd) Breadcrumbs.add("矿车断轨停车")
+                if (result.offRail) {
+                    // Track dug out from under the cart: it drops
+                    // as an item instead of floating or vanishing.
+                    carts.removeAt(i)
+                    Breadcrumbs.add("矿车轨道没了掉落")
+                    addDrop(
+                        DropItem(
+                            cart.x, cart.y + 0.4f, cart.z,
+                            0f, 2.2f, 0f, Items.MINECART
+                        )
+                    )
+                    if (ridingThis) {
+                        ride.forceDismount()
+                        state.ridingCart = false
+                        state.cartSpeed = 0f
+                        state.vy = 0f
+                        fallProtectTimer = max(fallProtectTimer, 2f)
+                        onToast?.invoke("轨道断了，矿车掉下来了")
+                    }
+                    refreshCartSnapshot()
+                    onEdit?.invoke()
+                }
+            }
+            i--
+        }
+        // Walking into a parked cart pushes it rolling.
+        if (!ride.riding && (abs(state.vx) > 0.5f || abs(state.vz) > 0.5f)) {
+            for (cart in carts) {
+                if (cart.dimension != dim) continue
+                val dx = cart.x - state.px
+                val dz = cart.z - state.pz
+                val dist2 = dx * dx + dz * dz
+                if (dist2 > 0.95f * 0.95f || dist2 < 0.0001f) continue
+                if (abs(state.py - cart.y) > 1.4f) continue
+                val dist = sqrt(dist2)
+                val into = (state.vx * dx + state.vz * dz) / dist
+                if (into < 0.8f) continue
+                val pushSpeed = min(3.5f, into)
+                if (cart.speed() < pushSpeed) {
+                    cart.vx = dx / dist * pushSpeed
+                    cart.vz = dz / dist * pushSpeed
+                    cart.headingX = dx / dist
+                    cart.headingZ = dz / dist
+                    Breadcrumbs.add("推矿车")
+                }
+            }
+        }
+        // Cart-cart: simple push-apart with velocity sharing.
+        for (a in carts.indices) {
+            for (b in a + 1 until carts.size) {
+                val ca = carts[a]
+                val cb = carts[b]
+                if (ca.dimension != dim || cb.dimension != dim) continue
+                val dx = cb.x - ca.x
+                val dz = cb.z - ca.z
+                val dist2 = dx * dx + dz * dz
+                if (dist2 > 0.85f * 0.85f || dist2 < 0.0001f) continue
+                val dist = sqrt(dist2)
+                val nx = dx / dist
+                val nz = dz / dist
+                val overlap = (0.85f - dist) / 2f
+                ca.x -= nx * overlap; ca.z -= nz * overlap
+                cb.x += nx * overlap; cb.z += nz * overlap
+                val rel = (cb.vx - ca.vx) * nx + (cb.vz - ca.vz) * nz
+                if (rel < 0f) {
+                    val avgX = (ca.vx + cb.vx) / 2f
+                    val avgZ = (ca.vz + cb.vz) / 2f
+                    ca.vx = avgX; ca.vz = avgZ
+                    cb.vx = avgX; cb.vz = avgZ
+                }
+            }
+        }
+        // A rolling cart shoves monsters/animals aside (no damage).
+        for (cart in carts) {
+            if (cart.dimension != dim || cart.speed() < 1.2f) continue
+            val perpX = -cart.headingZ
+            val perpZ = cart.headingX
+            for (m in monsters) {
+                val dx = m.x - cart.x
+                val dz = m.z - cart.z
+                if (dx * dx + dz * dz < 0.8f * 0.8f &&
+                    abs(m.y - cart.y) < 1.4f
+                ) {
+                    val side = if (dx * perpX + dz * perpZ >= 0f) 1f else -1f
+                    m.x += perpX * side * 0.7f
+                    m.z += perpZ * side * 0.7f
+                    cart.vx *= 0.94f; cart.vz *= 0.94f
+                }
+            }
+            for (a in animals) {
+                val dx = a.x - cart.x
+                val dz = a.z - cart.z
+                if (dx * dx + dz * dz < 0.8f * 0.8f &&
+                    abs(a.y - cart.y) < 1.4f
+                ) {
+                    val side = if (dx * perpX + dz * perpZ >= 0f) 1f else -1f
+                    a.x += perpX * side * 0.7f
+                    a.z += perpZ * side * 0.7f
+                    cart.vx *= 0.94f; cart.vz *= 0.94f
+                }
+            }
+        }
+        cartSnapshotTimer -= dt
+        if (cartSnapshotTimer <= 0f) {
+            cartSnapshotTimer = 0.5f
+            refreshCartSnapshot()
+        }
+    }
+
+    private val cartData = FloatList(8192)
+
+    /** Minecarts: steel tub, rim, seat and four wheels (v1.27.0). */
+    private fun drawCarts() {
+        if (carts.isEmpty() || !state.playing) return
+        val dim = state.world.dimension
+        val data = cartData
+        data.clear()
+        for (cart in carts) {
+            if (cart.dimension != dim) continue
+            val dx = cart.x - state.px
+            val dz = cart.z - state.pz
+            if (dx * dx + dz * dz > 128f * 128f) continue
+            val f = cart.facing
+            // Floor and seat.
+            emitBox(data, cart.x, cart.y, cart.z, f,
+                0f, 0.22f, 0f, 0.42f, 0.07f, 0.42f, 0.36f, 0.39f, 0.44f)
+            emitBox(data, cart.x, cart.y, cart.z, f,
+                0f, 0.34f, -0.18f, 0.34f, 0.05f, 0.16f, 0.55f, 0.40f, 0.26f)
+            // Walls: front/back/left/right with a lighter rim.
+            emitBox(data, cart.x, cart.y, cart.z, f,
+                0f, 0.45f, 0.38f, 0.42f, 0.24f, 0.05f, 0.43f, 0.46f, 0.51f)
+            emitBox(data, cart.x, cart.y, cart.z, f,
+                0f, 0.45f, -0.38f, 0.42f, 0.24f, 0.05f, 0.43f, 0.46f, 0.51f)
+            emitBox(data, cart.x, cart.y, cart.z, f,
+                -0.38f, 0.45f, 0f, 0.05f, 0.24f, 0.38f, 0.40f, 0.43f, 0.48f)
+            emitBox(data, cart.x, cart.y, cart.z, f,
+                0.38f, 0.45f, 0f, 0.05f, 0.24f, 0.38f, 0.40f, 0.43f, 0.48f)
+            emitBox(data, cart.x, cart.y, cart.z, f,
+                0f, 0.70f, 0.38f, 0.44f, 0.035f, 0.07f, 0.62f, 0.65f, 0.70f)
+            emitBox(data, cart.x, cart.y, cart.z, f,
+                0f, 0.70f, -0.38f, 0.44f, 0.035f, 0.07f, 0.62f, 0.65f, 0.70f)
+            // Wheels.
+            for (wx in floatArrayOf(-0.30f, 0.30f)) {
+                for (wz in floatArrayOf(-0.30f, 0.30f)) {
+                    emitBox(data, cart.x, cart.y, cart.z, f,
+                        wx, 0.10f, wz, 0.07f, 0.10f, 0.10f,
+                        0.16f, 0.17f, 0.20f)
+                }
+            }
+        }
+        if (data.size == 0) return
+        GLES30.glUseProgram(lineProgram)
+        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
     }
 
     /** Pressure plates (v1.23.0): player/monster feet at 10Hz. */
@@ -615,6 +969,37 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private val monsters = ArrayList<Monster>()
+
+    // Minecarts (v1.27.0): capped entities, current dimension
+    // only ticked, positions saved via a snapshot string the UI
+    // thread reads (no list sharing across threads).
+    private val carts = ArrayList<Rail.Minecart>()
+    private val ride = Rail.RideSession()
+    private var nextCartId = 1
+    private var rideCooldown = 0f
+    private var cartSnapshotTimer = 0f
+    @Volatile private var cartsSnapshotText = ""
+    @Volatile private var pendingCartsText: String? = null
+
+    /** Saved-cart encoding for SaveMeta (UI thread safe). */
+    fun cartsSnapshot(): String = cartsSnapshotText
+
+    /**
+     * Load carts for a world being opened (UI thread): applied on
+     * the GL thread at the next world reset. Dimension switches
+     * and lighting resets do not call this, so carts survive them
+     * (each cart carries its dimension).
+     */
+    fun requestLoadCarts(text: String) {
+        pendingCartsText = text
+    }
+
+    private fun refreshCartSnapshot() {
+        cartsSnapshotText = Rail.encodeCarts(carts)
+    }
+
+    private fun ridingCart(): Rail.Minecart? =
+        carts.firstOrNull { it.id == ride.cartId }
 
     // Weather (v1.4.0) + precipitation particle pool (fixed, reused).
     private val weather = WeatherSystem()
@@ -923,6 +1308,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         remotePhase.clear()
         remotePrev.clear()
         pressedPlates.clear()
+        // Minecarts (v1.27.0): a world load replaces the cart set
+        // from the save; other resets (dimension, lighting) keep
+        // carts, each tagged with its dimension. Riding never
+        // survives a reset.
+        ride.forceDismount()
+        state.ridingCart = false
+        state.cartSpeed = 0f
+        val pendingCarts = pendingCartsText
+        if (pendingCarts != null) {
+            pendingCartsText = null
+            carts.clear()
+            carts.addAll(Rail.decodeCarts(pendingCarts))
+            nextCartId = (carts.maxOfOrNull { it.id } ?: 0) + 1
+            refreshCartSnapshot()
+        }
     }
 
     fun markDirtyAt(x: Int, z: Int) {
@@ -1118,8 +1518,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
         setupCamera()
         // Far plane follows the view-distance setting (v1.16.0).
+        // Riding speed feel (v1.27.0): the view widens a little
+        // with cart speed, back to normal on foot.
+        val fov = if (state.ridingCart) {
+            72f + min(12f, state.cartSpeed * 0.9f)
+        } else {
+            72f
+        }
         Matrix.perspectiveM(
-            proj, 0, 72f, surfaceAspect, 0.1f,
+            proj, 0, fov, surfaceAspect, 0.1f,
             ChunkPipeline.farPlane(state.viewChunks)
         )
         Matrix.multiplyMM(mvp, 0, proj, 0, view, 0)
@@ -1335,6 +1742,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drawDrops()
         drawBobber()
         drawMonsters()
+        drawCarts()
         drawAnimals()
         drawVillagers()
         drawRemotePlayers()
@@ -1653,7 +2061,36 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         knockX *= max(0f, 1f - dt * 7f)
         knockZ *= max(0f, 1f - dt * 7f)
 
-        if (state.fly) {
+        // Minecarts (v1.27.0): carts move first; a rider then
+        // sits on the cart instead of walking. Jump dismounts.
+        if (rideCooldown > 0f) rideCooldown -= dt
+        tickCarts(dt, wishX, wishZ)
+        val rideCart = ridingCart()
+        if (ride.riding && rideCart == null) {
+            ride.forceDismount()
+        }
+        state.ridingCart = ride.riding
+        state.cartSpeed = rideCart?.speed() ?: 0f
+        if (ride.riding && rideCart != null) {
+            if (state.jumpHeld && rideCooldown <= 0f) {
+                dismountCart(hop = true)
+            } else {
+                state.px = rideCart.x
+                state.py = rideCart.y + 0.55f
+                state.pz = rideCart.z
+                state.vx = rideCart.vx
+                state.vz = rideCart.vz
+                state.vy = 0f
+                state.onGround = true
+                knockX = 0f
+                knockZ = 0f
+            }
+        }
+        val ridingNow = ride.riding
+
+        if (ridingNow) {
+            state.vy = 0f
+        } else if (state.fly) {
             state.vy = when {
                 inWater && state.downHeld && !state.jumpHeld -> -3.6f
                 inWater && state.jumpHeld && !state.downHeld -> 4.4f
@@ -1687,10 +2124,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (inWater && !wasInWater && state.vy < -2f) onSplash?.invoke()
         wasInWater = inWater
 
-        moveAxis(0, state.vx * dt, inWater)
-        moveAxis(2, state.vz * dt, inWater)
-        state.onGround = false
-        moveAxis(1, state.vy * dt, inWater)
+        if (!ridingNow) {
+            moveAxis(0, state.vx * dt, inWater)
+            moveAxis(2, state.vz * dt, inWater)
+            state.onGround = false
+            moveAxis(1, state.vy * dt, inWater)
+        }
         if (state.py < 1f) { // safety net: back to spawn, never stuck forever
             state.px = w.spawnX()
             state.pz = w.spawnZ()
@@ -1699,7 +2138,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         // Footsteps while walking on the ground.
         val moving = abs(state.vx) + abs(state.vz) > 0.8f
-        if (state.onGround && moving && !state.fly) {
+        if (state.onGround && moving && !state.fly && !ridingNow) {
             stepTimer -= dt * if (state.sprintHeld) 1.5f else 1f
             if (stepTimer <= 0f) {
                 stepTimer = 0.38f
@@ -1795,6 +2234,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         state.vx = 0f; state.vy = 0f; state.vz = 0f
         knockX = 0f; knockZ = 0f
         state.health = Survival.MAX_HEALTH
+        ride.forceDismount()
+        state.ridingCart = false
+        state.cartSpeed = 0f
         // Death keeps the level, halves progress (v1.19.0).
         state.experience.onDeath()
         state.hunger = max(state.hunger, Hunger.MAX * 0.5f)
@@ -3778,6 +4220,36 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun tickDig(dt: Float, hit: Hit?) {
         if (digCooldown > 0f) digCooldown -= dt
+        // Dig button aimed at a cart picks it back up (v1.27.0).
+        if (state.digHeld && digCooldown <= 0f && !ride.riding) {
+            val cart = aimedCart()
+            if (cart != null) {
+                val cartDist = sqrt(
+                    (cart.x - state.px) * (cart.x - state.px) +
+                        (cart.z - state.pz) * (cart.z - state.pz)
+                )
+                if (hit == null || hit.dist >= cartDist - 0.6f) {
+                    carts.remove(cart)
+                    digCooldown = 0.45f
+                    state.digProgress = 0f
+                    Breadcrumbs.add("矿车收回")
+                    addDrop(
+                        DropItem(
+                            cart.x, cart.y + 0.4f, cart.z,
+                            0f, 2.6f, 0f, Items.MINECART
+                        )
+                    )
+                    spawnParticles(
+                        floor(cart.x).toInt(), floor(cart.y + 0.4f).toInt(),
+                        floor(cart.z).toInt(), Rail.id(false, false, 0), 12
+                    )
+                    onBreak?.invoke(Rail.id(false, false, 0))
+                    refreshCartSnapshot()
+                    onEdit?.invoke()
+                    return
+                }
+            }
+        }
         if (!state.digHeld || hit == null || hit.block == Blocks.BEDROCK ||
             digCooldown > 0f
         ) {
@@ -3869,6 +4341,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 markDirtyAround(hit.x, hit.z)
             } else {
                 markDirtyAt(hit.x, hit.z)
+            }
+            // Rails (v1.27.0): digging the support pops the rail
+            // above off as a drop; neighbours re-orient either way.
+            val aboveBlock = state.world.get(hit.x, hit.y + 1, hit.z)
+            if (Rail.isRail(aboveBlock) &&
+                !Rail.canSupport(state.world.get(hit.x, hit.y, hit.z))
+            ) {
+                editBlock(hit.x, hit.y + 1, hit.z, Blocks.AIR)
+                markDirtyAt(hit.x, hit.z)
+                dropItemAt(Rail.itemOf(aboveBlock), hit.x, hit.y + 1, hit.z)
+                Breadcrumbs.add("轨道失去支撑掉落")
+                reorientRailNeighbours(
+                    hit.x, hit.y + 1, hit.z, broadcast = true
+                )
+            }
+            if (Rail.isRail(hit.block)) {
+                reorientRailNeighbours(hit.x, hit.y, hit.z, broadcast = true)
             }
             // Re-evaluate nearby circuits: digging a wire splits
             // one, digging an obstacle lets a powered piston that
@@ -4090,6 +4579,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return
         }
         if (placeCooldown > 0f) return
+        // Riding: the place button dismounts (v1.27.0).
+        if (ride.riding) {
+            placeCooldown = 0.7f
+            dismountCart(hop = false)
+            return
+        }
+        // Aimed at a minecart: ride it (v1.27.0). Holding a
+        // minecart aimed at a rail places a new cart instead,
+        // handled below, so mounting wins only off-rail aim.
+        val aimed = aimedCart()
+        if (aimed != null && heldItem() != Items.MINECART) {
+            val cartDist = sqrt(
+                (aimed.x - state.px) * (aimed.x - state.px) +
+                    (aimed.z - state.pz) * (aimed.z - state.pz)
+            )
+            if (hit == null || hit.dist >= cartDist - 0.6f) {
+                placeCooldown = 0.7f
+                mountCart(aimed)
+                return
+            }
+        }
         // Aimed at a villager: talk and trade (v1.15.0).
         if (talkToVillager(hit)) return
         // Interactables first (v1.17.0): chest/door/bed must win
@@ -4269,6 +4779,60 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onEdit?.invoke()
             return
         }
+        // Minecart item: place a cart on the aimed rail (v1.27.0).
+        if (held == Items.MINECART) {
+            placeCooldown = 0.45f
+            if (!Rail.isRail(hit.block)) {
+                onToast?.invoke("矿车要放在轨道上，先铺轨道")
+                return
+            }
+            if (carts.size >= Rail.MAX_CARTS) {
+                onToast?.invoke(
+                    "矿车太多了（最多 " + Rail.MAX_CARTS + " 辆），先收回一辆"
+                )
+                return
+            }
+            val cartX = hit.x + 0.5f
+            val cartZ = hit.z + 0.5f
+            val occupied = carts.any { c ->
+                c.dimension == state.world.dimension &&
+                    (c.x - cartX) * (c.x - cartX) +
+                    (c.z - cartZ) * (c.z - cartZ) < 0.8f * 0.8f &&
+                    abs(c.y - hit.y) < 1.5f
+            }
+            if (occupied) {
+                onToast?.invoke("这格轨道上已经有矿车了")
+                return
+            }
+            if (!state.inventory.consumeForPlace(held)) {
+                onPlaceDenied?.invoke(held)
+                return
+            }
+            val cart = Rail.Minecart(
+                nextCartId++, cartX,
+                hit.y + Rail.heightInCell(
+                    Rail.shapeOf(hit.block), hit.x, hit.z, cartX, cartZ
+                ),
+                cartZ, dimension = state.world.dimension
+            )
+            val look = state.lookDir()
+            val lookLen = sqrt(look[0] * look[0] + look[2] * look[2])
+            if (lookLen > 0.01f) {
+                cart.headingX = look[0] / lookLen
+                cart.headingZ = look[2] / lookLen
+                cart.facing = kotlin.math.atan2(
+                    cart.headingX, cart.headingZ
+                )
+            }
+            carts.add(cart)
+            Breadcrumbs.add("矿车放下")
+            spawnParticles(hit.x, hit.y, hit.z, hit.block, 10)
+            onPlace?.invoke()
+            onToast?.invoke("矿车放好了，点它乘坐，走过去撞它也能推着走")
+            refreshCartSnapshot()
+            onEdit?.invoke()
+            return
+        }
         val x = hit.x + hit.nx
         val y = hit.y + hit.ny
         val z = hit.z + hit.nz
@@ -4278,7 +4842,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Tools/sticks/food are not placeable; placeable blocks
         // above id 100 (cherry leaves, bamboo, pistons) are.
         if (item > 100 && item !in Blocks.PLACEABLE &&
-            item != Items.PISTON && item != Items.STICKY_PISTON
+            item != Items.PISTON && item != Items.STICKY_PISTON &&
+            item != Items.RAIL && item != Items.POWERED_RAIL
         ) {
             placeCooldown = 0.35f
             onPlaceDenied?.invoke(item)
@@ -4290,6 +4855,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 Piston.id(
                     item == Items.STICKY_PISTON, false, false,
                     Piston.facingFromLook(state.yaw, state.pitch)
+                )
+            item == Items.RAIL || item == Items.POWERED_RAIL ->
+                Rail.id(
+                    item == Items.POWERED_RAIL, false,
+                    Rail.desiredShape(
+                        railNeighborDy(x, y, z), -1,
+                        if (facing == 1 || facing == 3) 1 else 0
+                    )
                 )
             item.toByte() == Blocks.STAIRS ->
                 Blocks.stairsId(false, facing)
@@ -4331,6 +4904,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 onToast?.invoke("星门要两格高，上面被挡住了")
                 return
             }
+        }
+        if (Rail.isRail(block) &&
+            !Rail.canSupport(state.world.get(x, y - 1, z))
+        ) {
+            placeCooldown = 0.35f
+            onToast?.invoke("轨道下面要有固体方块支撑")
+            return
         }
         if (!state.inventory.canPlace(item)) {
             placeCooldown = 0.35f
@@ -4374,6 +4954,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     Piston.facingName(Piston.facingOf(block)) +
                     "推，接星辉线通电伸出"
             )
+        }
+        if (Rail.isRail(block)) {
+            Breadcrumbs.add("轨道放下")
+            reorientRailNeighbours(x, y, z, broadcast = true)
         }
         if (Signal.isSignalBlock(block)) recomputeSignal(x, y, z)
         queueWaterAround(x, y, z)

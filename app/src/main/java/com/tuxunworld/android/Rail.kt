@@ -1,0 +1,648 @@
+package com.tuxunworld.android
+
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Rails and minecarts (v1.27.0), original design: rail shape
+ * (straight / curve / slope), kind (plain / powered) and powered
+ * state are encoded in the block id variant, so they ride along
+ * in chunk edits, saves and LAN EDIT sync with no new format.
+ * Piston variants occupy unsigned 128..163, so rails live in
+ * unsigned 164..193, stored as negative bytes like pistons.
+ *
+ * Layout: plain rail 164+shape, powered rail off 174+shape,
+ * powered rail on 184+shape. Shapes: 0 straight north-south,
+ * 1 straight east-west, 2..5 curves (north+east, east+south,
+ * south+west, west+north), 6..9 slopes ascending north / east /
+ * south / west. A slope occupies the low cell; its high end
+ * connects to the rail one cell up. Bag items are plain Int ids
+ * ([Items.RAIL] / [Items.POWERED_RAIL] / [Items.MINECART]).
+ *
+ * Cart physics is a pure function over a block getter: the cart
+ * is constrained to the track centreline (quarter-circle arc on
+ * curves, interpolated height on slopes), powered rails boost,
+ * unpowered powered rails brake and park, and a missing next
+ * rail stops the cart at the rail end instead of flying off.
+ */
+object Rail {
+    /** Most carts in one world (frame-rate discipline). */
+    const val MAX_CARTS = 24
+    /** Top speed a powered rail boosts a cart to (blocks/sec). */
+    const val MAX_SPEED = 11f
+    /** Absolute speed cap, downhill included. */
+    const val HARD_MAX_SPEED = 14f
+    const val POWER_ACCEL = 7f
+    const val BRAKE_ACCEL = 9f
+    /** Effective gravity along a slope (simplified, blocks/sec^2). */
+    const val SLOPE_ACCEL = 5.2f
+    const val ROLL_FRICTION = 0.35f
+    const val DRAG = 0.012f
+    const val RIDER_ACCEL = 3.2f
+    /** Cart base height above the rail cell floor on flat track. */
+    const val BASE_LIFT = 0.10f
+
+    // Directions: 0 south(+z) 1 east(+x) 2 north(-z) 3 west(-x).
+    val DIR_X = intArrayOf(0, 1, 0, -1)
+    val DIR_Z = intArrayOf(1, 0, -1, 0)
+
+    const val SHAPE_NS = 0
+    const val SHAPE_EW = 1
+    // Curves 2..5, slopes 6..9 (see header).
+    private const val BASE_UNSIGNED = 164
+    private const val SHAPE_COUNT = 10
+
+    fun id(powered: Boolean, on: Boolean, shape: Int): Byte {
+        val group = when {
+            !powered -> 0
+            on -> 2
+            else -> 1
+        }
+        return (BASE_UNSIGNED + group * SHAPE_COUNT +
+            shape.coerceIn(0, SHAPE_COUNT - 1)).toByte()
+    }
+
+    /** Every rail variant id (for name/variant tables). */
+    fun allIds(): List<Byte> =
+        (0 until 3 * SHAPE_COUNT).map { (BASE_UNSIGNED + it).toByte() }
+
+    private fun unsigned(b: Byte): Int = b.toInt() and 0xFF
+
+    fun isRail(b: Byte): Boolean =
+        unsigned(b) in BASE_UNSIGNED until BASE_UNSIGNED + 3 * SHAPE_COUNT
+
+    fun isPoweredRail(b: Byte): Boolean =
+        unsigned(b) in BASE_UNSIGNED + SHAPE_COUNT until
+            BASE_UNSIGNED + 3 * SHAPE_COUNT
+
+    fun isPoweredOn(b: Byte): Boolean =
+        unsigned(b) in BASE_UNSIGNED + 2 * SHAPE_COUNT until
+            BASE_UNSIGNED + 3 * SHAPE_COUNT
+
+    /** Shape 0..9 of a rail variant, 0 for anything else. */
+    fun shapeOf(b: Byte): Int =
+        if (isRail(b)) (unsigned(b) - BASE_UNSIGNED) % SHAPE_COUNT else 0
+
+    fun isCurve(shape: Int): Boolean = shape in 2..5
+    fun isSlope(shape: Int): Boolean = shape in 6..9
+
+    /** Ascending direction of a slope shape (6=N 7=E 8=S 9=W). */
+    fun slopeDir(shape: Int): Int = when (shape) {
+        6 -> 2
+        7 -> 1
+        8 -> 0
+        else -> 3
+    }
+
+    /** The two directions a shape connects to. */
+    fun connections(shape: Int): IntArray = when (shape) {
+        SHAPE_NS -> intArrayOf(2, 0)
+        SHAPE_EW -> intArrayOf(1, 3)
+        2 -> intArrayOf(2, 1)
+        3 -> intArrayOf(1, 0)
+        4 -> intArrayOf(0, 3)
+        5 -> intArrayOf(3, 2)
+        6 -> intArrayOf(2, 0)
+        7 -> intArrayOf(1, 3)
+        8 -> intArrayOf(0, 2)
+        else -> intArrayOf(3, 1)
+    }
+
+    fun connectsTo(shape: Int, dir: Int): Boolean =
+        connections(shape).contains(dir)
+
+    fun opposite(dir: Int): Int = (dir + 2) % 4
+
+    /** Same rail with a new shape (kind/power preserved). */
+    fun withShape(b: Byte, shape: Int): Byte =
+        if (isRail(b)) id(isPoweredRail(b), isPoweredOn(b), shape) else b
+
+    /** Same powered rail with a new power state. */
+    fun withPower(b: Byte, on: Boolean): Byte =
+        if (isPoweredRail(b)) id(true, on, shapeOf(b)) else b
+
+    /** Bag item a rail variant drops as. */
+    fun itemOf(b: Byte): Int =
+        if (isPoweredRail(b)) Items.POWERED_RAIL else Items.RAIL
+
+    fun nameOf(b: Byte): String =
+        if (isPoweredRail(b)) "动力轨" else "轨道"
+
+    /** A rail needs a solid block underneath (not another rail). */
+    fun canSupport(below: Byte): Boolean =
+        Blocks.isSolid(below) && !isRail(below)
+
+    private fun curveShape(a: Int, b: Int): Int {
+        val dirs = setOf(a, b)
+        return when (dirs) {
+            setOf(2, 1) -> 2
+            setOf(1, 0) -> 3
+            setOf(0, 3) -> 4
+            else -> 5
+        }
+    }
+
+    private fun slopeShape(dir: Int): Int = when (dir) {
+        2 -> 6
+        1 -> 7
+        0 -> 8
+        else -> 9
+    }
+
+    /**
+     * Auto-orientation from the four neighbours. [neighborDy] has
+     * one entry per direction: [Int.MIN_VALUE] = no rail that way,
+     * otherwise the neighbour rail's height relative to this cell
+     * (-1, 0 or +1). [currentShape] keeps an established curve or
+     * slope while it still fits, so adding a third rail at a
+     * junction never flips the existing track (junctions simplify
+     * to straight track; there are no switches). [facingAxis]
+     * 0 = north-south, 1 = east-west, used with no neighbours.
+     */
+    fun desiredShape(
+        neighborDy: IntArray,
+        currentShape: Int = -1,
+        facingAxis: Int = 0
+    ): Int {
+        val present = (0..3).filter { neighborDy[it] != Int.MIN_VALUE }
+        // Slope: a rail one cell up in one direction, with the
+        // opposite side present-or-empty and no side branches.
+        for (d in 0..3) {
+            if (neighborDy[d] != 1) continue
+            val perp = listOf((d + 1) % 4, (d + 3) % 4)
+            if (perp.any { neighborDy[it] != Int.MIN_VALUE }) continue
+            val opp = neighborDy[opposite(d)]
+            if (opp == Int.MIN_VALUE || opp <= 0) return slopeShape(d)
+        }
+        if (isSlope(currentShape)) {
+            val high = slopeDir(currentShape)
+            if (neighborDy[high] == 1) return currentShape
+        }
+        if (isCurve(currentShape)) {
+            val c = connections(currentShape)
+            if (neighborDy[c[0]] != Int.MIN_VALUE &&
+                neighborDy[c[1]] != Int.MIN_VALUE
+            ) {
+                return currentShape
+            }
+        }
+        return when (present.size) {
+            0 -> if (facingAxis == 1) SHAPE_EW else SHAPE_NS
+            1 -> {
+                val d = present[0]
+                if (neighborDy[d] == 1) slopeShape(d)
+                else if (d == 0 || d == 2) SHAPE_NS else SHAPE_EW
+            }
+            2 -> {
+                val a = present[0]
+                val b = present[1]
+                if (opposite(a) == b) {
+                    if (a == 0 || a == 2) SHAPE_NS else SHAPE_EW
+                } else {
+                    curveShape(a, b)
+                }
+            }
+            else -> {
+                // Junction: straight along the axis that has both
+                // sides; a full cross follows the facing axis.
+                val ns = neighborDy[0] != Int.MIN_VALUE &&
+                    neighborDy[2] != Int.MIN_VALUE
+                val ew = neighborDy[1] != Int.MIN_VALUE &&
+                    neighborDy[3] != Int.MIN_VALUE
+                when {
+                    ns && ew -> if (facingAxis == 1) SHAPE_EW else SHAPE_NS
+                    ns -> SHAPE_NS
+                    else -> SHAPE_EW
+                }
+            }
+        }
+    }
+
+    /**
+     * Shape boxes (block-local) for the mesher: sleepers plus two
+     * steel rails. Curves step along the quarter arc and slopes
+     * step up in three treads (axis-aligned approximation).
+     */
+    fun shapeBoxes(b: Byte): List<FloatArray> {
+        val shape = shapeOf(b)
+        val boxes = ArrayList<FloatArray>()
+        when {
+            isCurve(shape) -> {
+                val c = connections(shape)
+                // Arc centre is the corner both connections point
+                // around; radius 0.5 through the connection points.
+                val cx = 0.5f + (DIR_X[c[0]] + DIR_X[c[1]]) * 0.5f
+                val cz = 0.5f + (DIR_Z[c[0]] + DIR_Z[c[1]]) * 0.5f
+                for (i in 0..3) {
+                    val t = i / 3f
+                    // Point on the arc between the two connection
+                    // points, via the diagonal midpoint direction.
+                    val mx = (DIR_X[c[0]] * (1f - t) + DIR_X[c[1]] * t)
+                    val mz = (DIR_Z[c[0]] * (1f - t) + DIR_Z[c[1]] * t)
+                    val len = sqrt(mx * mx + mz * mz).coerceAtLeast(0.001f)
+                    val px = cx - mx / len * 0.5f
+                    val pz = cz - mz / len * 0.5f
+                    // Sleeper pad under the arc point.
+                    boxes.add(
+                        floatArrayOf(
+                            px - 0.30f, 0f, pz - 0.30f,
+                            px + 0.30f, 0.07f, pz + 0.30f
+                        )
+                    )
+                    // Two rail pads either side of the centreline.
+                    val rx = mx / len
+                    val rz = mz / len
+                    for (side in intArrayOf(-1, 1)) {
+                        val qx = px + rx * 0.22f * side
+                        val qz = pz + rz * 0.22f * side
+                        boxes.add(
+                            floatArrayOf(
+                                qx - 0.09f, 0.07f, qz - 0.09f,
+                                qx + 0.09f, 0.16f, qz + 0.09f
+                            )
+                        )
+                    }
+                }
+            }
+            isSlope(shape) -> {
+                val d = slopeDir(shape)
+                // Local frame: u along ascending dir (0 low, 1
+                // high), v across. Three treads climb the cell.
+                fun box(
+                    u0: Float, v0: Float, y0: Float,
+                    u1: Float, v1: Float, y1: Float
+                ) {
+                    val pts = arrayOf(
+                        floatArrayOf(u0, v0), floatArrayOf(u1, v1)
+                    ).map { (u, v) ->
+                        when (d) {
+                            0 -> floatArrayOf(v, u)          // asc south
+                            1 -> floatArrayOf(u, v)          // asc east
+                            2 -> floatArrayOf(v, 1f - u)     // asc north
+                            else -> floatArrayOf(1f - u, v)  // asc west
+                        }
+                    }
+                    boxes.add(
+                        floatArrayOf(
+                            min(pts[0][0], pts[1][0]), y0,
+                            min(pts[0][1], pts[1][1]),
+                            max(pts[0][0], pts[1][0]), y1,
+                            max(pts[0][1], pts[1][1])
+                        )
+                    )
+                }
+                for (i in 0..2) {
+                    val u0 = i / 3f
+                    val u1 = (i + 1) / 3f
+                    val y = i / 3f
+                    box(u0, 0.06f, y, u1, 0.94f, y + 0.07f)
+                    box(u0, 0.22f, y + 0.07f, u1, 0.34f, y + 0.16f)
+                    box(u0, 0.66f, y + 0.07f, u1, 0.78f, y + 0.16f)
+                }
+            }
+            else -> {
+                val ns = shape == SHAPE_NS
+                fun box(
+                    a0: Float, b0: Float, y0: Float,
+                    a1: Float, b1: Float, y1: Float
+                ) {
+                    // a = across, b = along the track.
+                    boxes.add(
+                        if (ns) {
+                            floatArrayOf(a0, y0, b0, a1, y1, b1)
+                        } else {
+                            floatArrayOf(b0, y0, a0, b1, y1, a1)
+                        }
+                    )
+                }
+                for (at in floatArrayOf(0.08f, 0.42f, 0.76f)) {
+                    box(0.06f, at, 0f, 0.94f, at + 0.16f, 0.07f)
+                }
+                box(0.22f, 0f, 0.07f, 0.34f, 1f, 0.16f)
+                box(0.66f, 0f, 0.07f, 0.78f, 1f, 0.16f)
+            }
+        }
+        return boxes
+    }
+
+    /** Cart base height inside a rail cell at world ([x], [z]). */
+    fun heightInCell(shape: Int, cellX: Int, cellZ: Int, x: Float, z: Float): Float {
+        if (!isSlope(shape)) return BASE_LIFT
+        val d = slopeDir(shape)
+        val along = (x - (cellX + 0.5f)) * DIR_X[d] +
+            (z - (cellZ + 0.5f)) * DIR_Z[d]
+        return BASE_LIFT + (along + 0.5f).coerceIn(0f, 1f)
+    }
+
+    /** One minecart entity. Position is the cart base centre. */
+    class Minecart(
+        val id: Int,
+        var x: Float, var y: Float, var z: Float,
+        var vx: Float = 0f, var vz: Float = 0f,
+        var dimension: Int = 0
+    ) {
+        /** Last travel direction (unit), for starting from rest. */
+        var headingX = 1f
+        var headingZ = 0f
+        /** Facing angle for drawing, radians (atan2 style). */
+        var facing = 0f
+
+        fun speed(): Float = hypot(vx, vz)
+    }
+
+    /** Riding state machine: mount, dismount, forced dismount. */
+    class RideSession {
+        var cartId: Int = -1
+            private set
+        val riding: Boolean get() = cartId >= 0
+
+        fun mount(id: Int): Boolean {
+            if (riding || id < 0) return false
+            cartId = id
+            return true
+        }
+
+        /** Jump / tap dismount. Returns true when it dismounted. */
+        fun dismount(): Boolean {
+            if (!riding) return false
+            cartId = -1
+            return true
+        }
+
+        /** Death, portal, world switch: always ends the ride. */
+        fun forceDismount() {
+            cartId = -1
+        }
+    }
+
+    class StepResult {
+        var hitEnd = false
+        var offRail = false
+    }
+
+    private fun railAt(
+        get: (Int, Int, Int) -> Byte,
+        cx: Int, cz: Int, nearY: Float
+    ): Pair<Int, Byte>? {
+        var best: Pair<Int, Byte>? = null
+        var bestDist = Float.MAX_VALUE
+        val baseY = floor(nearY).toInt()
+        for (y in baseY - 1..baseY + 1) {
+            val b = get(cx, y, cz)
+            if (!isRail(b)) continue
+            val dist = abs(y + BASE_LIFT - nearY)
+            if (dist < bestDist) {
+                bestDist = dist
+                best = y to b
+            }
+        }
+        return best
+    }
+
+    /**
+     * Advance one cart by [dt] seconds. [pushX]/[pushZ] is the
+     * rider's desired push direction (unit-ish, zero when none).
+     * The cart never leaves the track: a missing or unconnected
+     * next rail clamps it at the rail end with speed zero.
+     */
+    fun stepCart(
+        get: (Int, Int, Int) -> Byte,
+        cart: Minecart,
+        dt: Float,
+        pushX: Float = 0f,
+        pushZ: Float = 0f
+    ): StepResult {
+        val result = StepResult()
+        if (dt <= 0f) return result
+        val steps = ceil(dt / (1f / 120f)).toInt().coerceIn(1, 12)
+        val h = dt / steps
+        repeat(steps) {
+            if (!stepOnce(get, cart, h, pushX, pushZ, result)) {
+                return result
+            }
+        }
+        return result
+    }
+
+    /** One substep; false stops the whole step (end/off rail). */
+    private fun stepOnce(
+        get: (Int, Int, Int) -> Byte,
+        cart: Minecart,
+        h: Float,
+        pushX: Float,
+        pushZ: Float,
+        result: StepResult
+    ): Boolean {
+        val cx = floor(cart.x).toInt()
+        val cz = floor(cart.z).toInt()
+        val found = railAt(get, cx, cz, cart.y)
+        if (found == null) {
+            cart.vx = 0f
+            cart.vz = 0f
+            result.offRail = true
+            return false
+        }
+        val (cellY, block) = found
+        val shape = shapeOf(block)
+        // Tangent basis (unit) at the cart's position.
+        var tx: Float
+        var tz: Float
+        if (isCurve(shape)) {
+            val c = connections(shape)
+            val ccx = cx + 0.5f + (DIR_X[c[0]] + DIR_X[c[1]]) * 0.5f
+            val ccz = cz + 0.5f + (DIR_Z[c[0]] + DIR_Z[c[1]]) * 0.5f
+            var rx = cart.x - ccx
+            var rz = cart.z - ccz
+            val rl = hypot(rx, rz).coerceAtLeast(0.001f)
+            rx /= rl; rz /= rl
+            tx = -rz; tz = rx
+        } else if (isSlope(shape)) {
+            val d = slopeDir(shape)
+            tx = DIR_X[d].toFloat(); tz = DIR_Z[d].toFloat()
+        } else if (shape == SHAPE_NS) {
+            tx = 0f; tz = 1f
+        } else {
+            tx = 1f; tz = 0f
+        }
+        var speed = cart.vx * tx + cart.vz * tz
+        val braked = isPoweredRail(block) && !isPoweredOn(block)
+        if (braked) {
+            // Unpowered powered rail: brake to a parked stop and
+            // hold, even on a slope or under a push.
+            val decel = BRAKE_ACCEL * h
+            speed = when {
+                speed > decel -> speed - decel
+                speed < -decel -> speed + decel
+                else -> 0f
+            }
+        } else {
+            var accel = 0f
+            if (isSlope(shape)) accel -= SLOPE_ACCEL
+            val sign = when {
+                speed > 0.01f -> 1f
+                speed < -0.01f -> -1f
+                else -> {
+                    val hd = cart.headingX * tx + cart.headingZ * tz
+                    val pd = pushX * tx + pushZ * tz
+                    when {
+                        abs(pd) > 0.1f -> if (pd > 0f) 1f else -1f
+                        hd >= 0f -> 1f
+                        else -> -1f
+                    }
+                }
+            }
+            if (isPoweredOn(block) && abs(speed) < MAX_SPEED) {
+                accel += POWER_ACCEL * sign
+            }
+            accel += (pushX * tx + pushZ * tz) * RIDER_ACCEL
+            if (abs(speed) > 0.01f) {
+                accel -= (if (speed > 0f) 1f else -1f) *
+                    (ROLL_FRICTION + DRAG * abs(speed))
+            }
+            speed += accel * h
+            // Friction alone never reverses the cart.
+            if (abs(speed) < 0.02f && !isSlope(shape) &&
+                !isPoweredOn(block) &&
+                abs(pushX * tx + pushZ * tz) < 0.1f
+            ) {
+                speed = 0f
+            }
+            speed = speed.coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
+        }
+        cart.vx = tx * speed
+        cart.vz = tz * speed
+        if (abs(speed) > 0.1f) {
+            cart.headingX = cart.vx / abs(speed)
+            cart.headingZ = cart.vz / abs(speed)
+            cart.facing = kotlin.math.atan2(cart.headingX, cart.headingZ)
+        }
+        val oldX = cart.x
+        val oldZ = cart.z
+        cart.x += cart.vx * h
+        cart.z += cart.vz * h
+        // Constrain to the centreline.
+        if (isCurve(shape)) {
+            val c = connections(shape)
+            val ccx = cx + 0.5f + (DIR_X[c[0]] + DIR_X[c[1]]) * 0.5f
+            val ccz = cz + 0.5f + (DIR_Z[c[0]] + DIR_Z[c[1]]) * 0.5f
+            var rx = cart.x - ccx
+            var rz = cart.z - ccz
+            val rl = hypot(rx, rz).coerceAtLeast(0.001f)
+            rx /= rl; rz /= rl
+            cart.x = ccx + rx * 0.5f
+            cart.z = ccz + rz * 0.5f
+        } else if (shape == SHAPE_NS || (isSlope(shape) &&
+                (slopeDir(shape) == 0 || slopeDir(shape) == 2))
+        ) {
+            val k = min(1f, h * 14f)
+            cart.x += (cx + 0.5f - cart.x) * k
+        } else {
+            val k = min(1f, h * 14f)
+            cart.z += (cz + 0.5f - cart.z) * k
+        }
+        // Cell transition: the next cell must hold a rail that
+        // connects back, at the height this shape hands over to.
+        val ncx = floor(cart.x).toInt()
+        val ncz = floor(cart.z).toInt()
+        if (ncx != cx || ncz != cz) {
+            val dx = ncx - cx
+            val dz = ncz - cz
+            val exitDir = when {
+                dx == 1 && dz == 0 -> 1
+                dx == -1 && dz == 0 -> 3
+                dz == 1 && dx == 0 -> 0
+                dz == -1 && dx == 0 -> 2
+                else -> -1
+            }
+            var ok = false
+            if (exitDir >= 0 && connectsTo(shape, exitDir)) {
+                val candidates = when {
+                    isSlope(shape) && exitDir == slopeDir(shape) ->
+                        intArrayOf(cellY + 1)
+                    isSlope(shape) -> intArrayOf(cellY)
+                    else -> intArrayOf(cellY, cellY - 1)
+                }
+                for (ty in candidates) {
+                    val tb = get(ncx, ty, ncz)
+                    if (!isRail(tb)) continue
+                    if (!connectsTo(shapeOf(tb), opposite(exitDir))) {
+                        continue
+                    }
+                    // Dropping into a lower cell is only the high
+                    // end of a slope ascending back toward us.
+                    if (ty == cellY - 1 &&
+                        !(isSlope(shapeOf(tb)) &&
+                            slopeDir(shapeOf(tb)) == opposite(exitDir))
+                    ) {
+                        continue
+                    }
+                    ok = true
+                    break
+                }
+            }
+            if (!ok) {
+                // Rail end: clamp at the boundary, full stop.
+                cart.x = oldX
+                cart.z = oldZ
+                if (exitDir == 1) cart.x = cx + 0.98f
+                if (exitDir == 3) cart.x = cx + 0.02f
+                if (exitDir == 0) cart.z = cz + 0.98f
+                if (exitDir == 2) cart.z = cz + 0.02f
+                if (exitDir < 0) {
+                    cart.x = cx + 0.5f
+                    cart.z = cz + 0.5f
+                }
+                cart.vx = 0f
+                cart.vz = 0f
+                cart.y = cellY + heightInCell(shape, cx, cz, cart.x, cart.z)
+                result.hitEnd = true
+                return false
+            }
+        }
+        val nowCx = floor(cart.x).toInt()
+        val nowCz = floor(cart.z).toInt()
+        val now = railAt(get, nowCx, nowCz, cart.y)
+        if (now != null) {
+            cart.y = now.first +
+                heightInCell(shapeOf(now.second), nowCx, nowCz, cart.x, cart.z)
+        }
+        return true
+    }
+
+    /** Save encoding "dim,x,y,z,vx,vz;..." (capped, 3 decimals). */
+    fun encodeCarts(carts: List<Minecart>): String =
+        carts.take(MAX_CARTS).joinToString(";") { c ->
+            "%d,%.3f,%.3f,%.3f,%.3f,%.3f".format(
+                java.util.Locale.US, c.dimension, c.x, c.y, c.z, c.vx, c.vz
+            )
+        }
+
+    /** Decode saved carts; bad entries are dropped, never crash. */
+    fun decodeCarts(text: String?, firstId: Int = 1): List<Minecart> {
+        if (text.isNullOrBlank()) return emptyList()
+        val out = ArrayList<Minecart>()
+        var id = firstId
+        for (part in text.split(";")) {
+            if (out.size >= MAX_CARTS) break
+            val f = part.split(",")
+            if (f.size != 6) continue
+            val dim = f[0].toIntOrNull() ?: continue
+            val nums = f.drop(1).map { it.toFloatOrNull() }
+            if (nums.any { it == null || !it.isFinite() }) continue
+            val x = nums[0]!!.coerceIn(-1e7f, 1e7f)
+            val y = nums[1]!!.coerceIn(0f, 4096f)
+            val z = nums[2]!!.coerceIn(-1e7f, 1e7f)
+            val vx = nums[3]!!.coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
+            val vz = nums[4]!!.coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
+            out.add(
+                Minecart(id++, x, y, z, vx, vz, dim.coerceIn(0, 1))
+            )
+        }
+        return out
+    }
+}

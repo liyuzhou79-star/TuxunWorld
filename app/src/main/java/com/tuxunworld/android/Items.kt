@@ -34,13 +34,18 @@ object Items {
     // and state in negative-byte block ids (see Piston.kt).
     const val PISTON = 128
     const val STICKY_PISTON = 129
+    // Rails + minecart (v1.27.0): bag items; placed rail variants
+    // encode shape/kind/power in negative-byte ids (see Rail.kt).
+    const val RAIL = 130
+    const val POWERED_RAIL = 131
+    const val MINECART = 132
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
         WOOD_HOE, STONE_HOE, BERRY_SEEDS, WHEAT_SEEDS, WHEAT, BREAD,
         FISHING_ROD, RAW_FISH, COOKED_FISH, IRON_INGOT,
         IRON_PICK, IRON_AXE, IRON_HOE, EMBER_CRYSTAL,
-        PISTON, STICKY_PISTON
+        PISTON, STICKY_PISTON, RAIL, POWERED_RAIL, MINECART
     )
 
     val NAMES = mapOf(
@@ -66,7 +71,10 @@ object Items {
         IRON_HOE to "铁锄",
         EMBER_CRYSTAL to "熔晶",
         PISTON to "活塞",
-        STICKY_PISTON to "黏性活塞"
+        STICKY_PISTON to "黏性活塞",
+        RAIL to "轨道",
+        POWERED_RAIL to "动力轨",
+        MINECART to "矿车"
     )
 
     fun name(item: Int): String = when {
@@ -98,6 +106,9 @@ object Items {
         EMBER_CRYSTAL -> 0xFFFF7A2E.toInt()
         PISTON -> 0xFFB08A5C.toInt()
         STICKY_PISTON -> 0xFF6FA84A.toInt()
+        RAIL -> 0xFF8A8F9A.toInt()
+        POWERED_RAIL -> 0xFFC84A3A.toInt()
+        MINECART -> 0xFF6E7684.toInt()
         else -> Blocks.color(item.toByte())
     }
 
@@ -111,7 +122,9 @@ object Items {
     fun categoryOf(item: Int): Int = when {
         Enchants.isVariant(item) -> CAT_TOOLS
         item <= 100 || item in Blocks.PLACEABLE ||
-            item == PISTON || item == STICKY_PISTON -> CAT_BLOCKS
+            item == PISTON || item == STICKY_PISTON ||
+            item == RAIL || item == POWERED_RAIL ||
+            item == MINECART -> CAT_BLOCKS
         isTool(item) -> CAT_TOOLS
         else -> CAT_FOOD
     }
@@ -218,6 +231,12 @@ object Items {
                 "机关 · 接星辉线通电伸出推方块，朝向看放置方向"
             base == STICKY_PISTON ->
                 "机关 · 通电推方块，断电缩回时拉回一格"
+            base == RAIL ->
+                "轨道 · 铺在固体方块上，邻接自动转弯上坡"
+            base == POWERED_RAIL ->
+                "轨道 · 接星辉线通电加速，断电刹车驻车"
+            base == MINECART ->
+                "矿车 · 对准轨道点放下，点车乘坐，跳跃下车"
             base in 1..127 -> {
                 val h = Blocks.hardness(base.toByte())
                 when {
@@ -379,6 +398,25 @@ object Crafting {
                 Items.PISTON to 1, Blocks.LEAVES.toInt() to 2,
                 Items.BERRY to 1
             )
+        ),
+        // Rails + minecart (v1.27.0), original ratios.
+        Recipe(
+            Items.RAIL, 8,
+            mapOf(
+                Items.IRON_INGOT to 2, Items.STICK to 3,
+                Blocks.STONE.toInt() to 1
+            )
+        ),
+        Recipe(
+            Items.POWERED_RAIL, 4,
+            mapOf(
+                Items.IRON_INGOT to 2, Blocks.CRYSTAL.toInt() to 1,
+                Items.STICK to 2
+            )
+        ),
+        Recipe(
+            Items.MINECART, 1,
+            mapOf(Items.IRON_INGOT to 3, Blocks.PLANKS.toInt() to 2)
         ),
         // Enchanting table (v1.19.0), original ratio.
         Recipe(

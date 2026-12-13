@@ -34,7 +34,7 @@ object Signal {
 
     fun isSignalBlock(b: Byte): Boolean =
         isWire(b) || isLever(b) || isPlate(b) || isLamp(b) ||
-            Piston.isPiston(b)
+            Piston.isPiston(b) || Rail.isPoweredRail(b)
 
     /** A source currently supplying power. */
     fun isSourceOn(b: Byte): Boolean =
@@ -46,6 +46,7 @@ object Signal {
         isLever(b) -> Blocks.SIGNAL_LEVER.toInt()
         isPlate(b) -> Blocks.SIGNAL_PLATE.toInt()
         isLamp(b) -> Blocks.SIGNAL_LAMP.toInt()
+        Rail.isPoweredRail(b) -> Items.POWERED_RAIL
         else -> b.toInt()
     }
 
@@ -101,7 +102,13 @@ object Signal {
             val cell = queue.removeFirst()
             // Pistons are leaves (v1.26.0): they receive power but
             // do not conduct, so circuits never connect through one.
-            if (Piston.isPiston(component[cell] ?: Blocks.AIR)) continue
+            // Powered rails (v1.27.0) are leaves the same way.
+            val cellBlock = component[cell] ?: Blocks.AIR
+            if (Piston.isPiston(cellBlock) ||
+                Rail.isPoweredRail(cellBlock)
+            ) {
+                continue
+            }
             for (d in ALL_DIRS) {
                 val n = Cell(cell.x + d[0], cell.y + d[1], cell.z + d[2])
                 if (n in component) continue
@@ -153,6 +160,17 @@ object Signal {
         }
         for ((cell, b) in ordered) {
             val want: Byte = when {
+                Rail.isPoweredRail(b) -> {
+                    val powered = ALL_DIRS.any { d ->
+                        val n = Cell(
+                            cell.x + d[0], cell.y + d[1], cell.z + d[2]
+                        )
+                        val nb = component[n]
+                        (nb != null && isSourceOn(nb)) ||
+                            n in poweredWire
+                    }
+                    Rail.withPower(b, powered)
+                }
                 Piston.isPiston(b) -> {
                     val powered = ALL_DIRS.any { d ->
                         val n = Cell(

@@ -740,6 +740,7 @@ class MainActivity : Activity() {
             经验与附魔：生存模式挖煤、铁、金、水晶矿石，打怪，钓鱼，收获成熟作物都能得经验，快捷栏上方绿条是经验进度、数字是等级；升级有飘字和音效，死亡保留等级、进度减半。合成附魔台（水晶矿石×2+木板×4+石头×2）放在家里，准星对准点「放」打开附魔面板：花等级和水晶矿石给工具附魔——疾掘挖得更快、坚韧更耐用、锋芒打怪更疼、聚宝挖矿多掉，最高 III 级。附魔后的工具名字带附魔名、格子左上有金色菱形，和普通工具分开堆叠，丢出去捡回来附魔都在；创造模式附魔免费、也不显示经验条。
             星门与星砂原野：合成星门（水晶矿石×2+石砖×4+金矿石×2）放在地上，走进去就传送到另一个世界「星砂原野」——紫色暮空、星砂平原、熔纹岩丘陵和熔岩池，熔晶矿石挖掉得熔晶，4 个熔晶合成会发光的熔晶块。那里全天有熔岩兽出没（血厚、打人疼，掉熔晶），踩进熔岩会持续烫伤；到达的平台是安全的，平台上有现成的星门走回去。两个世界的位置和方块改动分别保存，退出重进还在原地；在星砂原野里死亡会回到主世界出生点（或床边），下次再进从平台出发；那里的床睡不着、也不设重生点。
             局域网联机：暂停菜单里点「局域网联机」，一台开房（会显示 IP 和房间码），朋友连同一个 WiFi 后输入房主 IP 加入，就能进入同一个世界一起玩——能看见对方的方块小人和名字，挖/放方块实时同步，还能发一句聊天。客人进入的是房主的世界，改动会存进房主存档；客人自己的存档不受影响，断开或房主退出后自动回到自己的存档。背包、血量、怪物、作物生长和水流各算各的；去星砂原野最好一起走星门，在不同世界时对方的方块改动不会同步。最多房主加 4 名客人。\n            星辉机关：合成星辉线、星辉开关、星辉压力板和星辉灯（配方在合成页）。把星辉线铺在地上连成路，一头接开关或压力板，另一头接灯：准星对准开关点「放」拨动，或踩上压力板，整条线会亮起来、灯也跟着亮；关掉开关或离开压力板就熄灭。线和压力板可以直接踩过去，怪物踩上压力板也会通电。机关状态会存档，联机时拨开关对方也能看见灯亮。
+            矿车轨道：合成轨道（铁锭×2+木棍×3+石头×1，一次 8 根）、动力轨（铁锭×2+水晶矿石×1+木棍×2，一次 4 根）和矿车（铁锭×3+木板×2）。轨道要铺在固体方块上，挨着铺会自动转弯：两段垂直相接成弯轨，接到高一格的轨道自动成上坡轨，支撑被挖掉轨道会掉下来。手持矿车对准轨道点「放」放车，点车乘坐、跳跃或再点「放」下车，摇杆前推加速、后拉刹车；走路撞车也能把车推着走，准星对准车按「挖」把车收回。动力轨接星辉线：通电时车经过会加速，断电时是刹车段、车会停住驻车，所以车站和发车都靠开关控制。轨道尽头车会停住不会飞出去，下坡会越滑越快、上坡会减速甚至溜回来。矿车位置会存档；联机时轨道同步、矿车各开各的（不同步）。
             活塞机关：合成活塞（木板×3+石头×2+铁锭×1+星辉线×1）和黏性活塞（活塞×1+树叶×2+浆果×1）。放置时活塞朝你看的方向推：平视推向东南西北，抬头看天放置朝上推、低头看地朝下推，放下时有飘字报朝向。把星辉线接到活塞边上，通电就伸出、把前方一列方块（最多 8 格）整体推走一格，站在前面的人和怪物也会被推开；断电缩回。黏性活塞缩回时还会把正前方一格方块拉回来，适合做暗门。推不动的时候（前面是基岩、门、床、星门、另一个活塞，或方块排太长）活塞不会硬伸、也不会吞方块，把障碍挖掉它就会自己伸出来。活塞状态会存档，联机时推方块对方同步看得见（建议双方同版本）。
             下水游泳：按住「降」潜下去、按住「跳」浮上来，不按会慢慢漂浮；水是半透明的，水下有蓝色雾。水会真的流动：挖开堤坝水往低处扩散、堵住后水面慢慢退回去，瀑布水帘挖断源头也会塌下来。
             背包一屏看全：单击物品选中（下方显示名称说明），再点下方快捷栏格子就换进去；长按物品直接丢出一组。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
@@ -770,7 +771,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.26.0\n\n" +
+                "TuxunWorld（图寻世界）v1.27.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -2039,6 +2040,8 @@ class MainActivity : Activity() {
         state.vx = 0f; state.vy = 0f; state.vz = 0f
         lanGuestMode = true
         currentSaveName = "联机世界"
+        // Minecarts are local-only (not synced); start with none.
+        renderer.requestLoadCarts("")
         renderer.markAllDirty()
         hideNativePanel()
         pauseOverlay.visibility = View.GONE
@@ -2236,6 +2239,7 @@ class MainActivity : Activity() {
         currentSaveName = SaveStore.sanitizeName(
             name.ifBlank { "世界" + (saveEntries.size + 1) }
         )
+        renderer.requestLoadCarts("")
         renderer.markAllDirty()
         saveGame()
         refreshSaveEntries()
@@ -2294,7 +2298,8 @@ class MainActivity : Activity() {
                 hasDimPos = dimPos != null,
                 dimX = dimPos?.get(0) ?: 0f,
                 dimY = dimPos?.get(1) ?: 0f,
-                dimZ = dimPos?.get(2) ?: 0f
+                dimZ = dimPos?.get(2) ?: 0f,
+                carts = renderer.cartsSnapshot()
             )
             saveStore.write(id, main.encodeEdits(), meta)
             saveStore.writeDim(id, dimWorld?.encodeEdits())
@@ -2385,6 +2390,7 @@ class MainActivity : Activity() {
                 state.pz = state.world.spawnZ()
                 state.py = state.world.spawnY()
             }
+            renderer.requestLoadCarts(meta.carts)
             renderer.markAllDirty()
             true
         } catch (e: Throwable) {

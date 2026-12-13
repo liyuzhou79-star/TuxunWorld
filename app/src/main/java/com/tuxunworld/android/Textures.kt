@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 11
+    const val ROWS = 12
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -125,9 +125,26 @@ object Textures {
     private const val T_PISTON_BACK = 83
     private const val T_PISTON_FRONT_OPEN = 84
     private const val T_PISTON_HEAD_SIDE = 85
+    // Rail tiles (v1.27.0); atlas row 11-12, tiles 86..91,
+    // original drawing in both art styles (tools/paint_v127_tiles.py).
+    private const val T_RAIL = 86
+    private const val T_RAIL_CURVE = 87
+    private const val T_RAIL_SLOPE = 88
+    private const val T_POWERED_RAIL = 89
+    private const val T_POWERED_RAIL_ON = 90
+    private const val T_MINECART = 91
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int {
+        if (Rail.isRail(block)) {
+            return when {
+                Rail.isPoweredOn(block) -> T_POWERED_RAIL_ON
+                Rail.isPoweredRail(block) -> T_POWERED_RAIL
+                Rail.isCurve(Rail.shapeOf(block)) -> T_RAIL_CURVE
+                Rail.isSlope(Rail.shapeOf(block)) -> T_RAIL_SLOPE
+                else -> T_RAIL
+            }
+        }
         if (Piston.isAny(block)) {
             // Pushing face toward the facing, back opposite, the
             // extended base shows the rod socket, the head shows
@@ -589,6 +606,64 @@ object Textures {
                 }
             }
             paint.style = Paint.Style.FILL
+            return
+        }
+        if (item == Items.RAIL || item == Items.POWERED_RAIL) {
+            // Rail: isometric cube with the track tile on top.
+            val block = Rail.id(item == Items.POWERED_RAIL, false, 0)
+            drawFace(canvas, tileBitmap(tileFor(block, 2)), top, 1f, paint)
+            drawFace(canvas, tileBitmap(tileFor(block, 4)), left, 0.72f, paint)
+            drawFace(canvas, tileBitmap(tileFor(block, 0)), right, 0.88f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = maxOf(1.5f, w * 0.035f)
+            paint.color = 0xAA101820.toInt()
+            val path = Path()
+            path.moveTo(cx, topY)
+            path.lineTo(rightX, midY)
+            path.lineTo(rightX, rect.top + h * 0.74f)
+            path.lineTo(cx, botY)
+            path.lineTo(leftX, rect.top + h * 0.74f)
+            path.lineTo(leftX, midY)
+            path.close()
+            canvas.drawPath(path, paint)
+            paint.style = Paint.Style.FILL
+            return
+        }
+        if (item == Items.MINECART) {
+            // Minecart: steel tub on two wheels over a rail line.
+            paint.style = Paint.Style.FILL
+            paint.color = 0xFF6E7684.toInt()
+            val tub = Path()
+            tub.moveTo(rect.left + w * 0.10f, rect.top + h * 0.30f)
+            tub.lineTo(rect.right - w * 0.10f, rect.top + h * 0.30f)
+            tub.lineTo(rect.right - w * 0.20f, rect.top + h * 0.62f)
+            tub.lineTo(rect.left + w * 0.20f, rect.top + h * 0.62f)
+            tub.close()
+            canvas.drawPath(tub, paint)
+            paint.color = 0xFF9AA2B0.toInt()
+            canvas.drawRect(
+                rect.left + w * 0.10f, rect.top + h * 0.30f,
+                rect.right - w * 0.10f, rect.top + h * 0.40f, paint
+            )
+            paint.color = 0xFF3E4450.toInt()
+            canvas.drawCircle(
+                rect.left + w * 0.30f, rect.top + h * 0.74f, w * 0.11f, paint
+            )
+            canvas.drawCircle(
+                rect.right - w * 0.30f, rect.top + h * 0.74f, w * 0.11f, paint
+            )
+            paint.color = 0xFFC8CCD4.toInt()
+            canvas.drawCircle(
+                rect.left + w * 0.30f, rect.top + h * 0.74f, w * 0.045f, paint
+            )
+            canvas.drawCircle(
+                rect.right - w * 0.30f, rect.top + h * 0.74f, w * 0.045f, paint
+            )
+            paint.color = 0xFF8A5A33.toInt()
+            canvas.drawRect(
+                rect.left + w * 0.04f, rect.top + h * 0.86f,
+                rect.right - w * 0.04f, rect.top + h * 0.92f, paint
+            )
             return
         }
         if (item == Items.PISTON || item == Items.STICKY_PISTON) {
@@ -1706,6 +1781,89 @@ object Textures {
             for (y in 8 until PTILE) {
                 c.set(14, y, argb(216, 220, 228))
                 c.set(19, y, argb(120, 124, 134))
+            }
+        }
+
+        // Rail tiles (v1.27.0), procedural fallback: sleepers and
+        // steel rails; powered rails get a red/gold centre strip.
+        fun railTile(id: Int, curve: Boolean, strip: Int) {
+            tile(id) { c, r ->
+                c.fill(argb(96, 84, 70))
+                c.speckle(r, 60, argb(112, 98, 82))
+                if (curve) {
+                    // Quarter arc of sleepers from top to right.
+                    for (i in 0..10) {
+                        val t = i / 10f
+                        val ang = t * 1.5708f
+                        val px = 31 - (kotlin.math.cos(ang) * 15.5f).toInt()
+                        val py = (kotlin.math.sin(ang) * 15.5f).toInt()
+                        for (dy in -3..3) for (dx in -3..3) {
+                            c.set(px + dx, py + dy, argb(122, 88, 54))
+                        }
+                    }
+                    for (i in 0..14) {
+                        val t = i / 14f
+                        val ang = t * 1.5708f
+                        for (rad in intArrayOf(9, 22)) {
+                            val px = 31 - (kotlin.math.cos(ang) * rad).toInt()
+                            val py = (kotlin.math.sin(ang) * rad).toInt()
+                            for (dy in -1..1) for (dx in -1..1) {
+                                c.set(px + dx, py + dy, argb(190, 196, 206))
+                            }
+                        }
+                    }
+                } else {
+                    for (y in intArrayOf(3, 13, 23)) {
+                        for (yy in y..y + 4) for (x in 2..29) {
+                            c.set(x, yy, argb(122, 88, 54))
+                        }
+                    }
+                    for (x in intArrayOf(7, 22)) {
+                        for (y in 0 until PTILE) {
+                            c.set(x, y, argb(150, 156, 166))
+                            c.set(x + 1, y, argb(205, 210, 220))
+                            c.set(x + 2, y, argb(110, 116, 126))
+                        }
+                    }
+                    if (strip != 0) {
+                        for (y in 0 until PTILE) {
+                            c.set(14, y, strip)
+                            c.set(15, y, strip)
+                            c.set(16, y, strip)
+                            c.set(17, y, strip)
+                        }
+                    }
+                }
+            }
+        }
+        railTile(T_RAIL, false, 0)
+        railTile(T_RAIL_CURVE, true, 0)
+        railTile(T_RAIL_SLOPE, false, 0)
+        railTile(T_POWERED_RAIL, false, argb(160, 52, 42))
+        railTile(T_POWERED_RAIL_ON, false, argb(255, 196, 64))
+        tile(T_MINECART) { c, r ->
+            c.fill(argb(96, 84, 70))
+            c.speckle(r, 50, argb(112, 98, 82))
+            for (y in 8..20) for (x in 4..27) {
+                c.set(x, y, argb(110, 118, 132))
+            }
+            for (y in 8..11) for (x in 4..27) {
+                c.set(x, y, argb(154, 162, 176))
+            }
+            for (y in 18..20) for (x in 4..27) {
+                c.set(x, y, argb(72, 78, 90))
+            }
+            for ((wx, wy) in listOf(9 to 25, 22 to 25)) {
+                for (dy in -3..3) for (dx in -3..3) {
+                    if (dx * dx + dy * dy <= 10) {
+                        c.set(wx + dx, wy + dy, argb(52, 56, 66))
+                    }
+                }
+                c.set(wx, wy, argb(200, 204, 214))
+            }
+            for (x in 1..30) {
+                c.set(x, 29, argb(122, 88, 54))
+                c.set(x, 30, argb(96, 68, 42))
             }
         }
 

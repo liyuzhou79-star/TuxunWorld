@@ -15,7 +15,9 @@ data class SaveEntry(
     /** Terrain generator version; old saves default 1 (legacy). */
     var generatorVersion: Int = 1,
     /** Exaggerated level 0.1..10 (v1.24.0); old saves default 0.3. */
-    var exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL
+    var exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL,
+    /** Minecarts "dim,x,y,z,vx,vz;..." (v1.27.0); old saves empty. */
+    var carts: String = ""
 )
 
 /** Player + inventory state stored alongside a world's block edits. */
@@ -72,7 +74,9 @@ data class SaveMeta(
     var dimZ: Float = 0f,
     var hasDimPos: Boolean = false,
     /** Exaggerated level 0.1..10 (v1.24.0); old saves default 0.3. */
-    var exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL
+    var exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL,
+    /** Minecarts "dim,x,y,z,vx,vz;..." (v1.27.0); old saves empty. */
+    var carts: String = ""
 )
 
 /**
@@ -277,6 +281,7 @@ class SaveStore(private val dir: File) {
             appendLine("dimX=${meta.dimX}")
             appendLine("dimY=${meta.dimY}")
             appendLine("dimZ=${meta.dimZ}")
+            appendLine("carts=${meta.carts}")
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -343,6 +348,9 @@ class SaveStore(private val dir: File) {
             meta.dimX = finite("dimX", 0f).coerceIn(-1e7f, 1e7f)
             meta.dimY = finite("dimY", 0f).coerceIn(0f, 4096f)
             meta.dimZ = finite("dimZ", 0f).coerceIn(-1e7f, 1e7f)
+            // Cap a corrupt carts field; Rail.decodeCarts validates
+            // every entry and drops the bad ones (v1.27.0).
+            meta.carts = (map["carts"] ?: "").take(4096)
             return meta
         }
     }

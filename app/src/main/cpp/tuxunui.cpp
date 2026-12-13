@@ -132,11 +132,11 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 26 rows
-// (154 labels since v1.26.0) in a 1536x2496 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 27 rows
+// (157 labels since v1.27.0) in a 1536x2592 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 2496.0f;
+constexpr float kLabelCellH = 96.0f / 2592.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -238,7 +238,9 @@ enum Label {
     L_VINE, L_RAIN_GRASS, L_BIG_LEAF, L_RAIN_FLOWER,
     L_CHERRY_LEAVES, L_BAMBOO, L_BACK,
     // v1.26.0 pistons (152..)
-    L_PISTON, L_STICKY_PISTON
+    L_PISTON, L_STICKY_PISTON,
+    // v1.27.0 rails + minecart (154..)
+    L_RAIL, L_POWERED_RAIL, L_MINECART
 };
 
 int itemLabel(int item) {
@@ -299,6 +301,9 @@ int itemLabel(int item) {
     if (item == 127) return L_BAMBOO;
     if (item == 128) return L_PISTON;
     if (item == 129) return L_STICKY_PISTON;
+    if (item == 130) return L_RAIL;
+    if (item == 131) return L_POWERED_RAIL;
+    if (item == 132) return L_MINECART;
     // Enchanted variant ids (v1.19.0) label as their plain tool.
     if (item >= 1000) item = 100 + (item - 1000) / 100;
     switch (item) {
@@ -328,7 +333,7 @@ int itemLabel(int item) {
 }
 
 // ---- block tiles -----------------------------------------------------------
-// Same tile numbers as Textures.kt (8x11 atlas).
+// Same tile numbers as Textures.kt (8x12 atlas).
 int tileTop(int block) {
     switch (block) {
         case 1: return 0;   // grass top
@@ -336,6 +341,9 @@ int tileTop(int block) {
         case 22: return 23; // bed top (blanket + pillow)
         case 128: return 81; // piston push face
         case 129: return 82; // sticky piston push face
+        case 130: return 86; // rail top
+        case 131: return 89; // powered rail top
+        case 132: return 91; // minecart side
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -421,20 +429,23 @@ int tileSide(int block) {
         case 127: return 70;          // bamboo
         case 128: return 80;          // piston side
         case 129: return 80;          // sticky piston side
+        case 130: return 86;          // rail
+        case 131: return 89;          // powered rail
+        case 132: return 91;          // minecart
         default: return 3;
     }
 }
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
-    // Atlas is 8 columns x 11 rows (1024x1408) since v1.26.0;
+    // Atlas is 8 columns x 12 rows (1024x1536) since v1.27.0;
     // the row divisor must track Textures.ROWS or icons sample
     // the wrong tile band.
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 1408.0f;
+    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 1536.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
-    v0 = row / 11.0f + insetV;
-    v1 = (row + 1) / 11.0f - insetV;
+    v0 = row / 12.0f + insetV;
+    v1 = (row + 1) / 12.0f - insetV;
 }
 
 // Isometric cube: top face unshaded, left 0.72, right 0.88, dark outline.
@@ -545,7 +556,26 @@ void drawCube(float cx, float cy, float s, int item, float alpha) {
                argb(0xFFFFE2B0, alpha), 10);
         return;
     }
-    if (item > 100 && item != 128 && item != 129) {
+    if (item == 132) {
+        // Minecart: steel tub on two wheels over a rail line.
+        bevel(cx - s * 0.40f, cy - s * 0.30f, s * 0.80f, s * 0.36f,
+              argb(0xFF6E7684, alpha), false);
+        rect(cx - s * 0.40f, cy - s * 0.30f, s * 0.80f, s * 0.12f,
+             argb(0xFF9AA2B0, alpha));
+        circle(cx - s * 0.22f, cy + s * 0.20f, s * 0.11f,
+               argb(0xFF3E4450, alpha), 14);
+        circle(cx + s * 0.22f, cy + s * 0.20f, s * 0.11f,
+               argb(0xFF3E4450, alpha), 14);
+        circle(cx - s * 0.22f, cy + s * 0.20f, s * 0.045f,
+               argb(0xFFC8CCD4, alpha), 10);
+        circle(cx + s * 0.22f, cy + s * 0.20f, s * 0.045f,
+               argb(0xFFC8CCD4, alpha), 10);
+        rect(cx - s * 0.46f, cy + s * 0.32f, s * 0.92f, s * 0.07f,
+             argb(0xFF8A5A33, alpha));
+        return;
+    }
+    if (item > 100 && item != 128 && item != 129 &&
+        item != 130 && item != 131) {
         // Tool / stick: bevelled square with handle and head strokes.
         uint32_t base = (item == 101) ? 0xFFB07F45
                         : (item == 102 || item == 104 || item == 108)

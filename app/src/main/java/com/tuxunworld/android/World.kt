@@ -217,7 +217,8 @@ object Blocks {
         MANGROVE_ROOT to "红树根", BASALT to "玄武岩",
         SNOW_LAYER to "积雪", MUSHROOM_CAP to "菌盖",
         MYCELIUM to "菌丝土"
-    ) + Piston.allIds().associateWith { Piston.nameOf(it) }
+    ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
+        Rail.allIds().associateWith { Rail.nameOf(it) }
 
     /** Orientation/state variants that are not separate bag items. */
     private val VARIANTS = setOf(
@@ -243,7 +244,7 @@ object Blocks {
         SIGNAL_WIRE_ON, SIGNAL_LEVER_ON, SIGNAL_PLATE_ON, SIGNAL_LAMP_ON,
         CORAL_PINK, CORAL_ORANGE, STALACTITE, MAPLE_LEAVES,
         MANGROVE_ROOT, BASALT, SNOW_LAYER, MUSHROOM_CAP, MYCELIUM
-    ) + Piston.allIds().toSet()
+    ) + Piston.allIds().toSet() + Rail.allIds().toSet()
 
     /** Blocks shown in the bag (open door is a state, not an item). */
     val PLACEABLE: List<Int> =
@@ -352,6 +353,7 @@ object Blocks {
         isBed(b) -> BED.toInt()
         b == CHEST_EMPTY -> CHEST.toInt()
         Piston.isAny(b) -> Piston.itemOf(b)
+        Rail.isRail(b) -> Rail.itemOf(b)
         Signal.isSignalBlock(b) -> Signal.baseItem(b)
         WaterFlow.isFlowing(b) -> WATER.toInt()
         b == CORAL_PINK -> FLOWER.toInt()
@@ -376,6 +378,7 @@ object Blocks {
     fun hardness(b: Byte): Float = when {
         isBed(b) -> 1.2f
         Piston.isAny(b) -> 2.2f
+        Rail.isRail(b) -> 0.5f
         else -> hardnessOf(b)
     }
 
@@ -429,7 +432,9 @@ object Blocks {
             b != LAVA && !isStarGate(b) &&
             !isDoorOpen(b) && !isCrop(b) && !isGroundCover(b) &&
             // Wire/lever/plate are stepped over, not collided with.
-            !Signal.isWire(b) && !Signal.isLever(b) && !Signal.isPlate(b)
+            !Signal.isWire(b) && !Signal.isLever(b) && !Signal.isPlate(b) &&
+            // Rails are stepped over too (v1.27.0).
+            !Rail.isRail(b)
 
     fun isTransparent(b: Byte): Boolean =
         b == AIR || b == WATER || b == WATERFALL ||
@@ -439,7 +444,8 @@ object Blocks {
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
-            Signal.isWire(b) || Signal.isLever(b) || Signal.isPlate(b)
+            Signal.isWire(b) || Signal.isLever(b) || Signal.isPlate(b) ||
+            Rail.isRail(b)
 
     /** True for non-cube building blocks rendered from shape boxes. */
     fun isShape(b: Byte): Boolean =
@@ -447,7 +453,7 @@ object Blocks {
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
             isStarGate(b) || Signal.isWire(b) || Signal.isLever(b) ||
-            Signal.isPlate(b)
+            Signal.isPlate(b) || Rail.isRail(b)
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -619,6 +625,7 @@ object Blocks {
                     )
                 )
             }
+            Rail.isRail(b) -> Rail.shapeBoxes(b)
             else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
         }
         val turns = if (isStairs(b) || isDoor(b)) facingOf(b) else 0
@@ -634,7 +641,7 @@ object Blocks {
             b == LAVA || isStarGate(b) ||
             isDoorOpen(b) || isCrop(b) || isGroundCover(b) ||
             Signal.isWire(b) || Signal.isLever(b) ||
-            Signal.isPlate(b) -> 0f
+            Signal.isPlate(b) || Rail.isRail(b) -> 0f
         isFarmland(b) -> 0.94f
         else -> 1f
     }
@@ -647,6 +654,9 @@ object Blocks {
     fun color(b: Byte): Int = when {
         Piston.isSticky(b) -> 0xFF6FA84A.toInt()
         Piston.isAny(b) -> 0xFFB08A5C.toInt()
+        Rail.isPoweredOn(b) -> 0xFFFFC440.toInt()
+        Rail.isPoweredRail(b) -> 0xFFC84A3A.toInt()
+        Rail.isRail(b) -> 0xFF8A8F9A.toInt()
         else -> colorOf(b)
     }
 

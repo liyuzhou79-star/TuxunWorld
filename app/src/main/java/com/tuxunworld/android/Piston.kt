@@ -139,12 +139,13 @@ object Piston {
     /**
      * Blocks a piston can shove. Multi-cell / stateful blocks are
      * refused so a push can never split a door, bed or star gate,
-     * and pistons (any state, head included) never move.
+     * pistons (any state, head included) never move, and rails
+     * (v1.27.0) stay put so a push cannot break a track.
      */
     fun isPushable(b: Byte): Boolean =
         !isReplaceable(b) && b != Blocks.BEDROCK && !isAny(b) &&
             !Blocks.isStarGate(b) && !Blocks.isDoor(b) &&
-            !Blocks.isBed(b)
+            !Blocks.isBed(b) && !Rail.isRail(b)
 
     /** One block of a push chain, at its current cell. */
     class Move(val x: Int, val y: Int, val z: Int, val block: Byte)
