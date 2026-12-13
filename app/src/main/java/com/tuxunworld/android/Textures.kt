@@ -1,6 +1,8 @@
 package com.tuxunworld.android
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -10,13 +12,15 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /**
- * Procedurally painted pixel-art texture atlas. Every tile is drawn here in
- * code with its own palette and pattern — no image files are shipped.
+ * Texture atlas (v1.11.0): 128px tiles built from CC0 ambientCG
+ * materials (see CREDITS.md and tools/build_atlas.py), shipped as
+ * assets/textures/atlas.png. The original procedural atlas remains as
+ * a fallback if the asset cannot be decoded.
  */
 object Textures {
     const val COLS = 8
     const val ROWS = 5
-    const val TILE = 32
+    const val TILE = 128
 
     private const val T_GRASS_TOP = 0
     private const val T_GRASS_SIDE = 1
@@ -126,28 +130,31 @@ object Textures {
     private fun argb(r: Int, g: Int, b: Int, a: Int = 255): Int =
         (a shl 24) or (r.coerceIn(0, 255) shl 16) or (g.coerceIn(0, 255) shl 8) or b.coerceIn(0, 255)
 
+    /** Procedural fallback tiles are painted in a 32px design space. */
+    private const val PTILE = 32
+
     private class TileCanvas(val px: IntArray, val tile: Int) {
-        val ox = (tile % COLS) * TILE
-        val oy = (tile / COLS) * TILE
+        val ox = (tile % COLS) * PTILE
+        val oy = (tile / COLS) * PTILE
         fun set(x: Int, y: Int, c: Int) {
-            if (x in 0 until TILE && y in 0 until TILE) {
-                px[(oy + y) * COLS * TILE + ox + x] = c
+            if (x in 0 until PTILE && y in 0 until PTILE) {
+                px[(oy + y) * COLS * PTILE + ox + x] = c
             }
         }
         fun fill(c: Int) {
-            for (y in 0 until TILE) for (x in 0 until TILE) set(x, y, c)
+            for (y in 0 until PTILE) for (x in 0 until PTILE) set(x, y, c)
         }
         /** Base colour with per-pixel brightness noise. */
         fun noisy(r: Int, g: Int, b: Int, spread: Int, rnd: Random) {
-            for (y in 0 until TILE) for (x in 0 until TILE) {
+            for (y in 0 until PTILE) for (x in 0 until PTILE) {
                 val d = rnd.nextInt(-spread, spread + 1)
                 set(x, y, argb(r + d, g + d, b + d))
             }
         }
         fun speckle(rnd: Random, count: Int, c: Int, size: Int = 2) {
             repeat(count) {
-                val x = rnd.nextInt(TILE)
-                val y = rnd.nextInt(TILE)
+                val x = rnd.nextInt(PTILE)
+                val y = rnd.nextInt(PTILE)
                 for (dy in 0 until size) for (dx in 0 until size) set(x + dx, y + dy, c)
             }
         }
@@ -155,9 +162,37 @@ object Textures {
 
     private var atlasCache: Bitmap? = null
     private val tileCache = HashMap<Int, Bitmap>()
+    private var appContext: Context? = null
+
+    /** Remember the app context so the shipped atlas can be decoded. */
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
 
     /** Cached atlas bitmap (also used for isometric block icons). */
-    fun atlas(): Bitmap = atlasCache ?: buildAtlas().also { atlasCache = it }
+    fun atlas(): Bitmap = atlasCache ?: loadAtlas().also { atlasCache = it }
+
+    private fun loadAtlas(): Bitmap {
+        val ctx = appContext
+        if (ctx != null) {
+            try {
+                ctx.assets.open("textures/atlas.png").use { input ->
+                    val bmp = BitmapFactory.decodeStream(input)
+                    if (bmp != null && bmp.width == COLS * TILE &&
+                        bmp.height == ROWS * TILE
+                    ) {
+                        return bmp
+                    }
+                }
+            } catch (e: Exception) {
+                // Fall through to the procedural atlas.
+            }
+        }
+        val procedural = buildAtlas()
+        return Bitmap.createScaledBitmap(
+            procedural, COLS * TILE, ROWS * TILE, false
+        )
+    }
 
     /** Single tile as a bitmap, for icon drawing. */
     fun tileBitmap(tile: Int): Bitmap = tileCache.getOrPut(tile) {
@@ -363,8 +398,8 @@ object Textures {
     }
 
     fun buildAtlas(): Bitmap {
-        val w = COLS * TILE
-        val h = ROWS * TILE
+        val w = COLS * PTILE
+        val h = ROWS * PTILE
         val px = IntArray(w * h)
 
         fun tile(id: Int, draw: (TileCanvas, Random) -> Unit) {
@@ -384,7 +419,7 @@ object Textures {
         tile(T_GRASS_SIDE) { c, r ->
             c.noisy(134, 92, 56, 14, r)
             c.speckle(r, 50, argb(104, 68, 40))
-            for (x in 0 until TILE) {
+            for (x in 0 until PTILE) {
                 val depth = 7 + r.nextInt(5)
                 for (y in 0 until depth) {
                     val d = r.nextInt(-14, 15)
@@ -404,8 +439,8 @@ object Textures {
         }
         tile(T_LOG_SIDE) { c, r ->
             c.noisy(104, 76, 42, 10, r)
-            for (x in 0 until TILE step 6) {
-                for (y in 0 until TILE) {
+            for (x in 0 until PTILE step 6) {
+                for (y in 0 until PTILE) {
                     c.set(x, y, argb(78, 54, 28))
                     c.set(x + 1, y, argb(88, 62, 34))
                 }
@@ -414,7 +449,7 @@ object Textures {
         }
         tile(T_LOG_TOP) { c, r ->
             c.noisy(186, 152, 98, 8, r)
-            for (y in 0 until TILE) for (x in 0 until TILE) {
+            for (y in 0 until PTILE) for (x in 0 until PTILE) {
                 val d = maxOf(abs(x - 15), abs(y - 15))
                 if (d % 5 == 0) c.set(x, y, argb(140, 108, 62))
                 if (d >= 14) c.set(x, y, argb(96, 68, 38))
@@ -427,20 +462,20 @@ object Textures {
         }
         tile(T_PLANKS) { c, r ->
             c.noisy(194, 152, 92, 9, r)
-            for (y in 0 until TILE step 8) {
-                for (x in 0 until TILE) c.set(x, y, argb(150, 112, 62))
+            for (y in 0 until PTILE step 8) {
+                for (x in 0 until PTILE) c.set(x, y, argb(150, 112, 62))
             }
             for (row in 0 until 4) {
-                val seamX = (row * 13 + 7) % TILE
+                val seamX = (row * 13 + 7) % PTILE
                 for (y in row * 8 until row * 8 + 8) c.set(seamX, y, argb(150, 112, 62))
             }
             c.speckle(r, 26, argb(168, 128, 74), 3)
         }
         tile(T_GLASS) { c, r ->
             c.fill(argb(190, 230, 242, 46))
-            for (i in 0 until TILE) {
-                c.set(i, 0, argb(225, 246, 252, 220)); c.set(i, TILE - 1, argb(225, 246, 252, 220))
-                c.set(0, i, argb(225, 246, 252, 220)); c.set(TILE - 1, i, argb(225, 246, 252, 220))
+            for (i in 0 until PTILE) {
+                c.set(i, 0, argb(225, 246, 252, 220)); c.set(i, PTILE - 1, argb(225, 246, 252, 220))
+                c.set(0, i, argb(225, 246, 252, 220)); c.set(PTILE - 1, i, argb(225, 246, 252, 220))
                 c.set(i, 1, argb(210, 238, 248, 160)); c.set(1, i, argb(210, 238, 248, 160))
             }
             for (i in 4..14) {
@@ -452,7 +487,7 @@ object Textures {
         tile(T_BRICK) { c, r ->
             c.fill(argb(196, 188, 178))
             val bh = 8
-            for (row in 0 until TILE / bh) {
+            for (row in 0 until PTILE / bh) {
                 val offset = if (row % 2 == 0) 0 else 8
                 for (bx in -1..2) {
                     val x0 = bx * 16 + offset
@@ -468,14 +503,14 @@ object Textures {
         tile(T_WATER) { c, r ->
             c.noisy(46, 110, 214, 10, r)
             for (i in 0 until 26) {
-                val x = r.nextInt(TILE - 6)
-                val y = r.nextInt(TILE)
+                val x = r.nextInt(PTILE - 6)
+                val y = r.nextInt(PTILE)
                 for (dx in 0 until 5) c.set(x + dx, y, argb(110, 176, 244, 200))
             }
             // Make the whole tile translucent.
-            for (y in 0 until TILE) for (x in 0 until TILE) {
-                val p = px[(c.oy + y) * COLS * TILE + c.ox + x]
-                px[(c.oy + y) * COLS * TILE + c.ox + x] = (p and 0x00FFFFFF) or (178 shl 24)
+            for (y in 0 until PTILE) for (x in 0 until PTILE) {
+                val p = px[(c.oy + y) * COLS * PTILE + c.ox + x]
+                px[(c.oy + y) * COLS * PTILE + c.ox + x] = (p and 0x00FFFFFF) or (178 shl 24)
             }
         }
         fun ore(id: Int, sr: Int, sg: Int, sb: Int) {
@@ -483,8 +518,8 @@ object Textures {
                 c.noisy(122, 122, 128, 9, r)
                 c.speckle(r, 40, argb(100, 100, 108), 3)
                 repeat(7) {
-                    val x = 2 + r.nextInt(TILE - 7)
-                    val y = 2 + r.nextInt(TILE - 7)
+                    val x = 2 + r.nextInt(PTILE - 7)
+                    val y = 2 + r.nextInt(PTILE - 7)
                     for (dy in 0 until 4) for (dx in 0 until 4) {
                         if (dx == 0 && dy == 0) continue
                         val d = r.nextInt(-16, 17)
@@ -514,7 +549,7 @@ object Textures {
         tile(T_STONE_BRICK) { c, r ->
             c.fill(argb(96, 96, 104))
             val bh = 8
-            for (row in 0 until TILE / bh) {
+            for (row in 0 until PTILE / bh) {
                 val offset = if (row % 2 == 0) 0 else 8
                 for (bx in -1..2) {
                     val x0 = bx * 16 + offset
@@ -531,15 +566,15 @@ object Textures {
         tile(T_WORKBENCH) { c, r ->
             // Plank top with a darker frame and a 2x2 crafting grid.
             c.noisy(178, 134, 78, 8, r)
-            for (i in 0 until TILE) {
+            for (i in 0 until PTILE) {
                 for (edge in 0..2) {
                     c.set(i, edge, argb(110, 78, 42))
-                    c.set(i, TILE - 1 - edge, argb(110, 78, 42))
+                    c.set(i, PTILE - 1 - edge, argb(110, 78, 42))
                     c.set(edge, i, argb(110, 78, 42))
-                    c.set(TILE - 1 - edge, i, argb(110, 78, 42))
+                    c.set(PTILE - 1 - edge, i, argb(110, 78, 42))
                 }
             }
-            for (i in 6 until TILE - 6) {
+            for (i in 6 until PTILE - 6) {
                 c.set(15, i, argb(96, 66, 36))
                 c.set(16, i, argb(96, 66, 36))
                 c.set(i, 15, argb(96, 66, 36))
@@ -551,13 +586,13 @@ object Textures {
         tile(T_CACTUS) { c, r ->
             // Deep green ribs with pale spines and a lighter crown band.
             c.noisy(52, 128, 66, 9, r)
-            for (x in 0 until TILE step 6) {
-                for (y in 0 until TILE) c.set(x, y, argb(34, 94, 46))
+            for (x in 0 until PTILE step 6) {
+                for (y in 0 until PTILE) c.set(x, y, argb(34, 94, 46))
             }
-            for (x in 3 until TILE step 6) {
-                for (y in 0 until TILE step 4) c.set(x, y, argb(214, 240, 200))
+            for (x in 3 until PTILE step 6) {
+                for (y in 0 until PTILE step 4) c.set(x, y, argb(214, 240, 200))
             }
-            for (x in 0 until TILE) {
+            for (x in 0 until PTILE) {
                 c.set(x, 0, argb(96, 178, 104))
                 c.set(x, 1, argb(96, 178, 104))
             }
@@ -566,13 +601,13 @@ object Textures {
         tile(T_SANDSTONE) { c, r ->
             // Layered sandstone strata with a carved band.
             c.noisy(220, 196, 146, 8, r)
-            for (x in 0 until TILE) {
+            for (x in 0 until PTILE) {
                 c.set(x, 7, argb(196, 168, 116))
                 c.set(x, 8, argb(232, 212, 164))
                 c.set(x, 23, argb(196, 168, 116))
                 c.set(x, 24, argb(232, 212, 164))
             }
-            for (i in 4 until TILE - 4 step 8) {
+            for (i in 4 until PTILE - 4 step 8) {
                 for (y in 13..18) c.set(i, y, argb(188, 158, 108))
             }
             c.speckle(r, 40, argb(204, 178, 128))
@@ -591,29 +626,29 @@ object Textures {
         tile(T_BED_TOP) { c, r ->
             // Red blanket with a white pillow band at one end.
             c.noisy(186, 52, 52, 9, r)
-            for (x in 0 until TILE) for (y in 0 until 9) {
+            for (x in 0 until PTILE) for (y in 0 until 9) {
                 val d = r.nextInt(-8, 9)
                 c.set(x, y, argb(242 + d, 240 + d, 232 + d))
             }
-            for (x in 0 until TILE) c.set(x, 9, argb(140, 36, 36))
-            for (y in 12 until TILE step 6) {
-                for (x in 0 until TILE) c.set(x, y, argb(164, 44, 44))
+            for (x in 0 until PTILE) c.set(x, 9, argb(140, 36, 36))
+            for (y in 12 until PTILE step 6) {
+                for (x in 0 until PTILE) c.set(x, y, argb(164, 44, 44))
             }
             c.speckle(r, 24, argb(210, 84, 84), 2)
         }
         tile(T_BED_SIDE) { c, r ->
             // Wooden frame under a red blanket edge.
             c.noisy(150, 108, 62, 9, r)
-            for (x in 0 until TILE) for (y in 0 until 10) {
+            for (x in 0 until PTILE) for (y in 0 until 10) {
                 val d = r.nextInt(-8, 9)
                 c.set(x, y, argb(186 + d, 52 + d, 52 + d))
             }
-            for (x in 0 until TILE) {
+            for (x in 0 until PTILE) {
                 c.set(x, 10, argb(110, 78, 42))
-                c.set(x, TILE - 1, argb(96, 66, 36))
+                c.set(x, PTILE - 1, argb(96, 66, 36))
             }
-            for (x in 4 until TILE step 12) {
-                for (y in 14 until TILE - 2) c.set(x, y, argb(120, 86, 48))
+            for (x in 4 until PTILE step 12) {
+                for (y in 14 until PTILE - 2) c.set(x, y, argb(120, 86, 48))
             }
         }
 
@@ -625,7 +660,7 @@ object Textures {
         tile(T_JUNGLE_SIDE) { c, r ->
             c.noisy(110, 76, 46, 13, r)
             c.speckle(r, 44, argb(86, 58, 34))
-            for (x in 0 until TILE) {
+            for (x in 0 until PTILE) {
                 val depth = 8 + r.nextInt(6)
                 for (y in 0 until depth) {
                     val d = r.nextInt(-12, 13)
@@ -639,8 +674,8 @@ object Textures {
             c.speckle(r, 70, argb(72, 148, 54), 2)
             // Red berries dotted through the leaves.
             repeat(16) {
-                val x = 2 + r.nextInt(TILE - 5)
-                val y = 2 + r.nextInt(TILE - 5)
+                val x = 2 + r.nextInt(PTILE - 5)
+                val y = 2 + r.nextInt(PTILE - 5)
                 for (dy in 0 until 3) for (dx in 0 until 3) {
                     c.set(x + dx, y + dy, argb(200, 48, 66))
                 }
@@ -652,8 +687,8 @@ object Textures {
             // Soft off-white fleece with curly clumps.
             c.noisy(238, 234, 222, 9, r)
             repeat(46) {
-                val x = r.nextInt(TILE - 4)
-                val y = r.nextInt(TILE - 4)
+                val x = r.nextInt(PTILE - 4)
+                val y = r.nextInt(PTILE - 4)
                 for (dy in 0 until 4) for (dx in 0 until 4) {
                     if ((dx == 0 || dx == 3) && (dy == 0 || dy == 3)) continue
                     c.set(x + dx, y + dy, argb(248, 245, 236))
@@ -666,9 +701,9 @@ object Textures {
             // Vertical planks with a cross brace and a dark handle.
             c.noisy(138, 90, 48, 11, r)
             for (x in listOf(7, 15, 23)) {
-                for (y in 0 until TILE) c.set(x, y, argb(104, 64, 32))
+                for (y in 0 until PTILE) c.set(x, y, argb(104, 64, 32))
             }
-            for (x in 0 until TILE) {
+            for (x in 0 until PTILE) {
                 c.set(x, 5, argb(104, 64, 32))
                 c.set(x, 26, argb(104, 64, 32))
             }
@@ -682,7 +717,7 @@ object Textures {
             c.noisy(240, 150, 52, 16, r)
             c.speckle(r, 90, argb(255, 196, 84), 3)
             c.speckle(r, 50, argb(214, 96, 30), 2)
-            for (y in 20 until TILE) for (x in 12 until 20) {
+            for (y in 20 until PTILE) for (x in 12 until 20) {
                 c.set(x, y, argb(96, 62, 32))
             }
         }
@@ -690,15 +725,15 @@ object Textures {
         tile(T_CHEST) { c, r ->
             // Wooden chest: plank body, dark iron bands, brass latch.
             c.noisy(154, 106, 52, 11, r)
-            for (x in 0 until TILE) {
+            for (x in 0 until PTILE) {
                 c.set(x, 10, argb(74, 52, 30))
                 c.set(x, 11, argb(74, 52, 30))
                 c.set(x, 0, argb(96, 64, 32))
-                c.set(x, TILE - 1, argb(96, 64, 32))
+                c.set(x, PTILE - 1, argb(96, 64, 32))
             }
-            for (y in 0 until TILE) {
+            for (y in 0 until PTILE) {
                 c.set(0, y, argb(96, 64, 32))
-                c.set(TILE - 1, y, argb(96, 64, 32))
+                c.set(PTILE - 1, y, argb(96, 64, 32))
             }
             for (dy in 0 until 7) for (dx in 0 until 6) {
                 c.set(13 + dx, 8 + dy, argb(226, 178, 62))
@@ -710,9 +745,9 @@ object Textures {
         tile(T_CAMPFIRE) { c, r ->
             // Crossed logs under a bright flame.
             c.noisy(104, 70, 38, 12, r)
-            for (i in 0 until TILE) {
-                c.set(i, TILE - 1 - i / 2, argb(70, 44, 22))
-                c.set(i, TILE - 4 - i / 2, argb(70, 44, 22))
+            for (i in 0 until PTILE) {
+                c.set(i, PTILE - 1 - i / 2, argb(70, 44, 22))
+                c.set(i, PTILE - 4 - i / 2, argb(70, 44, 22))
             }
             for (y in 2 until 22) {
                 val half = (22 - y) / 3 + 2
@@ -726,9 +761,9 @@ object Textures {
         tile(T_FARMLAND_DRY) { c, r ->
             // Dry tilled rows: light ridges, dark furrows.
             c.noisy(122, 80, 46, 12, r)
-            for (y in 0 until TILE) {
+            for (y in 0 until PTILE) {
                 if (y % 8 in 5..7) {
-                    for (x in 0 until TILE) {
+                    for (x in 0 until PTILE) {
                         val d = r.nextInt(-10, 11)
                         c.set(x, y, argb(82 + d, 52 + d, 30 + d))
                     }
@@ -739,9 +774,9 @@ object Textures {
         tile(T_FARMLAND_WET) { c, r ->
             // Wet tilled rows: dark soaked soil with a slight sheen.
             c.noisy(76, 48, 28, 9, r)
-            for (y in 0 until TILE) {
+            for (y in 0 until PTILE) {
                 if (y % 8 in 5..7) {
-                    for (x in 0 until TILE) {
+                    for (x in 0 until PTILE) {
                         val d = r.nextInt(-7, 8)
                         c.set(x, y, argb(48 + d, 30 + d, 18 + d))
                     }
@@ -751,7 +786,7 @@ object Textures {
         }
         tile(T_SPROUT) { c, r ->
             // Transparent background; two young leaves on a thin stem.
-            for (y in 14 until TILE) {
+            for (y in 14 until PTILE) {
                 c.set(15, y, argb(62, 128, 44))
                 c.set(16, y, argb(52, 112, 38))
             }
@@ -765,12 +800,12 @@ object Textures {
         }
         tile(T_BERRY_CROP) { c, r ->
             // Leafy berry plant; fruit dots read at mature size too.
-            for (y in 12 until TILE) {
+            for (y in 12 until PTILE) {
                 c.set(15, y, argb(54, 104, 38))
                 c.set(16, y, argb(46, 92, 32))
             }
             repeat(34) {
-                val x = 3 + r.nextInt(TILE - 7)
+                val x = 3 + r.nextInt(PTILE - 7)
                 val y = 2 + r.nextInt(22)
                 for (dy in 0 until 3) for (dx in 0 until 3) {
                     c.set(x + dx, y + dy, argb(58 + r.nextInt(30),
@@ -778,7 +813,7 @@ object Textures {
                 }
             }
             repeat(12) {
-                val x = 3 + r.nextInt(TILE - 6)
+                val x = 3 + r.nextInt(PTILE - 6)
                 val y = 4 + r.nextInt(20)
                 for (dy in 0 until 3) for (dx in 0 until 3) {
                     c.set(x + dx, y + dy, argb(196, 44, 82))
@@ -789,7 +824,7 @@ object Textures {
         tile(T_WHEAT_YOUNG) { c, r ->
             // Green wheat shoots.
             for (x in listOf(7, 12, 17, 22)) {
-                for (y in 8 until TILE) c.set(x, y, argb(92, 156, 58))
+                for (y in 8 until PTILE) c.set(x, y, argb(92, 156, 58))
                 for (i in 0..5) {
                     c.set(x - i / 2, 12 - i, argb(112, 180, 68))
                     c.set(x + i / 2, 10 - i, argb(126, 194, 76))
@@ -800,7 +835,7 @@ object Textures {
         tile(T_WHEAT_MATURE) { c, r ->
             // Golden wheat ears on straw stems.
             for (x in listOf(6, 11, 16, 21, 26)) {
-                for (y in 12 until TILE) c.set(x, y, argb(178, 138, 54))
+                for (y in 12 until PTILE) c.set(x, y, argb(178, 138, 54))
                 for (i in 0..5) {
                     val y = 3 + i * 2
                     c.set(x - 2, y, argb(232, 184, 74))

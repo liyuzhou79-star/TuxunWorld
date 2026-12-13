@@ -116,6 +116,8 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
 
+        Textures.init(this)
+        SoundFx.init(this)
         saveStore = SaveStore(File(filesDir, "saves"))
         val world = World(DEFAULT_SEED)
         state = GameState(world)
@@ -528,7 +530,7 @@ class MainActivity : Activity() {
         panel.orientation = LinearLayout.VERTICAL
         panel.gravity = Gravity.CENTER_HORIZONTAL
         panel.setPadding(dp(36), dp(24), dp(36), dp(28))
-        panel.background = rounded(0xE6122433.toInt(), 24, 0x44FFFFFF, 1)
+        panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
 
         val title = TextView(this)
         title.text = "已暂停"
@@ -625,7 +627,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.10.0\n\n" +
+                "TuxunWorld（图寻世界）v1.11.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -756,7 +758,7 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(22), dp(18), dp(22), dp(18))
-        panel.background = rounded(0xE6122433.toInt(), 24, 0x44FFFFFF, 1)
+        panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
 
         val title = TextView(this)
         title.text = "背包"
@@ -901,7 +903,7 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(22), dp(18), dp(22), dp(18))
-        panel.background = rounded(0xE6122433.toInt(), 24, 0x44FFFFFF, 1)
+        panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
 
         val title = TextView(this)
         title.text = "合成"
@@ -1448,7 +1450,7 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(28), dp(20), dp(28), dp(22))
-        panel.background = rounded(0xE6122433.toInt(), 24, 0x44FFFFFF, 1)
+        panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
         val title = TextView(this)
         title.text = "设置"
         title.textSize = 28f
@@ -1643,7 +1645,7 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(24), dp(18), dp(24), dp(18))
-        panel.background = rounded(0xE6122433.toInt(), 24, 0x44FFFFFF, 1)
+        panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
         val title = TextView(this)
         title.text = "存档列表"
         title.textSize = 28f

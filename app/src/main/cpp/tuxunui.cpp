@@ -321,7 +321,7 @@ int tileSide(int block) {
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 256.0f, insetV = 0.5f / 160.0f;
+    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 640.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
     v0 = row / 5.0f + insetV;
@@ -1178,7 +1178,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             break;
         }
         case ROW_TOGGLE: {
-            bevel(r.x, r.y, r.w, r.h, argb(0x661E3A4A, alpha), pressed);
+            bevel(r.x, r.y, r.w, r.h, argb(pressed ? 0x993E7A4E : 0x663A4A3E, alpha), pressed);
             if (row.dyn1 >= 0) {
                 dynText(row.dyn1, r.x + dp(16), r.y + r.h * 0.5f, dp(30), white);
             }
@@ -1193,7 +1193,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             break;
         }
         case ROW_CYCLE: {
-            bevel(r.x, r.y, r.w, r.h, argb(0x661E3A4A, alpha), pressed);
+            bevel(r.x, r.y, r.w, r.h, argb(pressed ? 0x993E7A4E : 0x663A4A3E, alpha), pressed);
             if (row.dyn1 >= 0) {
                 dynText(row.dyn1, r.x + dp(16), r.y + r.h * 0.5f, dp(30), white);
             }
@@ -1210,7 +1210,12 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             break;
         }
         case ROW_ITEM: {
-            bevel(r.x, r.y, r.w, r.h, argb(0x4DFFFFFF, alpha), pressed);
+            bevel(r.x, r.y, r.w, r.h,
+                  argb(pressed ? 0xAA3E7A4E : 0x593E5A44, alpha), pressed);
+            if (row.count != 0) {
+                frame(r.x + dp(2), r.y + dp(2), r.w - dp(4), r.h - dp(4),
+                      dp(1.5f), argb(0x66E3B84A, alpha));
+            }
             drawCube(r.x + r.w * 0.5f, r.y + dp(38), dp(56), row.item, alpha);
             label(itemLabel(row.item), r.x + r.w * 0.5f, r.y + dp(80),
                   dp(22), white);
@@ -1231,7 +1236,12 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             break;
         }
         case ROW_RECIPE: {
-            bevel(r.x, r.y, r.w, r.h, argb(0x4DFFFFFF, alpha), pressed);
+            bevel(r.x, r.y, r.w, r.h,
+                  argb(pressed ? 0xAA3E7A4E : 0x593E5A44, alpha), pressed);
+            if (enabled) {
+                frame(r.x + dp(2), r.y + dp(2), r.w - dp(4), r.h - dp(4),
+                      dp(1.5f), argb(0x6657B84A, alpha));
+            }
             drawCube(r.x + dp(42), r.y + r.h * 0.5f, dp(58), row.item, alpha);
             if (row.dyn1 >= 0) {
                 dynText(row.dyn1, r.x + dp(86), r.y + dp(24), dp(30), white);
@@ -1250,7 +1260,8 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             break;
         }
         case ROW_SAVE: {
-            bevel(r.x, r.y, r.w, r.h, argb(0x4DFFFFFF, alpha), pressed);
+            bevel(r.x, r.y, r.w, r.h,
+                  argb(pressed ? 0xAA3E7A4E : 0x593E5A44, alpha), pressed);
             if (row.dyn1 >= 0) {
                 dynText(row.dyn1, r.x + dp(16), r.y + dp(24), dp(32), white);
             }
@@ -1282,7 +1293,10 @@ void drawPanel() {
     // Phase 1: dim + panel chrome + title/subtitle.
     beginUi();
     rect(0, 0, (float) gWidth, (float) gHeight, argb(0x99000000));
-    bevel(L.x, L.y, L.w, L.h, argb(0xE6122433), false);
+    bevel(L.x, L.y, L.w, L.h, argb(0xF01C2B22), false);
+    // Grass-green title band + gold accent line (v1.11.0 pixel style).
+    rect(L.x + dp(3), L.y + dp(3), L.w - dp(6), dp(52), argb(0xFF2E5A3E));
+    rect(L.x + dp(3), L.y + dp(55), L.w - dp(6), dp(3), argb(0xFFE3B84A));
     if (gPanelTitle >= 0) {
         label(gPanelTitle, L.x + L.w * 0.5f, L.y + dp(30), dp(40),
               argb(0xFFFFFFFF));
@@ -1305,7 +1319,7 @@ void drawPanel() {
         if (thumbH < dp(36)) thumbH = dp(36);
         float thumbY = L.contentY + (trackH - thumbH) * (gPanelScroll / maxScroll);
         rect(L.x + L.w - dp(12), L.contentY, dp(5), trackH, argb(0x44FFFFFF));
-        rect(L.x + L.w - dp(13), thumbY, dp(7), thumbH, argb(0xCCBFE3F2));
+        rect(L.x + L.w - dp(13), thumbY, dp(7), thumbH, argb(0xCC57B84A));
     }
     gClipOn = true;
     gClipX = L.contentX - dp(4);
@@ -1473,8 +1487,8 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         rect(r.x, r.y, r.w, r.h,
              argb(sel ? 0xFF2E5A3E : 0xFF16262E,
                   (sel ? 0.45f : 0.22f) * ha));
-        if (sel) frame(r.x, r.y, r.w, r.h, dp(2),
-                       argb(0xFFFFFFFF, 0.9f * ha));
+        if (sel) frame(r.x, r.y, r.w, r.h, dp(2.5f),
+                       argb(0xFFE3B84A, 0.95f * ha));
         int item = itemVec[i];
         int cnt = countVec[i];
         float alpha = ((!creative && cnt == 0) ? 0.35f : 1.0f) * ha;

@@ -1,0 +1,69 @@
+# 素材来源与授权（CREDITS）
+
+TuxunWorld 的代码以 GPLv3 发布。本文件逐项记录 v1.11.0 起随包分发的
+第三方素材：全部为 CC0 1.0（公共领域奉献），可商用、可再分发、无需署名；
+记录在此是为了让任何人都能核对来源。游戏代码、玩法与界面为原创实现，
+不包含任何其他游戏的贴图、音效或品牌元素。
+
+CC0 1.0 法律文本：https://creativecommons.org/publicdomain/zero/1.0/
+
+## 方块贴图（assets/textures/atlas.png）
+
+来源站：ambientCG（https://ambientcg.com），全站素材 CC0 1.0
+（https://docs.ambientcg.com/license/）。取每个材质的 1K JPG Color 图，
+经裁切、调色与轻微色阶化后拼成 128px 瓦片图集；生成脚本见
+`tools/build_atlas.py`。逐项如下（素材页为 https://ambientcg.com/a/<编号>）：
+
+| 素材编号 | 用途 |
+| --- | --- |
+| Grass004 | 草方块顶面、丛林草、仙人掌底纹 |
+| Ground103 | 泥土、草方块侧面 |
+| Ground048 | 耕地（干/湿） |
+| Ground054 | 沙 |
+| Rock030 | 石头、矿石底纹、基岩 |
+| Bark014 | 原木侧面、篝火底纹 |
+| Planks037A | 木板、工作台、门、宝箱、床侧、原木顶面底纹 |
+| Bricks097 | 红砖 |
+| Bricks083 | 石砖、砂岩 |
+| Gravel043 | 碎石 |
+| Snow013 | 雪 |
+| Ice003 | 冰 |
+| Fabric019 | 羊毛、床面 |
+| ScatteredLeaves009 | 树叶（色相调绿）、浆果丛底纹 |
+
+玻璃、水、矿石斑点、火把、作物等细节在上述底纹之上由脚本绘制，
+或为纯程序绘制（无第三方来源）。
+
+## 音效（assets/sounds/*.ogg）
+
+全部经响度统一（loudnorm）与裁剪后打包，原始文件如下：
+
+### Kenney — Impact Sounds（CC0）
+页面：https://kenney.nl/assets/impact-sounds
+- impactMining_000.ogg → break.ogg（挖掘）
+- impactWood_light_000.ogg → place.ogg（放置）
+- footstep_grass_000/001/002.ogg → step0/1/2.ogg（脚步）
+- impactSoft_medium_000.ogg → jump.ogg（跳跃落地）
+- impactPunch_medium_000.ogg → monster_hit.ogg（怪物攻击）
+- impactMetal_medium_000.ogg → tool_break.ogg（工具损坏）
+
+### Kenney — Interface Sounds（CC0）
+页面：https://kenney.nl/assets/interface-sounds
+- click_001.ogg → click.ogg（界面点击）
+- confirmation_003.ogg → pickup.ogg（拾取）
+- confirmation_001.ogg → craft.ogg（合成）
+- error_001.ogg → denied.ogg（材料不足）
+
+### rubberduck — 80 CC0 creature SFX（CC0，OpenGameArt）
+页面：https://opengameart.org/content/80-cc0-creature-sfx
+- monster_01.ogg → monster_warn.ogg（怪物攻击前摇警告）
+- roar_02.ogg → monster_die.ogg（怪物死亡）
+- roar_03.ogg → death.ogg（玩家死亡）
+- hurt_01.ogg → hurt.ogg（受伤）
+- eat_02.ogg → eat.ogg（进食）
+- burble_01.ogg → splash.ogg（落水）
+- cute_01.ogg → sleep.ogg（睡觉）
+
+### Ylmir — Rain (loopable)（CC0，OpenGameArt）
+页面：https://opengameart.org/content/rain-loopable
+- 1.ogg 前 12 秒（首尾淡入淡出）→ rain.ogg（雨声循环）
