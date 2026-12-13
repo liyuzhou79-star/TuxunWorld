@@ -87,51 +87,125 @@ class Hit(
 )
 
 /**
- * A finite voxel island, generated from a seed. Player edits are kept in a
- * separate map so a save file only stores the seed plus what changed.
+ * Infinite voxel world made of 16x48x16 chunks, generated deterministically
+ * from the seed wherever the player goes. Only chunks near the player are
+ * kept in memory; player edits are stored per chunk separately, so an
+ * unloaded chunk regenerates identically and reapplies its edits.
+ *
+ * Coordinates are global block coordinates (Int range); chunk coordinates
+ * are floorDiv(block, 16), so negative coordinates work everywhere.
  */
 class World(val seed: Long) {
-    val data = ByteArray(SX * SY * SZ)
-    val edits = HashMap<Int, Byte>()
+    private val chunks = HashMap<Long, ByteArray>()
 
-    fun idx(x: Int, y: Int, z: Int): Int = (y * SZ + z) * SX + x
-    fun inBounds(x: Int, y: Int, z: Int): Boolean =
-        x in 0 until SX && y in 0 until SY && z in 0 until SZ
+    /** chunkKey -> (local index -> block). Survives chunk unloading. */
+    val editsByChunk = HashMap<Long, HashMap<Int, Byte>>()
 
-    fun get(x: Int, y: Int, z: Int): Byte =
-        if (inBounds(x, y, z)) data[idx(x, y, z)] else Blocks.AIR
+    fun chunkKey(cx: Int, cz: Int): Long =
+        (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
-    fun setRaw(x: Int, y: Int, z: Int, b: Byte) {
-        if (inBounds(x, y, z)) data[idx(x, y, z)] = b
+    fun chunkXOf(x: Int): Int = Math.floorDiv(x, CHUNK)
+    fun chunkZOf(z: Int): Int = Math.floorDiv(z, CHUNK)
+
+    private fun localIndex(x: Int, y: Int, z: Int): Int {
+        val lx = Math.floorMod(x, CHUNK)
+        val lz = Math.floorMod(z, CHUNK)
+        return (y * CHUNK + lz) * CHUNK + lx
     }
 
-    /** Player edit: also recorded for the save file. */
+    fun isChunkLoaded(cx: Int, cz: Int): Boolean = chunks.containsKey(chunkKey(cx, cz))
+    fun loadedChunkCount(): Int = chunks.size
+    fun loadedChunkKeys(): Set<Long> = HashSet(chunks.keys)
+
+    /** Generate (or return) the chunk at chunk coordinates [cx], [cz]. */
+    fun ensureChunk(cx: Int, cz: Int): ByteArray {
+        val key = chunkKey(cx, cz)
+        chunks[key]?.let { return it }
+        val data = generateChunk(cx, cz)
+        // Reapply player edits for this chunk.
+        editsByChunk[key]?.forEach { (index, block) ->
+            if (index in data.indices) data[index] = block
+        }
+        chunks[key] = data
+        return data
+    }
+
+    /** Drop a chunk from memory. Its edits stay in [editsByChunk]. */
+    fun unloadChunk(cx: Int, cz: Int) {
+        chunks.remove(chunkKey(cx, cz))
+    }
+
+    fun get(x: Int, y: Int, z: Int): Byte {
+        if (y !in 0 until SY) return Blocks.AIR
+        val data = chunks[chunkKey(chunkXOf(x), chunkZOf(z))] ?: return Blocks.AIR
+        return data[localIndex(x, y, z)]
+    }
+
+    /** Player edit: recorded per chunk for the save file. */
     fun set(x: Int, y: Int, z: Int, b: Byte) {
-        if (!inBounds(x, y, z)) return
-        val i = idx(x, y, z)
-        data[i] = b
-        edits[i] = b
+        if (y !in 0 until SY) return
+        val cx = chunkXOf(x)
+        val cz = chunkZOf(z)
+        val data = ensureChunk(cx, cz)
+        val index = localIndex(x, y, z)
+        data[index] = b
+        editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }[index] = b
     }
 
     fun solidAt(x: Int, y: Int, z: Int): Boolean {
         if (y < 0) return true
-        if (!inBounds(x, y, z)) return false
-        return Blocks.isSolid(data[idx(x, y, z)])
+        if (y >= SY) return false
+        return Blocks.isSolid(get(x, y, z))
     }
 
-    /** Highest solid block y at a column, or -1. */
+    /** Highest solid block y at a column (generates the chunk), or -1. */
     fun heightAt(x: Int, z: Int): Int {
+        ensureChunk(chunkXOf(x), chunkZOf(z))
         for (y in SY - 1 downTo 0) {
             if (Blocks.isSolid(get(x, y, z))) return y
         }
         return -1
     }
 
-    fun spawnX(): Float = SX / 2f + 0.5f
-    fun spawnZ(): Float = SZ / 2f + 0.5f
-    fun spawnY(): Float = heightAt(SX / 2, SZ / 2) + 1.01f
+    // Spawn: deterministic search near the origin for gentle dry land.
+    private var spawnCache: IntArray? = null
 
-    // ---- deterministic hash noise -------------------------------------
+    fun spawnBlock(): IntArray {
+        spawnCache?.let { return it }
+        var best: IntArray? = null
+        var bestScore = Int.MAX_VALUE
+        var radius = 0
+        while (radius <= 96 && best == null) {
+            for (dz in -radius..radius step 4) {
+                for (dx in -radius..radius step 4) {
+                    if (max(abs(dx), abs(dz)) != radius && radius > 0) continue
+                    val h = terrainHeight(dx, dz)
+                    if (h <= SEA + 1) continue
+                    val slope = abs(terrainHeight(dx + 3, dz) - h) +
+                        abs(terrainHeight(dx, dz + 3) - h)
+                    val score = slope * 10 + radius
+                    if (score < bestScore) {
+                        bestScore = score
+                        best = intArrayOf(dx, h, dz)
+                    }
+                }
+            }
+            if (best != null && bestScore < 40) break
+            radius += 8
+        }
+        val result = best ?: intArrayOf(0, max(SEA + 2, terrainHeight(0, 0)), 0)
+        spawnCache = result
+        return result
+    }
+
+    fun spawnX(): Float = spawnBlock()[0] + 0.5f
+    fun spawnZ(): Float = spawnBlock()[2] + 0.5f
+    fun spawnY(): Float {
+        val s = spawnBlock()
+        return heightAt(s[0], s[2]) + 1.01f
+    }
+
+    // ---- deterministic hash noise (global coordinates) -------------------
 
     private fun hash2(x: Int, z: Int): Float {
         var h = seed + x.toLong() * 374761393L + z.toLong() * 668265263L
@@ -174,22 +248,40 @@ class World(val seed: Long) {
         return sum
     }
 
-    // ---- generation ----------------------------------------------------
+    /**
+     * Terrain surface height at a global column. Continents and oceans come
+     * from low-frequency noise, hills from higher frequencies; no island
+     * falloff and no border — the same formula works at any coordinate.
+     */
+    fun terrainHeight(x: Int, z: Int): Int {
+        val continent = fbm(x * 0.0045f + 300f, z * 0.0045f + 300f)
+        val hills = fbm(x * 0.035f, z * 0.035f)
+        val mountains = fbm(x * 0.008f + 100f, z * 0.008f + 100f)
+        var h = 6f + continent * 22f + hills * 7f +
+            max(0f, mountains - 0.62f) * 36f
+        // Gentle flattening near the origin so spawn country is friendly.
+        val d = sqrt((x * x + z * z).toFloat())
+        if (d < 40f) {
+            val t = d / 40f
+            h = h * (0.35f + 0.65f * t) + (SEA + 4f) * (0.65f - 0.65f * t)
+        }
+        return h.toInt().coerceIn(2, SY - 14)
+    }
 
-    fun generate() {
-        val heights = IntArray(SX * SZ)
-        for (z in 0 until SZ) {
-            for (x in 0 until SX) {
-                val n = fbm(x * 0.035f, z * 0.035f)
-                val hills = fbm(x * 0.008f + 100f, z * 0.008f + 100f)
-                var h = 10f + n * 13f + max(0f, hills - 0.62f) * 34f
-                // Island falloff so the edges sink into the sea.
-                val dx = (x - SX / 2f) / (SX / 2f)
-                val dz = (z - SZ / 2f) / (SZ / 2f)
-                val d = sqrt(dx * dx + dz * dz)
-                if (d > 0.72f) h -= (d - 0.72f) * 34f
-                val hi = h.toInt().coerceIn(2, SY - 14)
-                heights[z * SX + x] = hi
+    // ---- chunk generation --------------------------------------------------
+
+    private fun generateChunk(cx: Int, cz: Int): ByteArray {
+        val data = ByteArray(CHUNK * SY * CHUNK)
+        fun idx(lx: Int, y: Int, lz: Int) = (y * CHUNK + lz) * CHUNK + lx
+        val baseX = cx * CHUNK
+        val baseZ = cz * CHUNK
+        val heights = IntArray(CHUNK * CHUNK)
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                val x = baseX + lx
+                val z = baseZ + lz
+                val hi = terrainHeight(x, z)
+                heights[lz * CHUNK + lx] = hi
                 for (y in 0..hi) {
                     val b: Byte = when {
                         y == 0 -> Blocks.BEDROCK
@@ -201,61 +293,68 @@ class World(val seed: Long) {
                         y >= hi - 3 -> if (hi <= SEA + 1) Blocks.SAND else Blocks.DIRT
                         else -> Blocks.STONE
                     }
-                    setRaw(x, y, z, b)
+                    data[idx(lx, y, lz)] = b
                 }
-                // Sea.
                 if (hi < SEA) {
-                    for (y in hi + 1..SEA) setRaw(x, y, z, Blocks.WATER)
-                    if (hash2(x * 7, z * 7) < 0.25f) setRaw(x, hi, z, Blocks.GRAVEL)
+                    for (y in hi + 1..SEA) data[idx(lx, y, lz)] = Blocks.WATER
+                    if (hash2(x * 7, z * 7) < 0.25f) data[idx(lx, hi, lz)] = Blocks.GRAVEL
                 }
-            }
-        }
-        // Ores and caves underground.
-        for (z in 1 until SZ - 1) {
-            for (x in 1 until SX - 1) {
-                val hi = heights[z * SX + x]
+                // Ores and caves underground.
                 for (y in 2 until max(3, hi - 3)) {
-                    if (get(x, y, z) != Blocks.STONE) continue
+                    if (data[idx(lx, y, lz)] != Blocks.STONE) continue
                     val r = hash3(x, y, z)
                     when {
-                        y < 9 && r < 0.006f -> setRaw(x, y, z, Blocks.CRYSTAL)
-                        y < 16 && r < 0.011f -> setRaw(x, y, z, Blocks.GOLD)
-                        r < 0.026f -> setRaw(x, y, z, Blocks.COAL)
+                        y < 9 && r < 0.006f -> data[idx(lx, y, lz)] = Blocks.CRYSTAL
+                        y < 16 && r < 0.011f -> data[idx(lx, y, lz)] = Blocks.GOLD
+                        r < 0.026f -> data[idx(lx, y, lz)] = Blocks.COAL
                     }
-                    // Sparse caves: carve where 3D-ish noise is high.
                     val cave = valueNoise(x * 0.11f + y * 0.37f, z * 0.11f - y * 0.23f)
-                    if (y in 4 until hi - 5 && cave > 0.86f) setRaw(x, y, z, Blocks.AIR)
+                    if (y in 4 until hi - 5 && cave > 0.86f) data[idx(lx, y, lz)] = Blocks.AIR
                 }
             }
         }
-        // Trees on grass, away from the spawn point.
-        for (z in 2 until SZ - 2) {
-            for (x in 2 until SX - 2) {
-                val hi = heights[z * SX + x]
-                if (get(x, hi, z) != Blocks.GRASS) continue
-                if (abs(x - SX / 2) < 3 && abs(z - SZ / 2) < 3) continue
-                if (hash2(x * 13 + 5, z * 13 + 9) > 0.012f) continue
-                plantTree(x, hi + 1, z)
+        // Trees: consider origins in a margin around the chunk so canopies
+        // crossing chunk borders are identical from either side.
+        val spawn = spawnBlock()
+        for (gz in baseZ - 2 until baseZ + CHUNK + 2) {
+            for (gx in baseX - 2 until baseX + CHUNK + 2) {
+                val hi = terrainHeight(gx, gz)
+                if (hi <= SEA + 1 || hi >= 30) continue
+                if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
+                if (hash2(gx * 13 + 5, gz * 13 + 9) > 0.012f) continue
+                plantTree(data, baseX, baseZ, gx, hi + 1, gz)
             }
         }
+        return data
     }
 
-    private fun plantTree(x: Int, baseY: Int, z: Int) {
+    private fun plantTree(
+        data: ByteArray, baseX: Int, baseZ: Int,
+        x: Int, baseY: Int, z: Int
+    ) {
+        fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 0 until SY) return
+            val i = (py * CHUNK + lz) * CHUNK + lx
+            if (onlyAir && data[i] != Blocks.AIR) return
+            data[i] = b
+        }
         val trunk = 4 + (hash2(x, z) * 2f).toInt()
         for (dy in trunk - 2..trunk + 1) {
             val r = if (dy >= trunk) 1 else 2
             for (dx in -r..r) {
                 for (dz in -r..r) {
                     if (dx == 0 && dz == 0 && dy <= trunk) continue
-                    if (abs(dx) == r && abs(dz) == r && hash3(x + dx, baseY + dy, z + dz) < 0.6f) continue
-                    val px = x + dx
-                    val py = baseY + dy
-                    val pz = z + dz
-                    if (get(px, py, pz) == Blocks.AIR) setRaw(px, py, pz, Blocks.LEAVES)
+                    if (abs(dx) == r && abs(dz) == r &&
+                        hash3(x + dx, baseY + dy, z + dz) < 0.6f
+                    ) continue
+                    put(x + dx, baseY + dy, z + dz, Blocks.LEAVES, onlyAir = true)
                 }
             }
         }
-        for (dy in 0 until trunk) setRaw(x, baseY + dy, z, Blocks.LOG)
+        for (dy in 0 until trunk) put(x, baseY + dy, z, Blocks.LOG, onlyAir = false)
     }
 
     // ---- raycast (voxel DDA) -------------------------------------------
@@ -302,52 +401,127 @@ class World(val seed: Long) {
     }
 
     // ---- save encoding ---------------------------------------------------
+    //
+    // v2 format: magic "TW2" + seed(8) + chunkCount(4) +
+    //   per chunk: cx(4) cz(4) editCount(4) + per edit: localIndex(4) block(1)
+    // v1 format (pre-infinite, 96x48x96 island): seed(8) + count(4) +
+    //   per edit: index(4) block(1). Detected by missing magic; edits are
+    //   migrated by offsetting coordinates by (-48, -48) so the old island
+    //   centre lands on the new spawn area.
 
-    /** Seed (8 bytes) + count (4) + per edit: index (4) + block (1). */
     fun encodeEdits(): ByteArray {
-        val out = ByteArray(12 + edits.size * 5)
+        var size = 3 + 8 + 4
+        for ((_, edits) in editsByChunk) size += 12 + edits.size * 5
+        val out = ByteArray(size)
         var p = 0
-        var s = seed
-        repeat(8) { out[p++] = (s and 0xFF).toByte(); s = s shr 8 }
-        var c = edits.size
-        repeat(4) { out[p++] = (c and 0xFF).toByte(); c = c shr 8 }
-        for ((i, b) in edits) {
-            var v = i
-            repeat(4) { out[p++] = (v and 0xFF).toByte(); v = v shr 8 }
-            out[p++] = b
+        out[p++] = 'T'.code.toByte()
+        out[p++] = 'W'.code.toByte()
+        out[p++] = '2'.code.toByte()
+        p = writeLong(out, p, seed)
+        p = writeInt(out, p, editsByChunk.size)
+        for ((key, edits) in editsByChunk) {
+            p = writeInt(out, p, (key shr 32).toInt())
+            p = writeInt(out, p, key.toInt())
+            p = writeInt(out, p, edits.size)
+            for ((index, block) in edits) {
+                p = writeInt(out, p, index)
+                out[p++] = block
+            }
         }
         return out
     }
 
+    /** True when [bytes] is a pre-infinite (v1) save needing migration. */
+    fun isLegacySave(bytes: ByteArray): Boolean = !hasMagic(bytes)
+
     fun applyEncoded(bytes: ByteArray): Boolean {
-        if (bytes.size < 12) return false
-        var p = 8
-        var count = 0
-        repeat(4) { count = count or ((bytes[p++].toInt() and 0xFF) shl (it * 8)) }
-        if (count < 0 || bytes.size < 12 + count * 5) return false
-        repeat(count) {
-            var i = 0
-            repeat(4) { i = i or ((bytes[p++].toInt() and 0xFF) shl (it * 8)) }
-            val b = bytes[p++]
-            if (i in data.indices) {
-                data[i] = b
-                edits[i] = b
+        return if (hasMagic(bytes)) applyV2(bytes) else applyV1(bytes)
+    }
+
+    private fun applyV2(bytes: ByteArray): Boolean {
+        if (bytes.size < 15) return false
+        var p = 11
+        val chunkCount = readInt(bytes, p); p += 4
+        if (chunkCount < 0 || chunkCount > 1_000_000) return false
+        repeat(chunkCount) {
+            if (p + 12 > bytes.size) return false
+            val cx = readInt(bytes, p); p += 4
+            val cz = readInt(bytes, p); p += 4
+            val count = readInt(bytes, p); p += 4
+            if (count < 0 || p + count * 5 > bytes.size) return false
+            val edits = editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }
+            repeat(count) {
+                val index = readInt(bytes, p); p += 4
+                val block = bytes[p++]
+                if (index in 0 until CHUNK * SY * CHUNK) edits[index] = block
+            }
+            // If the chunk is already loaded, refresh it with the edits.
+            chunks[chunkKey(cx, cz)]?.let { data ->
+                edits.forEach { (index, block) -> data[index] = block }
             }
         }
         return true
     }
 
+    private fun applyV1(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        var p = 8
+        val count = readInt(bytes, p); p += 4
+        if (count < 0 || bytes.size < 12 + count * 5) return false
+        repeat(count) {
+            val index = readInt(bytes, p); p += 4
+            val block = bytes[p++]
+            // Old island was 96x48x96; centre it on the origin.
+            val ox = index % LEGACY_SX
+            val oz = (index / LEGACY_SX) % LEGACY_SZ
+            val oy = index / (LEGACY_SX * LEGACY_SZ)
+            if (oy in 0 until SY) {
+                set(ox - LEGACY_SX / 2, oy, oz - LEGACY_SZ / 2, block)
+            }
+        }
+        return true
+    }
+
+    private fun writeInt(out: ByteArray, start: Int, value: Int): Int {
+        var p = start
+        var v = value
+        repeat(4) { out[p++] = (v and 0xFF).toByte(); v = v shr 8 }
+        return p
+    }
+
+    private fun writeLong(out: ByteArray, start: Int, value: Long): Int {
+        var p = start
+        var v = value
+        repeat(8) { out[p++] = (v and 0xFF).toByte(); v = v shr 8 }
+        return p
+    }
+
+    private fun readInt(bytes: ByteArray, start: Int): Int {
+        var v = 0
+        for (i in 3 downTo 0) v = (v shl 8) or (bytes[start + i].toInt() and 0xFF)
+        return v
+    }
+
     companion object {
-        const val SX = 96
         const val SY = 48
-        const val SZ = 96
         const val SEA = 15
         const val CHUNK = 16
+        private const val LEGACY_SX = 96
+        private const val LEGACY_SZ = 96
+
+        fun hasMagic(bytes: ByteArray): Boolean =
+            bytes.size >= 3 &&
+                bytes[0] == 'T'.code.toByte() &&
+                bytes[1] == 'W'.code.toByte() &&
+                bytes[2] == '2'.code.toByte()
 
         fun seedFromEncoded(bytes: ByteArray): Long? {
-            if (bytes.size < 12) return null
+            val offset = if (hasMagic(bytes)) 3 else 0
+            if (bytes.size < offset + 12) return null
             var s = 0L
-            for (i in 7 downTo 0) s = (s shl 8) or (bytes[i].toLong() and 0xFF)
+            for (i in 7 downTo 0) {
+                s = (s shl 8) or (bytes[offset + i].toLong() and 0xFF)
+            }
             return s
         }
 

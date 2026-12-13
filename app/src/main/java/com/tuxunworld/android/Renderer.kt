@@ -47,6 +47,10 @@ class GameState(var world: World) {
     @Volatile var digProgress = 0f
     @Volatile var fps = 0f
     @Volatile var onGround = false
+    /** Settings (persisted by the activity). */
+    @Volatile var viewChunks = 4
+    @Volatile var sensitivity = 1f
+    @Volatile var showFps = true
 
     fun resetPlayerToSpawn() {
         px = world.spawnX(); py = world.spawnY(); pz = world.spawnZ()
@@ -97,6 +101,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onPlace: (() -> Unit)? = null
     var onPickup: ((Int) -> Unit)? = null
     var onPlaceDenied: ((Int) -> Unit)? = null
+    var onStep: (() -> Unit)? = null
+    var onJump: (() -> Unit)? = null
+    var onSplash: (() -> Unit)? = null
 
     private var program = 0
     private var lineProgram = 0
@@ -111,33 +118,38 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var digKey = Long.MIN_VALUE
     private var placeCooldown = 0f
     private var particleTimer = 0f
+    private var stepTimer = 0f
+    private var wasInWater = false
+    private var flowTimer = 0f
+    private var flowBudget = 0
+    private val flowQueue = ArrayDeque<IntArray>()
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
     private val mvp = FloatArray(16)
 
+    /** World switched: drop all meshes/drops; streaming rebuilds around the player. */
     fun markAllDirty() {
-        synchronized(dirty) {
-            for (cx in 0 until World.SX / World.CHUNK) {
-                for (cz in 0 until World.SZ / World.CHUNK) dirty.add(key(cx, cz))
-            }
-        }
+        synchronized(dirty) { dirty.clear() }
+        chunks.clear()
+        drops.clear()
+        flowQueue.clear()
     }
 
     fun markDirtyAt(x: Int, z: Int) {
         synchronized(dirty) {
-            val cx = x / World.CHUNK
-            val cz = z / World.CHUNK
+            val cx = Math.floorDiv(x, World.CHUNK)
+            val cz = Math.floorDiv(z, World.CHUNK)
             dirty.add(key(cx, cz))
-            if (x % World.CHUNK == 0) dirty.add(key(cx - 1, cz))
-            if (x % World.CHUNK == World.CHUNK - 1) dirty.add(key(cx + 1, cz))
-            if (z % World.CHUNK == 0) dirty.add(key(cx, cz - 1))
-            if (z % World.CHUNK == World.CHUNK - 1) dirty.add(key(cx, cz + 1))
+            if (Math.floorMod(x, World.CHUNK) == 0) dirty.add(key(cx - 1, cz))
+            if (Math.floorMod(x, World.CHUNK) == World.CHUNK - 1) dirty.add(key(cx + 1, cz))
+            if (Math.floorMod(z, World.CHUNK) == 0) dirty.add(key(cx, cz - 1))
+            if (Math.floorMod(z, World.CHUNK) == World.CHUNK - 1) dirty.add(key(cx, cz + 1))
         }
     }
 
     private fun key(cx: Int, cz: Int): Long =
-        ((cx.toLong() + 64) shl 32) or (cz.toLong() + 64)
+        (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
@@ -146,7 +158,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         lineProgram = buildProgram(LINE_VERT, LINE_FRAG)
         textureId = uploadTexture()
         chunks.clear()
-        markAllDirty()
+        synchronized(dirty) { dirty.clear() }
         lastNs = 0L
     }
 
@@ -172,7 +184,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             menuAngle += dt * 0.05f
             state.timeOfDay = 0.12f
         }
-        processDirty(3)
+        streamChunks()
         if (!state.frozen) {
             updateParticles(dt)
             if (state.playing) tickDrops(dt)
@@ -195,7 +207,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniform3f(
             GLES30.glGetUniformLocation(program, "uFogColor"), sky[0], sky[1], sky[2]
         )
-        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uFogDensity"), 0.011f)
+        val fogDensity = (0.020f - state.viewChunks * 0.0022f).coerceIn(0.005f, 0.016f)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uFogDensity"), fogDensity)
+        GLES30.glUniform1f(
+            GLES30.glGetUniformLocation(program, "uTime"),
+            (System.nanoTime() / 1_000_000_000.0 % 3600.0).toFloat()
+        )
         val eye = cameraPos()
         GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uCam"), eye[0], eye[1], eye[2])
 
@@ -241,8 +258,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return if (state.playing) {
             floatArrayOf(state.px, state.eyeY(), state.pz)
         } else {
-            val cx = World.SX / 2f
-            val cz = World.SZ / 2f
+            val cx = state.world.spawnX()
+            val cz = state.world.spawnZ()
             floatArrayOf(
                 cx + cos(menuAngle) * 42f,
                 34f,
@@ -262,7 +279,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             Matrix.setLookAtM(
                 view, 0,
                 eye[0], eye[1], eye[2],
-                World.SX / 2f, 16f, World.SZ / 2f,
+                state.world.spawnX(), 18f, state.world.spawnZ(),
                 0f, 1f, 0f
             )
         }
@@ -276,7 +293,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return ((s + 0.25f) / 1.1f).coerceIn(0f, 1f)
     }
 
-    private fun brightness(): Float = 0.34f + 0.66f * daylight()
+    private fun brightness(): Float = 0.44f + 0.56f * daylight()
 
     private fun skyColor(): FloatArray {
         val d = daylight()
@@ -321,27 +338,50 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 else -> 0f
             }
         } else if (inWater) {
-            state.vy += -7f * dt
-            state.vy *= 0.86f
-            if (state.jumpHeld) state.vy = 3.6f
-            state.vy = state.vy.coerceIn(-3.5f, 3.6f)
+            // Buoyancy: drift up until the head is above the surface,
+            // hold jump to swim up faster and climb onto the shore.
+            val headInWater = w.get(
+                floor(state.px).toInt(), floor(state.eyeY()).toInt(), floor(state.pz).toInt()
+            ) == Blocks.WATER
+            val targetVy = when {
+                state.jumpHeld -> 4.4f
+                headInWater -> 2.6f
+                else -> 0.4f
+            }
+            state.vy += (targetVy - state.vy) * min(1f, dt * 6f)
+            state.vy = state.vy.coerceIn(-3.5f, 4.4f)
         } else {
             state.vy -= 26f * dt
             if (state.vy < -44f) state.vy = -44f
             if (state.jumpHeld && state.onGround) {
                 state.vy = 8.9f
                 state.onGround = false
+                onJump?.invoke()
             }
         }
+        if (inWater && !wasInWater && state.vy < -2f) onSplash?.invoke()
+        wasInWater = inWater
 
-        moveAxis(0, state.vx * dt)
-        moveAxis(2, state.vz * dt)
+        moveAxis(0, state.vx * dt, inWater)
+        moveAxis(2, state.vz * dt, inWater)
         state.onGround = false
-        moveAxis(1, state.vy * dt)
-        if (state.py < 1f) { // safety net, should not happen on the island
+        moveAxis(1, state.vy * dt, inWater)
+        if (state.py < 1f) { // safety net: back to spawn, never stuck forever
+            state.px = w.spawnX()
+            state.pz = w.spawnZ()
             state.py = w.spawnY()
             state.vy = 0f
         }
+        // Footsteps while walking on the ground.
+        val moving = abs(state.vx) + abs(state.vz) > 0.8f
+        if (state.onGround && moving && !state.fly) {
+            stepTimer -= dt * if (state.sprintHeld) 1.5f else 1f
+            if (stepTimer <= 0f) {
+                stepTimer = 0.38f
+                onStep?.invoke()
+            }
+        }
+        tickWaterFlow(dt)
 
         val dir = state.lookDir()
         val hit = w.raycast(state.px, state.eyeY(), state.pz, dir[0], dir[1], dir[2], 7f)
@@ -384,6 +424,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             state.digProgress = 0f
             digKey = Long.MIN_VALUE
+            queueWaterAround(hit.x, hit.y, hit.z)
             onBreak?.invoke(hit.block)
             onEdit?.invoke()
         }
@@ -427,6 +468,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         state.world.set(x, y, z, block)
         markDirtyAt(x, z)
+        queueWaterAround(x, y, z)
         placeCooldown = 0.22f
         onPlace?.invoke()
         onEdit?.invoke()
@@ -449,7 +491,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return false
     }
 
-    private fun moveAxis(axis: Int, delta: Float) {
+    private fun moveAxis(axis: Int, delta: Float, inWater: Boolean) {
         if (delta == 0f) return
         val steps = max(1, (abs(delta) / 0.2f).toInt() + 1)
         val step = delta / steps
@@ -460,6 +502,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 else -> state.pz += step
             }
             if (collides()) {
+                // Step-up assist: climb a 1-block ledge when swimming
+                // against a shore or holding jump against a block.
+                if (axis != 1 && (inWater || state.jumpHeld || state.fly)) {
+                    val savedY = state.py
+                    state.py = floor(state.py) + 1.01f
+                    if (!collides()) {
+                        if (inWater && state.jumpHeld) state.vy = max(state.vy, 2.2f)
+                        return@repeat
+                    }
+                    state.py = savedY
+                }
                 when (axis) {
                     0 -> state.px -= step
                     1 -> {
@@ -472,9 +525,68 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 return
             }
         }
-        state.px = state.px.coerceIn(1f, World.SX - 1f)
-        state.pz = state.pz.coerceIn(1f, World.SZ - 1f)
-        state.py = state.py.coerceIn(1f, World.SY + 24f)
+        state.py = state.py.coerceIn(0.5f, World.SY + 32f)
+    }
+
+    // ---- water flow --------------------------------------------------------
+    // Simple bounded simulation: when a block next to water is dug or
+    // placed, nearby water spreads down first, then sideways over solid
+    // ground. Each edit event may create at most 128 new water blocks,
+    // processed a few per tick so it never stalls a frame.
+
+    private fun queueWaterAround(x: Int, y: Int, z: Int) {
+        flowBudget = max(flowBudget, 128)
+        for (dy in -1..1) for (dx in -1..1) for (dz in -1..1) {
+            if (state.world.get(x + dx, y + dy, z + dz) == Blocks.WATER) {
+                flowQueue.addLast(intArrayOf(x + dx, y + dy, z + dz))
+            }
+        }
+        if (state.world.get(x, y, z) == Blocks.WATER) {
+            flowQueue.addLast(intArrayOf(x, y, z))
+        }
+    }
+
+    private fun tickWaterFlow(dt: Float) {
+        if (flowQueue.isEmpty() || flowBudget <= 0) return
+        flowTimer -= dt
+        if (flowTimer > 0f) return
+        flowTimer = 0.18f
+        var processed = 0
+        while (flowQueue.isNotEmpty() && processed < 24 && flowBudget > 0) {
+            val pos = flowQueue.removeFirst()
+            processed++
+            val (x, y, z) = Triple(pos[0], pos[1], pos[2])
+            if (state.world.get(x, y, z) != Blocks.WATER) continue
+            val below = state.world.get(x, y - 1, z)
+            if (below == Blocks.AIR && y > 1) {
+                fillWater(x, y - 1, z)
+                continue
+            }
+            if (below == Blocks.WATER) continue
+            for ((dx, dz) in arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
+                val nx = x + dx
+                val nz = z + dz
+                if (state.world.get(nx, y, nz) != Blocks.AIR) continue
+                val under = state.world.get(nx, y - 1, nz)
+                if (under == Blocks.AIR) {
+                    fillWater(nx, y, nz)
+                } else if (Blocks.isSolid(under) || under == Blocks.WATER) {
+                    fillWater(nx, y, nz)
+                }
+                if (flowBudget <= 0) break
+            }
+        }
+        if (flowQueue.isEmpty()) flowBudget = 0
+    }
+
+    private fun fillWater(x: Int, y: Int, z: Int) {
+        if (flowBudget <= 0) return
+        if (state.world.get(x, y, z) != Blocks.AIR) return
+        flowBudget--
+        state.world.set(x, y, z, Blocks.WATER)
+        markDirtyAt(x, z)
+        flowQueue.addLast(intArrayOf(x, y, z))
+        onEdit?.invoke()
     }
 
     // ---- dropped items -----------------------------------------------------
@@ -705,7 +817,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val cloudMvp = FloatArray(16)
         val model = FloatArray(16)
         Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, cloudOffset - 64f, 0f, 0f)
+        val snapX = floor(eye[0] / 96f) * 96f
+        val snapZ = floor(eye[2] / 96f) * 96f
+        Matrix.translateM(model, 0, cloudOffset - 64f + snapX, 0f, snapZ - 48f)
         val vm = FloatArray(16)
         Matrix.multiplyMM(vm, 0, view, 0, model, 0)
         Matrix.multiplyMM(cloudMvp, 0, proj, 0, vm, 0)
@@ -825,21 +939,77 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     // ---- chunk meshing ---------------------------------------------------
 
-    private fun processDirty(maxChunks: Int) {
-        var done = 0
-        while (done < maxChunks) {
+    /**
+     * Chunk streaming: generate + mesh chunks inside the view radius
+     * (nearest first, a few per frame so frames stay smooth), unload
+     * chunks beyond radius+2. Edits live in the world separately, so
+     * returning to an unloaded chunk restores it exactly.
+     */
+    private fun streamChunks() {
+        val w = state.world
+        val centerX = if (state.playing) state.px else w.spawnX()
+        val centerZ = if (state.playing) state.pz else w.spawnZ()
+        val ccx = Math.floorDiv(floor(centerX).toInt(), World.CHUNK)
+        val ccz = Math.floorDiv(floor(centerZ).toInt(), World.CHUNK)
+        val radius = state.viewChunks.coerceIn(2, 7)
+
+        // Unload far chunks (mesh VBOs + voxel data; edits are kept).
+        val unloadKeys = chunks.keys.filter { k ->
+            val cx = (k shr 32).toInt()
+            val cz = k.toInt()
+            max(abs(cx - ccx), abs(cz - ccz)) > radius + 2
+        }
+        for (k in unloadKeys) {
+            val mesh = chunks.remove(k)
+            if (mesh != null) {
+                val ids = intArrayOf(mesh.opaqueVbo, mesh.transVbo)
+                    .filter { it != 0 }.toIntArray()
+                if (ids.isNotEmpty()) GLES30.glDeleteBuffers(ids.size, ids, 0)
+            }
+            w.unloadChunk((k shr 32).toInt(), k.toInt())
+        }
+
+        // Missing chunks in radius, nearest first.
+        val missing = ArrayList<IntArray>()
+        for (cz in ccz - radius..ccz + radius) {
+            for (cx in ccx - radius..ccx + radius) {
+                if (!chunks.containsKey(key(cx, cz))) missing.add(intArrayOf(cx, cz))
+            }
+        }
+        missing.sortBy { (it[0] - ccx) * (it[0] - ccx) + (it[1] - ccz) * (it[1] - ccz) }
+        var budget = 3
+        for ((cx, cz) in missing) {
+            if (budget <= 0) break
+            val wasLoaded = w.isChunkLoaded(cx, cz)
+            w.ensureChunk(cx, cz)
+            buildChunk(cx, cz)
+            budget--
+            if (!wasLoaded) {
+                // Neighbours may have been meshed against air; refresh them.
+                markDirtyAt(cx * World.CHUNK, cz * World.CHUNK)
+                markDirtyAt(cx * World.CHUNK + World.CHUNK - 1, cz * World.CHUNK)
+                markDirtyAt(cx * World.CHUNK, cz * World.CHUNK + World.CHUNK - 1)
+                markDirtyAt(
+                    cx * World.CHUNK + World.CHUNK - 1,
+                    cz * World.CHUNK + World.CHUNK - 1
+                )
+            }
+        }
+        // Rebuild edited chunks.
+        var rebuilt = 0
+        while (rebuilt < 3) {
             val k: Long
             synchronized(dirty) {
-                if (dirty.isEmpty()) return
+                if (dirty.isEmpty()) break
                 k = dirty.first()
                 dirty.remove(k)
             }
-            val cx = (k shr 32).toInt() - 64
-            val cz = (k and 0xFFFFFFFFL).toInt() - 64
-            if (cx !in 0 until World.SX / World.CHUNK) continue
-            if (cz !in 0 until World.SZ / World.CHUNK) continue
+            val cx = (k shr 32).toInt()
+            val cz = k.toInt()
+            if (max(abs(cx - ccx), abs(cz - ccz)) > radius + 1) continue
+            if (!w.isChunkLoaded(cx, cz)) continue
             buildChunk(cx, cz)
-            done++
+            rebuilt++
         }
     }
 
@@ -937,9 +1107,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        val bmp = Textures.buildAtlas()
-        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bmp, 0)
-        bmp.recycle()
+        // Cached atlas is shared with the isometric block icons; do not recycle.
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, Textures.atlas(), 0)
         return ids[0]
     }
 
@@ -1005,12 +1174,20 @@ uniform sampler2D uTex;
 uniform float uBright;
 uniform vec3 uFogColor;
 uniform float uFogDensity;
+uniform float uTime;
 in vec2 vUv;
 in float vShade;
 in float vDist;
 out vec4 fragColor;
 void main() {
-    vec4 c = texture(uTex, vUv);
+    vec2 uv = vUv;
+    // Water tile (col 3, row 1 of the 8x4 atlas): ripple the UVs.
+    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.25 && uv.y < 0.5) {
+        uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
+        uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
+        uv = clamp(uv, vec2(0.378, 0.253), vec2(0.497, 0.497));
+    }
+    vec4 c = texture(uTex, uv);
     if (c.a < 0.05) discard;
     vec3 col = c.rgb * vShade * uBright;
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);

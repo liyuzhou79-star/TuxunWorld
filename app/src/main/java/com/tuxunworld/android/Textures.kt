@@ -1,6 +1,11 @@
 package com.tuxunworld.android
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -97,6 +102,101 @@ object Textures {
                 for (dy in 0 until size) for (dx in 0 until size) set(x + dx, y + dy, c)
             }
         }
+    }
+
+    private var atlasCache: Bitmap? = null
+    private val tileCache = HashMap<Int, Bitmap>()
+
+    /** Cached atlas bitmap (also used for isometric block icons). */
+    fun atlas(): Bitmap = atlasCache ?: buildAtlas().also { atlasCache = it }
+
+    /** Single tile as a bitmap, for icon drawing. */
+    fun tileBitmap(tile: Int): Bitmap = tileCache.getOrPut(tile) {
+        val col = tile % COLS
+        val row = tile / COLS
+        Bitmap.createBitmap(atlas(), col * TILE, row * TILE, TILE, TILE)
+    }
+
+    /**
+     * Draw an isometric block icon (top + left + right faces with the real
+     * procedural textures, shaded faces, dark outline) inside [rect].
+     * Non-block items get a simple bevelled tile with a glyph stripe.
+     */
+    fun drawBlockIcon(canvas: Canvas, rect: RectF, item: Int, paint: Paint) {
+        val w = rect.width()
+        val h = rect.height()
+        val cx = rect.centerX()
+        val topY = rect.top + h * 0.04f
+        val midY = rect.top + h * 0.30f
+        val botY = rect.bottom - h * 0.04f
+        val leftX = rect.left + w * 0.06f
+        val rightX = rect.right - w * 0.06f
+        // Vertices: top diamond, then the two side faces.
+        val top = floatArrayOf(cx, topY, rightX, midY, cx, rect.top + h * 0.56f, leftX, midY)
+        val left = floatArrayOf(leftX, midY, cx, rect.top + h * 0.56f, cx, botY, leftX, rect.top + h * 0.74f)
+        val right = floatArrayOf(cx, rect.top + h * 0.56f, rightX, midY, rightX, rect.top + h * 0.74f, cx, botY)
+        if (item > 100) {
+            // Tool/stick: bevelled square in the item colour with a handle stripe.
+            paint.style = Paint.Style.FILL
+            paint.color = Items.color(item)
+            canvas.drawRoundRect(rect, w * 0.16f, w * 0.16f, paint)
+            paint.color = 0x55000000
+            canvas.drawRect(rect.left, rect.centerY(), rect.right, rect.bottom, paint)
+            paint.color = 0xFF6B4A26.toInt()
+            paint.strokeWidth = w * 0.13f
+            paint.style = Paint.Style.STROKE
+            canvas.drawLine(
+                rect.left + w * 0.28f, rect.bottom - h * 0.22f,
+                rect.right - w * 0.28f, rect.top + h * 0.22f, paint
+            )
+            paint.style = Paint.Style.FILL
+            return
+        }
+        val block = item.toByte()
+        drawFace(canvas, tileBitmap(tileFor(block, 2)), top, 1f, paint)
+        drawFace(canvas, tileBitmap(tileFor(block, 4)), left, 0.72f, paint)
+        drawFace(canvas, tileBitmap(tileFor(block, 0)), right, 0.88f, paint)
+        // Outline.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(1.5f, w * 0.035f)
+        paint.color = 0xAA101820.toInt()
+        val path = Path()
+        path.moveTo(cx, topY)
+        path.lineTo(rightX, midY)
+        path.lineTo(rightX, rect.top + h * 0.74f)
+        path.lineTo(cx, botY)
+        path.lineTo(leftX, rect.top + h * 0.74f)
+        path.lineTo(leftX, midY)
+        path.close()
+        canvas.drawPath(path, paint)
+        path.reset()
+        path.moveTo(leftX, midY)
+        path.lineTo(cx, rect.top + h * 0.56f)
+        path.lineTo(rightX, midY)
+        path.moveTo(cx, rect.top + h * 0.56f)
+        path.lineTo(cx, botY)
+        canvas.drawPath(path, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun drawFace(
+        canvas: Canvas, bitmap: Bitmap, quad: FloatArray, shade: Float, paint: Paint
+    ) {
+        val src = floatArrayOf(
+            0f, 0f, TILE.toFloat(), 0f,
+            TILE.toFloat(), TILE.toFloat(), 0f, TILE.toFloat()
+        )
+        val matrix = Matrix()
+        if (!matrix.setPolyToPoly(src, 0, quad, 0, 4)) return
+        paint.style = Paint.Style.FILL
+        paint.isFilterBitmap = false
+        val v = (shade * 255).toInt().coerceIn(0, 255)
+        paint.colorFilter = android.graphics.PorterDuffColorFilter(
+            (0xFF shl 24) or (v shl 16) or (v shl 8) or v,
+            android.graphics.PorterDuff.Mode.MULTIPLY
+        )
+        canvas.drawBitmap(bitmap, matrix, paint)
+        paint.colorFilter = null
     }
 
     fun buildAtlas(): Bitmap {

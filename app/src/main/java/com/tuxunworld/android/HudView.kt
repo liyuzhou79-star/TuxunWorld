@@ -1,0 +1,469 @@
+package com.tuxunworld.android
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** What a single finger is doing. Each pointer gets exactly one role. */
+enum class TouchRole {
+    LOOK, JOYSTICK, JUMP, DIG, PLACE, DOWN, FLY, PAUSE, BAG, CRAFT, HOTBAR
+}
+
+/** Pure pointer-role bookkeeping (unit tested): fingers never steal roles. */
+class PointerTracker {
+    private val roles = HashMap<Int, TouchRole>()
+    fun assign(pointerId: Int, role: TouchRole) {
+        roles[pointerId] = role
+    }
+    fun roleOf(pointerId: Int): TouchRole? = roles[pointerId]
+    fun release(pointerId: Int): TouchRole? = roles.remove(pointerId)
+    fun clear() = roles.clear()
+    fun hasRole(role: TouchRole): Boolean = roles.values.contains(role)
+
+    companion object {
+        /** Joystick pushed fully forward = sprint. */
+        fun isSprintPush(joyX: Float, joyForward: Float): Boolean {
+            val magnitude = sqrt(joyX * joyX + joyForward * joyForward)
+            return magnitude > 0.92f && joyForward > 0.5f
+        }
+    }
+}
+
+/**
+ * Full-screen HUD layer: draws every control itself (pixel-bevel buttons,
+ * isometric block hotbar) and tracks every finger independently, so
+ * walking, looking around and pressing dig/place/jump all work at once.
+ */
+class HudView(
+    context: Context,
+    private val state: GameState,
+    private val onAction: (TouchRole) -> Unit,
+    private val onHotbarTap: (Int) -> Unit
+) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setShadowLayer(3f, 0f, 1f, Color.BLACK)
+    }
+    private val tracker = PointerTracker()
+    private var lookLastX = 0f
+    private var lookLastY = 0f
+    private var joyKnobX = 0f
+    private var joyKnobY = 0f
+    @Volatile var joyScale = 1f
+    @Volatile var joyAlpha = 0.85f
+
+    private fun dp(v: Float): Float = v * resources.displayMetrics.density
+
+    // ---- layout ------------------------------------------------------------
+
+    private fun joyRadius(): Float = dp(72f) * joyScale
+    private fun joyCenterX(): Float = dp(20f) + joyRadius()
+    private fun joyCenterY(): Float = height - dp(76f) - joyRadius()
+
+    private fun buttonRect(role: TouchRole): RectF {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        return when (role) {
+            TouchRole.JUMP -> RectF(w - dp(108f), h - dp(168f), w - dp(20f), h - dp(80f))
+            TouchRole.DIG -> RectF(w - dp(196f), h - dp(212f), w - dp(118f), h - dp(134f))
+            TouchRole.PLACE -> RectF(w - dp(206f), h - dp(116f), w - dp(128f), h - dp(38f))
+            TouchRole.DOWN -> RectF(w - dp(96f), h - dp(248f), w - dp(32f), h - dp(184f))
+            TouchRole.CRAFT -> RectF(w - dp(268f), dp(10f), w - dp(208f), dp(70f))
+            TouchRole.BAG -> RectF(w - dp(198f), dp(10f), w - dp(138f), dp(70f))
+            TouchRole.FLY -> RectF(w - dp(128f), dp(10f), w - dp(68f), dp(70f))
+            TouchRole.PAUSE -> RectF(w - dp(58f), dp(10f), w - dp(8f), dp(70f))
+            else -> RectF()
+        }
+    }
+
+    private fun hotbarSlotSize(): Float {
+        val count = state.hotbar.size.coerceAtLeast(1)
+        val available = width * 0.62f
+        return min(dp(50f), available / count)
+    }
+
+    private fun hotbarRect(index: Int): RectF {
+        val size = hotbarSlotSize()
+        val total = size * state.hotbar.size
+        val startX = (width - total) / 2f
+        val top = height - dp(10f) - size * 1.18f
+        val selected = index == state.selected
+        val raise = if (selected) dp(7f) else 0f
+        val grow = if (selected) size * 0.07f else 0f
+        return RectF(
+            startX + index * size - grow, top - raise - grow,
+            startX + (index + 1) * size + grow, top + size * 1.18f - raise + grow
+        )
+    }
+
+    private fun hitRole(x: Float, y: Float): TouchRole {
+        for (role in listOf(
+            TouchRole.JUMP, TouchRole.DIG, TouchRole.PLACE, TouchRole.DOWN,
+            TouchRole.CRAFT, TouchRole.BAG, TouchRole.FLY, TouchRole.PAUSE
+        )) {
+            if (buttonRect(role).contains(x, y)) return role
+        }
+        for (i in state.hotbar.indices) {
+            if (hotbarRect(i).contains(x, y)) return TouchRole.HOTBAR
+        }
+        val dx = x - joyCenterX()
+        val dy = y - joyCenterY()
+        if (sqrt(dx * dx + dy * dy) < joyRadius() * 1.35f) return TouchRole.JOYSTICK
+        return TouchRole.LOOK
+    }
+
+    // ---- touch ---------------------------------------------------------------
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!state.playing || state.frozen) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val i = event.actionIndex
+                val id = event.getPointerId(i)
+                val x = event.getX(i)
+                val y = event.getY(i)
+                val role = hitRole(x, y)
+                tracker.assign(id, role)
+                when (role) {
+                    TouchRole.LOOK -> {
+                        lookLastX = x
+                        lookLastY = y
+                    }
+                    TouchRole.JOYSTICK -> updateJoystick(x, y)
+                    TouchRole.JUMP -> state.jumpHeld = true
+                    TouchRole.DIG -> state.digHeld = true
+                    TouchRole.PLACE -> state.placeHeld = true
+                    TouchRole.DOWN -> state.downHeld = true
+                    TouchRole.HOTBAR -> {
+                        for (slot in state.hotbar.indices) {
+                            if (hotbarRect(slot).contains(x, y)) {
+                                onHotbarTap(slot)
+                                break
+                            }
+                        }
+                    }
+                    else -> onAction(role)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until event.pointerCount) {
+                    val id = event.getPointerId(i)
+                    when (tracker.roleOf(id)) {
+                        TouchRole.LOOK -> {
+                            val x = event.getX(i)
+                            val y = event.getY(i)
+                            val sens = 0.0042f * state.sensitivity
+                            state.yaw += (x - lookLastX) * sens
+                            state.pitch = World.clampPitch(
+                                state.pitch - (y - lookLastY) * sens
+                            )
+                            lookLastX = x
+                            lookLastY = y
+                        }
+                        TouchRole.JOYSTICK -> updateJoystick(event.getX(i), event.getY(i))
+                        else -> Unit
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val id = event.getPointerId(event.actionIndex)
+                releaseRole(tracker.release(id))
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                tracker.clear()
+                releaseAll()
+            }
+        }
+        invalidate()
+        return true
+    }
+
+    private fun releaseRole(role: TouchRole?) {
+        when (role) {
+            TouchRole.JUMP -> state.jumpHeld = false
+            TouchRole.DIG -> state.digHeld = false
+            TouchRole.PLACE -> state.placeHeld = false
+            TouchRole.DOWN -> state.downHeld = false
+            TouchRole.JOYSTICK -> {
+                joyKnobX = 0f
+                joyKnobY = 0f
+                state.joyX = 0f
+                state.joyForward = 0f
+                state.sprintHeld = false
+            }
+            else -> Unit
+        }
+    }
+
+    private fun releaseAll() {
+        state.jumpHeld = false
+        state.digHeld = false
+        state.placeHeld = false
+        state.downHeld = false
+        joyKnobX = 0f
+        joyKnobY = 0f
+        state.joyX = 0f
+        state.joyForward = 0f
+        state.sprintHeld = false
+    }
+
+    private fun updateJoystick(x: Float, y: Float) {
+        val r = joyRadius()
+        var dx = (x - joyCenterX()) / r
+        var dy = (y - joyCenterY()) / r
+        val len = sqrt(dx * dx + dy * dy)
+        if (len > 1f) {
+            dx /= len
+            dy /= len
+        }
+        if (abs(dx) < 0.12f) dx = 0f
+        if (abs(dy) < 0.12f) dy = 0f
+        joyKnobX = dx
+        joyKnobY = dy
+        state.joyX = dx
+        state.joyForward = -dy
+        state.sprintHeld = PointerTracker.isSprintPush(dx, -dy)
+    }
+
+    // ---- drawing -------------------------------------------------------------
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (!state.playing) return
+        drawJoystick(canvas)
+        drawButton(canvas, TouchRole.JUMP, "跳", 0xCC3E8E41.toInt())
+        drawButton(canvas, TouchRole.DIG, "挖", 0xCC8A5A33.toInt())
+        drawButton(canvas, TouchRole.PLACE, "放", 0xCC2E6FD8.toInt())
+        drawButton(canvas, TouchRole.DOWN, "降", 0xCC1E3A4A.toInt())
+        drawButton(canvas, TouchRole.CRAFT, "合成", 0xCC2E7A6F.toInt())
+        drawButton(canvas, TouchRole.BAG, "背包", 0xCC8A5A33.toInt())
+        drawButton(
+            canvas, TouchRole.FLY, if (state.fly) "飞行开" else "飞行",
+            if (state.fly) 0xE63E8E41.toInt() else 0xCC1E3A4A.toInt()
+        )
+        drawButton(canvas, TouchRole.PAUSE, "暂停", 0xCC1E3A4A.toInt())
+        drawHotbar(canvas)
+    }
+
+    /** Pixel-bevel panel: dark translucent fill, light top edge, dark bottom edge. */
+    private fun bevelPanel(canvas: Canvas, rect: RectF, fill: Int, pressed: Boolean) {
+        val r = dp(10f)
+        val shifted = RectF(rect)
+        if (pressed) shifted.offset(0f, dp(3f))
+        paint.style = Paint.Style.FILL
+        paint.color = 0x66000000
+        canvas.drawRoundRect(
+            RectF(shifted.left, shifted.top + dp(4f), shifted.right, shifted.bottom + dp(4f)),
+            r, r, paint
+        )
+        paint.color = fill
+        canvas.drawRoundRect(shifted, r, r, paint)
+        // Top highlight + bottom shade, stepped like pixel art.
+        paint.color = 0x66FFFFFF
+        canvas.drawRect(shifted.left + r * 0.5f, shifted.top, shifted.right - r * 0.5f, shifted.top + dp(4f), paint)
+        paint.color = 0x55000000
+        canvas.drawRect(shifted.left + r * 0.5f, shifted.bottom - dp(5f), shifted.right - r * 0.5f, shifted.bottom, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = dp(2f)
+        paint.color = 0xAA101820.toInt()
+        canvas.drawRoundRect(shifted, r, r, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun drawButton(canvas: Canvas, role: TouchRole, label: String, fill: Int) {
+        val rect = buttonRect(role)
+        val pressed = tracker.hasRole(role)
+        bevelPanel(canvas, rect, fill, pressed)
+        val cx = rect.centerX()
+        val iconCy = rect.top + rect.height() * 0.40f + if (pressed) dp(3f) else 0f
+        val s = min(rect.width(), rect.height()) * 0.20f
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = dp(3.5f)
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = Color.WHITE
+        val path = Path()
+        when (role) {
+            TouchRole.JUMP -> {
+                path.moveTo(cx - s, iconCy + s * 0.5f)
+                path.lineTo(cx, iconCy - s * 0.7f)
+                path.lineTo(cx + s, iconCy + s * 0.5f)
+            }
+            TouchRole.DOWN -> {
+                path.moveTo(cx - s, iconCy - s * 0.5f)
+                path.lineTo(cx, iconCy + s * 0.7f)
+                path.lineTo(cx + s, iconCy - s * 0.5f)
+            }
+            TouchRole.DIG -> { // pickaxe: arc head + handle
+                path.moveTo(cx - s * 1.1f, iconCy - s * 0.2f)
+                path.quadTo(cx, iconCy - s * 1.25f, cx + s * 1.1f, iconCy - s * 0.2f)
+                path.moveTo(cx, iconCy - s * 0.55f)
+                path.lineTo(cx - s * 0.35f, iconCy + s * 1.05f)
+            }
+            TouchRole.PLACE -> { // cube outline
+                path.moveTo(cx, iconCy - s)
+                path.lineTo(cx + s, iconCy - s * 0.45f)
+                path.lineTo(cx + s, iconCy + s * 0.55f)
+                path.lineTo(cx, iconCy + s * 1.05f)
+                path.lineTo(cx - s, iconCy + s * 0.55f)
+                path.lineTo(cx - s, iconCy - s * 0.45f)
+                path.close()
+                path.moveTo(cx - s, iconCy - s * 0.45f)
+                path.lineTo(cx, iconCy + s * 0.05f)
+                path.lineTo(cx + s, iconCy - s * 0.45f)
+                path.moveTo(cx, iconCy + s * 0.05f)
+                path.lineTo(cx, iconCy + s * 1.05f)
+            }
+            TouchRole.FLY -> { // wings
+                path.moveTo(cx, iconCy - s * 0.8f)
+                path.lineTo(cx, iconCy + s * 0.9f)
+                path.moveTo(cx, iconCy - s * 0.3f)
+                path.quadTo(cx - s * 1.3f, iconCy - s * 0.9f, cx - s * 1.25f, iconCy + s * 0.25f)
+                path.moveTo(cx, iconCy - s * 0.3f)
+                path.quadTo(cx + s * 1.3f, iconCy - s * 0.9f, cx + s * 1.25f, iconCy + s * 0.25f)
+            }
+            TouchRole.PAUSE -> {
+                paint.style = Paint.Style.FILL
+                canvas.drawRect(cx - s * 0.75f, iconCy - s * 0.8f, cx - s * 0.2f, iconCy + s * 0.8f, paint)
+                canvas.drawRect(cx + s * 0.2f, iconCy - s * 0.8f, cx + s * 0.75f, iconCy + s * 0.8f, paint)
+            }
+            TouchRole.BAG -> { // backpack
+                path.addRoundRect(
+                    RectF(cx - s * 0.8f, iconCy - s * 0.55f, cx + s * 0.8f, iconCy + s * 0.95f),
+                    s * 0.35f, s * 0.35f, Path.Direction.CW
+                )
+                path.moveTo(cx - s * 0.4f, iconCy - s * 0.55f)
+                path.quadTo(cx, iconCy - s * 1.15f, cx + s * 0.4f, iconCy - s * 0.55f)
+            }
+            TouchRole.CRAFT -> { // hammer
+                path.moveTo(cx - s * 0.9f, iconCy - s * 0.55f)
+                path.lineTo(cx + s * 0.35f, iconCy - s * 0.95f)
+                path.lineTo(cx + s * 0.8f, iconCy - s * 0.3f)
+                path.lineTo(cx - s * 0.45f, iconCy + s * 0.1f)
+                path.close()
+                path.moveTo(cx - s * 0.1f, iconCy - s * 0.1f)
+                path.lineTo(cx - s * 0.75f, iconCy + s * 1.0f)
+            }
+            else -> Unit
+        }
+        canvas.drawPath(path, paint)
+        paint.style = Paint.Style.FILL
+        textPaint.textSize = dp(if (label.length > 1) 13f else 16f)
+        canvas.drawText(
+            label, cx,
+            rect.bottom - dp(9f) + if (pressed) dp(3f) else 0f,
+            textPaint
+        )
+    }
+
+    private fun drawJoystick(canvas: Canvas) {
+        val cx = joyCenterX()
+        val cy = joyCenterY()
+        val r = joyRadius()
+        val sprinting = state.sprintHeld
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb((joyAlpha * 90).toInt(), 0, 0, 0)
+        canvas.drawCircle(cx, cy, r, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = dp(3f)
+        paint.color = if (sprinting) {
+            Color.argb((joyAlpha * 255).toInt(), 255, 150, 40)
+        } else {
+            Color.argb((joyAlpha * 170).toInt(), 255, 255, 255)
+        }
+        canvas.drawCircle(cx, cy, r, paint)
+        // Direction ticks.
+        paint.strokeWidth = dp(2.5f)
+        for (angle in 0..3) {
+            val a = angle * Math.PI / 2
+            val x1 = cx + kotlin.math.cos(a).toFloat() * r * 0.78f
+            val y1 = cy + kotlin.math.sin(a).toFloat() * r * 0.78f
+            val x2 = cx + kotlin.math.cos(a).toFloat() * r * 0.92f
+            val y2 = cy + kotlin.math.sin(a).toFloat() * r * 0.92f
+            canvas.drawLine(x1, y1, x2, y2, paint)
+        }
+        // Knob: bevelled square, orange when sprinting.
+        val knobR = r * 0.40f
+        val kx = cx + joyKnobX * r * 0.58f
+        val ky = cy + joyKnobY * r * 0.58f
+        val knob = RectF(kx - knobR, ky - knobR, kx + knobR, ky + knobR)
+        bevelPanel(
+            canvas, knob,
+            if (sprinting) 0xE6E08A2E.toInt() else 0xCC3A4A56.toInt(),
+            tracker.hasRole(TouchRole.JOYSTICK)
+        )
+        if (sprinting) {
+            textPaint.textSize = dp(14f)
+            textPaint.color = 0xFFFFC46B.toInt()
+            canvas.drawText("疾跑", cx, cy - r - dp(10f), textPaint)
+            textPaint.color = Color.WHITE
+        }
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun drawHotbar(canvas: Canvas) {
+        val size = hotbarSlotSize()
+        // Backing panel.
+        val first = hotbarRect(0)
+        val last = hotbarRect(state.hotbar.size - 1)
+        val panel = RectF(
+            first.left - dp(7f), height - dp(6f) - size * 1.18f - dp(7f),
+            last.right + dp(7f), height - dp(4f)
+        )
+        bevelPanel(canvas, panel, 0x99000000.toInt(), pressed = false)
+        for ((index, item) in state.hotbar.withIndex()) {
+            val rect = hotbarRect(index)
+            val selected = index == state.selected
+            val have = state.inventory.count(item)
+            val dimmed = !state.inventory.creative && have == 0
+            if (selected) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = dp(3f)
+                paint.color = Color.WHITE
+                canvas.drawRoundRect(rect, dp(9f), dp(9f), paint)
+                paint.style = Paint.Style.FILL
+            }
+            val iconRect = RectF(
+                rect.left + rect.width() * 0.10f,
+                rect.top + rect.height() * 0.04f,
+                rect.right - rect.width() * 0.10f,
+                rect.top + rect.height() * 0.78f
+            )
+            val alpha = if (dimmed) 110 else 255
+            paint.alpha = alpha
+            Textures.drawBlockIcon(canvas, iconRect, item, paint)
+            paint.alpha = 255
+            // Name under the icon.
+            textPaint.textSize = dp(10f)
+            textPaint.alpha = alpha
+            canvas.drawText(
+                Items.name(item), rect.centerX(),
+                rect.bottom - dp(4f), textPaint
+            )
+            textPaint.alpha = 255
+            // Count badge, top-right corner, clear of the block.
+            val countText = if (state.inventory.creative) "∞" else have.toString()
+            textPaint.textSize = dp(13f)
+            val badgeW = textPaint.measureText(countText) + dp(9f)
+            val badge = RectF(
+                rect.right - badgeW + dp(3f), rect.top - dp(3f),
+                rect.right + dp(3f), rect.top + dp(17f)
+            )
+            paint.color = 0xCC101820.toInt()
+            canvas.drawRoundRect(badge, dp(7f), dp(7f), paint)
+            textPaint.color = if (dimmed) 0xFFFF9A8A.toInt() else 0xFFFFD98A.toInt()
+            canvas.drawText(countText, badge.centerX(), badge.bottom - dp(4.5f), textPaint)
+            textPaint.color = Color.WHITE
+        }
+    }
+}

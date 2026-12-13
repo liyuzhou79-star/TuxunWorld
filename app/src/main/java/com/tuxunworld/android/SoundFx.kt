@@ -12,15 +12,20 @@ import kotlin.random.Random
  * no audio files are shipped.
  */
 object SoundFx {
+    /** 0..1 master volume from settings; 0 = muted. */
+    @Volatile var volume: Float = 0.9f
     private val executor = Executors.newSingleThreadExecutor()
     private val rnd = Random(7)
 
-    fun playBreak() = play(noiseBurst(0.14f, 900f, 0.5f))
-    fun playPlace() = play(tone(180f, 0.07f, 0.35f))
+    fun playBreak() = play(noiseBurst(0.14f, 900f, 0.85f))
+    fun playPlace() = play(tone(180f, 0.07f, 0.6f))
     fun playClick() = play(tone(660f, 0.045f, 0.22f))
     fun playPickup() = play(tone(920f, 0.08f, 0.26f))
     fun playDenied() = play(tone(150f, 0.11f, 0.3f))
     fun playCraft() = play(tone(540f, 0.12f, 0.3f))
+    fun playStep() = play(noiseBurst(0.05f, 500f, 0.16f))
+    fun playJump() = play(tone(320f, 0.09f, 0.22f))
+    fun playSplash() = play(noiseBurst(0.28f, 1400f, 0.4f))
 
     private fun noiseBurst(seconds: Float, cutoff: Float, volume: Float): ShortArray {
         val rate = 22050
@@ -52,6 +57,8 @@ object SoundFx {
     }
 
     private fun play(samples: ShortArray) {
+        val vol = volume
+        if (vol <= 0.01f) return
         executor.execute {
             var track: AudioTrack? = null
             try {
@@ -73,6 +80,11 @@ object SoundFx {
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
                 track.write(samples, 0, samples.size)
+                try {
+                    track.setVolume(vol.coerceIn(0f, 1f))
+                } catch (e: Exception) {
+                    // Volume is best-effort; sound must never crash the game.
+                }
                 track.play()
                 Thread.sleep((samples.size * 1000L / 22050) + 60)
             } catch (e: Exception) {

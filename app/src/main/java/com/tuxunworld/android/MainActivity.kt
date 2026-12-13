@@ -15,12 +15,23 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
+import android.view.ViewGroup
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.min
@@ -40,16 +51,24 @@ class MainActivity : Activity() {
     private lateinit var craftList: LinearLayout
     private lateinit var modeButton: Button
     private lateinit var pickupToast: TextView
-    private lateinit var hotbarContainer: LinearLayout
-    private val hotbarSwatches = ArrayList<View>()
-    private val hotbarLabels = ArrayList<TextView>()
-    private val hotbarCounts = ArrayList<TextView>()
+    private lateinit var hudView: HudView
+    private lateinit var settingsOverlay: FrameLayout
+    private lateinit var savesOverlay: FrameLayout
+    private lateinit var saveListView: ListView
+    private lateinit var saveSearch: EditText
+    private lateinit var saveTotalText: TextView
     private lateinit var infoText: TextView
     private lateinit var targetText: TextView
     private lateinit var digBar: ProgressBar
-    private lateinit var flyButton: TextView
     private lateinit var continueButton: Button
-    private val hotbarSlots = ArrayList<FrameLayout>()
+    private lateinit var saveStore: SaveStore
+    private var saveEntries: List<SaveEntry> = emptyList()
+    private var filteredSaves: List<SaveEntry> = emptyList()
+    private var currentSaveId: String? = null
+    private var currentSaveName: String = "世界1"
+    // Settings values (persisted).
+    private var settingVolume = 0.9f
+    private var settingMuted = false
     private val handler = Handler(Looper.getMainLooper())
     private var saveScheduled = false
     private var hasSave = false
@@ -85,7 +104,8 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
 
-        val world = World(DEFAULT_SEED).apply { generate() }
+        saveStore = SaveStore(File(filesDir, "saves"))
+        val world = World(DEFAULT_SEED)
         state = GameState(world)
         renderer = Renderer(state)
         renderer.onEdit = { scheduleSave() }
@@ -98,15 +118,16 @@ class MainActivity : Activity() {
             SoundFx.playPickup()
             runOnUiThread {
                 updateHotbar()
-                bounceSlotFor(item)
                 showPickupToast("+1 " + itemName(item))
                 scheduleSave()
             }
         }
+        renderer.onStep = { SoundFx.playStep() }
+        renderer.onJump = { SoundFx.playJump() }
+        renderer.onSplash = { SoundFx.playSplash() }
         renderer.onPlaceDenied = { item ->
             SoundFx.playDenied()
             runOnUiThread {
-                shakeSelectedSlot()
                 showPickupToast(
                     if (item > 100) itemName(item) + "不能当方块放，选中它挖方块更快"
                     else "没有" + itemName(item) + "了，挖一点或开创造模式"
@@ -119,7 +140,6 @@ class MainActivity : Activity() {
         glView.preserveEGLContextOnPause = true
         glView.setRenderer(renderer)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-        setupLookTouch()
 
         val root = FrameLayout(this)
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))
@@ -133,15 +153,21 @@ class MainActivity : Activity() {
         root.addView(inventoryOverlay, FrameLayout.LayoutParams(-1, -1))
         craftOverlay = buildCraft()
         root.addView(craftOverlay, FrameLayout.LayoutParams(-1, -1))
+        loadSettings()
+        settingsOverlay = buildSettings()
+        root.addView(settingsOverlay, FrameLayout.LayoutParams(-1, -1))
+        savesOverlay = buildSaves()
+        root.addView(savesOverlay, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
-        hasSave = saveFile().exists()
-        continueButton.isEnabled = hasSave
-        continueButton.alpha = if (hasSave) 1f else 0.45f
+        migrateLegacySave()
+        refreshSaveEntries()
         hudOverlay.visibility = View.GONE
         pauseOverlay.visibility = View.GONE
         inventoryOverlay.visibility = View.GONE
         craftOverlay.visibility = View.GONE
+        settingsOverlay.visibility = View.GONE
+        savesOverlay.visibility = View.GONE
         handler.post(infoTicker)
     }
 
@@ -159,45 +185,13 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            savesOverlay.visibility == View.VISIBLE -> closeSaves()
+            settingsOverlay.visibility == View.VISIBLE -> closeSettings()
             craftOverlay.visibility == View.VISIBLE -> closeCraft()
             inventoryOverlay.visibility == View.VISIBLE -> closeInventory()
             pauseOverlay.visibility == View.VISIBLE -> resumeGame()
             state.playing -> pauseGame()
             else -> super.onBackPressed()
-        }
-    }
-
-    // ---- look-around touch ------------------------------------------------
-
-    private fun setupLookTouch() {
-        var pointerId = -1
-        var lastX = 0f
-        var lastY = 0f
-        glView.setOnTouchListener { _, event ->
-            if (!state.playing) return@setOnTouchListener false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                    val i = event.actionIndex
-                    pointerId = event.getPointerId(i)
-                    lastX = event.getX(i)
-                    lastY = event.getY(i)
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val i = event.findPointerIndex(pointerId)
-                    if (i >= 0) {
-                        val x = event.getX(i)
-                        val y = event.getY(i)
-                        state.yaw += (x - lastX) * 0.0042f
-                        state.pitch = World.clampPitch(state.pitch - (y - lastY) * 0.0042f)
-                        lastX = x
-                        lastY = y
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (event.getPointerId(event.actionIndex) == pointerId) pointerId = -1
-                }
-            }
-            true
         }
     }
 
@@ -243,23 +237,35 @@ class MainActivity : Activity() {
         panel.addView(subtitle)
 
         continueButton = menuButton("继续游戏", primary = true)
-        continueButton.setOnClickListener { if (loadGame()) startPlaying() }
+        continueButton.setOnClickListener {
+            SoundFx.playClick()
+            val latest = saveEntries.firstOrNull()
+            if (latest != null && loadSave(latest)) startPlaying()
+        }
         panel.addView(continueButton)
+
+        val savesButton = menuButton("存档列表")
+        savesButton.setOnClickListener { SoundFx.playClick(); openSaves() }
+        panel.addView(savesButton)
 
         val newButton = menuButton("开始新世界")
         newButton.setOnClickListener {
-            if (hasSave) {
+            SoundFx.playClick()
+            if (saveEntries.size >= SaveStore.MAX_SAVES) {
                 AlertDialog.Builder(this)
-                    .setTitle("开始新世界？")
-                    .setMessage("现在的世界存档会被新世界替换，盖好的房子就没了。确定要重新开始吗？")
-                    .setPositiveButton("确定，重新开始") { _, _ -> newGame() }
-                    .setNegativeButton("取消", null)
+                    .setTitle("存档已满")
+                    .setMessage("存档最多 ${SaveStore.MAX_SAVES} 个，先删掉一些旧存档再新建。")
+                    .setPositiveButton("知道了", null)
                     .show()
             } else {
                 newGame()
             }
         }
         panel.addView(newButton)
+
+        val settingsButton = menuButton("设置")
+        settingsButton.setOnClickListener { SoundFx.playClick(); openSettings() }
+        panel.addView(settingsButton)
 
         val helpButton = menuButton("玩法说明")
         helpButton.setOnClickListener { showHelp() }
@@ -270,7 +276,7 @@ class MainActivity : Activity() {
         panel.addView(aboutButton)
 
         val version = TextView(this)
-        version.text = "v0.4.0 · 免费开源"
+        version.text = "v0.5.0 · 免费开源"
         version.textSize = 13f
         version.setTextColor(0x99FFFFFF.toInt())
         version.gravity = Gravity.CENTER
@@ -311,6 +317,21 @@ class MainActivity : Activity() {
         resume.setOnClickListener { resumeGame() }
         panel.addView(resume)
 
+        val settings = menuButton("设置")
+        settings.setOnClickListener { openSettings() }
+        panel.addView(settings)
+
+        val respawn = menuButton("回到出生点")
+        respawn.setOnClickListener {
+            state.px = state.world.spawnX()
+            state.pz = state.world.spawnZ()
+            state.py = state.world.spawnY()
+            state.vx = 0f; state.vy = 0f; state.vz = 0f
+            saveGame()
+            resumeGame()
+        }
+        panel.addView(respawn)
+
         val help = menuButton("玩法说明")
         help.setOnClickListener { showHelp() }
         panel.addView(help)
@@ -323,9 +344,7 @@ class MainActivity : Activity() {
             pauseOverlay.visibility = View.GONE
             hudOverlay.visibility = View.GONE
             menuOverlay.visibility = View.VISIBLE
-            hasSave = true
-            continueButton.isEnabled = true
-            continueButton.alpha = 1f
+            refreshSaveEntries()
         }
         panel.addView(home)
 
@@ -337,17 +356,16 @@ class MainActivity : Activity() {
 
     private fun showHelp() {
         val text = """
-            左下摇杆移动，拖动屏幕转动视角。
-            「跳」跳跃，在水里按住可以往上游；开飞行后「跳」是上升、「降」是下降。
-            准星对准方块，按住「挖」把它挖掉（石头类要按久一点，看准星下面的进度条）。
-            点「放」在准星对准的面上放一个方块，按住可以连放。
-            底部一排是方块栏，点一下换要放的方块，格子右上角是背包里的数量；按住「跑」可以疾跑，飞行时按住跑得更快。
-            挖掉的方块会掉在地上，走过去自动捡进背包；放方块会消耗数量，数量用完就放不了。
-            右上角「背包」里能看全部方块数量，点一个方块把它换进当前选中的格子；背包里还能切换生存/创造模式，创造模式放方块不消耗。
-            右上角「合成」里能做木板、木棍、工作台和工具：原木变木板，木板变木棍，再拼出镐和斧。选中镐挖石头矿石更快，选中斧砍木头更快，石工具比木工具更快。
-            右上角「飞行」开关飞行模式，「暂停」里可以保存回主菜单。
-            世界会自动保存：挖掉和放上的方块、你的位置都会留着，退出重进还在。
-            地下有煤、金和水晶矿石，往下挖的时候记得留条路回来；夜里很暗，可以开飞行找方向。
+            左下摇杆移动，另一根手指拖动屏幕转动视角——两只手可以同时操作，挖、放、跳也能同时按。
+            摇杆往前推满自动疾跑（摇杆会变橙），不用再按疾跑键；飞行时推满同样加速。
+            「跳」跳跃；掉进水里会自动浮起来，按住「跳」游得更快，贴着岸边能爬上岸。实在卡住，暂停里有「回到出生点」。
+            右上角「飞行」开关飞行模式：飞行时「跳」上升、「降」下降。
+            准星对准方块，按住「挖」把它挖掉（石头类要按久一点，看准星下面的进度条）；点「放」放方块，按住连放。
+            挖掉的方块掉在地上，走过去自动捡进背包；生存模式放方块消耗数量，创造模式不消耗（背包里切换）。
+            右上角「合成」做木板、木棍、工作台和工具；选中镐挖石头矿石更快，选中斧砍木头更快。
+            世界无限大：一直往前走，地形一直生成，没有边界。地下有煤、金和水晶矿石，挖开岸边水会往低处流。
+            主菜单「存档列表」里每个世界单独存档，可改名、载入、删除，最多 10000 个；「设置」里能调视距、灵敏度、音量和摇杆。
+            世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
         tv.text = text
@@ -368,7 +386,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v0.4.0\n\n" +
+                "TuxunWorld（图寻世界）v0.5.0\n\n" +
                     "一款方块沙盒游戏：程序生成的海岛世界，挖矿、盖房子、看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -379,39 +397,33 @@ class MainActivity : Activity() {
 
     // ---- HUD ------------------------------------------------------------------
 
-    private fun holdButton(
-        text: String, sizeDp: Int, color: Int, onPress: (Boolean) -> Unit
-    ): TextView {
-        val b = TextView(this)
-        b.text = text
-        b.textSize = if (sizeDp >= 72) 19f else 15f
-        b.setTextColor(Color.WHITE)
-        b.gravity = Gravity.CENTER
-        b.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        b.background = circle(color)
-        b.layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
-        b.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.alpha = 0.65f
-                    v.scaleX = 0.92f
-                    v.scaleY = 0.92f
-                    onPress(true)
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    v.alpha = 1f
-                    v.scaleX = 1f
-                    v.scaleY = 1f
-                    onPress(false)
-                }
-            }
-            true
-        }
-        return b
-    }
-
     private fun buildHud(): FrameLayout {
         val hud = FrameLayout(this)
+
+        // Self-drawn multi-touch HUD (joystick/buttons/hotbar/look).
+        hudView = HudView(
+            this, state,
+            onAction = { role ->
+                SoundFx.playClick()
+                when (role) {
+                    TouchRole.FLY -> {
+                        state.fly = !state.fly
+                        hudView.invalidate()
+                    }
+                    TouchRole.PAUSE -> pauseGame()
+                    TouchRole.BAG -> openInventory()
+                    TouchRole.CRAFT -> openCraft()
+                    else -> Unit
+                }
+            },
+            onHotbarTap = { index ->
+                state.selected = index
+                SoundFx.playClick()
+                hudView.performHapticFeedback(1)
+                hudView.invalidate()
+            }
+        )
+        hud.addView(hudView, FrameLayout.LayoutParams(-1, -1))
 
         // Crosshair
         val cross = TextView(this)
@@ -453,83 +465,6 @@ class MainActivity : Activity() {
         infoLp.topMargin = dp(10)
         hud.addView(infoText, infoLp)
 
-        // Top-right: fly + pause.
-        val topRight = LinearLayout(this)
-        topRight.orientation = LinearLayout.HORIZONTAL
-        val craft = holdButton("合成", 56, 0xAA2E7A6F.toInt()) { pressed ->
-            if (pressed) openCraft()
-        }
-        topRight.addView(craft)
-        val bag = holdButton("背包", 56, 0xAA8A5A33.toInt()) { pressed ->
-            if (pressed) openInventory()
-        }
-        val bagLp = FrameLayout.LayoutParams(dp(56), dp(56))
-        bagLp.leftMargin = dp(10)
-        bag.layoutParams = bagLp
-        topRight.addView(bag)
-        flyButton = holdButton("飞行", 56, 0x993E8E41.toInt()) { pressed ->
-            if (pressed) {
-                state.fly = !state.fly
-                updateFlyButton()
-            }
-        }
-        val flyLp = FrameLayout.LayoutParams(dp(56), dp(56))
-        flyLp.leftMargin = dp(10)
-        flyButton.layoutParams = flyLp
-        topRight.addView(flyButton)
-        val pause = holdButton("暂停", 56, 0x991E3A4A.toInt()) { pressed ->
-            if (pressed) pauseGame()
-        }
-        val pauseLp = FrameLayout.LayoutParams(dp(56), dp(56))
-        pauseLp.leftMargin = dp(10)
-        pause.layoutParams = pauseLp
-        topRight.addView(pause)
-        val trLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
-        trLp.rightMargin = dp(12)
-        trLp.topMargin = dp(10)
-        hud.addView(topRight, trLp)
-
-        // Joystick bottom-left.
-        val joystick = JoystickView(this) { x, forward ->
-            state.joyX = x
-            state.joyForward = forward
-        }
-        val joyLp = FrameLayout.LayoutParams(dp(150), dp(150), Gravity.BOTTOM or Gravity.START)
-        joyLp.leftMargin = dp(18)
-        joyLp.bottomMargin = dp(64)
-        hud.addView(joystick, joyLp)
-
-        // Action buttons bottom-right.
-        val jump = holdButton("跳", 80, 0xAA3E8E41.toInt()) { state.jumpHeld = it }
-        val jumpLp = FrameLayout.LayoutParams(dp(80), dp(80), Gravity.BOTTOM or Gravity.END)
-        jumpLp.rightMargin = dp(24)
-        jumpLp.bottomMargin = dp(64)
-        hud.addView(jump, jumpLp)
-
-        val dig = holdButton("挖", 72, 0xAA8A5A33.toInt()) { state.digHeld = it }
-        val digLp = FrameLayout.LayoutParams(dp(72), dp(72), Gravity.BOTTOM or Gravity.END)
-        digLp.rightMargin = dp(118)
-        digLp.bottomMargin = dp(120)
-        hud.addView(dig, digLp)
-
-        val place = holdButton("放", 72, 0xAA2E6FD8.toInt()) { state.placeHeld = it }
-        val placeLp = FrameLayout.LayoutParams(dp(72), dp(72), Gravity.BOTTOM or Gravity.END)
-        placeLp.rightMargin = dp(128)
-        placeLp.bottomMargin = dp(36)
-        hud.addView(place, placeLp)
-
-        val down = holdButton("降", 56, 0x991E3A4A.toInt()) { state.downHeld = it }
-        val downLp = FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.END)
-        downLp.rightMargin = dp(36)
-        downLp.bottomMargin = dp(158)
-        hud.addView(down, downLp)
-
-        val sprint = holdButton("跑", 56, 0xAAE08A2E.toInt()) { state.sprintHeld = it }
-        val sprintLp = FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.START)
-        sprintLp.leftMargin = dp(178)
-        sprintLp.bottomMargin = dp(84)
-        hud.addView(sprint, sprintLp)
-
         // Pickup toast, floats up above the hotbar.
         pickupToast = TextView(this)
         pickupToast.textSize = 17f
@@ -541,111 +476,19 @@ class MainActivity : Activity() {
         pickupToast.setPadding(dp(14), dp(7), dp(14), dp(7))
         pickupToast.alpha = 0f
         val toastLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        toastLp.bottomMargin = dp(84)
+        toastLp.bottomMargin = dp(96)
         hud.addView(pickupToast, toastLp)
-
-        // Hotbar bottom-center.
-        hotbarContainer = LinearLayout(this)
-        hotbarContainer.orientation = LinearLayout.HORIZONTAL
-        hotbarContainer.background = rounded(0x80000000.toInt(), 14)
-        hotbarContainer.setPadding(dp(6), dp(6), dp(6), dp(6))
-        val hbLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        hbLp.bottomMargin = dp(10)
-        hud.addView(hotbarContainer, hbLp)
-        rebuildHotbar()
-        updateHotbar()
-        updateFlyButton()
         return hud
     }
 
     private fun itemName(item: Int): String = Items.name(item)
 
     private fun rebuildHotbar() {
-        hotbarContainer.removeAllViews()
-        hotbarSlots.clear()
-        hotbarSwatches.clear()
-        hotbarLabels.clear()
-        hotbarCounts.clear()
-        for ((index, item) in state.hotbar.withIndex()) {
-            val slot = FrameLayout(this)
-            val swatch = View(this)
-            swatch.background = rounded(Items.color(item), 8)
-            val swLp = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER)
-            swLp.bottomMargin = dp(12)
-            slot.addView(swatch, swLp)
-            val label = TextView(this)
-            label.text = itemName(item)
-            label.textSize = 10f
-            label.setTextColor(Color.WHITE)
-            label.gravity = Gravity.CENTER
-            slot.addView(label, FrameLayout.LayoutParams(-1, dp(16), Gravity.BOTTOM))
-            val count = TextView(this)
-            count.textSize = 12f
-            count.setTextColor(Color.WHITE)
-            count.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            count.gravity = Gravity.CENTER
-            count.setShadowLayer(3f, 0f, 0f, Color.BLACK)
-            count.background = rounded(0x99000000.toInt(), 8)
-            count.setPadding(dp(4), 0, dp(4), 0)
-            slot.addView(count, FrameLayout.LayoutParams(-2, dp(18), Gravity.TOP or Gravity.END))
-            slot.setOnClickListener {
-                state.selected = index
-                updateHotbar()
-                it.performHapticFeedback(1)
-            }
-            val slotLp = LinearLayout.LayoutParams(dp(46), dp(56))
-            if (index > 0) slotLp.leftMargin = dp(4)
-            slot.layoutParams = slotLp
-            hotbarContainer.addView(slot)
-            hotbarSlots.add(slot)
-            hotbarSwatches.add(swatch)
-            hotbarLabels.add(label)
-            hotbarCounts.add(count)
-        }
-        updateHotbar()
+        if (::hudView.isInitialized) hudView.invalidate()
     }
 
     private fun updateHotbar() {
-        if (hotbarSlots.size != state.hotbar.size) return
-        for ((index, slot) in hotbarSlots.withIndex()) {
-            val item = state.hotbar[index]
-            hotbarSwatches[index].background = rounded(Items.color(item), 8)
-            hotbarLabels[index].text = itemName(item)
-            val have = state.inventory.count(item)
-            hotbarCounts[index].text = if (state.inventory.creative) "∞" else have.toString()
-            slot.alpha = if (!state.inventory.creative && have == 0) 0.45f else 1f
-            slot.background = if (index == state.selected) {
-                rounded(0x33FFFFFF, 10, Color.WHITE, 2)
-            } else {
-                rounded(0x00000000, 10)
-            }
-        }
-    }
-
-    private fun bounceSlotFor(item: Int) {
-        val index = state.hotbar.indexOf(item)
-        if (index < 0 || index >= hotbarSlots.size) return
-        val slot = hotbarSlots[index]
-        slot.animate().cancel()
-        slot.scaleX = 1f
-        slot.scaleY = 1f
-        slot.animate().scaleX(1.22f).scaleY(1.22f).setDuration(110)
-            .withEndAction {
-                slot.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
-            }.start()
-    }
-
-    private fun shakeSelectedSlot() {
-        val slot = hotbarSlots.getOrNull(state.selected) ?: return
-        slot.animate().cancel()
-        slot.translationX = 0f
-        slot.animate().translationX(dp(7).toFloat()).setDuration(55)
-            .withEndAction {
-                slot.animate().translationX(-dp(7).toFloat()).setDuration(55)
-                    .withEndAction {
-                        slot.animate().translationX(0f).setDuration(55).start()
-                    }.start()
-            }.start()
+        if (::hudView.isInitialized) hudView.invalidate()
     }
 
     private fun showPickupToast(text: String) {
@@ -745,9 +588,8 @@ class MainActivity : Activity() {
             }
             val cell = FrameLayout(this)
             cell.background = rounded(0x33FFFFFF, 12)
-            val swatch = View(this)
-            swatch.background = rounded(Items.color(item), 8)
-            val swLp = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            val swatch = BlockIconView(this, item)
+            val swLp = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             swLp.topMargin = dp(10)
             cell.addView(swatch, swLp)
             val name = TextView(this)
@@ -870,9 +712,8 @@ class MainActivity : Activity() {
             row.setPadding(dp(16), dp(10), dp(16), dp(10))
             row.alpha = if (canCraft) 1f else 0.55f
 
-            val swatch = View(this)
-            swatch.background = rounded(Items.color(recipe.result), 8)
-            row.addView(swatch, LinearLayout.LayoutParams(dp(46), dp(46)))
+            val swatch = BlockIconView(this, recipe.result)
+            row.addView(swatch, LinearLayout.LayoutParams(dp(54), dp(54)))
 
             val texts = LinearLayout(this)
             texts.orientation = LinearLayout.VERTICAL
@@ -968,8 +809,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateFlyButton() {
-        flyButton.text = if (state.fly) "飞行开" else "飞行"
-        flyButton.background = circle(if (state.fly) 0xCC3E8E41.toInt() else 0x993E8E41.toInt())
+        if (::hudView.isInitialized) hudView.invalidate()
     }
 
     private val infoTicker = object : Runnable {
@@ -984,9 +824,12 @@ class MainActivity : Activity() {
                     t < 0.54f -> "黄昏"
                     else -> "夜晚"
                 }
-                infoText.text = "坐标 ${state.px.toInt()}, ${state.py.toInt()}, ${state.pz.toInt()}" +
-                    " · ${state.fps.toInt()} 帧 · $phase" +
+                infoText.text = currentSaveName +
+                    " · 坐标 ${state.px.toInt()}, ${state.py.toInt()}, ${state.pz.toInt()}" +
+                    (if (state.showFps) " · ${state.fps.toInt()} 帧" else "") +
+                    " · $phase" +
                     if (state.fly) " · 飞行中" else ""
+                hudView.invalidate()
                 val hit = state.hit
                 targetText.text = if (hit != null) Blocks.NAMES[hit.block] ?: "" else ""
                 if (state.digProgress > 0f) {
@@ -1007,6 +850,8 @@ class MainActivity : Activity() {
         pauseOverlay.visibility = View.GONE
         inventoryOverlay.visibility = View.GONE
         craftOverlay.visibility = View.GONE
+        settingsOverlay.visibility = View.GONE
+        savesOverlay.visibility = View.GONE
         hudOverlay.visibility = View.VISIBLE
         rebuildHotbar()
         updateFlyButton()
@@ -1023,6 +868,7 @@ class MainActivity : Activity() {
         state.digHeld = false
         state.placeHeld = false
         state.jumpHeld = false
+        state.downHeld = false
         state.sprintHeld = false
         pauseOverlay.visibility = View.VISIBLE
     }
@@ -1035,7 +881,7 @@ class MainActivity : Activity() {
 
     private fun newGame() {
         val seed = Random.nextLong()
-        val world = World(seed).apply { generate() }
+        val world = World(seed)
         state.world = world
         state.resetPlayerToSpawn()
         state.fly = false
@@ -1044,13 +890,13 @@ class MainActivity : Activity() {
         state.inventory.creative = false
         state.hotbar = Blocks.HOTBAR.map { it.toInt() }
         state.timeOfDay = 0.08f
+        currentSaveId = saveStore.newId()
+        currentSaveName = "世界" + (saveEntries.size + 1)
         renderer.markAllDirty()
         saveGame()
-        hasSave = true
+        refreshSaveEntries()
         startPlaying()
     }
-
-    private fun saveFile(): File = File(filesDir, "world_save.bin")
 
     private fun scheduleSave() {
         if (saveScheduled) return
@@ -1063,49 +909,62 @@ class MainActivity : Activity() {
 
     private fun saveGame() {
         try {
-            saveFile().writeBytes(state.world.encodeEdits())
-            val prefs = getSharedPreferences("player", Context.MODE_PRIVATE)
-            prefs.edit()
-                .putFloat("px", state.px)
-                .putFloat("py", state.py)
-                .putFloat("pz", state.pz)
-                .putFloat("yaw", state.yaw)
-                .putFloat("pitch", state.pitch)
-                .putFloat("time", state.timeOfDay)
-                .putBoolean("fly", state.fly)
-                .putInt("selected", state.selected)
-                .putString("inventory", state.inventory.encode())
-                .putBoolean("creative", state.inventory.creative)
-                .putString("hotbar", Inventory.encodeHotbar(state.hotbar))
-                .apply()
-            hasSave = true
+            val id = currentSaveId ?: saveStore.newId().also { currentSaveId = it }
+            val meta = SaveMeta(
+                name = currentSaveName,
+                seed = state.world.seed,
+                updatedAt = System.currentTimeMillis(),
+                px = state.px, py = state.py, pz = state.pz,
+                yaw = state.yaw, pitch = state.pitch,
+                timeOfDay = state.timeOfDay,
+                fly = state.fly,
+                selected = state.selected,
+                inventory = state.inventory.encode(),
+                creative = state.inventory.creative,
+                hotbar = Inventory.encodeHotbar(state.hotbar),
+                legacyPos = false
+            )
+            saveStore.write(id, state.world.encodeEdits(), meta)
         } catch (e: Exception) {
             // Saving must never crash the game.
         }
     }
 
-    private fun loadGame(): Boolean {
+    private fun loadSave(entry: SaveEntry): Boolean {
         return try {
-            val bytes = saveFile().readBytes()
-            val seed = World.seedFromEncoded(bytes) ?: return false
-            val world = World(seed).apply { generate() }
+            val bytes = saveStore.readWorldBytes(entry.id) ?: return false
+            val seed = World.seedFromEncoded(bytes) ?: entry.seed
+            val world = World(seed)
             if (!world.applyEncoded(bytes)) return false
+            val meta = saveStore.readMeta(entry.id) ?: SaveMeta()
             state.world = world
-            val prefs = getSharedPreferences("player", Context.MODE_PRIVATE)
-            state.px = prefs.getFloat("px", world.spawnX())
-            state.py = prefs.getFloat("py", world.spawnY())
-            state.pz = prefs.getFloat("pz", world.spawnZ())
-            state.yaw = prefs.getFloat("yaw", 0.6f)
-            state.pitch = prefs.getFloat("pitch", -0.08f)
-            state.timeOfDay = prefs.getFloat("time", 0.08f)
-            state.fly = prefs.getBoolean("fly", false)
-            state.selected = prefs.getInt("selected", 0).coerceIn(0, Blocks.HOTBAR.size - 1)
-            // Saves from before v0.4.0 have no inventory fields: starter kit.
+            currentSaveId = entry.id
+            currentSaveName = entry.name
+            if (meta.legacyPos) {
+                // Pre-infinite island coordinates: centre on the origin.
+                state.px = meta.px - 48f
+                state.pz = meta.pz - 48f
+                state.py = meta.py
+            } else {
+                state.px = meta.px
+                state.py = meta.py
+                state.pz = meta.pz
+            }
+            if (state.py <= 1f) {
+                state.px = world.spawnX()
+                state.pz = world.spawnZ()
+                state.py = world.spawnY()
+            }
+            state.yaw = meta.yaw
+            state.pitch = meta.pitch
+            state.timeOfDay = meta.timeOfDay
+            state.fly = meta.fly
+            state.selected = meta.selected.coerceIn(0, Blocks.HOTBAR.size - 1)
             state.inventory.resetStarter()
-            state.inventory.decode(prefs.getString("inventory", null))
-            state.inventory.creative = prefs.getBoolean("creative", false)
+            state.inventory.decode(meta.inventory.ifEmpty { null })
+            state.inventory.creative = meta.creative
             state.hotbar = Inventory.decodeHotbar(
-                prefs.getString("hotbar", null),
+                meta.hotbar.ifEmpty { null },
                 Blocks.HOTBAR.map { it.toInt() }
             )
             state.vx = 0f; state.vy = 0f; state.vz = 0f
@@ -1116,69 +975,447 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Migrate the old single save (world_save.bin + player prefs) once. */
+    private fun migrateLegacySave() {
+        try {
+            val legacyBin = File(filesDir, "world_save.bin")
+            if (!legacyBin.exists()) return
+            if (saveStore.list().isNotEmpty()) return
+            val bytes = legacyBin.readBytes()
+            val seed = World.seedFromEncoded(bytes) ?: DEFAULT_SEED
+            val prefs = getSharedPreferences("player", Context.MODE_PRIVATE)
+            val meta = SaveMeta(
+                name = "世界1",
+                seed = seed,
+                updatedAt = legacyBin.lastModified(),
+                px = prefs.getFloat("px", 48.5f),
+                py = prefs.getFloat("py", 24f),
+                pz = prefs.getFloat("pz", 48.5f),
+                yaw = prefs.getFloat("yaw", 0.6f),
+                pitch = prefs.getFloat("pitch", -0.08f),
+                timeOfDay = prefs.getFloat("time", 0.08f),
+                fly = prefs.getBoolean("fly", false),
+                selected = prefs.getInt("selected", 0),
+                inventory = prefs.getString("inventory", "") ?: "",
+                creative = prefs.getBoolean("creative", false),
+                hotbar = prefs.getString("hotbar", "") ?: "",
+                legacyPos = true
+            )
+            saveStore.write("legacy", bytes, meta)
+        } catch (e: Exception) {
+            // Migration must never crash startup; old file stays untouched.
+        }
+    }
+
+    private fun refreshSaveEntries() {
+        // Listing stats file lengths only; run it off the UI thread so a
+        // huge save collection never stalls the menu.
+        Thread {
+            val entries = try {
+                saveStore.list()
+            } catch (e: Exception) {
+                emptyList()
+            }
+            runOnUiThread {
+                saveEntries = entries
+                hasSave = entries.isNotEmpty()
+                if (::continueButton.isInitialized) {
+                    continueButton.isEnabled = hasSave
+                    continueButton.alpha = if (hasSave) 1f else 0.45f
+                }
+                applySaveFilter()
+            }
+        }.start()
+    }
+
+    // ---- settings -----------------------------------------------------------
+
+    private fun loadSettings() {
+        val prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
+        state.viewChunks = prefs.getInt("viewChunks", 4).coerceIn(3, 6)
+        state.sensitivity = prefs.getFloat("sensitivity", 1f).coerceIn(0.4f, 2.2f)
+        settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
+        settingMuted = prefs.getBoolean("muted", false)
+        state.showFps = prefs.getBoolean("showFps", true)
+        if (::hudView.isInitialized) {
+            hudView.joyScale = prefs.getFloat("joyScale", 1f).coerceIn(0.7f, 1.4f)
+            hudView.joyAlpha = prefs.getFloat("joyAlpha", 0.85f).coerceIn(0.3f, 1f)
+        }
+        applyVolume()
+    }
+
+    private fun persistSettings() {
+        getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putInt("viewChunks", state.viewChunks)
+            .putFloat("sensitivity", state.sensitivity)
+            .putFloat("volume", settingVolume)
+            .putBoolean("muted", settingMuted)
+            .putBoolean("showFps", state.showFps)
+            .putFloat("joyScale", hudView.joyScale)
+            .putFloat("joyAlpha", hudView.joyAlpha)
+            .apply()
+    }
+
+    private fun applyVolume() {
+        SoundFx.volume = if (settingMuted) 0f else settingVolume
+    }
+
+    private fun settingRow(
+        parent: LinearLayout, title: String,
+        valueText: () -> String, max: Int, progress: Int,
+        onChange: (Int) -> Unit
+    ) {
+        val label = TextView(this)
+        label.textSize = 17f
+        label.setTextColor(Color.WHITE)
+        label.text = title + "：" + valueText()
+        val labelLp = LinearLayout.LayoutParams(-1, -2)
+        labelLp.topMargin = dp(16)
+        label.layoutParams = labelLp
+        parent.addView(label)
+        val seek = SeekBar(this)
+        seek.max = max
+        seek.progress = progress
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                onChange(value)
+                label.text = title + "：" + valueText()
+                persistSettings()
+            }
+            override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(bar: SeekBar?) {
+                SoundFx.playClick()
+            }
+        })
+        parent.addView(seek, LinearLayout.LayoutParams(-1, dp(44)))
+    }
+
+    private fun buildSettings(): FrameLayout {
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(0x99000000.toInt())
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(28), dp(20), dp(28), dp(22))
+        panel.background = rounded(0xE6122433.toInt(), 24, 0x44FFFFFF, 1)
+        val title = TextView(this)
+        title.text = "设置"
+        title.textSize = 28f
+        title.setTextColor(Color.WHITE)
+        title.gravity = Gravity.CENTER
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        panel.addView(title)
+
+        val content = LinearLayout(this)
+        content.orientation = LinearLayout.VERTICAL
+        settingRow(content, "视距（区块）", { state.viewChunks.toString() }, 3,
+            state.viewChunks - 3) { state.viewChunks = it + 3 }
+        settingRow(content, "视角灵敏度",
+            { String.format("%.1f", state.sensitivity) }, 18,
+            ((state.sensitivity - 0.4f) * 10).toInt()) {
+            state.sensitivity = 0.4f + it / 10f
+        }
+        settingRow(content, "音量", { (settingVolume * 100).toInt().toString() + "%" },
+            100, (settingVolume * 100).toInt()) {
+            settingVolume = it / 100f
+            applyVolume()
+        }
+        settingRow(content, "摇杆大小",
+            { String.format("%.1f", hudView.joyScale) }, 7,
+            ((hudView.joyScale - 0.7f) * 10).toInt()) {
+            hudView.joyScale = 0.7f + it / 10f
+            hudView.invalidate()
+        }
+        settingRow(content, "摇杆透明度",
+            { (hudView.joyAlpha * 100).toInt().toString() + "%" }, 70,
+            ((hudView.joyAlpha - 0.3f) * 100).toInt()) {
+            hudView.joyAlpha = 0.3f + it / 100f
+            hudView.invalidate()
+        }
+        val muteSwitch = Switch(this)
+        muteSwitch.text = "静音"
+        muteSwitch.textSize = 17f
+        muteSwitch.setTextColor(Color.WHITE)
+        muteSwitch.isChecked = settingMuted
+        muteSwitch.setOnCheckedChangeListener { _, checked ->
+            settingMuted = checked
+            applyVolume()
+            persistSettings()
+        }
+        val muteLp = LinearLayout.LayoutParams(-1, dp(52))
+        muteLp.topMargin = dp(10)
+        muteSwitch.layoutParams = muteLp
+        content.addView(muteSwitch)
+        val fpsSwitch = Switch(this)
+        fpsSwitch.text = "显示帧率"
+        fpsSwitch.textSize = 17f
+        fpsSwitch.setTextColor(Color.WHITE)
+        fpsSwitch.isChecked = state.showFps
+        fpsSwitch.setOnCheckedChangeListener { _, checked ->
+            state.showFps = checked
+            persistSettings()
+        }
+        fpsSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(fpsSwitch)
+
+        val scrollContent = ScrollView(this)
+        scrollContent.addView(content)
+        val contentLp = LinearLayout.LayoutParams(dp(520), dp(360))
+        panel.addView(scrollContent, contentLp)
+
+        val close = menuButton("关闭", primary = true)
+        close.setOnClickListener { closeSettings() }
+        val closeLp = LinearLayout.LayoutParams(dp(300), dp(54))
+        closeLp.topMargin = dp(14)
+        closeLp.gravity = Gravity.CENTER_HORIZONTAL
+        close.layoutParams = closeLp
+        panel.addView(close)
+
+        val scroll = ScrollView(this)
+        scroll.addView(panel)
+        val lp = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
+        lp.leftMargin = dp(14)
+        lp.rightMargin = dp(14)
+        lp.topMargin = dp(10)
+        lp.bottomMargin = dp(10)
+        overlay.addView(scroll, lp)
+        return overlay
+    }
+
+    private fun openSettings() {
+        if (state.playing) state.frozen = true
+        settingsOverlay.visibility = View.VISIBLE
+        settingsOverlay.alpha = 0f
+        settingsOverlay.animate().alpha(1f).setDuration(160).start()
+    }
+
+    private fun closeSettings() {
+        settingsOverlay.visibility = View.GONE
+        persistSettings()
+        if (state.playing && pauseOverlay.visibility != View.VISIBLE &&
+            inventoryOverlay.visibility != View.VISIBLE &&
+            craftOverlay.visibility != View.VISIBLE
+        ) state.frozen = false
+    }
+
+    // ---- save list ------------------------------------------------------------
+
+    private fun buildSaves(): FrameLayout {
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(0x99000000.toInt())
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(24), dp(18), dp(24), dp(18))
+        panel.background = rounded(0xE6122433.toInt(), 24, 0x44FFFFFF, 1)
+        val title = TextView(this)
+        title.text = "存档列表"
+        title.textSize = 28f
+        title.setTextColor(Color.WHITE)
+        title.gravity = Gravity.CENTER
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        panel.addView(title)
+
+        saveTotalText = TextView(this)
+        saveTotalText.textSize = 15f
+        saveTotalText.setTextColor(0xFFBFE3F2.toInt())
+        saveTotalText.gravity = Gravity.CENTER
+        panel.addView(saveTotalText)
+
+        saveSearch = EditText(this)
+        saveSearch.hint = "搜索存档名字"
+        saveSearch.setTextColor(Color.WHITE)
+        saveSearch.setHintTextColor(0x88FFFFFF.toInt())
+        saveSearch.background = rounded(0x33FFFFFF, 12)
+        saveSearch.setPadding(dp(16), dp(10), dp(16), dp(10))
+        saveSearch.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(text: Editable?) = applySaveFilter()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+        })
+        val searchLp = LinearLayout.LayoutParams(dp(620), dp(52))
+        searchLp.topMargin = dp(12)
+        panel.addView(saveSearch, searchLp)
+
+        saveListView = ListView(this)
+        saveListView.dividerHeight = dp(6)
+        saveListView.adapter = saveAdapter
+        saveListView.setOnItemClickListener { _, _, position, _ ->
+            val entry = filteredSaves.getOrNull(position) ?: return@setOnItemClickListener
+            SoundFx.playClick()
+            if (loadSave(entry)) {
+                savesOverlay.visibility = View.GONE
+                menuOverlay.visibility = View.GONE
+                startPlaying()
+            }
+        }
+        val listLp = LinearLayout.LayoutParams(dp(620), dp(320))
+        listLp.topMargin = dp(10)
+        panel.addView(saveListView, listLp)
+
+        val buttons = LinearLayout(this)
+        buttons.orientation = LinearLayout.HORIZONTAL
+        buttons.gravity = Gravity.CENTER
+        val newSave = menuButton("新建世界", primary = true)
+        newSave.layoutParams = LinearLayout.LayoutParams(dp(280), dp(54)).apply {
+            topMargin = dp(12)
+        }
+        newSave.setOnClickListener {
+            if (saveEntries.size >= SaveStore.MAX_SAVES) {
+                AlertDialog.Builder(this)
+                    .setTitle("存档已满")
+                    .setMessage("存档最多 ${SaveStore.MAX_SAVES} 个，先删掉一些旧存档再新建。")
+                    .setPositiveButton("知道了", null)
+                    .show()
+            } else {
+                savesOverlay.visibility = View.GONE
+                newGame()
+            }
+        }
+        buttons.addView(newSave)
+        val close = menuButton("关闭")
+        close.layoutParams = LinearLayout.LayoutParams(dp(220), dp(54)).apply {
+            topMargin = dp(12)
+            leftMargin = dp(14)
+        }
+        close.setOnClickListener { closeSaves() }
+        buttons.addView(close)
+        panel.addView(buttons)
+
+        val scroll = ScrollView(this)
+        scroll.addView(panel)
+        val lp = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
+        lp.leftMargin = dp(12)
+        lp.rightMargin = dp(12)
+        lp.topMargin = dp(8)
+        lp.bottomMargin = dp(8)
+        overlay.addView(scroll, lp)
+        return overlay
+    }
+
+    private val saveAdapter = object : BaseAdapter() {
+        override fun getCount(): Int = filteredSaves.size
+        override fun getItem(position: Int): SaveEntry = filteredSaves[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(10), dp(10), dp(10))
+                background = rounded(0x33FFFFFF, 14)
+                val texts = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    tag = "texts"
+                    addView(TextView(this@MainActivity).apply { tag = "name" })
+                    addView(TextView(this@MainActivity).apply { tag = "detail" })
+                }
+                addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Button(this@MainActivity).apply {
+                    text = "改名"
+                    tag = "rename"
+                    isAllCaps = false
+                }, LinearLayout.LayoutParams(dp(96), dp(52)))
+                addView(Button(this@MainActivity).apply {
+                    text = "删除"
+                    tag = "delete"
+                    isAllCaps = false
+                }, LinearLayout.LayoutParams(dp(96), dp(52)).apply { leftMargin = dp(8) })
+            }
+            val entry = filteredSaves[position]
+            val texts = row.findViewWithTag<LinearLayout>("texts")
+            val nameView = texts.findViewWithTag<TextView>("name")
+            nameView.text = entry.name +
+                if (entry.id == currentSaveId) "（当前）" else ""
+            nameView.textSize = 19f
+            nameView.setTextColor(Color.WHITE)
+            nameView.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            val detailView = texts.findViewWithTag<TextView>("detail")
+            val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
+                .format(Date(entry.updatedAt))
+            detailView.text = "大小 " + SaveStore.formatSize(entry.sizeBytes) +
+                " · 上次游玩 " + date
+            detailView.textSize = 14f
+            detailView.setTextColor(0xFFBFE3F2.toInt())
+            row.findViewWithTag<Button>("rename").setOnClickListener {
+                renameSaveDialog(entry)
+            }
+            row.findViewWithTag<Button>("delete").setOnClickListener {
+                deleteSaveDialog(entry)
+            }
+            return row
+        }
+    }
+
+    private fun applySaveFilter() {
+        if (!::saveSearch.isInitialized) return
+        val query = saveSearch.text?.toString()?.trim().orEmpty()
+        filteredSaves = if (query.isEmpty()) saveEntries
+        else saveEntries.filter { it.name.contains(query, ignoreCase = true) }
+        saveAdapter.notifyDataSetChanged()
+        val total = saveStore.totalSize(saveEntries)
+        saveTotalText.text = "共 ${saveEntries.size} 个存档（上限 ${SaveStore.MAX_SAVES}）" +
+            " · 全部大小 " + SaveStore.formatSize(total)
+    }
+
+    private fun renameSaveDialog(entry: SaveEntry) {
+        val input = EditText(this)
+        input.setText(entry.name)
+        input.setSelection(entry.name.length)
+        AlertDialog.Builder(this)
+            .setTitle("给存档改名")
+            .setView(input)
+            .setPositiveButton("保存") { _, _ ->
+                val newName = SaveStore.sanitizeName(input.text.toString())
+                if (saveStore.rename(entry.id, newName)) {
+                    if (entry.id == currentSaveId) currentSaveName = newName
+                    refreshSaveEntries()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun deleteSaveDialog(entry: SaveEntry) {
+        AlertDialog.Builder(this)
+            .setTitle("删除存档？")
+            .setMessage(
+                "「${entry.name}」占 " + SaveStore.formatSize(entry.sizeBytes) +
+                    "，删掉就找不回来了。确定删除吗？"
+            )
+            .setPositiveButton("确定删除") { _, _ ->
+                if (saveStore.delete(entry.id)) {
+                    if (entry.id == currentSaveId) currentSaveId = null
+                    refreshSaveEntries()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun openSaves() {
+        refreshSaveEntries()
+        savesOverlay.visibility = View.VISIBLE
+        savesOverlay.alpha = 0f
+        savesOverlay.animate().alpha(1f).setDuration(160).start()
+    }
+
+    private fun closeSaves() {
+        savesOverlay.visibility = View.GONE
+    }
+
     companion object {
         private const val DEFAULT_SEED = 20261213L
     }
 }
 
-/** Virtual joystick: reports x (right +) and forward (up +), each -1..1. */
-class JoystickView(
-    context: Context,
-    private val onMove: (Float, Float) -> Unit
-) : View(context) {
-    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x55000000
-        style = Paint.Style.FILL
-    }
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x88FFFFFF.toInt()
-        style = Paint.Style.STROKE
-        strokeWidth = 3f
-    }
-    private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xCCFFFFFF.toInt()
-        style = Paint.Style.FILL
-    }
-    private var knobX = 0f
-    private var knobY = 0f
-    private var active = false
-
+/** Isometric block icon view, shared by inventory and crafting panels. */
+class BlockIconView(context: Context, private val item: Int) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = min(width, height) / 2f - 6f
-        canvas.drawCircle(cx, cy, r, basePaint)
-        canvas.drawCircle(cx, cy, r, ringPaint)
-        canvas.drawCircle(cx + knobX * r * 0.62f, cy + knobY * r * 0.62f, r * 0.38f, knobPaint)
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = min(width, height) / 2f
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                active = true
-                var dx = (event.x - cx) / r
-                var dy = (event.y - cy) / r
-                val len = sqrt(dx * dx + dy * dy)
-                if (len > 1f) { dx /= len; dy /= len }
-                if (abs(dx) < 0.12f) dx = 0f
-                if (abs(dy) < 0.12f) dy = 0f
-                knobX = dx
-                knobY = dy
-                onMove(dx, -dy)
-                invalidate()
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                active = false
-                knobX = 0f
-                knobY = 0f
-                onMove(0f, 0f)
-                invalidate()
-            }
-        }
-        return true
+        Textures.drawBlockIcon(
+            canvas,
+            android.graphics.RectF(0f, 0f, width.toFloat(), height.toFloat()),
+            item, paint
+        )
     }
 }
