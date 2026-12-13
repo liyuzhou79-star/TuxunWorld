@@ -50,10 +50,10 @@ class V116Test {
     private fun checksum(v: FloatArray): Double {
         var sum = 0.0
         var i = 0
-        while (i + 5 < v.size) {
+        while (i + 6 < v.size) {
             sum += v[i] + v[i + 1] * 3.0 + v[i + 2] * 7.0 +
                 v[i + 5] * 11.0
-            i += 6
+            i += 7
         }
         return sum
     }
@@ -65,13 +65,15 @@ class V116Test {
         val snapshot = FlatChunkSnapshot(0, 0, 3, goldenFlat())
         val torches = listOf(floatArrayOf(11.5f, 2.5f, 11.5f, 1f))
         val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
-        // Same numbers as tools/native_mesher_test.cpp GOLDEN line.
-        assertEquals(23112, mesh.opaque.size)
-        assertEquals(4464, mesh.trans.size)
+        // Same numbers as tools/native_mesher_test.cpp GOLDEN
+        // line (v1.29.0 greedy merging: 414 opaque faces where
+        // the unmerged mesh had 642; trans faces unchanged).
+        assertEquals(17388, mesh.opaque.size)
+        assertEquals(5208, mesh.trans.size)
         val sum = checksum(mesh.opaque) + checksum(mesh.trans)
         assertTrue(
             "checksum $sum",
-            abs(sum - 362971.0827) < 1.0
+            abs(sum - 287135.4026) < 1.0
         )
     }
 
@@ -104,10 +106,11 @@ class V116Test {
             floatArrayOf(12.5f, 30.5f, 12.5f, 1f)
         )
         val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
-        assertEquals(210024, mesh.opaque.size)
-        assertEquals(4320, mesh.trans.size)
+        // v1.29.0 merged: 2072 opaque faces (was 5834).
+        assertEquals(87024, mesh.opaque.size)
+        assertEquals(5040, mesh.trans.size)
         val sum = checksum(mesh.opaque) + checksum(mesh.trans)
-        assertTrue("checksum $sum", abs(sum + 5749562.9561) < 2.0)
+        assertTrue("checksum $sum", abs(sum + 1871577.4953) < 2.0)
         // Kotlin-side benchmark, printed for the CI log next to the
         // native MESH_BENCH_NATIVE_MS line. Self-test environment
         // only; never a device frame-rate claim.

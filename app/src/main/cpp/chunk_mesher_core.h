@@ -5,10 +5,16 @@
 // This header has no Android/JNI dependency: it turns an immutable
 // voxel snapshot into the exact same vertex arrays the Kotlin
 // ChunkMesher produced (same y->z->x scan, direction order, face
-// corners, UV order, shading, leaf tint, torch boost and shape-box
-// emission). Block rules arrive as tables built by Kotlin from the
-// existing Blocks/Textures definitions, so the rules keep a single
-// source of truth and this file only owns the hot loop.
+// corners, shading, leaf tint, torch boost, shape-box emission and,
+// since v1.29.0, greedy coplanar merging of opaque full-cube faces
+// with uniform corner shade). Block rules arrive as tables built by
+// Kotlin from the existing Blocks/Textures definitions, so the
+// rules keep a single source of truth and this file only owns the
+// hot loop.
+//
+// Vertex format (v1.29.0): 7 floats — position xyz, tile-local UV
+// in tile units (merged faces span several tiles; the chunk shader
+// wraps it back into the one atlas tile), shade, atlas tile index.
 //
 // Snapshot layout: width/depth 18 (centre 16 plus a one-block border
 // on every side), height topY+3 (y = -1 .. topY+1), index
@@ -18,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 namespace tuxun_mesher {
@@ -119,7 +126,7 @@ inline bool build(int cx, int cz, int topY,
                   const uint8_t* blocks, size_t blockCount,
                   const float* torches, size_t torchFloats,
                   const Tables& tables, Result& out,
-                  float aoStrength = 0.0f) {
+                  float aoStrength = 0.0f, bool greedy = true) {
     if (blocks == nullptr || topY < -1 || topY > kMaxTopY) {
         return false;
     }
@@ -185,28 +192,39 @@ inline bool build(int cx, int cz, int topY,
         }
         return best;
     };
+    // Tile-local UV ceiling shave (v1.29.0, mirrors Kotlin
+    // UV_EPS): the shader fract() wrap must never land exactly
+    // on the tile's far edge.
+    constexpr float kUvEps = 1.0f / 512.0f;
     auto emitFace = [&](std::vector<float>& dst, int x, int y, int z,
                         int dir, int32_t tile, float shade,
                         float topH = 1.0f,
                         const float* ao = nullptr,
                         float glow = 0.0f) {
-        const float* uv = tables.uv + static_cast<size_t>(tile) * 4;
-        const float uvs[4][2] = {
-            {uv[0], uv[3]}, {uv[2], uv[3]},
-            {uv[2], uv[1]}, {uv[0], uv[1]},
-        };
         for (int oi = 0; oi < 6; oi++) {
             const int i = kOrder[oi];
             const float* c = kFaces[dir][i];
             dst.push_back(x + c[0]);
             dst.push_back(y + (c[1] > 0.5f ? topH : c[1]));
             dst.push_back(z + c[2]);
-            dst.push_back(uvs[i][0]);
-            dst.push_back(uvs[i][1]);
+            dst.push_back((i == 0 || i == 3) ? 0.0f
+                                             : 1.0f - kUvEps);
+            dst.push_back(i < 2 ? 1.0f - kUvEps : 0.0f);
             dst.push_back(shade * (ao != nullptr ? ao[i] : 1.0f) +
                           glow);
+            dst.push_back(static_cast<float>(tile));
         }
     };
+
+    // Greedy-merge records (v1.29.0, mirrors ChunkMesher.kt):
+    // packed position + key (shade bits | block | tile). Thread
+    // local so repeated builds reuse capacity.
+    struct Record {
+        int32_t pos;
+        int64_t key;
+    };
+    thread_local std::vector<Record> records;
+    records.clear();
 
     for (int y = 0; y <= topY; y++) {
         for (int lz = 0; lz < kChunk; lz++) {
@@ -233,17 +251,11 @@ inline bool build(int cx, int cz, int topY,
                         for (int dir = 0; dir < 6; dir++) {
                             const int32_t tile =
                                 tables.tiles[b * 6 + dir];
-                            const float* uv = tables.uv +
-                                static_cast<size_t>(tile) * 4;
                             float shade =
                                 std::min(2.0f, kShades[dir] + light) +
                                 ((flags & kFlagEmissive) != 0
                                      ? 0.9f
                                      : 0.0f);
-                            const float uvs[4][2] = {
-                                {uv[0], uv[3]}, {uv[2], uv[3]},
-                                {uv[2], uv[1]}, {uv[0], uv[1]},
-                            };
                             for (int oi = 0; oi < 6; oi++) {
                                 const int i = kOrder[oi];
                                 const float* c = kFaces[dir][i];
@@ -256,9 +268,15 @@ inline bool build(int cx, int cz, int topY,
                                 target.push_back(
                                     z + box[2] +
                                     c[2] * (box[5] - box[2]));
-                                target.push_back(uvs[i][0]);
-                                target.push_back(uvs[i][1]);
+                                target.push_back(
+                                    (i == 0 || i == 3)
+                                        ? 0.0f
+                                        : 1.0f - kUvEps);
+                                target.push_back(
+                                    i < 2 ? 1.0f - kUvEps : 0.0f);
                                 target.push_back(shade);
+                                target.push_back(
+                                    static_cast<float>(tile));
                             }
                         }
                     }
@@ -337,11 +355,192 @@ inline bool build(int cx, int cz, int topY,
                             topH = level / 8.0f * 0.88f;
                         }
                     }
-                    emitFace(target, x, y, z, dir,
-                             tables.tiles[b * 6 + dir], shade, topH,
-                             useAo ? ao : nullptr, glow);
+                    const int32_t tile = tables.tiles[b * 6 + dir];
+                    const bool uniformAo =
+                        !useAo || (ao[0] == ao[1] && ao[0] == ao[2] &&
+                                   ao[0] == ao[3]);
+                    if (greedy && &target == &out.opaque &&
+                        uniformAo) {
+                        const float faceShade =
+                            shade * (useAo ? ao[0] : 1.0f) + glow;
+                        int32_t plane, a, bb;
+                        if (dir == 0 || dir == 1) {
+                            plane = lx; a = lz; bb = y;
+                        } else if (dir == 2 || dir == 3) {
+                            plane = y; a = lx; bb = lz;
+                        } else {
+                            plane = lz; a = lx; bb = y;
+                        }
+                        uint32_t shadeBits;
+                        std::memcpy(&shadeBits, &faceShade, 4);
+                        records.push_back(Record{
+                            (dir << 24) | (plane << 15) | (a << 11) |
+                                (bb << 2),
+                            (static_cast<int64_t>(shadeBits) << 16) |
+                                (static_cast<int64_t>(b) << 8) |
+                                static_cast<int64_t>(tile)});
+                    } else {
+                        emitFace(target, x, y, z, dir, tile, shade,
+                                 topH, useAo ? ao : nullptr, glow);
+                    }
                 }
             }
+        }
+    }
+    if (!records.empty()) {
+        // Merge registered faces into rectangles (v1.29.0),
+        // emitted after scan faces in direction, plane, row,
+        // column order; ChunkMesher.kt mirrors this exactly.
+        // Side-face rectangles never cross a 32-block band
+        // boundary, or band culling could hide their top half.
+        static const int kPlaneAxis[6] = {0, 0, 1, 1, 2, 2};
+        static const int kPlaneOff[6] = {1, 0, 1, 0, 1, 0};
+        static const int kAAxis[6] = {2, 2, 0, 0, 0, 0};
+        static const int kASign[6] = {-1, 1, 1, 1, 1, -1};
+        static const int kBAxis[6] = {1, 1, 2, 2, 1, 1};
+        static const int kBSign[6] = {-1, -1, 1, -1, -1, -1};
+        auto bucketOf = [&](int32_t pos) {
+            const int dir = static_cast<uint32_t>(pos) >> 24;
+            const int plane = (pos >> 15) & 0x1FF;
+            switch (dir) {
+                case 0: return plane;
+                case 1: return 16 + plane;
+                case 2: return 32 + plane;
+                case 3: return 32 + (topY + 1) + plane;
+                case 4: return 32 + 2 * (topY + 1) + plane;
+                default: return 48 + 2 * (topY + 1) + plane;
+            }
+        };
+        const int bucketCount = 64 + 2 * (topY + 1);
+        thread_local std::vector<int> counts;
+        thread_local std::vector<int> order;
+        thread_local std::vector<int> grid;
+        counts.assign(static_cast<size_t>(bucketCount), 0);
+        order.resize(records.size());
+        if (grid.size() < static_cast<size_t>(16 * 512)) {
+            grid.assign(16 * 512, -1);
+        }
+        for (const Record& r : records) counts[bucketOf(r.pos)]++;
+        int sum = 0;
+        for (int i = 0; i < bucketCount; i++) {
+            const int c = counts[i];
+            counts[i] = sum;
+            sum += c;
+        }
+        for (size_t i = 0; i < records.size(); i++) {
+            order[counts[bucketOf(records[i].pos)]++] =
+                static_cast<int>(i);
+        }
+        int bucketStart = 0;
+        for (int bucket = 0; bucket < bucketCount; bucket++) {
+            const int bucketEnd = counts[bucket];
+            if (bucketEnd > bucketStart) {
+                const int32_t firstPos =
+                    records[order[bucketStart]].pos;
+                const int dir =
+                    static_cast<uint32_t>(firstPos) >> 24;
+                const int plane = (firstPos >> 15) & 0x1FF;
+                const int aSize = kChunk;
+                const int bSize = (dir == 2 || dir == 3)
+                                      ? kChunk
+                                      : topY + 1;
+                int bMin = bSize;
+                int bMax = -1;
+                for (int oi = bucketStart; oi < bucketEnd; oi++) {
+                    const int32_t pos = records[order[oi]].pos;
+                    const int a = (pos >> 11) & 0xF;
+                    const int b = (pos >> 2) & 0x1FF;
+                    grid[b * aSize + a] = order[oi];
+                    if (b < bMin) bMin = b;
+                    if (b > bMax) bMax = b;
+                }
+                const bool bIsY = kBAxis[dir] == 1;
+                for (int b = bMin; b <= bMax; b++) {
+                    int a = 0;
+                    while (a < aSize) {
+                        const int rec = grid[b * aSize + a];
+                        if (rec < 0) {
+                            a++;
+                            continue;
+                        }
+                        const int64_t key = records[rec].key;
+                        int w = 1;
+                        while (a + w < aSize) {
+                            const int n = grid[b * aSize + a + w];
+                            if (n < 0 || records[n].key != key) {
+                                break;
+                            }
+                            w++;
+                        }
+                        const int bandLimit =
+                            bIsY ? std::min(bMax + 1,
+                                            (b / 32 + 1) * 32)
+                                 : bMax + 1;
+                        int h = 1;
+                        bool grow = true;
+                        while (grow && b + h < bandLimit) {
+                            for (int da = 0; da < w; da++) {
+                                const int n =
+                                    grid[(b + h) * aSize + a + da];
+                                if (n < 0 ||
+                                    records[n].key != key) {
+                                    grow = false;
+                                    break;
+                                }
+                            }
+                            if (grow) h++;
+                        }
+                        for (int db = 0; db < h; db++) {
+                            for (int da = 0; da < w; da++) {
+                                grid[(b + db) * aSize + a + da] = -1;
+                            }
+                        }
+                        const int32_t tile =
+                            static_cast<int32_t>(key & 0xFF);
+                        const uint32_t shadeBits =
+                            static_cast<uint32_t>(key >> 16);
+                        float shade;
+                        std::memcpy(&shade, &shadeBits, 4);
+                        const int planeCoord =
+                            plane + kPlaneOff[dir];
+                        for (int oi = 0; oi < 6; oi++) {
+                            const int i = kOrder[oi];
+                            const int lu =
+                                (i == 0 || i == 3) ? 0 : 1;
+                            const int lv = i < 2 ? 1 : 0;
+                            const int aCoord =
+                                kASign[dir] > 0
+                                    ? a + lu * w
+                                    : a + w - lu * w;
+                            const int bCoord =
+                                kBSign[dir] > 0
+                                    ? b + lv * h
+                                    : b + h - lv * h;
+                            int coords[3] = {0, 0, 0};
+                            coords[kPlaneAxis[dir]] = planeCoord;
+                            coords[kAAxis[dir]] = aCoord;
+                            coords[kBAxis[dir]] = bCoord;
+                            out.opaque.push_back(
+                                static_cast<float>(coords[0] + x0));
+                            out.opaque.push_back(
+                                static_cast<float>(coords[1]));
+                            out.opaque.push_back(
+                                static_cast<float>(coords[2] + z0));
+                            out.opaque.push_back(
+                                lu == 0 ? 0.0f : w - kUvEps);
+                            out.opaque.push_back(
+                                lv == 0 ? 0.0f : h - kUvEps);
+                            out.opaque.push_back(shade);
+                            out.opaque.push_back(
+                                static_cast<float>(tile));
+                        }
+                        a += w;
+                    }
+                }
+                std::fill(grid.begin() + bMin * aSize,
+                          grid.begin() + (bMax + 1) * aSize, -1);
+            }
+            bucketStart = bucketEnd;
         }
     }
     return true;

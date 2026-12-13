@@ -379,8 +379,10 @@ class V126Test {
     fun bandPartitionConservesFaces() {
         // Two opaque faces (y 5 and y 100) + one trans face (y 40).
         fun face(y: Float): FloatArray {
-            val out = FloatArray(36)
-            for (v in 0 until 6) out[v * 6 + 1] = y
+            val out = FloatArray(ChunkMesher.FACE_FLOATS)
+            for (v in 0 until 6) {
+                out[v * ChunkMesher.VERTEX_FLOATS + 1] = y
+            }
             return out
         }
         val mesh = ChunkMesher.MeshData(
@@ -388,16 +390,17 @@ class V126Test {
         )
         val bands = ChunkMesher.partitionBands(mesh)
         assertEquals(3, bands.size)
-        // Indexed bands (v1.28.0): 24 floats/face, faces kept.
+        // Indexed bands: 28 floats/face (v1.29.0), faces kept.
         assertEquals(
-            mesh.totalFloats / 36 * 24,
+            mesh.totalFloats / ChunkMesher.FACE_FLOATS *
+                ChunkMesher.INDEXED_FACE_FLOATS,
             bands.sumOf { it.totalFloats }
         )
         assertEquals(0f, bands[0].minY, 0.001f)
         assertEquals(32f, bands[0].maxY, 0.001f)
-        assertEquals(24, bands[0].opaque.size)
+        assertEquals(28, bands[0].opaque.size)
         assertEquals(32f, bands[1].minY, 0.001f)
-        assertEquals(24, bands[1].trans.size)
+        assertEquals(28, bands[1].trans.size)
         assertEquals(96f, bands[2].minY, 0.001f)
         assertEquals(128f, bands[2].maxY, 0.001f)
         assertTrue(

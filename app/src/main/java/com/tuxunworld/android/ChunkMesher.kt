@@ -54,10 +54,16 @@ object ChunkMesher {
      * worker; face count is conserved exactly.
      *
      * Band arrays are indexed-ready (v1.28.0): 4 vertices per
-     * face (24 floats, slots 0/1/2/5 of the mesher's 6-vertex
-     * face) drawn with the shared [indexPattern] 0,1,2,0,2,3,
-     * which reproduces the exact same triangles in the exact
-     * same order for a third less vertex data and upload.
+     * face (slots 0/1/2/5 of the mesher's 6-vertex face) drawn
+     * with the shared [indexPattern] 0,1,2,0,2,3, which
+     * reproduces the exact same triangles in the exact same
+     * order for a third less vertex data and upload.
+     *
+     * Vertex format (v1.29.0): 7 floats per vertex — position
+     * xyz, tile-local UV in tile units (a greedily merged face
+     * spans several tiles; the chunk shader wraps it back into
+     * the one atlas tile), shade, atlas tile index. A mesher
+     * face is 42 floats, an indexed band face 28.
      */
     class BandData(
         val minY: Float,
@@ -71,13 +77,26 @@ object ChunkMesher {
     /** Band height in blocks for vertical culling. */
     const val BAND_HEIGHT = 32
 
+    /** Floats per chunk vertex / mesher face / indexed face. */
+    const val VERTEX_FLOATS = 7
+    const val FACE_FLOATS = 6 * VERTEX_FLOATS
+    const val INDEXED_FACE_FLOATS = 4 * VERTEX_FLOATS
+
+    /**
+     * Tile-local UV ceiling shave (v1.29.0): merged faces emit
+     * local UV up to width/height minus this, so the shader's
+     * fract() wrap never lands exactly on the tile's far edge
+     * and flips to the near edge.
+     */
+    const val UV_EPS = 1f / 512f
+
     fun partitionBands(mesh: MeshData): List<BandData> {
         if (mesh.isEmpty) return emptyList()
-        // Face = 6 vertices x 6 floats; band by lowest vertex y.
+        // Face = 6 vertices x 7 floats; band by lowest vertex y.
         fun bandIndex(data: FloatArray, faceAt: Int): Int {
             var minY = Float.MAX_VALUE
             for (v in 0 until 6) {
-                val y = data[faceAt + v * 6 + 1]
+                val y = data[faceAt + v * VERTEX_FLOATS + 1]
                 if (y < minY) minY = y
             }
             return (minY / BAND_HEIGHT).toInt().coerceAtLeast(0)
@@ -86,7 +105,7 @@ object ChunkMesher {
         val transBands = HashMap<Int, FloatList>()
         fun split(data: FloatArray, into: HashMap<Int, FloatList>) {
             var at = 0
-            while (at + 36 <= data.size) {
+            while (at + FACE_FLOATS <= data.size) {
                 val list = into.getOrPut(bandIndex(data, at)) {
                     FloatList(4096)
                 }
@@ -94,10 +113,12 @@ object ChunkMesher {
                 // mesher emits ORDER 0,1,2,0,2,3, so slots 3
                 // and 4 duplicate slots 0 and 2 exactly).
                 for (slot in intArrayOf(0, 1, 2, 5)) {
-                    val base = at + slot * 6
-                    for (i in base until base + 6) list.add(data[i])
+                    val base = at + slot * VERTEX_FLOATS
+                    for (i in base until base + VERTEX_FLOATS) {
+                        list.add(data[i])
+                    }
                 }
-                at += 36
+                at += FACE_FLOATS
             }
         }
         split(mesh.opaque, opaqueBands)
@@ -132,19 +153,21 @@ object ChunkMesher {
     }
 
     /**
-     * Expand indexed band data (24 floats/face) back to the
-     * mesher's 6-vertex form (36 floats/face). Pure; the unit
+     * Expand indexed band data (28 floats/face) back to the
+     * mesher's 6-vertex form (42 floats/face). Pure; the unit
      * tests prove expansion reproduces mesher output exactly.
      */
     fun expandIndexed(data: FloatArray): FloatArray {
-        val faces = data.size / 24
-        val out = FloatArray(faces * 36)
+        val faces = data.size / INDEXED_FACE_FLOATS
+        val out = FloatArray(faces * FACE_FLOATS)
         var dst = 0
         for (f in 0 until faces) {
-            val base = f * 24
+            val base = f * INDEXED_FACE_FLOATS
             for (slot in intArrayOf(0, 1, 2, 0, 2, 3)) {
-                val src = base + slot * 6
-                for (i in 0 until 6) out[dst++] = data[src + i]
+                val src = base + slot * VERTEX_FLOATS
+                for (i in 0 until VERTEX_FLOATS) {
+                    out[dst++] = data[src + i]
+                }
             }
         }
         return out
@@ -166,6 +189,43 @@ object ChunkMesher {
     private val opaqueScratch = ThreadLocal.withInitial { FloatList(32768) }
     private val transScratch = ThreadLocal.withInitial { FloatList(4096) }
     private val aoScratch = ThreadLocal.withInitial { FloatArray(4) }
+
+    // Greedy-merge scratch (v1.29.0), worker-thread local like
+    // the lists above: packed face records, counting-sort order,
+    // bucket counts and the per-plane occupancy grid.
+    private class GreedyScratch {
+        var pos = IntArray(8192)
+        var key = LongArray(8192)
+        var order = IntArray(8192)
+        var counts = IntArray(1088)
+        val grid = IntArray(16 * 512) { -1 }
+        var size = 0
+        fun reset() { size = 0 }
+        fun add(p: Int, k: Long) {
+            if (size >= pos.size) {
+                pos = pos.copyOf(pos.size * 2)
+                key = key.copyOf(key.size * 2)
+                order = order.copyOf(order.size * 2)
+            }
+            pos[size] = p
+            key[size] = k
+            size++
+        }
+    }
+    private val greedyScratch =
+        ThreadLocal.withInitial { GreedyScratch() }
+
+    // Greedy axis tables (v1.29.0), derived from FACES: for each
+    // direction, the plane axis, the axis tile-local U runs
+    // along (with sign), and the axis tile-local V runs along
+    // (with sign). Corner local UVs are 0:(0,1) 1:(1,1) 2:(1,0)
+    // 3:(0,0); the expansion-equivalence tests pin these tables.
+    private val DIR_PLANE_AXIS = intArrayOf(0, 0, 1, 1, 2, 2)
+    private val DIR_PLANE_OFF = intArrayOf(1, 0, 1, 0, 1, 0)
+    private val DIR_A_AXIS = intArrayOf(2, 2, 0, 0, 0, 0)
+    private val DIR_A_SIGN = intArrayOf(-1, 1, 1, 1, 1, -1)
+    private val DIR_B_AXIS = intArrayOf(1, 1, 2, 2, 1, 1)
+    private val DIR_B_SIGN = intArrayOf(-1, -1, 1, -1, -1, -1)
 
     // Face corners per direction: +x, -x, +y, -y, +z, -z.
     private val DIRS = arrayOf(
@@ -341,7 +401,8 @@ object ChunkMesher {
                 aoStrength
             )
             if (result != null && result.size == 2 &&
-                result[0].size % 36 == 0 && result[1].size % 36 == 0
+                result[0].size % FACE_FLOATS == 0 &&
+                result[1].size % FACE_FLOATS == 0
             ) {
                 lastUsedNative = true
                 return MeshData(result[0], result[1])
@@ -376,7 +437,8 @@ object ChunkMesher {
                 snapshot.blocks, flatTorches, nativeTables, aoStrength
             )
             if (result != null && result.size == 2 &&
-                result[0].size % 36 == 0 && result[1].size % 36 == 0
+                result[0].size % FACE_FLOATS == 0 &&
+                result[1].size % FACE_FLOATS == 0
             ) {
                 lastUsedNative = true
                 return MeshData(result[0], result[1])
@@ -410,16 +472,27 @@ object ChunkMesher {
      * Build both passes for chunk ([cx], [cz]). [get] answers world
      * block coordinates (snapshot or live world); [torches] holds
      * (x, y, z, scale) light sources for the simplified torch light.
+     *
+     * Greedy coplanar merging (v1.29.0, [greedy] on): opaque
+     * full-cube faces with uniform corner shade are registered
+     * during the scan and merged into rectangles afterwards —
+     * same direction, plane, block, tile and shade bits. Shape
+     * boxes, the transparent pass (water/lava/glass) and faces
+     * with an AO gradient emit exactly as before, in scan order.
+     * [greedy] off is the reference path the equivalence tests
+     * expand merged output against; production always merges.
      */
     fun build(
         cx: Int,
         cz: Int,
         topY: Int,
         get: (Int, Int, Int) -> Byte,
-        torches: List<FloatArray>
+        torches: List<FloatArray>,
+        greedy: Boolean = true
     ): MeshData {
         val opaque = opaqueScratch.get().apply { reset() }
         val trans = transScratch.get().apply { reset() }
+        val records = greedyScratch.get().apply { reset() }
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
         fun lightAt(x: Int, y: Int, z: Int): Float {
@@ -490,15 +563,239 @@ object ChunkMesher {
                         } else {
                             null
                         }
-                        emitFace(
-                            target, x, y, z, dir,
-                            Textures.tileFor(b, dir), light, b, topH, ao
-                        )
+                        val tile = Textures.tileFor(b, dir)
+                        // Mergeable (v1.29.0): opaque pass, full
+                        // cube (shapes handled above, water/glass
+                        // are in trans), uniform corner shade.
+                        // AO gradients and per-block torch light
+                        // keep faces unmerged: equivalence first.
+                        val uniformAo = ao == null ||
+                            (ao[0] == ao[1] && ao[0] == ao[2] &&
+                                ao[0] == ao[3])
+                        if (greedy && target === opaque && uniformAo) {
+                            val shade = faceShade(dir, light, b) *
+                                (ao?.get(0) ?: 1f) + faceGlow(b)
+                            val lx = x - x0
+                            val lz = z - z0
+                            val plane: Int
+                            val a: Int
+                            val bb: Int
+                            when (dir) {
+                                0, 1 -> { plane = lx; a = lz; bb = y }
+                                2, 3 -> { plane = y; a = lx; bb = lz }
+                                else -> { plane = lz; a = lx; bb = y }
+                            }
+                            records.add(
+                                (dir shl 24) or (plane shl 15) or
+                                    (a shl 11) or (bb shl 2),
+                                (shade.toRawBits().toLong() shl 16) or
+                                    ((b.toInt() and 0xFF).toLong() shl 8) or
+                                    tile.toLong()
+                            )
+                        } else {
+                            emitFace(
+                                target, x, y, z, dir,
+                                tile, light, b, topH, ao
+                            )
+                        }
                     }
                 }
             }
         }
+        if (records.size > 0) {
+            emitGreedy(opaque, records, x0, z0, topY)
+        }
         return MeshData(opaque.toArray(), trans.toArray())
+    }
+
+    /** Direction shade x leaf tint (before AO and glow). */
+    private fun faceShade(dir: Int, light: Float, block: Byte): Float {
+        val tint = when (block) {
+            Blocks.LEAVES_DARK -> 0.68f
+            Blocks.LEAVES_LIGHT -> 1.22f
+            else -> 1f
+        }
+        return min(2f, SHADES[dir] + light) * tint
+    }
+
+    private fun faceGlow(block: Byte): Float =
+        if (block == Blocks.EMBER_BLOCK || block == Blocks.LAVA) {
+            0.9f
+        } else {
+            0f
+        }
+
+    /**
+     * Merge registered faces into rectangles (v1.29.0) and emit
+     * them after the scan-emitted faces, in direction, plane,
+     * row, column order — the C++ core mirrors this exactly, so
+     * both meshers stay byte-identical. Side-face rectangles
+     * never cross a [BAND_HEIGHT] boundary, or band culling
+     * could hide their upper half.
+     */
+    private fun emitGreedy(
+        out: FloatList, records: GreedyScratch,
+        x0: Int, z0: Int, topY: Int
+    ) {
+        // Bucket by (dir, plane): side dirs have 16 planes,
+        // top/bottom have topY+1. Counting sort, stable.
+        fun bucketOf(pos: Int): Int {
+            val dir = pos ushr 24
+            val plane = (pos ushr 15) and 0x1FF
+            return when (dir) {
+                0 -> plane
+                1 -> 16 + plane
+                2 -> 32 + plane
+                3 -> 32 + (topY + 1) + plane
+                4 -> 32 + 2 * (topY + 1) + plane
+                else -> 48 + 2 * (topY + 1) + plane
+            }
+        }
+        val bucketCount = 64 + 2 * (topY + 1)
+        if (records.counts.size < bucketCount) {
+            records.counts = IntArray(bucketCount)
+        }
+        val counts = records.counts
+        counts.fill(0, 0, bucketCount)
+        for (i in 0 until records.size) counts[bucketOf(records.pos[i])]++
+        var sum = 0
+        for (i in 0 until bucketCount) {
+            val c = counts[i]
+            counts[i] = sum
+            sum += c
+        }
+        for (i in 0 until records.size) {
+            records.order[counts[bucketOf(records.pos[i])]++] = i
+        }
+        // counts[b] is now the end of bucket b; walk buckets in
+        // order, tracking the start.
+        var bucketStart = 0
+        val grid = records.grid
+        for (bucket in 0 until bucketCount) {
+            val bucketEnd = counts[bucket]
+            if (bucketEnd > bucketStart) {
+                val firstPos = records.pos[records.order[bucketStart]]
+                val dir = firstPos ushr 24
+                val plane = (firstPos ushr 15) and 0x1FF
+                val aSize = World.CHUNK
+                var bMin = Int.MAX_VALUE
+                var bMax = -1
+                for (oi in bucketStart until bucketEnd) {
+                    val pos = records.pos[records.order[oi]]
+                    val a = (pos ushr 11) and 0xF
+                    val b = (pos ushr 2) and 0x1FF
+                    grid[b * aSize + a] = records.order[oi]
+                    if (b < bMin) bMin = b
+                    if (b > bMax) bMax = b
+                }
+                val bIsY = DIR_B_AXIS[dir] == 1
+                for (b in bMin..bMax) {
+                    var a = 0
+                    while (a < aSize) {
+                        val rec = grid[b * aSize + a]
+                        if (rec < 0) {
+                            a++
+                            continue
+                        }
+                        val key = records.key[rec]
+                        var w = 1
+                        while (a + w < aSize) {
+                            val n = grid[b * aSize + a + w]
+                            if (n < 0 || records.key[n] != key) break
+                            w++
+                        }
+                        val bandLimit = if (bIsY) {
+                            min(bMax + 1, (b / BAND_HEIGHT + 1) * BAND_HEIGHT)
+                        } else {
+                            bMax + 1
+                        }
+                        var h = 1
+                        grow@ while (b + h < bandLimit) {
+                            for (da in 0 until w) {
+                                val n = grid[(b + h) * aSize + a + da]
+                                if (n < 0 || records.key[n] != key) {
+                                    break@grow
+                                }
+                            }
+                            h++
+                        }
+                        for (db in 0 until h) {
+                            for (da in 0 until w) {
+                                grid[(b + db) * aSize + a + da] = -1
+                            }
+                        }
+                        emitRect(
+                            out, dir, plane, a, b, w, h,
+                            (key and 0xFF).toInt(),
+                            Float.fromBits((key ushr 16).toInt()),
+                            x0, z0
+                        )
+                        a += w
+                    }
+                }
+                // Reset the touched grid rows for the next bucket.
+                grid.fill(-1, bMin * aSize, (bMax + 1) * aSize)
+            }
+            bucketStart = bucketEnd
+        }
+    }
+
+    /**
+     * Emit one merged rectangle (v1.29.0): [w] cells along the
+     * direction's U axis, [h] along V, tile-local UV spanning
+     * the rectangle so the shader tiles the one atlas tile.
+     * Corner order and winding match [emitFace] exactly.
+     */
+    private fun emitRect(
+        out: FloatList, dir: Int, plane: Int,
+        a0: Int, b0: Int, w: Int, h: Int,
+        tile: Int, shade: Float, x0: Int, z0: Int
+    ) {
+        val planeAxis = DIR_PLANE_AXIS[dir]
+        val aAxis = DIR_A_AXIS[dir]
+        val bAxis = DIR_B_AXIS[dir]
+        val aSign = DIR_A_SIGN[dir]
+        val bSign = DIR_B_SIGN[dir]
+        val planeCoord = plane + DIR_PLANE_OFF[dir]
+        for (i in ORDER) {
+            val lu = if (i == 0 || i == 3) 0 else 1
+            val lv = if (i < 2) 1 else 0
+            val aCoord = if (aSign > 0) {
+                a0 + lu * w
+            } else {
+                a0 + w - lu * w
+            }
+            val bCoord = if (bSign > 0) {
+                b0 + lv * h
+            } else {
+                b0 + h - lv * h
+            }
+            var px = 0
+            var py = 0
+            var pz = 0
+            when (planeAxis) {
+                0 -> px = planeCoord
+                1 -> py = planeCoord
+                else -> pz = planeCoord
+            }
+            when (aAxis) {
+                0 -> px = aCoord
+                1 -> py = aCoord
+                else -> pz = aCoord
+            }
+            when (bAxis) {
+                0 -> px = bCoord
+                1 -> py = bCoord
+                else -> pz = bCoord
+            }
+            out.add((px + x0).toFloat())
+            out.add(py.toFloat())
+            out.add((pz + z0).toFloat())
+            out.add(if (lu == 0) 0f else w - UV_EPS)
+            out.add(if (lv == 0) 0f else h - UV_EPS)
+            out.add(shade)
+            out.add(tile.toFloat())
+        }
     }
 
     /**
@@ -550,30 +847,21 @@ object ChunkMesher {
         ao: FloatArray? = null
     ) {
         val corners = FACES[dir]
-        val uv = Textures.uv(tile)
-        // Leaf species tint (v1.13.0): same tile, different canopy tone.
-        val tint = when (block) {
-            Blocks.LEAVES_DARK -> 0.68f
-            Blocks.LEAVES_LIGHT -> 1.22f
-            else -> 1f
-        }
-        val glow = if (
-            block == Blocks.EMBER_BLOCK || block == Blocks.LAVA
-        ) {
-            0.9f
-        } else {
-            0f
-        }
-        val baseShade = min(2f, SHADES[dir] + light) * tint
-        // Corner UVs inline (v1.28.0): was 5 arrays per face.
+        val baseShade = faceShade(dir, light, block)
+        val glow = faceGlow(block)
+        // Tile-local UV (v1.29.0): corner 0:(0,1) 1:(1,1)
+        // 2:(1,0) 3:(0,0), far edge shaved by UV_EPS; the chunk
+        // shader maps it into the atlas tile named by the last
+        // float. Same sampled texels as the old atlas UVs.
         for (i in ORDER) {
             val c = corners[i]
             out.add(x + c[0])
             out.add(y + if (c[1] > 0.5f) topH else c[1])
             out.add(z + c[2])
-            out.add(if (i == 0 || i == 3) uv[0] else uv[2])
-            out.add(if (i < 2) uv[3] else uv[1])
+            out.add(if (i == 0 || i == 3) 0f else 1f - UV_EPS)
+            out.add(if (i < 2) 1f - UV_EPS else 0f)
             out.add(baseShade * (ao?.get(i) ?: 1f) + glow)
+            out.add(tile.toFloat())
         }
     }
 
@@ -584,7 +872,6 @@ object ChunkMesher {
         for (box in Blocks.shapeBoxes(block)) {
             for (dir in 0..5) {
                 val tile = Textures.tileFor(block, dir)
-                val uv = Textures.uv(tile)
                 val shade = min(2f, SHADES[dir] + light) +
                     if (block == Blocks.TORCH || block == Blocks.CAMPFIRE ||
                         Blocks.isStarGate(block)
@@ -599,9 +886,10 @@ object ChunkMesher {
                     out.add(x + box[0] + c[0] * (box[3] - box[0]))
                     out.add(y + box[1] + c[1] * (box[4] - box[1]))
                     out.add(z + box[2] + c[2] * (box[5] - box[2]))
-                    out.add(if (i == 0 || i == 3) uv[0] else uv[2])
-                    out.add(if (i < 2) uv[3] else uv[1])
+                    out.add(if (i == 0 || i == 3) 0f else 1f - UV_EPS)
+                    out.add(if (i < 2) 1f - UV_EPS else 0f)
                     out.add(shade)
+                    out.add(tile.toFloat())
                 }
             }
         }

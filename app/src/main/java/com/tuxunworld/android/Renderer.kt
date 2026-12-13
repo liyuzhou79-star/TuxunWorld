@@ -908,6 +908,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onFrameError: ((Throwable) -> Unit)? = null
 
     private var program = 0
+    /** Chunk-band program (v1.29.0): tile-local UV + tile index,
+     *  fract-tiled in the shader for greedily merged faces. Far
+     *  terrain, drop cubes and name plates keep [program] and
+     *  the old atlas-UV format. */
+    private var chunkProgram = 0
     private var lineProgram = 0
     private var textureId = 0
     private var uploadedStyleVersion = -1
@@ -1118,6 +1123,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var aPosLoc = -1
     private var aUvLoc = -1
     private var aShadeLoc = -1
+    // Chunk program locations (v1.29.0), same uniform names.
+    private var cuTex = -1
+    private var cuMvp = -1
+    private var cuBright = -1
+    private var cuFogColor = -1
+    private var cuFogDensity = -1
+    private var cuFogStart = -1
+    private var cuFogEnd = -1
+    private var cuTime = -1
+    private var cuQuality = -1
+    private var cuSunTint = -1
+    private var cuChunkFade = -1
+    private var cuCam = -1
+    private var cuAtlas = -1
+    private var cuTileInset = -1
+    private var aTileLoc = -1
     private var lineUMvp = -1
     private var lineUAlpha = -1
     private var lineAPos = -1
@@ -1395,6 +1416,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         program = buildProgram(VERT, FRAG)
+        chunkProgram = buildProgram(VERT_CHUNK, FRAG_CHUNK)
         lineProgram = buildProgram(LINE_VERT, LINE_FRAG)
         uTex = GLES30.glGetUniformLocation(program, "uTex")
         uMvp = GLES30.glGetUniformLocation(program, "uMvp")
@@ -1411,6 +1433,28 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         aPosLoc = GLES30.glGetAttribLocation(program, "aPos")
         aUvLoc = GLES30.glGetAttribLocation(program, "aUv")
         aShadeLoc = GLES30.glGetAttribLocation(program, "aShade")
+        cuTex = GLES30.glGetUniformLocation(chunkProgram, "uTex")
+        cuMvp = GLES30.glGetUniformLocation(chunkProgram, "uMvp")
+        cuBright = GLES30.glGetUniformLocation(chunkProgram, "uBright")
+        cuFogColor =
+            GLES30.glGetUniformLocation(chunkProgram, "uFogColor")
+        cuFogDensity =
+            GLES30.glGetUniformLocation(chunkProgram, "uFogDensity")
+        cuFogStart =
+            GLES30.glGetUniformLocation(chunkProgram, "uFogStart")
+        cuFogEnd = GLES30.glGetUniformLocation(chunkProgram, "uFogEnd")
+        cuTime = GLES30.glGetUniformLocation(chunkProgram, "uTime")
+        cuQuality =
+            GLES30.glGetUniformLocation(chunkProgram, "uQuality")
+        cuSunTint =
+            GLES30.glGetUniformLocation(chunkProgram, "uSunTint")
+        cuChunkFade =
+            GLES30.glGetUniformLocation(chunkProgram, "uChunkFade")
+        cuCam = GLES30.glGetUniformLocation(chunkProgram, "uCam")
+        cuAtlas = GLES30.glGetUniformLocation(chunkProgram, "uAtlas")
+        cuTileInset =
+            GLES30.glGetUniformLocation(chunkProgram, "uTileInset")
+        aTileLoc = GLES30.glGetAttribLocation(chunkProgram, "aTile")
         // v1.9.0 fix: these were self-assignments, leaving both locations
         // at -1; every line/point draw (rain, drops, monsters, particles,
         // highlight) silently rendered with an identity MVP and alpha 0.
@@ -1577,17 +1621,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         Matrix.multiplyMM(mvp, 0, proj, 0, view, 0)
         drawSkyObjects(dt)
 
-        GLES30.glUseProgram(program)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
-        GLES30.glUniform1i(uTex, 0)
-        GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
-        GLES30.glUniform1f(uBright, brightness())
-        if (eyeInWater) {
-            GLES30.glUniform3f(uFogColor, 0.05f, 0.22f, 0.42f)
-        } else {
-            GLES30.glUniform3f(uFogColor, sky[0], sky[1], sky[2])
-        }
+        // World uniforms go to both textured programs (v1.29.0):
+        // [program] draws far terrain / drops / name plates with
+        // atlas UVs, [chunkProgram] draws chunk bands with
+        // tile-local UVs. Same values, same look.
+        val bright = brightness()
+        val fogR = if (eyeInWater) 0.05f else sky[0]
+        val fogG = if (eyeInWater) 0.22f else sky[1]
+        val fogB = if (eyeInWater) 0.42f else sky[2]
         val viewRadius = state.viewChunks.coerceIn(
             ChunkPipeline.MIN_VIEW_CHUNKS, ChunkPipeline.MAX_VIEW_CHUNKS
         )
@@ -1598,33 +1639,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 .coerceIn(0.0008f, 0.006f) + weather.fogBonus() +
                 if (state.world.isDimension) 0.0016f else 0f
         }
-        GLES30.glUniform1f(uFogDensity, fogDensity)
         // Fog window synced to view distance (v1.16.0) hides the
         // ungenerated ring beyond the loaded edge at any setting.
-        val radius = viewRadius
         val weatherShrink = 1f - weather.intensity * 0.25f
-        GLES30.glUniform1f(
-            uFogStart,
-            if (eyeInWater) 4f
-            else ChunkPipeline.fogStart(radius) * weatherShrink
-        )
-        GLES30.glUniform1f(
-            uFogEnd,
-            if (eyeInWater) 26f
-            else ChunkPipeline.fogEnd(radius) * weatherShrink
-        )
-        GLES30.glUniform1f(
-            uTime,
+        val fogStart = if (eyeInWater) {
+            4f
+        } else {
+            ChunkPipeline.fogStart(viewRadius) * weatherShrink
+        }
+        val fogEnd = if (eyeInWater) {
+            26f
+        } else {
+            ChunkPipeline.fogEnd(viewRadius) * weatherShrink
+        }
+        val timeSec =
             (System.nanoTime() / 1_000_000_000.0 % 3600.0).toFloat()
-        )
         val eye = cameraPos()
-        GLES30.glUniform3f(uCam, eye[0], eye[1], eye[2])
         // Lighting quality (v1.24.0): shader extras only; AO is
         // baked at mesh time. Sun tint warms dawn/dusk, cools night.
-        GLES30.glUniform1f(uQuality, state.lightingIndex.toFloat())
-        if (state.lightingIndex == 0 || state.world.isDimension) {
-            GLES30.glUniform3f(uSunTint, 1f, 1f, 1f)
-        } else {
+        val quality = state.lightingIndex.toFloat()
+        var sunR = 1f
+        var sunG = 1f
+        var sunB = 1f
+        if (state.lightingIndex != 0 && !state.world.isDimension) {
             val sunH = sin(state.timeOfDay * Math.PI.toFloat() * 2f)
             val dawn = max(0f, 1f - abs(sunH) * 3.2f)
             val night = max(0f, -sunH)
@@ -1632,16 +1669,48 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // Slight neutral warmth at noon (1.03/1.01/0.98),
             // stronger only near dawn/dusk, cool at night.
             val noon = max(0f, sunH)
-            GLES30.glUniform3f(
-                uSunTint,
-                1f + noon * 0.03f + dawn * 0.15f * k -
-                    night * 0.10f * k,
-                1f + noon * 0.01f + dawn * 0.04f * k -
-                    night * 0.04f * k,
-                1f - noon * 0.02f - dawn * 0.13f * k +
-                    night * 0.10f * k
-            )
+            sunR = 1f + noon * 0.03f + dawn * 0.15f * k -
+                night * 0.10f * k
+            sunG = 1f + noon * 0.01f + dawn * 0.04f * k -
+                night * 0.04f * k
+            sunB = 1f - noon * 0.02f - dawn * 0.13f * k +
+                night * 0.10f * k
         }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
+        GLES30.glUseProgram(program)
+        GLES30.glUniform1i(uTex, 0)
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
+        GLES30.glUniform1f(uBright, bright)
+        GLES30.glUniform3f(uFogColor, fogR, fogG, fogB)
+        GLES30.glUniform1f(uFogDensity, fogDensity)
+        GLES30.glUniform1f(uFogStart, fogStart)
+        GLES30.glUniform1f(uFogEnd, fogEnd)
+        GLES30.glUniform1f(uTime, timeSec)
+        GLES30.glUniform3f(uCam, eye[0], eye[1], eye[2])
+        GLES30.glUniform1f(uQuality, quality)
+        GLES30.glUniform3f(uSunTint, sunR, sunG, sunB)
+        GLES30.glUseProgram(chunkProgram)
+        GLES30.glUniform1i(cuTex, 0)
+        GLES30.glUniformMatrix4fv(cuMvp, 1, false, mvp, 0)
+        GLES30.glUniform1f(cuBright, bright)
+        GLES30.glUniform3f(cuFogColor, fogR, fogG, fogB)
+        GLES30.glUniform1f(cuFogDensity, fogDensity)
+        GLES30.glUniform1f(cuFogStart, fogStart)
+        GLES30.glUniform1f(cuFogEnd, fogEnd)
+        GLES30.glUniform1f(cuTime, timeSec)
+        GLES30.glUniform3f(cuCam, eye[0], eye[1], eye[2])
+        GLES30.glUniform1f(cuQuality, quality)
+        GLES30.glUniform3f(cuSunTint, sunR, sunG, sunB)
+        GLES30.glUniform2f(
+            cuAtlas, Textures.COLS.toFloat(), Textures.ROWS.toFloat()
+        )
+        // Half-texel inset fractions matching Textures.uv().
+        GLES30.glUniform2f(
+            cuTileInset,
+            0.5f / Textures.TILE,
+            Textures.ROWS.toFloat() / (Textures.COLS * Textures.TILE)
+        )
 
         // True frustum culling (v1.16.0): MVP planes against each
         // chunk's bounding box. The old sphere test (radius 40,
@@ -1687,16 +1756,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
 
         drawHorizonDisc(sky)
-        GLES30.glUseProgram(program)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
-        GLES30.glUniform1i(uTex, 0)
-        GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDepthMask(true)
         // Indexed VAO draws (v1.28.0): each band pass is one VAO
-        // bind + one indexed draw (was bind + 3 attrib pointers
-        // + draw), and vertices are 4 per face instead of 6.
+        // bind + one indexed draw, vertices 4 per face. Chunk
+        // bands use the tile-local-UV program (v1.29.0); far
+        // terrain keeps the atlas-UV program.
         var lastFade = -1f
         val nowMs = System.currentTimeMillis()
         fun drawPass(trans: Boolean) {
@@ -1711,7 +1778,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (vao == 0 || count == 0) continue
                 val fade = chunkFade(visibleBandMeshes[i], nowMs)
                 if (fade != lastFade) {
-                    GLES30.glUniform1f(uChunkFade, fade)
+                    GLES30.glUniform1f(cuChunkFade, fade)
                     lastFade = fade
                 }
                 GLES30.glBindVertexArray(vao)
@@ -1722,9 +1789,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         // Far simplified terrain first (depth-tested, no fade).
+        GLES30.glUseProgram(program)
+        GLES30.glUniform1i(uTex, 0)
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
         if (farChunks.isNotEmpty()) {
             GLES30.glUniform1f(uChunkFade, 1f)
-            lastFade = 1f
             for ((k, far) in farChunks) {
                 if (far.count == 0) continue
                 val cx = (k shr 32).toInt()
@@ -1753,6 +1822,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 )
             }
         }
+        GLES30.glUseProgram(chunkProgram)
+        GLES30.glUniform1i(cuTex, 0)
+        GLES30.glUniformMatrix4fv(cuMvp, 1, false, mvp, 0)
         drawPass(trans = false)
 
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -1768,6 +1840,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glDisableVertexAttribArray(aPosLoc)
         GLES30.glDisableVertexAttribArray(aUvLoc)
         GLES30.glDisableVertexAttribArray(aShadeLoc)
+        if (aTileLoc >= 0) GLES30.glDisableVertexAttribArray(aTileLoc)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
 
         if (state.playing) state.hit?.let { drawHighlight(it) }
@@ -1940,27 +2013,38 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * or empty input; the band then simply does not draw and
      * the missing-scan self-heal rebuilds it.
      */
-    private fun makeIndexedVao(vbo: Int, faces: Int): Int {
+    private fun makeIndexedVao(
+        vbo: Int, faces: Int, chunkFormat: Boolean = false
+    ): Int {
         if (vbo == 0 || faces <= 0) return 0
         ensureQuadIndexBuffer(faces)
         if (quadIbo == 0) return 0
         val ids = IntArray(1)
         GLES30.glGenVertexArrays(1, ids, 0)
         if (ids[0] == 0) return 0
+        // Chunk bands: 7 floats/vertex with tile index (v1.29.0);
+        // far terrain: 6 floats/vertex atlas UV.
+        val stride = if (chunkFormat) 28 else 24
         GLES30.glBindVertexArray(ids[0])
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         GLES30.glEnableVertexAttribArray(aPosLoc)
         GLES30.glVertexAttribPointer(
-            aPosLoc, 3, GLES30.GL_FLOAT, false, 24, 0
+            aPosLoc, 3, GLES30.GL_FLOAT, false, stride, 0
         )
         GLES30.glEnableVertexAttribArray(aUvLoc)
         GLES30.glVertexAttribPointer(
-            aUvLoc, 2, GLES30.GL_FLOAT, false, 24, 12
+            aUvLoc, 2, GLES30.GL_FLOAT, false, stride, 12
         )
         GLES30.glEnableVertexAttribArray(aShadeLoc)
         GLES30.glVertexAttribPointer(
-            aShadeLoc, 1, GLES30.GL_FLOAT, false, 24, 20
+            aShadeLoc, 1, GLES30.GL_FLOAT, false, stride, 20
         )
+        if (chunkFormat && aTileLoc >= 0) {
+            GLES30.glEnableVertexAttribArray(aTileLoc)
+            GLES30.glVertexAttribPointer(
+                aTileLoc, 1, GLES30.GL_FLOAT, false, stride, 24
+            )
+        }
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, quadIbo)
         GLES30.glBindVertexArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
@@ -6437,18 +6521,28 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ok = false
             }
             band.opaqueVbo = opaqueVbo
-            // Indexed bands (v1.28.0): 24 floats/face, draw
-            // count is indices (faces * 6).
-            band.opaqueCount = bandData.opaque.size / 24 * 6
+            // Indexed bands: 28 floats/face (v1.29.0 format),
+            // draw count is indices (faces * 6).
+            band.opaqueCount =
+                bandData.opaque.size /
+                    ChunkMesher.INDEXED_FACE_FLOATS * 6
             deleteVao(band.opaqueVao)
             band.opaqueVao = makeIndexedVao(
-                opaqueVbo, bandData.opaque.size / 24
+                opaqueVbo,
+                bandData.opaque.size /
+                    ChunkMesher.INDEXED_FACE_FLOATS,
+                chunkFormat = true
             )
             band.transVbo = transVbo
-            band.transCount = bandData.trans.size / 24 * 6
+            band.transCount =
+                bandData.trans.size /
+                    ChunkMesher.INDEXED_FACE_FLOATS * 6
             deleteVao(band.transVao)
             band.transVao = makeIndexedVao(
-                transVbo, bandData.trans.size / 24
+                transVbo,
+                bandData.trans.size /
+                    ChunkMesher.INDEXED_FACE_FLOATS,
+                chunkFormat = true
             )
             if ((bandData.opaque.isNotEmpty() &&
                     band.opaqueVao == 0) ||
@@ -6471,8 +6565,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             synchronized(dirty) { dirty.add(key(result.cx, result.cz)) }
             return false
         }
-        mesh.opaqueCount = result.mesh.opaque.size / 36 * 6
-        mesh.transCount = result.mesh.trans.size / 36 * 6
+        mesh.opaqueCount =
+            result.mesh.opaque.size / ChunkMesher.FACE_FLOATS * 6
+        mesh.transCount =
+            result.mesh.trans.size / ChunkMesher.FACE_FLOATS * 6
         mesh.meshedEmpty = result.mesh.isEmpty
         mesh.needsRemesh = false
         mesh.topY = result.topY
@@ -6682,6 +6778,91 @@ void main() {
     vec3 col = c.rgb * vShade * uBright * uSunTint;
     // Water sun glint (v1.24.0 lighting): moving sparkle on the
     // water tile only, stronger on the fine tier, off on tier 0.
+    if (uQuality >= 1.0 && alphaMul < 1.0) {
+        float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
+                        sin(uv.y * 290.0 - uTime * 2.1);
+        float glint = smoothstep(0.86, 1.0, sparkle) *
+                      (uQuality >= 2.0 ? 0.34 : 0.16);
+        col += vec3(1.0, 0.97, 0.88) * glint *
+               clamp(1.0 - vDist / 90.0, 0.0, 1.0);
+    }
+    float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+    float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    float fadeFog = 1.0 - uChunkFade;
+    col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
+    fragColor = vec4(col, c.a * alphaMul);
+}
+"""
+        // Chunk-band shaders (v1.29.0): vertices carry tile-local
+        // UV in tile units plus the atlas tile index, so a
+        // greedily merged face can span many blocks while the
+        // fragment shader wraps the UV back into the one tile
+        // (fract tiling, half-texel inset preserved). Explicit
+        // gradients from the continuous local UV keep mip choice
+        // correct across tile seams. Water/waterfall detection
+        // runs on the reconstructed atlas UV, identical to FRAG.
+        private const val VERT_CHUNK = """#version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUv;
+layout(location = 2) in float aShade;
+layout(location = 3) in float aTile;
+uniform mat4 uMvp;
+uniform vec3 uCam;
+out highp vec2 vLocal;
+out highp float vTile;
+out float vShade;
+out float vDist;
+void main() {
+    vLocal = aUv;
+    vTile = aTile;
+    vShade = aShade;
+    vDist = distance(aPos, uCam);
+    gl_Position = uMvp * vec4(aPos, 1.0);
+}
+"""
+        private const val FRAG_CHUNK = """#version 300 es
+precision mediump float;
+uniform sampler2D uTex;
+uniform float uBright;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uFogStart;
+uniform float uFogEnd;
+uniform float uTime;
+uniform float uChunkFade;
+uniform float uQuality;
+uniform vec3 uSunTint;
+uniform vec2 uAtlas;
+uniform vec2 uTileInset;
+in highp vec2 vLocal;
+in highp float vTile;
+in float vShade;
+in float vDist;
+out vec4 fragColor;
+void main() {
+    vec2 tileSize = 1.0 / uAtlas;
+    vec2 origin = vec2(mod(vTile, uAtlas.x),
+                       floor(vTile / uAtlas.x)) * tileSize;
+    vec2 f = fract(vLocal);
+    vec2 uv = origin +
+        (uTileInset + f * (1.0 - 2.0 * uTileInset)) * tileSize;
+    vec2 gradScale = tileSize * (1.0 - 2.0 * uTileInset);
+    vec2 gradX = dFdx(vLocal) * gradScale;
+    vec2 gradY = dFdy(vLocal) * gradScale;
+    float alphaMul = 1.0;
+    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.1 && uv.y < 0.2) {
+        uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
+        uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
+        uv = clamp(uv, vec2(0.378, 0.103), vec2(0.497, 0.197));
+        alphaMul = 0.62;
+    }
+    if (uv.x < 0.125 && uv.y > 0.6 && uv.y < 0.7) {
+        uv.y = 0.6 + fract(uv.y - 0.6 + uTime * 0.35) * 0.1;
+        alphaMul = 0.55;
+    }
+    vec4 c = textureGrad(uTex, uv, gradX, gradY);
+    if (c.a < 0.05) discard;
+    vec3 col = c.rgb * vShade * uBright * uSunTint;
     if (uQuality >= 1.0 && alphaMul < 1.0) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);

@@ -44,9 +44,10 @@ class V128Test {
         val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
         assertTrue(mesh.totalFloats > 0)
         val bands = ChunkMesher.partitionBands(mesh)
-        // A third fewer floats, same faces.
+        // Indexed bands: 28 of every 42 floats, same faces.
         assertEquals(
-            mesh.totalFloats / 36 * 24,
+            mesh.totalFloats / ChunkMesher.FACE_FLOATS *
+                ChunkMesher.INDEXED_FACE_FLOATS,
             bands.sumOf { it.totalFloats }
         )
         // Expansion reproduces the original triangles as a
@@ -54,13 +55,13 @@ class V128Test {
         fun faceKeys(data: FloatArray): List<String> {
             val out = ArrayList<String>()
             var at = 0
-            while (at + 36 <= data.size) {
+            while (at + ChunkMesher.FACE_FLOATS <= data.size) {
                 val sb = StringBuilder()
-                for (i in at until at + 36) {
+                for (i in at until at + ChunkMesher.FACE_FLOATS) {
                     sb.append(data[i].toRawBits()).append(',')
                 }
                 out.add(sb.toString())
-                at += 36
+                at += ChunkMesher.FACE_FLOATS
             }
             return out.sorted()
         }

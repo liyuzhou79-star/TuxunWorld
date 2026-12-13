@@ -120,7 +120,7 @@ class V19Test {
             emptyList()
         )
         assertFalse(mesh.isEmpty)
-        assertEquals(0, mesh.opaque.size % 36)
+        assertEquals(0, mesh.opaque.size % ChunkMesher.FACE_FLOATS)
     }
 
     @Test

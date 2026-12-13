@@ -7,6 +7,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <algorithm>
+#include <array>
+#include <cstring>
 #include <vector>
 
 #include "../app/src/main/cpp/chunk_mesher_core.h"
@@ -108,10 +111,98 @@ std::vector<uint8_t> goldenFlat() {
 
 double checksum(const std::vector<float>& v) {
     double sum = 0.0;
-    for (size_t i = 0; i + 5 < v.size(); i += 6) {
+    for (size_t i = 0; i + 6 < v.size(); i += 7) {
         sum += v[i] + v[i + 1] * 3.0 + v[i + 2] * 7.0 + v[i + 5] * 11.0;
     }
     return sum;
+}
+
+
+// Expand a mesh to sorted unit-face keys (v1.29.0): merged
+// rectangles and unmerged faces must cover identical cells
+// with identical tile and corner shades.
+std::vector<std::array<int, 10>> expandKeys(
+    const std::vector<float>& data) {
+    std::vector<std::array<int, 10>> out;
+    const int cornerIdx[4] = {0, 1, 2, 5};
+    for (size_t at = 0; at + 42 <= data.size(); at += 42) {
+        float pos[4][3];
+        int shades[4];
+        for (int c = 0; c < 4; c++) {
+            const size_t base = at + cornerIdx[c] * 7;
+            pos[c][0] = data[base];
+            pos[c][1] = data[base + 1];
+            pos[c][2] = data[base + 2];
+            std::memcpy(&shades[c], &data[base + 5], 4);
+        }
+        const int tile = static_cast<int>(data[at + 6] + 0.5f);
+        int planeAxis = -1;
+        for (int axis = 0; axis < 3; axis++) {
+            bool same = true;
+            for (int c = 1; c < 4; c++) {
+                if (pos[c][axis] != pos[0][axis]) same = false;
+            }
+            if (same) planeAxis = axis;
+        }
+        if (planeAxis < 0) continue;  // scenes are cube-only
+        int others[2];
+        int oi = 0;
+        for (int axis = 0; axis < 3; axis++) {
+            if (axis != planeAxis) others[oi++] = axis;
+        }
+        float e1[3], e2[3];
+        for (int i = 0; i < 3; i++) {
+            e1[i] = pos[1][i] - pos[0][i];
+            e2[i] = pos[2][i] - pos[0][i];
+        }
+        const float normal[3] = {
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0]};
+        const int dirCode =
+            planeAxis * 2 + (normal[planeAxis] > 0 ? 0 : 1);
+        int lo[2] = {1000000, 1000000};
+        int hi[2] = {-1000000, -1000000};
+        for (int c = 0; c < 4; c++) {
+            for (int k = 0; k < 2; k++) {
+                const int v = static_cast<int>(pos[c][others[k]]);
+                lo[k] = std::min(lo[k], v);
+                hi[k] = std::max(hi[k], v);
+            }
+        }
+        for (int a = lo[0]; a < hi[0]; a++) {
+            for (int b = lo[1]; b < hi[1]; b++) {
+                out.push_back({dirCode,
+                               static_cast<int>(pos[0][planeAxis]),
+                               a, b, tile, shades[0], shades[1],
+                               shades[2], shades[3], 0});
+            }
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void sceneCheck(const char* name, int topY,
+                const std::vector<uint8_t>& flat,
+                const tuxun_mesher::Tables& tables) {
+    tuxun_mesher::Result merged, reference;
+    const float torches[] = {4.5f, 20.5f, 4.5f, 1.0f};
+    bool okM = tuxun_mesher::build(0, 0, topY, flat.data(),
+                                   flat.size(), torches, 4, tables,
+                                   merged, 0.55f, true);
+    bool okR = tuxun_mesher::build(0, 0, topY, flat.data(),
+                                   flat.size(), torches, 4, tables,
+                                   reference, 0.55f, false);
+    check(okM && okR, "scene builds succeed");
+    check(expandKeys(merged.opaque) == expandKeys(reference.opaque),
+          "merged opaque expands to reference coverage");
+    check(merged.trans == reference.trans,
+          "trans pass byte-identical");
+    std::printf("GREEDY %s faces %zu -> %zu\n", name,
+                (reference.opaque.size() + reference.trans.size()) /
+                    42,
+                (merged.opaque.size() + merged.trans.size()) / 42);
 }
 
 }  // namespace
@@ -128,8 +219,8 @@ int main() {
     std::printf("GOLDEN opaque=%zu trans=%zu checksum=%.4f\n",
                 result.opaque.size(), result.trans.size(),
                 checksum(result.opaque) + checksum(result.trans));
-    check(result.opaque.size() % 36 == 0, "opaque whole faces");
-    check(result.trans.size() % 36 == 0, "trans whole faces");
+    check(result.opaque.size() % 42 == 0, "opaque whole faces");
+    check(result.trans.size() % 42 == 0, "trans whole faces");
     check(!result.opaque.empty() && !result.trans.empty(),
           "both passes non-empty");
 
@@ -138,8 +229,11 @@ int main() {
     check(tuxun_mesher::build(0, 0, 3, flat.data(), flat.size(),
                               nullptr, 0, tables, noTorch),
           "empty torches accepted");
-    check(noTorch.opaque.size() == result.opaque.size(),
-          "torch light changes shade only");
+    // Torch light changes shade, hence mergeability and the
+    // opaque face count (v1.29.0); the transparent pass, never
+    // merged, keeps its exact face count.
+    check(noTorch.trans.size() == result.trans.size(),
+          "torch light leaves trans faces unchanged");
 
     // Malformed input is rejected, never crashes.
     tuxun_mesher::Result bad;
@@ -163,6 +257,72 @@ int main() {
           "vertical scrolls");
     check(tuxun_gesture::decide(20, 20, 10) == tuxun_gesture::kScroll,
           "diagonal scrolls (slider needs 1.4x)");
+
+
+    // Greedy-merge equivalence scenes (v1.29.0): plain, hills,
+    // peak, cave. Cube blocks only (shape/water/glass coverage
+    // is pinned by the Kotlin V129Test expansion).
+    {
+        auto makeFlat = [](int topY) {
+            return std::vector<uint8_t>(
+                static_cast<size_t>(18 * (topY + 3) * 18), 0);
+        };
+        {
+            const int topY = 2;
+            auto flat = makeFlat(topY);
+            for (int z = 0; z < 16; z++)
+                for (int x = 0; x < 16; x++) {
+                    setBlock(flat, topY, x, 0, z, 3);
+                    setBlock(flat, topY, x, 1, z, 1);
+                }
+            sceneCheck("plain", topY, flat, tables);
+        }
+        {
+            const int topY = 31;
+            auto flat = makeFlat(topY);
+            for (int z = 0; z < 16; z++)
+                for (int x = 0; x < 16; x++) {
+                    const int h = 10 + ((x * 3 + z * 5) % 7) +
+                                  ((x + z) % 3);
+                    for (int y = 0; y < h - 2; y++)
+                        setBlock(flat, topY, x, y, z, 3);
+                    for (int y = h - 2; y < h; y++)
+                        setBlock(flat, topY, x, y, z, 2);
+                    setBlock(flat, topY, x, h, z, 1);
+                }
+            sceneCheck("hills", topY, flat, tables);
+        }
+        {
+            const int topY = 79;
+            auto flat = makeFlat(topY);
+            for (int z = 0; z < 16; z++)
+                for (int x = 0; x < 16; x++) {
+                    const int d = std::abs(x - 8) + std::abs(z - 8);
+                    const int h = 72 - d * 6;
+                    for (int y = 0; y < h; y++)
+                        setBlock(flat, topY, x, y, z, 3);
+                    if (h >= 0) setBlock(flat, topY, x, h, z, 1);
+                }
+            sceneCheck("peak", topY, flat, tables);
+        }
+        {
+            const int topY = 31;
+            auto flat = makeFlat(topY);
+            for (int z = 0; z < 16; z++)
+                for (int x = 0; x < 16; x++)
+                    for (int y = 0; y <= 28; y++) {
+                        const bool tunnel =
+                            std::abs(y - (12 + (x * 2 + z) % 9)) <=
+                                1 &&
+                            z >= 4 && z <= 11;
+                        const bool shaft =
+                            x == 8 && z == 8 && y >= 8;
+                        if (!tunnel && !shaft)
+                            setBlock(flat, topY, x, y, z, 3);
+                    }
+            sceneCheck("cave", topY, flat, tables);
+        }
+    }
 
     // Benchmark: 16x64x16 heightfield chunk, mirrored in V116Test.
     const int topY = 63;
