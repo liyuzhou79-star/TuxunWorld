@@ -479,7 +479,22 @@ object Blocks {
         return floatArrayOf(x0, box[1], z0, x1, box[4], z1)
     }
 
-    fun shapeBoxes(b: Byte): List<FloatArray> {
+    /**
+     * Shape boxes for every id, built once (v1.39.0): this used
+     * to allocate a fresh list plus one FloatArray per box on
+     * every call — player collision calls it several times per
+     * movement step near shape blocks and the Kotlin mesher once
+     * per shape block. Callers only read the boxes, so the
+     * cached lists are shared read-only; values are unchanged.
+     */
+    private val shapeBoxCache: Array<List<FloatArray>> by lazy {
+        Array(256) { computeShapeBoxes(it.toByte()) }
+    }
+
+    fun shapeBoxes(b: Byte): List<FloatArray> =
+        shapeBoxCache[b.toInt() and 0xFF]
+
+    private fun computeShapeBoxes(b: Byte): List<FloatArray> {
         val base: List<FloatArray> = when {
             isStairs(b) -> listOf(
                 floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f),
@@ -899,6 +914,84 @@ class ChunkColumn {
             if (y > columnTops[col]) columnTops[col] = y
         } else if (y == columnTops[col]) {
             rescanColumnTop(col % 16, col / 16, y - 1)
+        }
+    }
+
+    /** Local-coordinate read (v1.39.0): same cell as the index
+     *  operator without the index division/modulo per call. */
+    fun getLocal(lx: Int, y: Int, lz: Int): Byte {
+        val section = sections[y / World.SECTION] ?: return Blocks.AIR
+        return section[((y % World.SECTION) * 16 + lz) * 16 + lx]
+    }
+
+    /** Local-coordinate write; semantics identical to [set]. */
+    fun setLocal(lx: Int, y: Int, lz: Int, block: Byte) {
+        set((y * 16 + lz) * 16 + lx, block)
+    }
+
+    /**
+     * Fill one column range with a single block (v1.39.0):
+     * generation wrote the deep stone layer and the water layer
+     * cell by cell through the generic [set] — tens of thousands
+     * of section lookups, count updates and column-top compares
+     * per peak chunk. This writes section arrays directly and
+     * settles counts/tops once per section, with exactly the
+     * end state repeated [set] calls would leave (including
+     * freeing a section filled with air). Range is clamped to
+     * the world height; empty ranges do nothing.
+     */
+    fun fillColumn(lx: Int, lz: Int, fromY: Int, toY: Int, block: Byte) {
+        val lo = maxOf(0, fromY)
+        val hi = minOf(World.HEIGHT - 1, toY)
+        if (lo > hi) return
+        val col = lz * 16 + lx
+        var y = lo
+        while (y <= hi) {
+            val sectionIndex = y / World.SECTION
+            val sectionEnd = minOf(
+                hi, sectionIndex * World.SECTION + World.SECTION - 1
+            )
+            var section = sections[sectionIndex]
+            if (section == null) {
+                if (block == Blocks.AIR) {
+                    y = sectionEnd + 1
+                    continue
+                }
+                section = ByteArray(World.SECTION * 16 * 16)
+                sections[sectionIndex] = section
+                if (sectionIndex > highestSection) {
+                    highestSection = sectionIndex
+                }
+            }
+            var count = sectionCounts[sectionIndex]
+            var yy = y
+            while (yy <= sectionEnd) {
+                val local = ((yy % World.SECTION) * 16 + lz) * 16 + lx
+                val old = section[local]
+                if (old != block) {
+                    section[local] = block
+                    count += (if (block != Blocks.AIR) 1 else 0) -
+                        (if (old != Blocks.AIR) 1 else 0)
+                }
+                yy++
+            }
+            if (count <= 0) {
+                sections[sectionIndex] = null
+                sectionCounts[sectionIndex] = 0
+                if (sectionIndex == highestSection) {
+                    var i = sectionIndex - 1
+                    while (i >= 0 && sections[i] == null) i--
+                    highestSection = i
+                }
+            } else {
+                sectionCounts[sectionIndex] = count
+            }
+            y = sectionEnd + 1
+        }
+        if (block != Blocks.AIR) {
+            if (hi > columnTops[col]) columnTops[col] = hi
+        } else if (columnTops[col] in lo..hi) {
+            rescanColumnTop(lx, lz, lo - 1)
         }
     }
 
@@ -1507,6 +1600,7 @@ class World(
     // (v1.27.0) centres the search on a seed-derived point up
     // to +-6000 blocks out, so every seed truly starts in a
     // different place instead of the same few origin spots.
+    @Volatile
     private var spawnCache: IntArray? = null
 
     // Eager (v1.35.0): was synchronized lazy, and spawnDist /
@@ -1535,8 +1629,15 @@ class World(
         return sqrt(dx * dx + dz * dz)
     }
 
-    @Synchronized
     fun spawnBlock(): IntArray {
+        // Volatile fast path (v1.39.0): the HUD asks twice a
+        // frame and generation/stamping ask per chunk; only the
+        // first computation needs the lock.
+        spawnCache?.let { return it }
+        return synchronized(this) { computeSpawnBlock() }
+    }
+
+    private fun computeSpawnBlock(): IntArray {
         spawnCache?.let { return it }
         val center = spawnCenter()
         var best: IntArray? = null
@@ -2303,9 +2404,7 @@ class World(
                 }
                 // Lava pools fill the dips to one surface level.
                 if (hi < SEA) {
-                    for (y in hi + 1..SEA) {
-                        data[idx(lx, y, lz)] = Blocks.LAVA
-                    }
+                    data.fillColumn(lx, lz, hi + 1, SEA, Blocks.LAVA)
                 }
                 // Sparse decoration on dry star sand, away from spawn.
                 if (hi > SEA + 1 && data[idx(lx, hi, lz)] ==
@@ -2634,9 +2733,15 @@ class World(
                 val riverBed = river > 0.55f && hi < SEA
                 val riverBank = river in 0.18f..0.55f &&
                     hi in SEA..SEA + 3 && !plateau
-                for (y in 0..hi) {
+                // Deep stone in one fill (v1.39.0): rows
+                // 1..hi-4 are unconditionally stone; the loop
+                // below only decides subsurface/surface.
+                data.setLocal(lx, 0, lz, Blocks.BEDROCK)
+                if (hi >= 5) {
+                    data.fillColumn(lx, lz, 1, hi - 4, Blocks.STONE)
+                }
+                for (y in maxOf(1, hi - 3)..hi) {
                     val b: Byte = when {
-                        y == 0 -> Blocks.BEDROCK
                         y == hi -> when {
                             // River bed and banks (v5): sand/gravel
                             // bed, dry sandstone bed in desert climate,
@@ -2837,9 +2942,9 @@ class World(
                     // join lakes and the sea as one water surface.
                     val dryRiver = riverBed && desertClimate
                     if (!dryRiver) {
-                        for (y in hi + 1..SEA) {
-                            data[idx(lx, y, lz)] = Blocks.WATER
-                        }
+                        data.fillColumn(
+                            lx, lz, hi + 1, SEA, Blocks.WATER
+                        )
                     }
                     if (!riverBed &&
                         hash2(x * 7, z * 7) < 0.25f
@@ -2935,14 +3040,32 @@ class World(
                     0f
                 }
                 caveDistrictGrid[lz * CHUNK + lx] = district
+                // Thresholds are per-column constants (v1.39.0):
+                // the cave when-branch used to recompute them
+                // for every underground row.
+                val caveThreshold = when {
+                    generatorVersion >= 9 ->
+                        0.86f - 0.10f * district -
+                            if (exaggerated) 0.03f else 0f
+                    exaggerated -> 0.8f
+                    generatorVersion >= 2 -> 0.84f
+                    else -> 0.86f
+                }
+                val cavernThreshold = 0.9f - 0.05f * district
                 for (y in 2 until max(3, hi - 3)) {
-                    if (data[idx(lx, y, lz)] != Blocks.STONE) continue
+                    if (data.getLocal(lx, y, lz) != Blocks.STONE) {
+                        continue
+                    }
                     val r = hash3(x, y, z)
                     when {
-                        y < 9 && r < 0.006f -> data[idx(lx, y, lz)] = Blocks.CRYSTAL
-                        y < 16 && r < 0.011f -> data[idx(lx, y, lz)] = Blocks.GOLD
-                        y < 30 && r < 0.020f -> data[idx(lx, y, lz)] = Blocks.IRON_ORE
-                        r < 0.036f -> data[idx(lx, y, lz)] = Blocks.COAL
+                        y < 9 && r < 0.006f ->
+                            data.setLocal(lx, y, lz, Blocks.CRYSTAL)
+                        y < 16 && r < 0.011f ->
+                            data.setLocal(lx, y, lz, Blocks.GOLD)
+                        y < 30 && r < 0.020f ->
+                            data.setLocal(lx, y, lz, Blocks.IRON_ORE)
+                        r < 0.036f ->
+                            data.setLocal(lx, y, lz, Blocks.COAL)
                     }
                     // Cave noise only inside its y range (v1.37.0):
                     // rows outside 4 until hi-5 computed the full
@@ -2951,18 +3074,8 @@ class World(
                         val cave = valueNoise(
                             x * 0.11f + y * 0.37f, z * 0.11f - y * 0.23f
                         )
-                        // Cave districts (v9): mountain/canyon
-                        // country carves bigger connected caverns.
-                        val caveThreshold = when {
-                            generatorVersion >= 9 ->
-                                0.86f - 0.10f * district -
-                                    if (exaggerated) 0.03f else 0f
-                            exaggerated -> 0.8f
-                            generatorVersion >= 2 -> 0.84f
-                            else -> 0.86f
-                        }
                         if (cave > caveThreshold) {
-                            data[idx(lx, y, lz)] = Blocks.AIR
+                            data.setLocal(lx, y, lz, Blocks.AIR)
                         }
                     }
                     // Large caverns deep under exaggerated terrain.
@@ -2970,8 +3083,8 @@ class World(
                         val cavern = valueNoise(
                             x * 0.045f + y * 0.16f, z * 0.045f - y * 0.11f
                         )
-                        if (cavern > 0.9f - 0.05f * district) {
-                            data[idx(lx, y, lz)] = Blocks.AIR
+                        if (cavern > cavernThreshold) {
+                            data.setLocal(lx, y, lz, Blocks.AIR)
                         }
                     }
                 }
@@ -2989,20 +3102,26 @@ class World(
                     }
                     val hi = heights[lz * CHUNK + lx]
                     for (y in 6 until max(7, hi - 4)) {
-                        if (data[idx(lx, y, lz)] != Blocks.AIR) continue
-                        val ceiling = data[idx(lx, y + 1, lz)]
+                        if (data.getLocal(lx, y, lz) != Blocks.AIR) {
+                            continue
+                        }
+                        val ceiling = data.getLocal(lx, y + 1, lz)
                         if (ceiling != Blocks.STONE &&
                             ceiling != Blocks.BASALT
                         ) {
                             continue
                         }
                         if (hash3(x * 3 + 1, y, z * 3 + 7) > 0.72f) {
-                            data[idx(lx, y, lz)] = Blocks.STALACTITE
+                            data.setLocal(
+                                lx, y, lz, Blocks.STALACTITE
+                            )
                             if (hash3(x, y * 3, z) > 0.6f &&
-                                data[idx(lx, y - 1, lz)] == Blocks.AIR
+                                data.getLocal(lx, y - 1, lz) ==
+                                Blocks.AIR
                             ) {
-                                data[idx(lx, y - 1, lz)] =
-                                    Blocks.STALACTITE
+                                data.setLocal(
+                                    lx, y - 1, lz, Blocks.STALACTITE
+                                )
                             }
                         }
                     }

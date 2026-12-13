@@ -245,17 +245,25 @@ inline bool build(int cx, int cz, int topY,
                     light = lightAt(x, y, z);
                     const int32_t begin = tables.shapeOffsets[b];
                     const int32_t end = tables.shapeOffsets[b + 1];
+                    // Per-face tile/shade once per block
+                    // (v1.39.0, mirrors Kotlin): multi-box
+                    // shapes recomputed both per box. Output
+                    // order is unchanged.
+                    int32_t shapeTiles[6];
+                    float shapeShades[6];
+                    for (int dir = 0; dir < 6; dir++) {
+                        shapeTiles[dir] = tables.tiles[b * 6 + dir];
+                        shapeShades[dir] =
+                            std::min(2.0f, kShades[dir] + light) +
+                            ((flags & kFlagEmissive) != 0 ? 0.9f
+                                                          : 0.0f);
+                    }
                     for (int32_t bi = begin; bi < end; bi++) {
                         const float* box = tables.shapeBoxes +
                             static_cast<size_t>(bi) * 6;
                         for (int dir = 0; dir < 6; dir++) {
-                            const int32_t tile =
-                                tables.tiles[b * 6 + dir];
-                            float shade =
-                                std::min(2.0f, kShades[dir] + light) +
-                                ((flags & kFlagEmissive) != 0
-                                     ? 0.9f
-                                     : 0.0f);
+                            const int32_t tile = shapeTiles[dir];
+                            const float shade = shapeShades[dir];
                             for (int oi = 0; oi < 6; oi++) {
                                 const int i = kOrder[oi];
                                 const float* c = kFaces[dir][i];

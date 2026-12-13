@@ -26,6 +26,14 @@ object Perf {
     val HORIZON_SIN = FloatArray(41) { seg ->
         kotlin.math.sin(seg * Math.PI.toFloat() * 2f / 40f)
     }
+    // Drop shadow disc (v1.39.0): 12 fixed segment angles were
+    // 24 trig calls per drop per frame (up to 256 drops).
+    val SHADOW_COS = FloatArray(13) { seg ->
+        kotlin.math.cos(seg * Math.PI.toFloat() * 2f / 12f)
+    }
+    val SHADOW_SIN = FloatArray(13) { seg ->
+        kotlin.math.sin(seg * Math.PI.toFloat() * 2f / 12f)
+    }
 
     private val FRUSTUM_AXES = intArrayOf(0, 0, 1, 1, 2, 2)
     private val FRUSTUM_SIGNS = floatArrayOf(1f, -1f, 1f, -1f, 1f, -1f)

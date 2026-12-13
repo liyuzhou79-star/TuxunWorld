@@ -199,6 +199,54 @@ object ChunkPipeline {
      */
     fun fogCulled(nearestDistSq: Float, fogEnd: Float): Boolean =
         fogEnd > 0f && nearestDistSq > fogEnd * fogEnd
+
+    /**
+     * Packed stream candidates (v1.39.0): offsets from the
+     * stream centre with squared distance in the high bits, so
+     * one primitive IntArray sort orders nearest first. The old
+     * ArrayList<IntArray> rebuilt thousands of two-element
+     * arrays (plus a boxing sort) on every chunk-border
+     * crossing at large radii. Offsets fit because radii are
+     * capped at 33 (view 32 + stream ring); the candidate set
+     * is exactly the old scan's — [minChebyshev] keeps only
+     * offsets whose Chebyshev distance exceeds it (far terrain
+     * beyond the detail radius), -1 keeps everything in the
+     * stream circle. Ties order by offset instead of scan
+     * order: submission order only, never the picture.
+     */
+    fun streamCandidates(radius: Int, minChebyshev: Int = -1): IntArray {
+        var count = 0
+        for (dz in -radius..radius) {
+            for (dx in -radius..radius) {
+                if (max(abs(dx), abs(dz)) > minChebyshev &&
+                    inStreamCircle(dx, dz, radius)
+                ) {
+                    count++
+                }
+            }
+        }
+        val out = IntArray(count)
+        var at = 0
+        for (dz in -radius..radius) {
+            for (dx in -radius..radius) {
+                if (max(abs(dx), abs(dz)) > minChebyshev &&
+                    inStreamCircle(dx, dz, radius)
+                ) {
+                    out[at++] = packCandidate(dx, dz)
+                }
+            }
+        }
+        out.sort()
+        return out
+    }
+
+    /** Pack one candidate offset; sort key is distance squared. */
+    fun packCandidate(dx: Int, dz: Int): Int =
+        ((dx * dx + dz * dz) shl 14) or ((dx + 64) shl 7) or (dz + 64)
+
+    fun candidateDx(packed: Int): Int = ((packed shr 7) and 0x7F) - 64
+
+    fun candidateDz(packed: Int): Int = (packed and 0x7F) - 64
 }
 
 /**

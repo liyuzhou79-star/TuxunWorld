@@ -945,18 +945,48 @@ object ChunkMesher {
     private fun emitShape(
         out: FloatList, x: Int, y: Int, z: Int, block: Byte, light: Float
     ) {
+        // Per-face tile/shade once per block (v1.39.0): a
+        // nine-box flower pot recomputed both 54 times. Output
+        // order (box-major, face-minor) is unchanged.
+        val glow = if (block == Blocks.TORCH ||
+            block == Blocks.CAMPFIRE ||
+            Building.isLantern(block) ||
+            Blocks.isStarGate(block)
+        ) {
+            0.9f
+        } else {
+            0f
+        }
+        val tile0 = Textures.tileFor(block, 0)
+        val tile1 = Textures.tileFor(block, 1)
+        val tile2 = Textures.tileFor(block, 2)
+        val tile3 = Textures.tileFor(block, 3)
+        val tile4 = Textures.tileFor(block, 4)
+        val tile5 = Textures.tileFor(block, 5)
+        val shade0 = min(2f, SHADES[0] + light) + glow
+        val shade1 = min(2f, SHADES[1] + light) + glow
+        val shade2 = min(2f, SHADES[2] + light) + glow
+        val shade3 = min(2f, SHADES[3] + light) + glow
+        val shade4 = min(2f, SHADES[4] + light) + glow
+        val shade5 = min(2f, SHADES[5] + light) + glow
         for (box in Blocks.shapeBoxes(block)) {
             for (dir in 0..5) {
-                val tile = Textures.tileFor(block, dir)
-                val shade = min(2f, SHADES[dir] + light) +
-                    if (block == Blocks.TORCH || block == Blocks.CAMPFIRE ||
-                        Building.isLantern(block) ||
-                        Blocks.isStarGate(block)
-                    ) {
-                        0.9f
-                    } else {
-                        0f
-                    }
+                val tile = when (dir) {
+                    0 -> tile0
+                    1 -> tile1
+                    2 -> tile2
+                    3 -> tile3
+                    4 -> tile4
+                    else -> tile5
+                }
+                val shade = when (dir) {
+                    0 -> shade0
+                    1 -> shade1
+                    2 -> shade2
+                    3 -> shade3
+                    4 -> shade4
+                    else -> shade5
+                }
                 val corners = FACES[dir]
                 out.ensure(FACE_FLOATS)
                 val arr = out.arr

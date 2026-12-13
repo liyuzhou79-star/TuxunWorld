@@ -1395,7 +1395,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var farCenterZ = Int.MIN_VALUE
     private var farRadius = -1
     private var farDetail = -1
-    private var farCandidates: List<IntArray> = emptyList()
+    private var farCandidates: IntArray = IntArray(0)
     /** Structure light cache per chunk (v1.16.0). */
     private val structureLightCache = HashMap<Long, List<FloatArray>>()
     private val genGate = ChunkTaskGate(ChunkPipeline.MAX_GENERATING)
@@ -1404,7 +1404,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val meshDirtyAgain = HashSet<Long>()
     /** Bumped on world switch; stale background results are discarded. */
     @Volatile private var worldToken = 0L
-    private var missingCache: List<IntArray> = emptyList()
+    private var missingCache: IntArray = IntArray(0)
     private var missingCenterX = Int.MIN_VALUE
     private var missingCenterZ = Int.MIN_VALUE
     private var missingRadius = -1
@@ -3376,18 +3376,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // Reef fish swim (v1.38.0): in water they hold depth
             // with a gentle bob instead of falling; out of water
             // they flop under normal gravity.
-            val swimming = Animals.isSwimmer(a.kind) &&
-                (w.get(
+            // One cell read (v1.39.0): the same water cell was
+            // fetched twice per fish per tick.
+            val swimCell = if (Animals.isSwimmer(a.kind)) {
+                w.get(
                     floor(a.x).toInt(), floor(a.y + 0.3f).toInt(),
                     floor(a.z).toInt()
-                ) == Blocks.WATER ||
-                    WaterFlow.isFlowing(
-                        w.get(
-                            floor(a.x).toInt(),
-                            floor(a.y + 0.3f).toInt(),
-                            floor(a.z).toInt()
-                        )
-                    ))
+                )
+            } else {
+                Blocks.AIR
+            }
+            val swimming = swimCell == Blocks.WATER ||
+                WaterFlow.isFlowing(swimCell)
             if (swimming) {
                 a.walkPhase += adt * 9f
                 val bob = sin(a.walkPhase * 0.45f) * 0.55f
@@ -5935,7 +5935,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val dx = state.px - d.x
             val dy = (state.py + 0.9f) - d.y
             val dz = state.pz - d.z
-            val dist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+            // Squared gate (v1.39.0): most drops sit outside
+            // magnet/pickup range and never need the root.
+            val distSq = dx * dx + dy * dy + dz * dz
+            val dist = if (distSq < 3.4f * 3.4f) {
+                kotlin.math.sqrt(distSq)
+            } else {
+                Float.MAX_VALUE
+            }
             if (d.age > 0.35f && dist < 3.4f) {
                 // Magnet: accelerate toward the player, faster as it nears.
                 val pull = 14f + (3.4f - dist) * 16f
@@ -5986,10 +5993,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // Ground shadow (scan down through loaded blocks only).
             var groundY = -1f
             val startY = floor(d.y).toInt()
+            val dropCellX = floor(d.x).toInt()
+            val dropCellZ = floor(d.z).toInt()
             for (yy in startY downTo max(0, startY - 8)) {
-                val b = state.world.get(
-                    floor(d.x).toInt(), yy, floor(d.z).toInt()
-                )
+                val b = state.world.get(dropCellX, yy, dropCellZ)
                 if (Blocks.isSolid(b)) {
                     groundY = yy + Blocks.collisionHeight(b)
                     break
@@ -5999,22 +6006,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val heightAbove = (cy - groundY).coerceIn(0f, 3f)
                 val radius = 0.30f - heightAbove * 0.05f
                 val shade = 0.08f
-                val segments = 12
-                for (seg in 0 until segments) {
-                    val a1 = seg * Math.PI.toFloat() * 2f / segments
-                    val a2 = (seg + 1) * Math.PI.toFloat() * 2f / segments
+                // Static unit-circle table (v1.39.0): was 24
+                // trig calls per drop per frame.
+                for (seg in 0 until 12) {
                     shadowData.add(d.x); shadowData.add(groundY + 0.02f)
                     shadowData.add(d.z)
                     shadowData.add(shade); shadowData.add(shade)
                     shadowData.add(shade)
-                    shadowData.add(d.x + cos(a1) * radius)
+                    shadowData.add(d.x + Perf.SHADOW_COS[seg] * radius)
                     shadowData.add(groundY + 0.02f)
-                    shadowData.add(d.z + sin(a1) * radius)
+                    shadowData.add(d.z + Perf.SHADOW_SIN[seg] * radius)
                     shadowData.add(shade); shadowData.add(shade)
                     shadowData.add(shade)
-                    shadowData.add(d.x + cos(a2) * radius)
+                    shadowData.add(
+                        d.x + Perf.SHADOW_COS[seg + 1] * radius
+                    )
                     shadowData.add(groundY + 0.02f)
-                    shadowData.add(d.z + sin(a2) * radius)
+                    shadowData.add(
+                        d.z + Perf.SHADOW_SIN[seg + 1] * radius
+                    )
                     shadowData.add(shade); shadowData.add(shade)
                     shadowData.add(shade)
                 }
@@ -6890,24 +6900,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             missingCenterX = ccx
             missingCenterZ = ccz
             missingRadius = radius
-            val candidates = ArrayList<IntArray>()
-            for (cz in ccz - radius..ccz + radius) {
-                for (cx in ccx - radius..ccx + radius) {
-                    // Circular stream area (v1.31.0): square
-                    // corners sit past the fog end and were
-                    // generated/meshed/drawn as flat fog colour.
-                    if (ChunkPipeline.inStreamCircle(
-                            cx - ccx, cz - ccz, radius
-                        )
-                    ) {
-                        candidates.add(intArrayOf(cx, cz))
-                    }
-                }
-            }
-            candidates.sortBy {
-                (it[0] - ccx) * (it[0] - ccx) + (it[1] - ccz) * (it[1] - ccz)
-            }
-            missingCache = candidates
+            // Packed candidates (v1.39.0): circular stream
+            // area (v1.31.0) as one sorted IntArray of offsets
+            // instead of thousands of two-element arrays.
+            missingCache = ChunkPipeline.streamCandidates(radius)
         }
         var missingSubmitted = 0
         var missingScanComplete = true
@@ -6918,7 +6914,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         for (candidate in if (missingScanComplete) {
             missingCache
         } else {
-            emptyList()
+            EMPTY_CANDIDATES
         }) {
             if (submits >= budget.submits) {
                 missingScanComplete = false
@@ -6928,8 +6924,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 missingScanComplete = false
                 break
             }
-            val cx = candidate[0]
-            val cz = candidate[1]
+            val cx = ccx + ChunkPipeline.candidateDx(candidate)
+            val cz = ccz + ChunkPipeline.candidateDz(candidate)
             val k = key(cx, cz)
             val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
             val mesh = chunks[k]
@@ -7038,23 +7034,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             farRadius = viewRadius
             farDetail = detail
             farScanCooldown = 0
-            val candidates = ArrayList<IntArray>()
-            for (cz in ccz - viewRadius..ccz + viewRadius) {
-                for (cx in ccx - viewRadius..ccx + viewRadius) {
-                    if (ChunkPipeline.distance(cx, cz, ccx, ccz) > detail &&
-                        ChunkPipeline.inStreamCircle(
-                            cx - ccx, cz - ccz, viewRadius
-                        )
-                    ) {
-                        candidates.add(intArrayOf(cx, cz))
-                    }
-                }
-            }
-            candidates.sortBy {
-                (it[0] - ccx) * (it[0] - ccx) +
-                    (it[1] - ccz) * (it[1] - ccz)
-            }
-            farCandidates = candidates
+            // Packed candidates (v1.39.0), far ring only.
+            farCandidates = ChunkPipeline.streamCandidates(
+                viewRadius, minChebyshev = detail
+            )
         }
         // Upload finished far meshes (at most two, inside the slice).
         var farUploads = 0
@@ -7107,7 +7090,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         for (candidate in if (farScanComplete) {
             farCandidates
         } else {
-            emptyList()
+            EMPTY_CANDIDATES
         }) {
             if (farSubmits >= 2) {
                 farScanComplete = false
@@ -7117,8 +7100,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 farScanComplete = false
                 break
             }
-            val cx = candidate[0]
-            val cz = candidate[1]
+            val cx = ccx + ChunkPipeline.candidateDx(candidate)
+            val cz = ccz + ChunkPipeline.candidateDz(candidate)
             val k = key(cx, cz)
             val existingFar = farChunks[k]
             if (existingFar != null && existingFar.step == farStep) {
@@ -7485,6 +7468,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     companion object {
+        private val EMPTY_CANDIDATES = IntArray(0)
         private val RAINBOW_COLORS = arrayOf(
             floatArrayOf(0.92f, 0.25f, 0.22f),
             floatArrayOf(0.95f, 0.55f, 0.18f),
