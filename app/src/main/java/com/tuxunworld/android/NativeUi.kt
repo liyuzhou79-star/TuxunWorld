@@ -183,7 +183,7 @@ object NativeUi {
         }
     }
 
-    // Fixed label atlas: 6 columns, 256x96 cells, 1536x1920 (20 rows).
+    // Fixed label atlas: 6 columns, 256x96 cells, 1536x2016 (21 rows).
     // Order must match the Label enum in tuxunui.cpp; append only.
     val LABELS = listOf(
         "跳", "降", "挖", "放", "飞", "停", "包", "合", "疾跑", "∞",
@@ -215,7 +215,9 @@ object NativeUi {
         "石楼梯", "石半砖", "石墙", "宝箱",
         "耕地", "湿润耕地", "浆果幼苗", "浆果苗", "成熟浆果",
         "小麦幼苗", "小麦苗", "成熟小麦",
-        "木锄", "石锄", "浆果种子", "小麦种子", "小麦", "面包"
+        "木锄", "石锄", "浆果种子", "小麦种子", "小麦", "面包",
+        // v1.12.0 fishing + iron (113..)
+        "铁矿石", "钓鱼竿", "鲜鱼", "熟鱼", "铁锭", "铁镐", "铁斧", "铁锄"
     )
 
     // Label indices used from Kotlin when building panels.
@@ -249,7 +251,7 @@ object NativeUi {
         val cols = 6
         val cellW = 256
         val cellH = 96
-        val bitmap = Bitmap.createBitmap(cols * cellW, 20 * cellH, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(cols * cellW, 21 * cellH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE

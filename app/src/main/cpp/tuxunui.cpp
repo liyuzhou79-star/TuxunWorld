@@ -132,7 +132,7 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 // Grid shared with NativeUi.kt: 6 columns, cell 256x96 in a 1536x1920 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 1920.0f;
+constexpr float kLabelCellH = 96.0f / 2016.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     int col = index % kLabelCols;
@@ -209,7 +209,10 @@ enum Label {
     L_STONE_STAIRS, L_STONE_SLAB, L_STONE_WALL, L_CHEST,
     L_FARMLAND_DRY, L_FARMLAND_WET, L_BERRY_CROP_1, L_BERRY_CROP_2,
     L_BERRY_CROP_3, L_WHEAT_CROP_1, L_WHEAT_CROP_2, L_WHEAT_CROP_3,
-    L_WOOD_HOE, L_STONE_HOE, L_BERRY_SEEDS, L_WHEAT_SEEDS, L_WHEAT, L_BREAD
+    L_WOOD_HOE, L_STONE_HOE, L_BERRY_SEEDS, L_WHEAT_SEEDS, L_WHEAT, L_BREAD,
+    // v1.12.0 fishing + iron (113..)
+    L_IRON_ORE, L_FISHING_ROD, L_RAW_FISH, L_COOKED_FISH, L_IRON_INGOT,
+    L_IRON_PICK, L_IRON_AXE, L_IRON_HOE
 };
 
 int itemLabel(int item) {
@@ -239,6 +242,7 @@ int itemLabel(int item) {
     if (item == 63) return L_WHEAT_CROP_1;
     if (item == 64) return L_WHEAT_CROP_2;
     if (item == 65) return L_WHEAT_CROP_3;
+    if (item == 66) return L_IRON_ORE;
     switch (item) {
         case 101: return L_STICK;
         case 102: return L_WOOD_PICK;
@@ -253,6 +257,13 @@ int itemLabel(int item) {
         case 111: return L_WHEAT_SEEDS;
         case 112: return L_WHEAT;
         case 113: return L_BREAD;
+        case 114: return L_FISHING_ROD;
+        case 115: return L_RAW_FISH;
+        case 116: return L_COOKED_FISH;
+        case 117: return L_IRON_INGOT;
+        case 118: return L_IRON_PICK;
+        case 119: return L_IRON_AXE;
+        case 120: return L_IRON_HOE;
         default: return L_STICK;
     }
 }
@@ -315,6 +326,7 @@ int tileSide(int block) {
         case 61: case 62: return 36;  // berry crop
         case 64: return 37;           // young wheat
         case 65: return 38;           // mature wheat
+        case 66: return 39;           // iron ore
         default: return 3;
     }
 }
@@ -392,6 +404,38 @@ void drawCube(float cx, float cy, float s, int item, float alpha) {
         }
         return;
     }
+    if (item == 114 || item == 115 || item == 116 || item == 117) {
+        // Fishing rod / fish / iron ingot icons.
+        if (item == 114) {
+            seg(cx - s * 0.34f, cy + s * 0.36f, cx + s * 0.36f,
+                cy - s * 0.38f, dp(4), argb(0xFF8A6A3A, alpha));
+            seg(cx + s * 0.36f, cy - s * 0.38f, cx + s * 0.36f,
+                cy + s * 0.08f, dp(1.5f), argb(0xFFE8E8EC, alpha));
+            circle(cx + s * 0.36f, cy + s * 0.16f, s * 0.09f,
+                   argb(0xFFC83A4A, alpha), 12);
+            circle(cx + s * 0.36f, cy + s * 0.12f, s * 0.09f,
+                   argb(0xFFFFFFFF, alpha), 12);
+        } else if (item == 117) {
+            bevel(cx - s * 0.36f, cy - s * 0.16f, s * 0.72f, s * 0.36f,
+                  argb(0xFFD8D8DE, alpha), false);
+            rect(cx - s * 0.36f, cy + s * 0.08f, s * 0.72f, s * 0.12f,
+                 argb(0xFF9A9EA8, alpha));
+            rect(cx - s * 0.28f, cy - s * 0.10f, s * 0.44f, s * 0.07f,
+                 argb(0xFFFFFFFF, alpha));
+        } else {
+            uint32_t body = (item == 115) ? 0xFF7AB8D8 : 0xFFD89A5A;
+            circle(cx - s * 0.08f, cy, s * 0.30f, argb(body, alpha), 20);
+            rect(cx - s * 0.38f, cy - s * 0.20f, s * 0.60f, s * 0.40f,
+                 argb(body, alpha));
+            seg(cx + s * 0.22f, cy, cx + s * 0.42f, cy - s * 0.26f,
+                dp(6), argb(body, alpha));
+            seg(cx + s * 0.22f, cy, cx + s * 0.42f, cy + s * 0.26f,
+                dp(6), argb(body, alpha));
+            circle(cx - s * 0.26f, cy - s * 0.06f, s * 0.055f,
+                   argb(0xFF18242E, alpha), 10);
+        }
+        return;
+    }
     if (item > 100) {
         // Tool / stick: bevelled square with handle and head strokes.
         uint32_t base = (item == 101) ? 0xFFB07F45
@@ -403,13 +447,13 @@ void drawCube(float cx, float cy, float s, int item, float alpha) {
         Color dark = argb(0xFF4A3220, alpha);
         seg(cx - half * 0.55f, cy + half * 0.6f, cx + half * 0.35f,
             cy - half * 0.35f, dp(4), dark);
-        if (item == 102 || item == 103) {
+        if (item == 102 || item == 103 || item == 118) {
             seg(cx - half * 0.5f, cy - half * 0.55f, cx + half * 0.6f,
                 cy - half * 0.2f, dp(5), argb(0xFFE8E8EC, alpha));
-        } else if (item == 104 || item == 105) {
+        } else if (item == 104 || item == 105 || item == 119) {
             seg(cx + half * 0.1f, cy - half * 0.65f, cx + half * 0.65f,
                 cy - half * 0.1f, dp(6), argb(0xFFE8E8EC, alpha));
-        } else if (item == 108 || item == 109) {
+        } else if (item == 108 || item == 109 || item == 120) {
             // Hoe: bent blade hanging from the handle top.
             seg(cx + half * 0.35f, cy - half * 0.35f, cx + half * 0.62f,
                 cy - half * 0.05f, dp(6),

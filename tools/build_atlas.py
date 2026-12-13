@@ -237,7 +237,7 @@ def wheat(d, mature):
             d.ellipse([x + 2, y + 4, x + 13, y + 14], fill=ear)
 tiles[37] = crop_tile(lambda d: wheat(d, False))
 tiles[38] = crop_tile(lambda d: wheat(d, True))
-tiles[39] = stone
+tiles[39] = ore((216, 164, 124))  # iron ore
 
 atlas = Image.new('RGBA', (COLS * TILE, ROWS * TILE), (0, 0, 0, 0))
 for idx, im in tiles.items():

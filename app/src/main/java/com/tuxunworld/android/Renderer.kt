@@ -199,6 +199,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // longer steps; both only scan player edits in loaded chunks.
     private var farmScanTimer = 0f
     private var farmGrowthTimer = 0f
+    // Fishing (v1.12.0).
+    private val fishing = Fishing.Session()
+    private var fishingSplashTimer = 0f
 
     /** Original night monster: blocky body, glowing eyes, simple AI. */
     private class Monster(
@@ -574,6 +577,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drawParticles()
         drawPrecipitation(dt)
         drawDrops()
+        drawBobber()
         drawMonsters()
         drawAnimals()
         drawNativeUi()
@@ -815,6 +819,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         tickAnimals(dt)
         tickWaterFlow(dt)
         tickFarming(dt)
+        tickFishing(dt)
 
         val dir = state.lookDir()
         val hit = w.raycast(state.px, state.eyeY(), state.pz, dir[0], dir[1], dir[2], 7f)
@@ -1888,6 +1893,134 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
+    // ---- fishing (v1.12.0) ---------------------------------------------
+    private fun heldItem(): Int =
+        state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
+
+    private fun tickFishing(dt: Float) {
+        if (!fishing.active) return
+        val dx = fishing.bobberX - state.px
+        val dz = fishing.bobberZ - state.pz
+        if (heldItem() != Items.FISHING_ROD || state.panelKind != 0 ||
+            dx * dx + dz * dz > Fishing.MAX_DISTANCE * Fishing.MAX_DISTANCE
+        ) {
+            fishing.cancel()
+            onToast?.invoke("收竿了")
+            return
+        }
+        val wasBiting = fishing.phase == Fishing.Phase.BITING
+        val biteStarted = fishing.tick(dt)
+        if (biteStarted) {
+            spawnParticles(
+                floor(fishing.bobberX).toInt(),
+                floor(fishing.bobberY).toInt(),
+                floor(fishing.bobberZ).toInt(), Blocks.WATER, 18
+            )
+            onSplash?.invoke()
+            onToast?.invoke("鱼咬钩了，快点「放」收竿！")
+        } else if (wasBiting && !fishing.active) {
+            onToast?.invoke("鱼跑掉了，再抛一竿吧")
+        }
+        // Gentle ripples around the bobber while waiting.
+        fishingSplashTimer -= dt
+        if (fishing.active && fishingSplashTimer <= 0f) {
+            fishingSplashTimer = 0.7f
+            spawnParticles(
+                floor(fishing.bobberX).toInt(),
+                floor(fishing.bobberY).toInt(),
+                floor(fishing.bobberZ).toInt(), Blocks.WATER, 3
+            )
+        }
+    }
+
+    /** Place-button action while holding the fishing rod. */
+    private fun fishAction() {
+        placeCooldown = 0.45f
+        if (fishing.active) {
+            when (fishing.reel()) {
+                Fishing.Reel.CAUGHT -> {
+                    if (!state.inventory.creative) {
+                        state.inventory.add(Items.RAW_FISH, 1)
+                    }
+                    wearHeldTool()
+                    spawnParticles(
+                        floor(state.px).toInt(), floor(state.py + 1f).toInt(),
+                        floor(state.pz).toInt(), Blocks.WATER, 16
+                    )
+                    onPickup?.invoke(Items.RAW_FISH)
+                    onToast?.invoke("钓到一条鲜鱼！用煤矿石可以烤成熟鱼")
+                    onEdit?.invoke()
+                }
+                Fishing.Reel.TOO_EARLY ->
+                    onToast?.invoke("太早了，浮漂下沉时再收竿")
+                Fishing.Reel.NONE -> Unit
+            }
+            return
+        }
+        if (!state.inventory.creative &&
+            state.inventory.count(Items.FISHING_ROD) <= 0
+        ) {
+            onPlaceDenied?.invoke(Items.FISHING_ROD)
+            return
+        }
+        // March the look ray to the first water cell (the block raycast
+        // skips water, so fishing does its own short march).
+        val dir = state.lookDir()
+        var t = 0.5f
+        while (t <= 10f) {
+            val x = state.px + dir[0] * t
+            val y = state.eyeY() + dir[1] * t
+            val z = state.pz + dir[2] * t
+            val bx = floor(x).toInt()
+            val by = floor(y).toInt()
+            val bz = floor(z).toInt()
+            val b = state.world.get(bx, by, bz)
+            if (b == Blocks.WATER) {
+                // Bobber floats on the highest water cell of the column.
+                var topY = by
+                while (state.world.get(bx, topY + 1, bz) == Blocks.WATER) {
+                    topY++
+                }
+                fishing.cast(
+                    bx + 0.5f, topY + 0.92f, bz + 0.5f,
+                    rnd.nextFloat(), weather.kind == WeatherSystem.Kind.RAIN
+                )
+                fishingSplashTimer = 0f
+                onSplash?.invoke()
+                onToast?.invoke("抛竿了，浮漂下沉时点「放」收竿")
+                return
+            }
+            if (b != Blocks.AIR) break
+            t += 0.2f
+        }
+        onToast?.invoke("把准星对准水面再抛竿")
+    }
+
+    /** Red-white bobber + line back to the player (v1.12.0). */
+    private fun drawBobber() {
+        if (!fishing.active) return
+        val bob = sin(fishing.age * 2.6f) * 0.04f
+        val cy = fishing.bobberY + bob - fishing.dip()
+        val data = FloatList(2048)
+        emitBox(
+            data, fishing.bobberX, cy - 0.09f, fishing.bobberZ, 0f,
+            0f, 0.09f, 0f, 0.09f, 0.09f, 0.09f, 0.82f, 0.16f, 0.20f
+        )
+        emitBox(
+            data, fishing.bobberX, cy + 0.02f, fishing.bobberZ, 0f,
+            0f, 0.07f, 0f, 0.07f, 0.07f, 0.07f, 0.96f, 0.96f, 0.96f
+        )
+        GLES30.glUseProgram(lineProgram)
+        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+        // Line from rod height to the bobber.
+        val line = floatArrayOf(
+            state.px, state.eyeY() - 0.25f, state.pz, 0.9f, 0.9f, 0.9f,
+            fishing.bobberX, cy + 0.16f, fishing.bobberZ, 0.9f, 0.9f, 0.9f
+        )
+        GLES30.glLineWidth(2f)
+        drawColored(line, GLES30.GL_LINES, 0.75f, count = line.size)
+    }
+
     private fun eatFood(item: Int) {
         if (!state.inventory.creative && state.inventory.count(item) <= 0) {
             onPlaceDenied?.invoke(item)
@@ -1916,6 +2049,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (Items.isFood(held)) {
             placeCooldown = 0.45f
             eatFood(held)
+            return
+        }
+        if (held == Items.FISHING_ROD) {
+            fishAction()
             return
         }
         if (hit == null) return

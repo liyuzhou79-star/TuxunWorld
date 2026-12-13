@@ -80,6 +80,8 @@ object Blocks {
     const val WHEAT_CROP_1: Byte = 63
     const val WHEAT_CROP_2: Byte = 64
     const val WHEAT_CROP_3: Byte = 65
+    // Fishing + iron (v1.12.0).
+    const val IRON_ORE: Byte = 66
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -107,7 +109,8 @@ object Blocks {
         BERRY_CROP_1 to "浆果幼苗", BERRY_CROP_2 to "浆果苗",
         BERRY_CROP_3 to "成熟浆果",
         WHEAT_CROP_1 to "小麦幼苗", WHEAT_CROP_2 to "小麦苗",
-        WHEAT_CROP_3 to "成熟小麦"
+        WHEAT_CROP_3 to "成熟小麦",
+        IRON_ORE to "铁矿石"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -222,7 +225,7 @@ object Blocks {
         TORCH -> 0.08f
         CHEST, CHEST_EMPTY, CAMPFIRE -> 0.7f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
-        COAL, GOLD -> 1.4f
+        COAL, GOLD, IRON_ORE -> 1.4f
         CRYSTAL -> 1.8f
         BEDROCK -> Float.MAX_VALUE
         else -> 0.5f
@@ -377,6 +380,7 @@ object Blocks {
         BERRY_CROP_3 -> 0xFF7A4A8A.toInt()
         WHEAT_CROP_1, WHEAT_CROP_2 -> 0xFF7AB84A.toInt()
         WHEAT_CROP_3 -> 0xFFE3B84A.toInt()
+        IRON_ORE -> 0xFFC8A488.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -1151,7 +1155,8 @@ class World(
                     when {
                         y < 9 && r < 0.006f -> data[idx(lx, y, lz)] = Blocks.CRYSTAL
                         y < 16 && r < 0.011f -> data[idx(lx, y, lz)] = Blocks.GOLD
-                        r < 0.026f -> data[idx(lx, y, lz)] = Blocks.COAL
+                        y < 30 && r < 0.020f -> data[idx(lx, y, lz)] = Blocks.IRON_ORE
+                        r < 0.036f -> data[idx(lx, y, lz)] = Blocks.COAL
                     }
                     val cave = valueNoise(x * 0.11f + y * 0.37f, z * 0.11f - y * 0.23f)
                     val caveThreshold = when {

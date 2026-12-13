@@ -20,10 +20,20 @@ object Items {
     const val WHEAT_SEEDS = 111
     const val WHEAT = 112
     const val BREAD = 113
+    // Fishing + iron tools (v1.12.0).
+    const val FISHING_ROD = 114
+    const val RAW_FISH = 115
+    const val COOKED_FISH = 116
+    const val IRON_INGOT = 117
+    const val IRON_PICK = 118
+    const val IRON_AXE = 119
+    const val IRON_HOE = 120
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
-        WOOD_HOE, STONE_HOE, BERRY_SEEDS, WHEAT_SEEDS, WHEAT, BREAD
+        WOOD_HOE, STONE_HOE, BERRY_SEEDS, WHEAT_SEEDS, WHEAT, BREAD,
+        FISHING_ROD, RAW_FISH, COOKED_FISH, IRON_INGOT,
+        IRON_PICK, IRON_AXE, IRON_HOE
     )
 
     val NAMES = mapOf(
@@ -39,7 +49,14 @@ object Items {
         BERRY_SEEDS to "浆果种子",
         WHEAT_SEEDS to "小麦种子",
         WHEAT to "小麦",
-        BREAD to "面包"
+        BREAD to "面包",
+        FISHING_ROD to "钓鱼竿",
+        RAW_FISH to "鲜鱼",
+        COOKED_FISH to "熟鱼",
+        IRON_INGOT to "铁锭",
+        IRON_PICK to "铁镐",
+        IRON_AXE to "铁斧",
+        IRON_HOE to "铁锄"
     )
 
     fun name(item: Int): String =
@@ -58,20 +75,30 @@ object Items {
         WHEAT_SEEDS -> 0xFFB8A84A.toInt()
         WHEAT -> 0xFFE3B84A.toInt()
         BREAD -> 0xFFC98A4A.toInt()
+        FISHING_ROD -> 0xFF8A6A3A.toInt()
+        RAW_FISH -> 0xFF7AB8D8.toInt()
+        COOKED_FISH -> 0xFFD89A5A.toInt()
+        IRON_INGOT -> 0xFFD8D8DE.toInt()
+        IRON_PICK, IRON_AXE, IRON_HOE -> 0xFFC8CCD4.toInt()
         else -> Blocks.color(item.toByte())
     }
 
     fun isTool(item: Int): Boolean =
         item == WOOD_PICK || item == STONE_PICK || item == WOOD_AXE ||
-            item == STONE_AXE || item == WOOD_HOE || item == STONE_HOE
+            item == STONE_AXE || item == WOOD_HOE || item == STONE_HOE ||
+            item == FISHING_ROD || item == IRON_PICK || item == IRON_AXE ||
+            item == IRON_HOE
 
-    fun isHoe(item: Int): Boolean = item == WOOD_HOE || item == STONE_HOE
+    fun isHoe(item: Int): Boolean =
+        item == WOOD_HOE || item == STONE_HOE || item == IRON_HOE
 
     /** Hunger restored by eating this item (0 = not food). */
     fun foodValue(item: Int): Float = when (item) {
         BERRY -> 4f
         BERRY_BREAD -> 10f
         BREAD -> 12f
+        RAW_FISH -> 6f
+        COOKED_FISH -> 16f
         else -> 0f
     }
 
@@ -81,6 +108,8 @@ object Items {
     fun maxDurability(item: Int): Int = when (item) {
         WOOD_PICK, WOOD_AXE, WOOD_HOE -> 60
         STONE_PICK, STONE_AXE, STONE_HOE -> 140
+        FISHING_ROD -> 80
+        IRON_PICK, IRON_AXE, IRON_HOE -> 320
         else -> 0
     }
 
@@ -88,7 +117,8 @@ object Items {
         Blocks.STONE, Blocks.BRICK, Blocks.STONE_BRICK,
         Blocks.STONE_STAIRS, Blocks.STONE_STAIRS_E, Blocks.STONE_STAIRS_N,
         Blocks.STONE_STAIRS_W, Blocks.STONE_SLAB, Blocks.STONE_WALL,
-        Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL, Blocks.GRAVEL -> true
+        Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL, Blocks.GRAVEL,
+        Blocks.IRON_ORE -> true
         else -> false
     }
 
@@ -117,6 +147,9 @@ object Items {
         item == STONE_AXE && isWoodLike(block) -> 3.5f
         item == WOOD_HOE && isSoilLike(block) -> 1.8f
         item == STONE_HOE && isSoilLike(block) -> 2.6f
+        item == IRON_PICK && isStoneLike(block) -> 5.2f
+        item == IRON_AXE && isWoodLike(block) -> 5.2f
+        item == IRON_HOE && isSoilLike(block) -> 3.6f
         else -> 1f
     }
 }
@@ -193,7 +226,33 @@ object Crafting {
         ),
         Recipe(Items.BERRY_SEEDS, 2, mapOf(Items.BERRY to 1)),
         Recipe(Items.WHEAT_SEEDS, 2, mapOf(Items.WHEAT to 1)),
-        Recipe(Items.BREAD, 1, mapOf(Items.WHEAT to 3))
+        Recipe(Items.BREAD, 1, mapOf(Items.WHEAT to 3)),
+        // Fishing + iron (v1.12.0), original ratios. Smelting is a
+        // simplified craft: coal ore + iron ore -> iron ingot.
+        Recipe(
+            Items.FISHING_ROD, 1,
+            mapOf(Items.STICK to 3, Blocks.LEAVES.toInt() to 2)
+        ),
+        Recipe(
+            Items.IRON_INGOT, 1,
+            mapOf(Blocks.COAL.toInt() to 1, Blocks.IRON_ORE.toInt() to 1)
+        ),
+        Recipe(
+            Items.IRON_PICK, 1,
+            mapOf(Items.IRON_INGOT to 3, Items.STICK to 2)
+        ),
+        Recipe(
+            Items.IRON_AXE, 1,
+            mapOf(Items.IRON_INGOT to 3, Items.STICK to 2)
+        ),
+        Recipe(
+            Items.IRON_HOE, 1,
+            mapOf(Items.IRON_INGOT to 2, Items.STICK to 2)
+        ),
+        Recipe(
+            Items.COOKED_FISH, 1,
+            mapOf(Items.RAW_FISH to 1, Blocks.COAL.toInt() to 1)
+        )
     )
 
     fun canCraft(inventory: Inventory, recipe: Recipe): Boolean =

@@ -62,6 +62,7 @@ object Textures {
     private const val T_BERRY_CROP = 36
     private const val T_WHEAT_YOUNG = 37
     private const val T_WHEAT_MATURE = 38
+    private const val T_IRON_ORE = 39
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -112,6 +113,7 @@ object Textures {
         Blocks.WHEAT_CROP_1 -> T_SPROUT
         Blocks.WHEAT_CROP_2 -> T_WHEAT_YOUNG
         Blocks.WHEAT_CROP_3 -> T_WHEAT_MATURE
+        Blocks.IRON_ORE -> T_IRON_ORE
         else -> T_STONE
     }
 
@@ -316,6 +318,85 @@ object Textures {
                         w * 0.05f, paint)
                     canvas.drawCircle(cx + w * 0.08f, rect.centerY() + h * 0.16f,
                         w * 0.05f, paint)
+                }
+            }
+            paint.style = Paint.Style.FILL
+            return
+        }
+        if (item == Items.RAW_FISH || item == Items.COOKED_FISH ||
+            item == Items.FISHING_ROD || item == Items.IRON_INGOT
+        ) {
+            paint.style = Paint.Style.FILL
+            when (item) {
+                Items.FISHING_ROD -> {
+                    paint.color = 0xFF8A6A3A.toInt()
+                    paint.strokeWidth = w * 0.09f
+                    paint.style = Paint.Style.STROKE
+                    canvas.drawLine(
+                        rect.left + w * 0.16f, rect.bottom - h * 0.14f,
+                        rect.right - w * 0.14f, rect.top + h * 0.12f, paint
+                    )
+                    paint.color = 0xFFE8E8EC.toInt()
+                    paint.strokeWidth = w * 0.035f
+                    canvas.drawLine(
+                        rect.right - w * 0.14f, rect.top + h * 0.12f,
+                        rect.right - w * 0.14f, rect.top + h * 0.58f, paint
+                    )
+                    paint.style = Paint.Style.FILL
+                    paint.color = 0xFFC83A4A.toInt()
+                    canvas.drawCircle(
+                        rect.right - w * 0.14f, rect.top + h * 0.64f,
+                        w * 0.09f, paint
+                    )
+                    paint.color = 0xFFFFFFFF.toInt()
+                    canvas.drawCircle(
+                        rect.right - w * 0.14f, rect.top + h * 0.60f,
+                        w * 0.09f, paint
+                    )
+                }
+                Items.IRON_INGOT -> {
+                    paint.color = 0xFFD8D8DE.toInt()
+                    canvas.drawRoundRect(
+                        RectF(
+                            rect.left + w * 0.14f, rect.top + h * 0.34f,
+                            rect.right - w * 0.14f, rect.bottom - h * 0.30f
+                        ), w * 0.10f, w * 0.10f, paint
+                    )
+                    paint.color = 0xFF9A9EA8.toInt()
+                    canvas.drawRect(
+                        rect.left + w * 0.14f, rect.centerY() + h * 0.08f,
+                        rect.right - w * 0.14f, rect.bottom - h * 0.30f, paint
+                    )
+                    paint.color = 0xFFFFFFFF.toInt()
+                    canvas.drawRect(
+                        rect.left + w * 0.22f, rect.top + h * 0.40f,
+                        rect.right - w * 0.30f, rect.top + h * 0.48f, paint
+                    )
+                }
+                else -> {
+                    val body = if (item == Items.RAW_FISH) {
+                        0xFF7AB8D8.toInt()
+                    } else {
+                        0xFFD89A5A.toInt()
+                    }
+                    paint.color = body
+                    canvas.drawOval(
+                        RectF(
+                            rect.left + w * 0.08f, rect.top + h * 0.30f,
+                            rect.right - w * 0.24f, rect.bottom - h * 0.30f
+                        ), paint
+                    )
+                    val tail = Path()
+                    tail.moveTo(rect.right - w * 0.26f, rect.centerY())
+                    tail.lineTo(rect.right - w * 0.06f, rect.top + h * 0.24f)
+                    tail.lineTo(rect.right - w * 0.06f, rect.bottom - h * 0.24f)
+                    tail.close()
+                    canvas.drawPath(tail, paint)
+                    paint.color = 0xFF18242E.toInt()
+                    canvas.drawCircle(
+                        rect.left + w * 0.26f, rect.top + h * 0.44f,
+                        w * 0.055f, paint
+                    )
                 }
             }
             paint.style = Paint.Style.FILL
@@ -531,6 +612,7 @@ object Textures {
         ore(T_COAL, 38, 38, 44)
         ore(T_CRYSTAL, 64, 206, 238)
         ore(T_GOLD, 242, 196, 52)
+        ore(T_IRON_ORE, 216, 164, 124)
         tile(T_BEDROCK) { c, r ->
             c.noisy(52, 52, 58, 12, r)
             c.speckle(r, 60, argb(28, 28, 34), 5)
