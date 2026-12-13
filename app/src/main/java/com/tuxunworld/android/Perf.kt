@@ -77,6 +77,26 @@ object Perf {
     fun nextBrightnessIndex(index: Int): Int =
         (index + 1).mod(BRIGHTNESS_LABELS.size)
 
+    // Creative dig speed (v1.25.0): normal rhythm by default so a
+    // tap cannot chain-break blocks; instant is opt-in.
+    val DIG_SPEED_LABELS = arrayOf("正常频率（推荐）", "毫秒级秒挖")
+    const val DEFAULT_DIG_SPEED_INDEX = 0
+
+    fun nextDigSpeedIndex(index: Int): Int =
+        (index + 1).mod(DIG_SPEED_LABELS.size)
+
+    /** Seconds to break any creative block (bedrock excluded). */
+    fun creativeDigSeconds(index: Int): Float =
+        if (index == 1) 0.03f else 0.28f
+
+    /** Pause before the next block can start breaking. */
+    fun digCooldownSeconds(index: Int, creative: Boolean): Float =
+        when {
+            !creative -> 0.12f
+            index == 1 -> 0.05f
+            else -> 0.22f
+        }
+
     fun nextLightingIndex(index: Int): Int =
         (index + 1).mod(LIGHTING_LABELS.size)
 

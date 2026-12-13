@@ -253,11 +253,12 @@ object NativeUi {
         "星辉线", "星辉开关", "星辉压力板", "星辉灯",
         // v1.24.0 rainforest blocks (145..)
         "藤蔓", "雨林草", "大叶植物", "雨林花",
-        "樱花叶", "竹子"
+        "樱花叶", "竹子", "返回"
     )
 
     // Label indices used from Kotlin when building panels.
     const val L_CLOSE = 56
+    const val L_BACK = 151
     const val L_NEW_SAVE = 57
     const val L_PAUSED = 60
     const val L_RESPAWN = 61

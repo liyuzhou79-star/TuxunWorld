@@ -258,7 +258,7 @@ class V124Test {
             assertTrue(Blocks.NAMES.containsKey(b))
         }
         assertEquals(10, Textures.ROWS)
-        assertEquals(151, NativeUi.LABELS.size)
+        assertEquals(152, NativeUi.LABELS.size)
     }
 
     @Test
@@ -339,7 +339,7 @@ class V124Test {
             MapView.MAX_SCALE, MapView.clampScale(99f), 0.001f
         )
         assertTrue(MapView.cellBlocks(MapView.MIN_SCALE) >= 32)
-        assertEquals(2, MapView.cellBlocks(3f))
+        assertEquals(4, MapView.cellBlocks(3f)) // 8px floor v1.25.0
         assertTrue(MapView.spanBlocks(1080, MapView.MIN_SCALE) > 10000)
     }
 

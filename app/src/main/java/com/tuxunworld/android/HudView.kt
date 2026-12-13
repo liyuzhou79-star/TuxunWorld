@@ -403,7 +403,12 @@ class HudView(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (!state.playing) return
-        if (NativeUi.ready) return // C++ draws the HUD in GL.
+        if (NativeUi.ready) {
+            // C++ draws the HUD in GL; the map-marker navigation
+            // arrow is an Android overlay so both paths share it.
+            drawMarkerNav(canvas)
+            return
+        }
         drawJoystick(canvas)
         drawButton(canvas, TouchRole.JUMP, "跳", 0xCC3E8E41.toInt())
         drawButton(canvas, TouchRole.DIG, "挖", 0xCC8A5A33.toInt())
@@ -425,6 +430,75 @@ class HudView(
         drawExperience(canvas)
         drawSurvival(canvas)
         drawMinimap(canvas)
+        drawMarkerNav(canvas)
+    }
+
+    /**
+     * Map marker navigation (v1.25.0): pin inside the minimap when
+     * in range, otherwise an edge arrow pointing at it with the
+     * distance in blocks. Repaints twice a second while marked.
+     */
+    private fun drawMarkerNav(canvas: Canvas) {
+        if (!state.hasMapMarker || !state.showMinimap) return
+        postInvalidateDelayed(500)
+        val rect = minimapRect()
+        val dx = state.mapMarkerX - state.px
+        val dz = state.mapMarkerZ - state.pz
+        val dist = kotlin.math.hypot(dx, dz)
+        val range = Minimap.RADIUS * Minimap.STEP
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val half = rect.width() / 2f
+        paint.style = Paint.Style.FILL
+        if (dist <= range) {
+            val x = cx + dx / range * half
+            val y = cy + dz / range * half
+            paint.color = 0xFFE63A3A.toInt()
+            canvas.drawCircle(x, y - dp(6f), dp(5f), paint)
+            val path = Path()
+            path.moveTo(x, y + dp(4f))
+            path.lineTo(x - dp(4f), y - dp(4f))
+            path.lineTo(x + dp(4f), y - dp(4f))
+            path.close()
+            canvas.drawPath(path, paint)
+        } else {
+            val ang = kotlin.math.atan2(dz, dx)
+            val ex = cx + kotlin.math.cos(ang) * (half - dp(12f))
+            val ey = cy + kotlin.math.sin(ang) * (half - dp(12f))
+            paint.color = 0xFFE63A3A.toInt()
+            val path = Path()
+            val tipX = cx + kotlin.math.cos(ang) * (half - dp(3f))
+            val tipY = cy + kotlin.math.sin(ang) * (half - dp(3f))
+            val perp = ang + Math.PI.toFloat() / 2f
+            path.moveTo(tipX, tipY)
+            path.lineTo(
+                ex + kotlin.math.cos(perp) * dp(7f),
+                ey + kotlin.math.sin(perp) * dp(7f)
+            )
+            path.lineTo(
+                ex - kotlin.math.cos(perp) * dp(7f),
+                ey - kotlin.math.sin(perp) * dp(7f)
+            )
+            path.close()
+            canvas.drawPath(path, paint)
+        }
+        val label = dist.toInt().toString() + "格"
+        textPaint.textSize = dp(12f)
+        textPaint.color = 0xFFFFD9D9.toInt()
+        val tw = textPaint.measureText(label)
+        paint.color = 0xAA101820.toInt()
+        canvas.drawRoundRect(
+            RectF(
+                rect.right - tw - dp(12f), rect.bottom + dp(6f),
+                rect.right, rect.bottom + dp(26f)
+            ),
+            dp(7f), dp(7f), paint
+        )
+        canvas.drawText(
+            label, rect.right - tw - dp(6f),
+            rect.bottom + dp(20f), textPaint
+        )
+        textPaint.color = Color.WHITE
     }
 
     /** Fallback minimap (native HUD has its own): sampled colours are

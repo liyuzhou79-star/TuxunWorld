@@ -78,6 +78,9 @@ class MainActivity : Activity() {
     private lateinit var panelLayer: FrameLayout
     private lateinit var panelSearch: EditText
     private var settingsReturnToPause = false
+    /** Settings group page: 0 groups, 1 picture, 2 controls,
+     *  3 sound, 4 game (v1.25.0 two-level settings). */
+    private var settingsPage = 0
     private var savesWindowStart = 0
     private var panelStateScratch = FloatArray(5)
     private var saveEntries: List<SaveEntry> = emptyList()
@@ -741,6 +744,7 @@ class MainActivity : Activity() {
             新建世界多了十五种生态：红树林沼泽、樱花林、竹林、蘑菇岛、冰川、火山、峡谷、地下溶洞、珊瑚礁、沙漠绿洲遗迹、枫叶林、高山草甸、湿地芦苇荡、石林和钟乳石洞（多在山林与峡谷之间）。夸张程度越高，火山、峡谷、石林越大越多，瀑布也更宽更多；山崖破面有碎石岩层过渡，不再光滑直切。
             下雪时地面和树冠会慢慢积雪、越积越厚，雪停后保留，天晴慢慢融化。花草蘑菇都做了立体造型，不再是贴图方块。白天画面提亮了，设置里还有亮度（标准/明亮/更亮）。
             生物变多了：羊群、山羊、兔子、螃蟹按生态出没，夜里怪物也更密。
+            创造挖方块默认正常频率（带裂纹节奏），设置「操作」里能切毫秒级秒挖；设置页分画面/操作/声音/游戏四组，点进去调。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -1202,6 +1206,7 @@ class MainActivity : Activity() {
         SoundFx.playClick()
         val overlay = FrameLayout(this)
         val map = MapView(this, state)
+        map.onMarkerChanged = { scheduleSave(); hudView.invalidate() }
         overlay.addView(map, FrameLayout.LayoutParams(-1, -1))
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
@@ -2217,6 +2222,7 @@ class MainActivity : Activity() {
         state.durability.reset()
         state.hunger = Hunger.MAX
         state.hasRespawn = false
+        state.hasMapMarker = false
         state.sleepFade = 0f
         state.villagerBook.decode(null)
         state.experience.reset()
@@ -2267,6 +2273,9 @@ class MainActivity : Activity() {
                 respawnX = state.respawnX,
                 respawnY = state.respawnY,
                 respawnZ = state.respawnZ,
+                hasMapMarker = state.hasMapMarker,
+                mapMarkerX = state.mapMarkerX,
+                mapMarkerZ = state.mapMarkerZ,
                 hunger = state.hunger,
                 generatorVersion = main.generatorVersion,
                 exaggerated = main.exaggerated,
@@ -2356,6 +2365,9 @@ class MainActivity : Activity() {
             state.respawnX = meta.respawnX
             state.respawnY = meta.respawnY
             state.respawnZ = meta.respawnZ
+            state.hasMapMarker = meta.hasMapMarker
+            state.mapMarkerX = meta.mapMarkerX
+            state.mapMarkerZ = meta.mapMarkerZ
             state.hunger = meta.hunger.coerceIn(0f, Hunger.MAX)
             state.sleepFade = 0f
             state.villagerBook.decode(meta.villagers.ifEmpty { null })
@@ -2718,6 +2730,9 @@ class MainActivity : Activity() {
         state.brightnessIndex = prefs.getInt(
             "brightnessIndex", Perf.DEFAULT_BRIGHTNESS_INDEX
         ).coerceIn(0, Perf.BRIGHTNESS_LABELS.size - 1)
+        state.digSpeedIndex = prefs.getInt(
+            "digSpeedIndex", Perf.DEFAULT_DIG_SPEED_INDEX
+        ).coerceIn(0, Perf.DIG_SPEED_LABELS.size - 1)
         settingExaggeratedLevel = TerrainScale.clampLevel(
             prefs.getFloat(
                 "exaggeratedLevel", TerrainScale.DEFAULT_LEVEL
@@ -2755,6 +2770,7 @@ class MainActivity : Activity() {
             .putInt("msaaIndex", settingMsaaIndex)
             .putInt("lightingIndex", state.lightingIndex)
             .putInt("brightnessIndex", state.brightnessIndex)
+            .putInt("digSpeedIndex", state.digSpeedIndex)
             .putFloat("exaggeratedLevel", settingExaggeratedLevel)
             .putBoolean("showFps", state.showFps)
             .putBoolean("showMinimap", state.showMinimap)
@@ -2826,6 +2842,18 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
+        fun groupHeader(text: String) {
+            val header = TextView(this)
+            header.text = text
+            header.textSize = fs(19f)
+            header.setTextColor(0xFF9FE8B0.toInt())
+            header.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            header.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(16)
+            }
+            content.addView(header)
+        }
+        groupHeader("画面")
         settingRow(
             content, "视距（区块）", { state.viewChunks.toString() },
             ChunkPipeline.MAX_VIEW_CHUNKS - ChunkPipeline.MIN_VIEW_CHUNKS,
@@ -2837,11 +2865,13 @@ class MainActivity : Activity() {
         viewNote.textSize = fs(14f)
         viewNote.setTextColor(0xFFBFE3F2.toInt())
         content.addView(viewNote)
+        groupHeader("操作")
         settingRow(content, "视角灵敏度",
             { String.format("%.1f", state.sensitivity) }, 18,
             ((state.sensitivity - 0.4f) * 10).toInt()) {
             state.sensitivity = 0.4f + it / 10f
         }
+        groupHeader("声音")
         settingRow(content, "音量", { (settingVolume * 100).toInt().toString() + "%" },
             100, (settingVolume * 100).toInt()) {
             settingVolume = it / 100f
@@ -2956,6 +2986,25 @@ class MainActivity : Activity() {
             SoundFx.playClick()
         }
         content.addView(brightnessButton)
+        groupHeader("操作 · 挖掘")
+        val digSpeedButton = menuButton(
+            "挖掘速度（创造）：" +
+                Perf.DIG_SPEED_LABELS[state.digSpeedIndex]
+        )
+        digSpeedButton.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(52)).apply {
+                topMargin = dp(10)
+            }
+        digSpeedButton.setOnClickListener {
+            state.digSpeedIndex =
+                Perf.nextDigSpeedIndex(state.digSpeedIndex)
+            digSpeedButton.text = "挖掘速度（创造）：" +
+                Perf.DIG_SPEED_LABELS[state.digSpeedIndex]
+            persistSettings()
+            SoundFx.playClick()
+        }
+        content.addView(digSpeedButton)
+        groupHeader("游戏")
         val fpsNote = TextView(this)
         fpsNote.text = "高帧更耗电、更发热；发热明显时把帧率上限调低一点。"
         fpsNote.textSize = fs(14f)
@@ -3086,6 +3135,7 @@ class MainActivity : Activity() {
     }
 
     private fun openSettings() {
+        settingsPage = 0
         if (state.playing) state.frozen = true
         settingsReturnToPause = state.panelKind == NativeUi.PANEL_PAUSE ||
             pauseOverlay.visibility == View.VISIBLE
@@ -3483,11 +3533,27 @@ class MainActivity : Activity() {
         var footer1 = -1
         when (kind) {
             NativeUi.PANEL_SETTINGS -> {
+                // Two-level grouped settings (v1.25.0): page 0 is
+                // the group list, pages 1-4 are picture / controls /
+                // sound / game. Footer returns one level.
                 title = NativeUi.L_SETTINGS
-                footer0 = NativeUi.L_CLOSE
+                footer0 = if (settingsPage == 0) {
+                    NativeUi.L_CLOSE
+                } else {
+                    NativeUi.L_BACK
+                }
+                subtitle = dyn.add(
+                    when (settingsPage) {
+                        1 -> "画面"
+                        2 -> "操作"
+                        3 -> "声音"
+                        4 -> "游戏"
+                        else -> "点一组进去调"
+                    }
+                )
                 fun slider(
-                    labelText: String, min: Float, max: Float, value: Float,
-                    flags: Int
+                    labelText: String, min: Float, max: Float,
+                    value: Float, flags: Int
                 ) {
                     rows.add(
                         NativeUi.PanelRow(
@@ -3495,156 +3561,133 @@ class MainActivity : Activity() {
                             item = (min * 10).toInt(),
                             count = (max * 10).toInt(),
                             dyn1 = dyn.add(labelText),
-                            value = PanelLogic.valueToSlider(value, min, max),
+                            value = PanelLogic.valueToSlider(
+                                value, min, max
+                            ),
                             flags = NativeUi.FLAG_ENABLED or flags
                         )
                     )
                 }
-                // flags: 8 = percent display, 16 = one decimal.
-                slider(
-                    "视距（区块）",
-                    ChunkPipeline.MIN_VIEW_CHUNKS.toFloat(),
-                    ChunkPipeline.MAX_VIEW_CHUNKS.toFloat(),
-                    state.viewChunks.toFloat(), 0
-                )
-                slider("视角灵敏度", 0.4f, 2.2f, state.sensitivity, 16)
-                slider("音量", 0f, 100f, settingVolume * 100f, 8)
-                slider("摇杆大小", 0.7f, 1.4f, state.joyScale, 16)
-                slider("摇杆透明度", 30f, 100f, state.joyAlpha * 100f, 8)
-                slider("按钮大小", 70f, 130f, state.buttonScale * 100f, 8)
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_CYCLE,
-                        dyn1 = dyn.add("帧率上限"),
-                        dyn2 = dyn.add(Perf.fpsCapLabel(state.fpsCap))
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_CYCLE,
-                        dyn1 = dyn.add("渲染分辨率"),
-                        dyn2 = dyn.add(Perf.RENDER_SCALE_LABELS[state.renderScaleIndex])
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_CYCLE,
-                        dyn1 = dyn.add("字体大小"),
-                        dyn2 = dyn.add(
-                            Perf.FONT_SCALE_LABELS[state.fontScaleIndex]
+                fun cycle(labelText: String, valueText: String) {
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_CYCLE,
+                            dyn1 = dyn.add(labelText),
+                            dyn2 = dyn.add(valueText)
                         )
                     )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_CYCLE,
-                        dyn1 = dyn.add("抗锯齿（重启生效）"),
-                        dyn2 = dyn.add(Perf.MSAA_LABELS[settingMsaaIndex])
+                }
+                fun toggle(labelText: String, on: Boolean) {
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_TOGGLE,
+                            dyn1 = dyn.add(labelText),
+                            flags = NativeUi.FLAG_ENABLED or
+                                if (on) NativeUi.FLAG_ON else 0
+                        )
                     )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_CYCLE,
-                        dyn1 = dyn.add("光影"),
-                        dyn2 = dyn.add(
+                }
+                fun button(labelText: String, detail: String = "") {
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_BUTTON,
+                            dyn1 = dyn.add(labelText),
+                            dyn2 = if (detail.isEmpty()) {
+                                -1
+                            } else {
+                                dyn.add(detail)
+                            }
+                        )
+                    )
+                }
+                when (settingsPage) {
+                    1 -> {
+                        slider(
+                            "视距（区块）",
+                            ChunkPipeline.MIN_VIEW_CHUNKS.toFloat(),
+                            ChunkPipeline.MAX_VIEW_CHUNKS.toFloat(),
+                            state.viewChunks.toFloat(), 0
+                        )
+                        cycle("帧率上限", Perf.fpsCapLabel(state.fpsCap))
+                        cycle(
+                            "渲染分辨率",
+                            Perf.RENDER_SCALE_LABELS[state.renderScaleIndex]
+                        )
+                        cycle(
+                            "抗锯齿（重启生效）",
+                            Perf.MSAA_LABELS[settingMsaaIndex]
+                        )
+                        cycle(
+                            "光影",
                             Perf.LIGHTING_LABELS[state.lightingIndex]
                         )
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_CYCLE,
-                        dyn1 = dyn.add("亮度"),
-                        dyn2 = dyn.add(
+                        cycle(
+                            "亮度",
                             Perf.BRIGHTNESS_LABELS[state.brightnessIndex]
                         )
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_TOGGLE,
-                        dyn1 = dyn.add("静音"),
-                        flags = NativeUi.FLAG_ENABLED or
-                            if (settingMuted) NativeUi.FLAG_ON else 0
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_TOGGLE,
-                        dyn1 = dyn.add("显示帧率"),
-                        flags = NativeUi.FLAG_ENABLED or
-                            if (state.showFps) NativeUi.FLAG_ON else 0
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_TOGGLE,
-                        dyn1 = dyn.add("小地图"),
-                        flags = NativeUi.FLAG_ENABLED or
-                            if (state.showMinimap) NativeUi.FLAG_ON else 0
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_TOGGLE,
-                        dyn1 = dyn.add("天气（雨雪）"),
-                        flags = NativeUi.FLAG_ENABLED or
-                            if (state.weatherEnabled) NativeUi.FLAG_ON else 0
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_TOGGLE,
-                        dyn1 = dyn.add("夸张的地形生成器（新建存档生效）"),
-                        flags = NativeUi.FLAG_ENABLED or
-                            if (settingExaggerated) NativeUi.FLAG_ON else 0
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_CYCLE,
-                        dyn1 = dyn.add("画风"),
-                        dyn2 = dyn.add(
+                        cycle(
+                            "画风",
                             if (settingStyle == 1) "写实风" else "像素风"
                         )
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_TOGGLE,
-                        dyn1 = dyn.add("原生网格构建（C++）"),
-                        flags = NativeUi.FLAG_ENABLED or
-                            if (state.nativeMeshing) {
-                                NativeUi.FLAG_ON
-                            } else {
-                                0
-                            }
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_BUTTON,
-                        dyn1 = dyn.add("按钮布局")
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_BUTTON,
-                        dyn1 = dyn.add(
+                        toggle("显示帧率", state.showFps)
+                        toggle("小地图", state.showMinimap)
+                        toggle("原生网格构建（C++）", state.nativeMeshing)
+                        rows.add(
+                            NativeUi.PanelRow(
+                                type = NativeUi.ROW_TEXT,
+                                dyn1 = dyn.add(
+                                    "视距越大越吃性能越发热，" +
+                                        "8 区块外是简化远景；高帧也更耗电"
+                                )
+                            )
+                        )
+                    }
+                    2 -> {
+                        slider("视角灵敏度", 0.4f, 2.2f, state.sensitivity, 16)
+                        slider("摇杆大小", 0.7f, 1.4f, state.joyScale, 16)
+                        slider(
+                            "摇杆透明度", 30f, 100f,
+                            state.joyAlpha * 100f, 8
+                        )
+                        slider(
+                            "按钮大小", 70f, 130f,
+                            state.buttonScale * 100f, 8
+                        )
+                        cycle(
+                            "挖掘速度（创造）",
+                            Perf.DIG_SPEED_LABELS[state.digSpeedIndex]
+                        )
+                        button("按钮布局")
+                    }
+                    3 -> {
+                        slider("音量", 0f, 100f, settingVolume * 100f, 8)
+                        toggle("静音", settingMuted)
+                    }
+                    4 -> {
+                        toggle("天气（雨雪）", state.weatherEnabled)
+                        toggle(
+                            "夸张的地形生成器（新建存档生效）",
+                            settingExaggerated
+                        )
+                        cycle(
+                            "字体大小",
+                            Perf.FONT_SCALE_LABELS[state.fontScaleIndex]
+                        )
+                        button(
                             "崩溃日志（" + CrashLog.summary(
                                 crashLogFile().let {
                                     if (it.exists()) it.length() else 0L
                                 }
                             ) + "）"
                         )
-                    )
-                )
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_TEXT,
-                        dyn1 = dyn.add("视距越大越吃性能越发热，8 区块外是简化远景；高帧也更耗电")
-                    )
-                )
+                    }
+                    else -> {
+                        button("画面", "视距 · 帧率 · 抗锯齿 · 光影 · 亮度")
+                        button("操作", "灵敏度 · 摇杆 · 按钮 · 挖掘速度")
+                        button("声音", "音量 · 静音")
+                        button("游戏", "天气 · 字体 · 崩溃日志")
+                    }
+                }
                 totalRows = rows.size
             }
             NativeUi.PANEL_SAVES -> {
@@ -3975,8 +4018,8 @@ class MainActivity : Activity() {
         } catch (e: Throwable) {
             return
         }
-        when (row) {
-            0 -> state.viewChunks = (
+        when (settingsPage to row) {
+            1 to 0 -> state.viewChunks = (
                 PanelLogic.sliderToValue(
                     fraction,
                     ChunkPipeline.MIN_VIEW_CHUNKS.toFloat(),
@@ -3986,32 +4029,37 @@ class MainActivity : Activity() {
                     ChunkPipeline.MIN_VIEW_CHUNKS,
                     ChunkPipeline.MAX_VIEW_CHUNKS
                 )
-            1 -> state.sensitivity =
+            2 to 0 -> state.sensitivity =
                 PanelLogic.snapStepped(
                     PanelLogic.sliderToValue(fraction, 0.4f, 2.2f),
                     0.4f, 2.2f, 18
                 )
-            2 -> {
-                settingVolume =
-                    PanelLogic.sliderToValue(fraction, 0f, 1f)
-                applyVolume()
-            }
-            3 -> state.joyScale =
+            2 to 1 -> state.joyScale =
                 PanelLogic.snapStepped(
                     PanelLogic.sliderToValue(fraction, 0.7f, 1.4f),
                     0.7f, 1.4f, 7
                 )
-            4 -> state.joyAlpha =
+            2 to 2 -> state.joyAlpha =
                 PanelLogic.sliderToValue(fraction, 0.3f, 1f)
-            5 -> state.buttonScale = HudLayout.clampButtonScale(
+            2 to 3 -> state.buttonScale = HudLayout.clampButtonScale(
                 PanelLogic.sliderToValue(fraction, 0.7f, 1.3f)
             )
+            3 to 0 -> {
+                settingVolume =
+                    PanelLogic.sliderToValue(fraction, 0f, 1f)
+                applyVolume()
+            }
         }
         if (persist) persistSettings()
     }
 
     private fun onNativePanelFooter(kind: Int, index: Int) {
         SoundFx.playClick()
+        if (kind == NativeUi.PANEL_SETTINGS && settingsPage != 0) {
+            settingsPage = 0
+            queueNativePanel(kind)
+            return
+        }
         when (kind) {
             NativeUi.PANEL_SAVES -> {
                 if (index == 0) {
@@ -4066,78 +4114,108 @@ class MainActivity : Activity() {
             }
             NativeUi.PANEL_SETTINGS -> {
                 SoundFx.playClick()
-                when (row) {
-                    6 -> {
-                        state.fpsCap = Perf.nextFpsCap(state.fpsCap)
-                        persistSettings()
-                        applyDisplayMode()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
+                fun refresh() =
+                    queueNativePanel(kind, restoreScroll = panelScroll())
+                when (settingsPage) {
+                    0 -> if (row in 0..3) {
+                        settingsPage = row + 1
+                        queueNativePanel(kind)
                     }
-                    7 -> {
-                        state.renderScaleIndex =
-                            Perf.nextRenderScaleIndex(state.renderScaleIndex)
-                        persistSettings()
-                        applyRenderScale()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
-                    }
-                    8 -> {
-                        state.fontScaleIndex =
-                            Perf.nextFontScaleIndex(state.fontScaleIndex)
-                        NativeUi.setFontScale(
-                            Perf.fontScale(state.fontScaleIndex)
-                        )
-                        persistSettings()
-                        showPickupToast(
-                            "字体大小：" +
-                                Perf.FONT_SCALE_LABELS[state.fontScaleIndex] +
-                                "（菜单文字重启后全生效）"
-                        )
-                        queueNativePanel(kind, restoreScroll = panelScroll())
-                    }
-                    9 -> {
-                        settingMuted = !settingMuted
-                        applyVolume()
-                        persistSettings()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
-                    }
-                    10 -> {
-                        state.showFps = !state.showFps
-                        persistSettings()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
-                    }
-                    11 -> {
-                        state.showMinimap = !state.showMinimap
-                        persistSettings()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
-                    }
-                    12 -> {
-                        state.weatherEnabled = !state.weatherEnabled
-                        if (!state.weatherEnabled) SoundFx.setRain(0f)
-                        persistSettings()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
-                    }
-                    13 -> {
-                        settingExaggerated = !settingExaggerated
-                        persistSettings()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
-                    }
-                    14 -> {
-                        settingStyle = if (settingStyle == 1) 0 else 1
-                        Textures.setStyle(settingStyle)
-                        rebuildHotbar()
-                        persistSettings()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
-                    }
-                    15 -> {
-                        state.nativeMeshing = !state.nativeMeshing
-                        if (state.nativeMeshing) {
-                            ChunkMesher.resetNativeFailure()
+                    1 -> when (row) {
+                        1 -> {
+                            state.fpsCap = Perf.nextFpsCap(state.fpsCap)
+                            persistSettings(); applyDisplayMode(); refresh()
                         }
-                        persistSettings()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
+                        2 -> {
+                            state.renderScaleIndex =
+                                Perf.nextRenderScaleIndex(
+                                    state.renderScaleIndex
+                                )
+                            persistSettings(); applyRenderScale(); refresh()
+                        }
+                        3 -> {
+                            settingMsaaIndex =
+                                Perf.nextMsaaIndex(settingMsaaIndex)
+                            persistSettings()
+                            showPickupToast("抗锯齿重启游戏后生效，吃性能")
+                            refresh()
+                        }
+                        4 -> {
+                            state.lightingIndex =
+                                Perf.nextLightingIndex(state.lightingIndex)
+                            applyLighting(); persistSettings(); refresh()
+                        }
+                        5 -> {
+                            state.brightnessIndex =
+                                Perf.nextBrightnessIndex(
+                                    state.brightnessIndex
+                                )
+                            persistSettings(); refresh()
+                        }
+                        6 -> {
+                            settingStyle = if (settingStyle == 1) 0 else 1
+                            Textures.setStyle(settingStyle)
+                            rebuildHotbar(); persistSettings(); refresh()
+                        }
+                        7 -> {
+                            state.showFps = !state.showFps
+                            persistSettings(); refresh()
+                        }
+                        8 -> {
+                            state.showMinimap = !state.showMinimap
+                            persistSettings(); refresh()
+                        }
+                        9 -> {
+                            state.nativeMeshing = !state.nativeMeshing
+                            if (state.nativeMeshing) {
+                                ChunkMesher.resetNativeFailure()
+                            }
+                            persistSettings(); refresh()
+                        }
                     }
-                    16 -> openLayoutEditor()
-                    17 -> showCrashLogDialog()
+                    2 -> when (row) {
+                        4 -> {
+                            state.digSpeedIndex =
+                                Perf.nextDigSpeedIndex(state.digSpeedIndex)
+                            persistSettings(); refresh()
+                        }
+                        5 -> openLayoutEditor()
+                    }
+                    3 -> if (row == 1) {
+                        settingMuted = !settingMuted
+                        applyVolume(); persistSettings(); refresh()
+                    }
+                    4 -> when (row) {
+                        0 -> {
+                            state.weatherEnabled = !state.weatherEnabled
+                            if (!state.weatherEnabled) {
+                                SoundFx.setRain(0f)
+                            }
+                            persistSettings(); refresh()
+                        }
+                        1 -> {
+                            settingExaggerated = !settingExaggerated
+                            persistSettings(); refresh()
+                        }
+                        2 -> {
+                            state.fontScaleIndex =
+                                Perf.nextFontScaleIndex(
+                                    state.fontScaleIndex
+                                )
+                            NativeUi.setFontScale(
+                                Perf.fontScale(state.fontScaleIndex)
+                            )
+                            persistSettings()
+                            showPickupToast(
+                                "字体大小：" +
+                                    Perf.FONT_SCALE_LABELS[
+                                        state.fontScaleIndex
+                                    ] + "（菜单文字重启后全生效）"
+                            )
+                            refresh()
+                        }
+                        3 -> showCrashLogDialog()
+                    }
                 }
             }
             NativeUi.PANEL_INVENTORY -> {

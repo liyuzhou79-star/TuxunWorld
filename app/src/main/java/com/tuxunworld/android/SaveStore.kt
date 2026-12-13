@@ -45,6 +45,10 @@ data class SaveMeta(
     var respawnX: Float = 0f,
     var respawnY: Float = 0f,
     var respawnZ: Float = 0f,
+    /** Map marker pin (v1.25.0); old saves load unmarked. */
+    var hasMapMarker: Boolean = false,
+    var mapMarkerX: Float = 0f,
+    var mapMarkerZ: Float = 0f,
     /** Hunger 0..20; old saves load full. */
     var hunger: Float = 20f,
     /** Terrain generator version; old saves default 1 (legacy formula). */
@@ -255,6 +259,9 @@ class SaveStore(private val dir: File) {
             appendLine("respawnX=${meta.respawnX}")
             appendLine("respawnY=${meta.respawnY}")
             appendLine("respawnZ=${meta.respawnZ}")
+            appendLine("hasMapMarker=${meta.hasMapMarker}")
+            appendLine("mapMarkerX=${meta.mapMarkerX}")
+            appendLine("mapMarkerZ=${meta.mapMarkerZ}")
             appendLine("hunger=${meta.hunger}")
             appendLine("generatorVersion=${meta.generatorVersion}")
             appendLine("exaggerated=${meta.exaggerated}")
@@ -311,6 +318,11 @@ class SaveStore(private val dir: File) {
             meta.respawnX = finite("respawnX", 0f).coerceIn(-1e7f, 1e7f)
             meta.respawnY = finite("respawnY", 0f).coerceIn(0f, 4096f)
             meta.respawnZ = finite("respawnZ", 0f).coerceIn(-1e7f, 1e7f)
+            meta.hasMapMarker = map["hasMapMarker"] == "true"
+            meta.mapMarkerX = finite("mapMarkerX", 0f)
+                .coerceIn(-1e7f, 1e7f)
+            meta.mapMarkerZ = finite("mapMarkerZ", 0f)
+                .coerceIn(-1e7f, 1e7f)
             meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
                 (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 9)

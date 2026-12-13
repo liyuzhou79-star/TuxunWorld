@@ -192,6 +192,13 @@ class V125Test {
         assertTrue(normal.first < wild.first)
         assertTrue("canyon/volcano/stone grow with level",
             wild.second > gentle.second)
+        // v9 boost: gentle low end, wild top end; v8 frozen.
+        assertEquals(1f, TerrainScale.factorV9(0.3f), 0.001f)
+        assertTrue(TerrainScale.factorV9(10f) > 5f)
+        assertTrue(TerrainScale.factor(10f) <= 3.21f)
+        assertTrue(
+            TerrainScale.factorV9(0.1f) < TerrainScale.factorV9(0.3f)
+        )
     }
 
     @Test
@@ -274,7 +281,7 @@ class V125Test {
         }
         assertTrue(Blocks.PLACEABLE.contains(Blocks.CHERRY_LEAVES.toInt()))
         assertTrue(Blocks.PLACEABLE.contains(Blocks.BAMBOO.toInt()))
-        assertEquals(151, NativeUi.LABELS.size)
+        assertEquals(152, NativeUi.LABELS.size)
     }
 
     @Test
@@ -288,6 +295,55 @@ class V125Test {
         )
         assertEquals(1, Perf.nextBrightnessIndex(0))
         assertEquals(0, Perf.nextBrightnessIndex(2))
+    }
+
+    @Test
+    fun digUiVanishRegressionAndDigSpeed() {
+        // Crack buffer capacity: 24 edges + 2 verts per segment
+        // must fit the (24+48)*6 highlight buffer at full progress.
+        val maxCracks = DigCracks.segmentCount(1f)
+        assertTrue(maxCracks in 20..24)
+        assertTrue(24 + maxCracks * 2 <= 24 + 48)
+        assertEquals(0, DigCracks.segmentCount(0f))
+        // Creative dig speed: normal rhythm default, instant opt-in.
+        assertEquals(0, Perf.DEFAULT_DIG_SPEED_INDEX)
+        assertTrue(Perf.creativeDigSeconds(0) in 0.2f..0.4f)
+        assertTrue(Perf.creativeDigSeconds(1) < 0.05f)
+        assertTrue(Perf.digCooldownSeconds(0, true) >= 0.15f)
+        assertTrue(Perf.digCooldownSeconds(1, true) < 0.1f)
+        assertTrue(Perf.digCooldownSeconds(0, false) > 0f)
+        assertEquals(1, Perf.nextDigSpeedIndex(0))
+        assertEquals(0, Perf.nextDigSpeedIndex(1))
+    }
+
+    @Test
+    fun mapGridBoundedAndMarkerSave() {
+        // 4127-block span on a 2400px screen: bounded sample grid.
+        val scale = 2400f / 4127f
+        assertTrue(MapView.gridCells(2400, scale) <= 320)
+        assertTrue(MapView.cellBlocks(scale) >= 8)
+        assertTrue(MapView.MAX_VILLAGE_MARKERS <= 60)
+        assertEquals("樱花林", MapView.biomeName(
+            Survival.Biome.CHERRY, World.SEA + 5
+        ))
+        assertEquals("深海", MapView.biomeName(
+            Survival.Biome.PLAINS, World.SEA - 10
+        ))
+        // Marker persists in save meta; old saves load unmarked.
+        val meta = SaveMeta(
+            name = "t", seed = 1L, updatedAt = 0L,
+            px = 0f, py = 0f, pz = 0f, yaw = 0f, pitch = 0f,
+            timeOfDay = 0f, fly = false, selected = 0,
+            inventory = "", creative = false, hotbar = "",
+            hasMapMarker = true, mapMarkerX = 123f, mapMarkerZ = -456f
+        )
+        val decoded = SaveStore.decodeMeta(SaveStore.encodeMeta(meta))
+        assertTrue(decoded.hasMapMarker)
+        assertEquals(123f, decoded.mapMarkerX, 0.01f)
+        assertEquals(-456f, decoded.mapMarkerZ, 0.01f)
+        assertFalse(
+            SaveStore.decodeMeta("name=old\n").hasMapMarker
+        )
     }
 
     @Test

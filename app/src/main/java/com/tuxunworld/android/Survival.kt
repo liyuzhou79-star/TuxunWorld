@@ -144,7 +144,7 @@ object Survival {
         seaLevel: Int, snowHeight: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float
     ): Biome {
-        val ex = exK.coerceIn(0f, 2f)
+        val ex = exK.coerceIn(0f, 3.5f)
         // Volcano cones first: warm rare districts, any height.
         if (nRare > 0.905f - 0.018f * ex && temperature > 0.44f &&
             humidity < 0.72f

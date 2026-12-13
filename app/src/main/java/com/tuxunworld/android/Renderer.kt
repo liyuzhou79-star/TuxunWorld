@@ -75,6 +75,7 @@ class GameState(var world: World) {
     @Volatile var lightingIndex = Perf.DEFAULT_LIGHTING_INDEX
     /** Brightness/exposure index into Perf.BRIGHTNESS_LABELS. */
     @Volatile var brightnessIndex = Perf.DEFAULT_BRIGHTNESS_INDEX
+    @Volatile var digSpeedIndex = Perf.DEFAULT_DIG_SPEED_INDEX
     /** Current display refresh rate (Hz), for the FPS readout. */
     @Volatile var refreshRate = 60f
     /** Survival state (v0.8.0): health 0..20, air 0..1, hurt flash 0..1. */
@@ -85,6 +86,10 @@ class GameState(var world: World) {
     val durability = ToolDurability()
     /** Bed respawn point; hasRespawn=false = world spawn. */
     @Volatile var hasRespawn = false
+    /** Persistent map marker pin (v1.25.0), saved per world. */
+    @Volatile var hasMapMarker = false
+    @Volatile var mapMarkerX = 0f
+    @Volatile var mapMarkerZ = 0f
     @Volatile var respawnX = 0f
     @Volatile var respawnY = 0f
     @Volatile var respawnZ = 0f
@@ -571,7 +576,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     @Volatile private var streamCenterX = 0
     @Volatile private var streamCenterZ = 0
     @Volatile private var streamRadius = 8
-    private val highlightData = FloatArray((24 + 24) * 6)
+    // 24 edge vertices + up to 24 crack segments x2 vertices.
+    // (v1.25.0 fix: the old (24+24) sizing overflowed once cracks
+    // passed 12 segments, aborting the frame before the HUD drew
+    // and making the UI vanish for the rest of the dig.)
+    private val highlightData = FloatArray((24 + 48) * 6)
     private val billboardData = FloatArray(36)
     private var coloredBuf: java.nio.FloatBuffer? = null
     private var lastFrameStartNs = 0L
@@ -1111,7 +1120,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drawAnimals()
         drawVillagers()
         drawRemotePlayers()
-        drawNativeUi()
+        // HUD last and isolated: no earlier draw error may ever
+        // swallow the UI for a frame (v1.25.0).
+        try {
+            drawNativeUi()
+        } catch (e: Throwable) {
+            onFrameError?.invoke(e)
+        }
     }
 
     /**
@@ -3541,8 +3556,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (changed) onEdit?.invoke()
     }
 
+    private var digCooldown = 0f
+
     private fun tickDig(dt: Float, hit: Hit?) {
-        if (!state.digHeld || hit == null || hit.block == Blocks.BEDROCK) {
+        if (digCooldown > 0f) digCooldown -= dt
+        if (!state.digHeld || hit == null || hit.block == Blocks.BEDROCK ||
+            digCooldown > 0f
+        ) {
             state.digProgress = 0f
             digKey = Long.MIN_VALUE
             return
@@ -3554,10 +3574,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val heldItem = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
         val speedMul = Items.digMultiplier(heldItem, hit.block)
-        // Creative still breaks instantly; survival uses the
-        // per-block hardness and tool multiplier (v1.24.0).
+        // Creative dig rhythm (v1.25.0): normal frequency by
+        // default (0.28s + cracks), instant only if opted in;
+        // survival keeps per-block hardness and tool multiplier.
         state.digProgress += if (state.inventory.creative) {
-            1f
+            dt / Perf.creativeDigSeconds(state.digSpeedIndex)
         } else {
             dt * speedMul / Blocks.hardness(hit.block)
         }
@@ -3658,6 +3679,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             state.digProgress = 0f
             digKey = Long.MIN_VALUE
+            digCooldown = Perf.digCooldownSeconds(
+                state.digSpeedIndex, state.inventory.creative
+            )
             wearHeldTool()
             if (!state.inventory.creative) {
                 state.hunger = (state.hunger - Hunger.DIG_COST)
@@ -4566,6 +4590,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // the surrounding chunk never flashes or relights.
         var vertices = edges.size
         val cracks = DigCracks.segmentCount(state.digProgress)
+            .coerceAtMost((highlightData.size / 6 - edges.size) / 2)
         if (cracks > 0 && state.digHeld) {
             val off = 0.004f
             fun facePoint(u: Float, v: Float): FloatArray = when {

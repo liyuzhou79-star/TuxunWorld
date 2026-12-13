@@ -942,6 +942,23 @@ object TerrainScale {
         }
     }
 
+    /**
+     * Generator v9 factor (v1.25.0 boost): same gentle low end and
+     * 0.3 -> 1.0, but the top end truly lets go: 10 -> 5.2 with a
+     * t^1.15 curve so mid levels stay tame. v8 saves keep the
+     * frozen [factor] formula above.
+     */
+    fun factorV9(level: Float): Float {
+        val l = clampLevel(level)
+        return if (l <= DEFAULT_LEVEL) {
+            factor(l)
+        } else {
+            val t = kotlin.math.ln(l / DEFAULT_LEVEL) /
+                kotlin.math.ln(MAX_LEVEL / DEFAULT_LEVEL)
+            1f + 4.2f * kotlin.math.exp(1.15 * kotlin.math.ln(t)).toFloat()
+        }
+    }
+
     /** Slider position 0..1 (log scale) <-> level. */
     fun levelToSlider(level: Float): Float =
         (kotlin.math.ln(clampLevel(level) / MIN_LEVEL) /
@@ -992,6 +1009,8 @@ class World(
      */
     fun exK(): Float = when {
         !exaggerated -> 0f
+        generatorVersion >= 9 ->
+            TerrainScale.factorV9(exaggeratedLevel)
         generatorVersion >= 8 -> TerrainScale.factor(exaggeratedLevel)
         else -> 1f
     }
@@ -1639,7 +1658,7 @@ class World(
         val d = sqrt((x * x + z * z).toFloat())
         val fade = smoothstep(48f, 120f, d)
         if (fade <= 0f) return base
-        val ex = exK().coerceIn(0f, 2f)
+        val ex = exK().coerceIn(0f, 3.5f)
         var h = base.toFloat()
         val rare = ecoRare(x, z)
         val temp = temperatureAt(x, z)
@@ -1690,7 +1709,9 @@ class World(
         // normal terrain and k=1 the classic exaggerated terrain,
         // so older generators reproduce exactly.
         val k = exK()
-        val warpAmp = 34f + 22f * k.coerceAtMost(2f)
+        val warpAmp = 34f + 22f * k.coerceAtMost(
+            if (generatorVersion >= 9) 3f else 2f
+        )
         val wx = x + (valueNoise(x * 0.004f + 900f, z * 0.004f + 900f) - 0.5f) * warpAmp
         val wz = z + (valueNoise(x * 0.004f + 1300f, z * 0.004f + 1300f) - 0.5f) * warpAmp
         val continent = fbm(wx * 0.0042f + 300f, wz * 0.0042f + 300f)
@@ -1763,7 +1784,9 @@ class World(
             val depth = smoothstep(0.86f, 1f, band)
             // Fade out on plateaus smoothly; a hard mask threshold
             // here cliffed the rim by the full canyon depth.
-            h -= depth * depth * 38f * k.coerceAtMost(1.8f) * (1f - plateau)
+            h -= depth * depth * 38f * k.coerceAtMost(
+                if (generatorVersion >= 9) 2.6f else 1.8f
+            ) * (1f - plateau)
         }
         val d = sqrt((x * x + z * z).toFloat())
         if (generatorVersion >= 4) {
@@ -2990,7 +3013,7 @@ class World(
         // v9: ~70% of regions look (more falls), exaggerated
         // worlds up to ~84%; older generators keep 48%.
         val skipAbove = if (generatorVersion >= 9) {
-            0.70f + 0.07f * exK().coerceIn(0f, 2f)
+            0.70f + 0.07f * exK().coerceIn(0f, 3.5f)
         } else {
             0.52f
         }
@@ -3103,7 +3126,7 @@ class World(
             // exaggeration; older generators 1-3): centre always,
             // sides when the cliff edge continues at similar height.
             val halfWidth = if (generatorVersion >= 9) {
-                1 + (exK().coerceIn(0f, 2f) * 1.2f).toInt()
+                1 + (exK().coerceIn(0f, 3.5f) * 1.4f).toInt()
             } else {
                 1
             }
@@ -3438,7 +3461,7 @@ class World(
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
         }
-        val ex = exK().coerceIn(0f, 2f)
+        val ex = exK().coerceIn(0f, 3.5f)
         for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
             for (gx in baseX - 3 until baseX + CHUNK + 3) {
                 val hi = gridHeight(gx, gz)
@@ -3556,7 +3579,12 @@ class World(
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
         }
-        val trunk = giantTrunkHeight(x, z, exaggerated)
+        val trunk = giantTrunkHeight(x, z, exaggerated) +
+            if (generatorVersion >= 9) {
+                (exK().coerceIn(0f, 3.5f) * 4f).toInt()
+            } else {
+                0
+            }
         // Continuous canopy (v1.10.0): every height level from the skirt
         // to the crown is filled, radius swelling then tapering, so
         // there are no empty gaps between layers. Only the outer
