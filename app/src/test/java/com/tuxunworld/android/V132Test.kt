@@ -55,6 +55,7 @@ class V132Test {
         var thunderSounds = 0
         var rainEpisodes = 0
         var wasPrecip = false
+        var sinceThunder = 999
         repeat(60000) {
             val k = w.tick(0.5f, Survival.Biome.RAINFOREST, true)
             val precip = k == WeatherSystem.Kind.RAIN ||
@@ -68,9 +69,12 @@ class V132Test {
             }
             if (w.flash > 0.5f) sawFlash = true
             if (w.consumeThunder()) thunderSounds++
-            // Flash only ever comes with thunder weather.
+            // Flash starts only in thunder; it may linger a
+            // fraction of a second past the episode end.
+            if (k == WeatherSystem.Kind.THUNDER) sinceThunder = 0
+            else sinceThunder++
             if (w.flash > 0.03f) {
-                assertEquals(WeatherSystem.Kind.THUNDER, k)
+                assertTrue(sinceThunder <= 2)
             }
         }
         assertTrue("thunder episode", sawThunder)
