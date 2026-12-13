@@ -10,7 +10,9 @@ import kotlin.math.min
  * terrain formula, so view distance can reach 32 chunks without
  * generating or meshing thousands of full chunks. Built on a
  * background thread at low priority; the GL thread only uploads.
- * Vertex format matches chunk meshes: (x, y, z, u, v, shade).
+ * Vertex format matches chunk meshes: (x, y, z, u, v, shade),
+ * indexed-ready since v1.28.0 (4 vertices per quad, drawn with
+ * ChunkMesher.indexPattern, same triangles as before).
  */
 object FarTerrain {
     class FarMeshData(
@@ -41,10 +43,12 @@ object FarTerrain {
         var maxY = -Float.MAX_VALUE
         for (gz in 0..cells) {
             for (gx in 0..cells) {
-                val est = world.surfaceEstimate(
+                // Height only (v1.28.0): surfaceEstimate also
+                // resolved biome/temperature/humidity per corner
+                // and the block was thrown away here.
+                val h = world.terrainHeight(
                     x0 + gx * quadStep, z0 + gz * quadStep
                 )
-                val h = est[0]
                 val y = if (h < World.SEA) {
                     World.SEA + 0.88f
                 } else {
@@ -55,7 +59,7 @@ object FarTerrain {
                 if (y > maxY) maxY = y
             }
         }
-        val out = FloatArray(cells * cells * 6 * 6)
+        val out = FloatArray(cells * cells * 4 * 6)
         var at = 0
         for (gz in 0 until cells) {
             for (gx in 0 until cells) {
@@ -78,12 +82,12 @@ object FarTerrain {
                 val px = (x0 + gx * quadStep).toFloat()
                 val pz = (z0 + gz * quadStep).toFloat()
                 val s = quadStep.toFloat()
-                // Two triangles, counter-clockwise seen from above.
+                // Indexed quad A,B,C,D (v1.28.0): pattern
+                // 0,1,2,0,2,3 gives the same two triangles,
+                // counter-clockwise seen from above.
                 val verts = floatArrayOf(
                     px, y00, pz, uv[0], uv[3], shade,
                     px, y01, pz + s, uv[0], uv[1], shade,
-                    px + s, y11, pz + s, uv[2], uv[1], shade,
-                    px, y00, pz, uv[0], uv[3], shade,
                     px + s, y11, pz + s, uv[2], uv[1], shade,
                     px + s, y10, pz, uv[2], uv[3], shade
                 )

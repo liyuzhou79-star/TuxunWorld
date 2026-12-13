@@ -388,14 +388,16 @@ class V126Test {
         )
         val bands = ChunkMesher.partitionBands(mesh)
         assertEquals(3, bands.size)
+        // Indexed bands (v1.28.0): 24 floats/face, faces kept.
         assertEquals(
-            mesh.totalFloats, bands.sumOf { it.totalFloats }
+            mesh.totalFloats / 36 * 24,
+            bands.sumOf { it.totalFloats }
         )
         assertEquals(0f, bands[0].minY, 0.001f)
         assertEquals(32f, bands[0].maxY, 0.001f)
-        assertEquals(36, bands[0].opaque.size)
+        assertEquals(24, bands[0].opaque.size)
         assertEquals(32f, bands[1].minY, 0.001f)
-        assertEquals(36, bands[1].trans.size)
+        assertEquals(24, bands[1].trans.size)
         assertEquals(96f, bands[2].minY, 0.001f)
         assertEquals(128f, bands[2].maxY, 0.001f)
         assertTrue(

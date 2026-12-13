@@ -76,7 +76,11 @@ Java_com_tuxunworld_android_NativeMesher_nativeBuildMesh(
         shapeBoxes == nullptr || uv == nullptr) {
         return nullptr;
     }
-    tuxun_mesher::Result result;
+    // Thread-local result (v1.28.0): vector capacity survives
+    // between chunks on the same worker, so a peak chunk's
+    // ~1M floats are not reallocated/copied on every build.
+    // build() clears both vectors before filling them.
+    thread_local tuxun_mesher::Result result;
     bool ok = false;
     {
         ByteArray blockData(env, blocks);

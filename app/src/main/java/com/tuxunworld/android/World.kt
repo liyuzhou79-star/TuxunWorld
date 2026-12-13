@@ -1063,20 +1063,54 @@ class World(
     private fun biomeForGen(
         x: Int, z: Int,
         temperature: Float, humidity: Float, height: Int
+    ): Survival.Biome = biomeForGenSampled(
+        temperature, humidity, height,
+        ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z)
+    )
+
+    /**
+     * Same biome decision with pre-sampled ecosystem noises
+     * (v1.28.0): chunk generation samples each noise field once
+     * per grid cell instead of re-running it for the raw biome,
+     * the jittered biome, trees and decorations. Values are the
+     * exact floats the noise functions return, so every
+     * generator version's terrain is unchanged.
+     */
+    private fun biomeForGenSampled(
+        temperature: Float, humidity: Float, height: Int,
+        eco: Float, eco2: Float, ecoRare: Float
     ): Survival.Biome = when {
         generatorVersion >= 10 -> Survival.biomeForV10(
             temperature, humidity, height, SEA, snowLine(),
-            ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z), exK()
+            eco, eco2, ecoRare, exK()
         )
         generatorVersion >= 9 -> Survival.biomeForV9(
             temperature, humidity, height, SEA, snowLine(),
-            ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z), exK()
+            eco, eco2, ecoRare, exK()
         )
         generatorVersion >= 8 ->
             Survival.biomeForV8(temperature, humidity, height, SEA, snowLine())
         else ->
             Survival.biomeFor(temperature, humidity, height, SEA, snowLine())
     }
+
+    /**
+     * Pre-sampled noise fields for one column (v1.28.0): chunk
+     * generation fills these once per grid cell and the height
+     * formula reads them instead of recomputing river/climate/
+     * mask fields that the grid already holds. Null sample =
+     * compute inline, exactly as before.
+     */
+    private class ColumnSample(
+        val temperature: Float,
+        val humidity: Float,
+        val river: Float,
+        val eco2: Float,
+        val ecoRare: Float,
+        val plateau: Float,
+        val valley: Float,
+        val mountain: Float
+    )
     private val chunks = HashMap<Long, ChunkColumn>()
 
     /** chunkKey -> (local index -> block). Survives chunk unloading.
@@ -1746,7 +1780,12 @@ class World(
         }
     }
 
-    fun terrainHeight(x: Int, z: Int): Int {
+    fun terrainHeight(x: Int, z: Int): Int =
+        terrainHeightSampled(x, z, null)
+
+    private fun terrainHeightSampled(
+        x: Int, z: Int, sample: ColumnSample?
+    ): Int {
         if (isDimension) return starHeight(x, z)
         if (generatorVersion < 2) {
             // Legacy formula: old saves keep their exact terrain forever.
@@ -1763,9 +1802,9 @@ class World(
             return h.toInt().coerceIn(2, HEIGHT - 16)
         }
         if (generatorVersion >= 3) {
-            val base = terrainHeightV3(x, z)
+            val base = terrainHeightV3(x, z, sample)
             return if (generatorVersion >= 9) {
-                ecoHeightAdjust(x, z, base)
+                ecoHeightAdjust(x, z, base, sample)
             } else {
                 base
             }
@@ -1823,7 +1862,9 @@ class World(
      * shelf. All scale with the exaggeration factor; spawn country
      * is faded out so new worlds start friendly.
      */
-    private fun ecoHeightAdjust(x: Int, z: Int, base: Int): Int {
+    private fun ecoHeightAdjust(
+        x: Int, z: Int, base: Int, sample: ColumnSample? = null
+    ): Int {
         val fade = if (generatorVersion >= 10) {
             smoothstep(80f, 280f, spawnDist(x, z))
         } else {
@@ -1833,9 +1874,9 @@ class World(
         if (fade <= 0f) return base
         val ex = exK().coerceIn(0f, 3.5f)
         var h = base.toFloat()
-        val rare = ecoRare(x, z)
-        val temp = temperatureAt(x, z)
-        val hum = humidityAt(x, z)
+        val rare = sample?.ecoRare ?: ecoRare(x, z)
+        val temp = sample?.temperature ?: temperatureAt(x, z)
+        val hum = sample?.humidity ?: humidityAt(x, z)
         // Volcano cone.
         if (temp > 0.44f && hum < 0.72f) {
             val cone = smoothstep(0.885f - 0.018f * ex, 0.985f, rare)
@@ -1843,7 +1884,9 @@ class World(
         }
         // Canyon rift deepening along the eco band.
         if (temp > 0.40f && base > SEA + 5) {
-            val band = 1f - abs(ecoNoise2(x, z) - 0.5f) * 2f
+            val band = 1f - abs(
+                (sample?.eco2 ?: ecoNoise2(x, z)) - 0.5f
+            ) * 2f
             val cut = smoothstep(0.90f, 1f, band)
             h -= cut * cut * (13f + 15f * ex) * fade
         }
@@ -1877,7 +1920,9 @@ class World(
      * ridge term only shapes crests at a lower frequency, plateau and
      * valley masks blend smoothly, and nothing is quantised into steps.
      */
-    private fun terrainHeightV3(x: Int, z: Int): Int {
+    private fun terrainHeightV3(
+        x: Int, z: Int, sample: ColumnSample? = null
+    ): Int {
         // k scales every exaggerated parameter (v8 slider); k=0 is
         // normal terrain and k=1 the classic exaggerated terrain,
         // so older generators reproduce exactly.
@@ -1891,7 +1936,7 @@ class World(
         val hills = fbm(wx * 0.018f, wz * 0.018f)
         var h = 1f + continent * (24f + 6f * k) + hills * (5f + 3f * k)
         // Mountain districts: broad uplift (the volume) + crest shaping.
-        val mountain = mountainMask(x, z)
+        val mountain = sample?.mountain ?: mountainMask(x, z)
         if (mountain > 0f) {
             val ridgeFreq = 0.0052f - 0.001f * k.coerceAtMost(1.5f)
             val ridgeRaw = valueNoise(
@@ -1906,7 +1951,7 @@ class World(
             h += mountain * (uplift + crest * crestHeight)
         }
         // Valleys: blend down toward a low, gentle floor between ranges.
-        val valley = valleyMask(x, z)
+        val valley = sample?.valley ?: valleyMask(x, z)
         if (valley > 0f && h > SEA + 2f) {
             // v4: valley floors dip below sea level so lakes fill the
             // whole basin to SEA instead of a dry sand bowl with a
@@ -1920,12 +1965,13 @@ class World(
         }
         // Plateaus: whole districts blended to a slowly varying level.
         // Snow plateaus sit higher; the rim follows the wide mask edge.
-        val plateau = plateauMask(x, z)
+        val plateau = sample?.plateau ?: plateauMask(x, z)
         if (plateau > 0f && h > SEA + 6f) {
             // Level rises continuously as it gets colder: a hard cold
             // threshold would cliff the plateau rim by 26 blocks.
             val coldFactor = 1f - smoothstep(
-                0.34f, 0.52f, temperatureAt(x, z)
+                0.34f, 0.52f,
+                sample?.temperature ?: temperatureAt(x, z)
             )
             val warmLevel = if (generatorVersion >= 4) {
                 34f + 44f * k
@@ -1993,7 +2039,7 @@ class World(
         // channel is never dammed near the origin; the spawn search
         // itself avoids the channel centre.
         if (generatorVersion >= 5) {
-            val river = riverMask(x, z)
+            val river = sample?.river ?: riverMask(x, z)
             if (river > 0f) {
                 // Reach high enough that most of the channel is a
                 // real watercourse through hills, not a dry gully;
@@ -2158,38 +2204,128 @@ class World(
         fun idx(lx: Int, y: Int, lz: Int) = (y * CHUNK + lz) * CHUNK + lx
         val baseX = cx * CHUNK
         val baseZ = cz * CHUNK
-        // Sampling cache (v1.9.0): heights / temperature / humidity for
-        // the chunk plus a 6-block margin are computed once and shared
-        // by columns, slopes, trees and giant trees, instead of every
-        // consumer re-running the same noise fields.
+        // Sampling cache (v1.9.0, widened v1.28.0): every noise
+        // field for the chunk plus a 6-block margin is computed
+        // once and shared by heights, columns, slopes, trees and
+        // decorations. The height formula used to recompute
+        // river/climate/mask fields the grid already held, the
+        // biome decision recomputed the ecosystem noises twice
+        // per column, and caveDistrict ran per voxel row. All
+        // sampled values are the exact floats the formulas
+        // return, so terrain is unchanged for every version.
         val margin = 6
         val gridSize = CHUNK + margin * 2
         val heightGrid = IntArray(gridSize * gridSize)
         val tempGrid = FloatArray(gridSize * gridSize)
         val humidityGrid = FloatArray(gridSize * gridSize)
         val riverGrid = FloatArray(gridSize * gridSize)
+        // Ecosystem noises only feed generator v9+ decisions;
+        // masks only feed v3+. Older saves skip the sampling
+        // entirely and keep their exact old code paths.
+        val ecoGrid = if (generatorVersion >= 9) {
+            FloatArray(gridSize * gridSize)
+        } else {
+            FloatArray(0)
+        }
+        val eco2Grid = if (generatorVersion >= 9) {
+            FloatArray(gridSize * gridSize)
+        } else {
+            FloatArray(0)
+        }
+        val ecoRareGrid = if (generatorVersion >= 9) {
+            FloatArray(gridSize * gridSize)
+        } else {
+            FloatArray(0)
+        }
+        val plateauGrid = if (generatorVersion >= 3) {
+            FloatArray(gridSize * gridSize)
+        } else {
+            FloatArray(0)
+        }
+        val valleyGrid = if (generatorVersion >= 3) {
+            FloatArray(gridSize * gridSize)
+        } else {
+            FloatArray(0)
+        }
+        val mountainGrid = if (generatorVersion >= 3) {
+            FloatArray(gridSize * gridSize)
+        } else {
+            FloatArray(0)
+        }
         for (gz in 0 until gridSize) {
             for (gx in 0 until gridSize) {
                 val x = baseX - margin + gx
                 val z = baseZ - margin + gz
                 val cell = gz * gridSize + gx
-                heightGrid[cell] = terrainHeight(x, z)
                 tempGrid[cell] = temperatureAt(x, z)
                 humidityGrid[cell] = humidityAt(x, z)
                 riverGrid[cell] = riverMask(x, z)
+                if (ecoGrid.isNotEmpty()) {
+                    ecoGrid[cell] = ecoNoise(x, z)
+                    eco2Grid[cell] = ecoNoise2(x, z)
+                    ecoRareGrid[cell] = ecoRare(x, z)
+                }
+                if (plateauGrid.isNotEmpty()) {
+                    plateauGrid[cell] = plateauMask(x, z)
+                    valleyGrid[cell] = valleyMask(x, z)
+                    mountainGrid[cell] = mountainMask(x, z)
+                }
             }
         }
-        fun gridHeight(x: Int, z: Int): Int =
-            heightGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
-        fun gridTemp(x: Int, z: Int): Float =
-            tempGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
+        for (gz in 0 until gridSize) {
+            for (gx in 0 until gridSize) {
+                val x = baseX - margin + gx
+                val z = baseZ - margin + gz
+                val cell = gz * gridSize + gx
+                heightGrid[cell] = if (generatorVersion >= 3) {
+                    terrainHeightSampled(
+                        x, z,
+                        ColumnSample(
+                            tempGrid[cell], humidityGrid[cell],
+                            riverGrid[cell],
+                            if (eco2Grid.isNotEmpty()) {
+                                eco2Grid[cell]
+                            } else {
+                                0f
+                            },
+                            if (ecoRareGrid.isNotEmpty()) {
+                                ecoRareGrid[cell]
+                            } else {
+                                0f
+                            },
+                            plateauGrid[cell], valleyGrid[cell],
+                            mountainGrid[cell]
+                        )
+                    )
+                } else {
+                    terrainHeight(x, z)
+                }
+            }
+        }
+        fun cellOf(x: Int, z: Int): Int =
+            (z - baseZ + margin) * gridSize + (x - baseX + margin)
+        fun gridHeight(x: Int, z: Int): Int = heightGrid[cellOf(x, z)]
+        fun gridTemp(x: Int, z: Int): Float = tempGrid[cellOf(x, z)]
         fun gridHumidity(x: Int, z: Int): Float =
-            humidityGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
-        fun gridRiver(x: Int, z: Int): Float =
-            riverGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
-        fun gridBiome(x: Int, z: Int): Survival.Biome = biomeForGen(
-            x, z, gridTemp(x, z), gridHumidity(x, z), gridHeight(x, z)
-        )
+            humidityGrid[cellOf(x, z)]
+        fun gridRiver(x: Int, z: Int): Float = riverGrid[cellOf(x, z)]
+        fun gridBiome(x: Int, z: Int): Survival.Biome =
+            if (ecoGrid.isNotEmpty()) {
+                val cell = cellOf(x, z)
+                biomeForGenSampled(
+                    tempGrid[cell], humidityGrid[cell],
+                    heightGrid[cell], ecoGrid[cell],
+                    eco2Grid[cell], ecoRareGrid[cell]
+                )
+            } else {
+                biomeForGen(
+                    x, z, gridTemp(x, z), gridHumidity(x, z),
+                    gridHeight(x, z)
+                )
+            }
+        // Cave district per chunk column (v1.28.0): was
+        // recomputed for every voxel row of the ore/cave loop.
+        val caveDistrictGrid = FloatArray(CHUNK * CHUNK)
         val spawn = spawnBlock()
         val heights = IntArray(CHUNK * CHUNK)
         for (lz in 0 until CHUNK) {
@@ -2209,11 +2345,32 @@ class World(
                         (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) * 0.07f
                     else -> 0f
                 }
-                val biomeRaw = biomeForGen(x, z, gridTemp(x, z), gridHumidity(x, z), hi)
-                val biomeJittered = biomeForGen(
-                    x, z,
-                    gridTemp(x, z) + jitter, gridHumidity(x, z) - jitter, hi
-                )
+                val cell = cellOf(x, z)
+                val biomeRaw = if (ecoGrid.isNotEmpty()) {
+                    biomeForGenSampled(
+                        gridTemp(x, z), gridHumidity(x, z), hi,
+                        ecoGrid[cell], eco2Grid[cell],
+                        ecoRareGrid[cell]
+                    )
+                } else {
+                    biomeForGen(
+                        x, z, gridTemp(x, z), gridHumidity(x, z), hi
+                    )
+                }
+                val biomeJittered = if (ecoGrid.isNotEmpty()) {
+                    biomeForGenSampled(
+                        gridTemp(x, z) + jitter,
+                        gridHumidity(x, z) - jitter, hi,
+                        ecoGrid[cell], eco2Grid[cell],
+                        ecoRareGrid[cell]
+                    )
+                } else {
+                    biomeForGen(
+                        x, z,
+                        gridTemp(x, z) + jitter,
+                        gridHumidity(x, z) - jitter, hi
+                    )
+                }
                 // Hard rule: desert columns never get grass, so the
                 // border blend may not jitter a desert column away.
                 val biome = if (
@@ -2224,8 +2381,11 @@ class World(
                 } else {
                     biomeJittered
                 }
-                val plateau = plateauMask(x, z) > 0.55f &&
-                    hi >= (29f + 23f * exK()).toInt()
+                val plateau = (if (plateauGrid.isNotEmpty()) {
+                    plateauGrid[cell]
+                } else {
+                    plateauMask(x, z)
+                }) > 0.55f && hi >= (29f + 23f * exK()).toInt()
                 val snowPlateau = generatorVersion >= 3 && plateau &&
                     if (generatorVersion >= 4) {
                         gridTemp(x, z) < 0.34f || hi >= snowLine() - 2
@@ -2251,7 +2411,7 @@ class World(
                 val snowHere = snowCover >= 1f ||
                     hash2(x * 19 + 11, z * 19 + 5) < snowCover
                 val valley = generatorVersion >= 3 && !plateau &&
-                    valleyMask(x, z) > 0.55f
+                    valleyGrid[cell] > 0.55f
                 val snowPeak = hi >= snowLine()
                 // Steep columns (cliff/canyon walls) expose rock.
                 val slope = maxOf(
@@ -2519,7 +2679,7 @@ class World(
                 // Volcano lava cap: crater pool on the cone top.
                 if (generatorVersion >= 9 &&
                     biome == Survival.Biome.VOLCANO &&
-                    ecoRare(x, z) > 0.972f && hi > SEA + 12
+                    ecoRareGrid[cell] > 0.972f && hi > SEA + 12
                 ) {
                     data[idx(lx, hi, lz)] = Blocks.LAVA
                 }
@@ -2553,7 +2713,21 @@ class World(
                         data[idx(lx, hi + 1, lz)] = Blocks.BERRY_BUSH
                     }
                 }
-                // Ores and caves underground.
+                // Ores and caves underground. Cave district is
+                // a per-column value (v1.28.0): mountain mask +
+                // ecosystem band from the sampling grid, exactly
+                // caveDistrict(x, z) without per-row recompute.
+                val district = if (generatorVersion >= 9) {
+                    val canyonBand =
+                        1f - abs(eco2Grid[cell] - 0.5f) * 2f
+                    max(
+                        mountainGrid[cell],
+                        smoothstep(0.82f, 0.98f, canyonBand)
+                    )
+                } else {
+                    0f
+                }
+                caveDistrictGrid[lz * CHUNK + lx] = district
                 for (y in 2 until max(3, hi - 3)) {
                     if (data[idx(lx, y, lz)] != Blocks.STONE) continue
                     val r = hash3(x, y, z)
@@ -2566,11 +2740,6 @@ class World(
                     val cave = valueNoise(x * 0.11f + y * 0.37f, z * 0.11f - y * 0.23f)
                     // Cave districts (v9): mountain/canyon country
                     // carves bigger connected caverns.
-                    val district = if (generatorVersion >= 9) {
-                        caveDistrict(x, z)
-                    } else {
-                        0f
-                    }
                     val caveThreshold = when {
                         generatorVersion >= 9 ->
                             0.86f - 0.10f * district -
@@ -2601,7 +2770,9 @@ class World(
                 for (lx in 0 until CHUNK) {
                     val x = baseX + lx
                     val z = baseZ + lz
-                    if (caveDistrict(x, z) < 0.45f) continue
+                    if (caveDistrictGrid[lz * CHUNK + lx] < 0.45f) {
+                        continue
+                    }
                     val hi = heights[lz * CHUNK + lx]
                     for (y in 6 until max(7, hi - 4)) {
                         if (data[idx(lx, y, lz)] != Blocks.AIR) continue
@@ -2636,6 +2807,17 @@ class World(
                 val hi = gridHeight(gx, gz)
                 if (hi <= SEA + 1 || hi >= treeTop) continue
                 if (gridRiver(gx, gz) > 0.45f) continue
+                // Hash early-reject (v1.28.0): no density branch
+                // exceeds the cap, so most candidates skip the
+                // biome/mask work entirely. Pure reorder: the
+                // same hash is compared to the same density.
+                val treeHash = hash2(gx * 13 + 5, gz * 13 + 9)
+                val densityCap = if (generatorVersion >= 10) {
+                    0.075f
+                } else {
+                    0.05f
+                }
+                if (treeHash > densityCap) continue
                 val biome = gridBiome(gx, gz)
                 if (biome == Survival.Biome.DESERT ||
                     biome == Survival.Biome.VOLCANO ||
@@ -2650,10 +2832,26 @@ class World(
                 // v10 (v1.27.0): forest biomes plant dense enough
                 // to read as a forest (cherry ~19 trees/chunk);
                 // older generators keep their exact densities.
+                // Grid mask equivalents of isValley /
+                // isSnowPlateau (v1.28.0, same booleans from
+                // the sampling grid; generator >= 10 here).
+                val treeCell = cellOf(gx, gz)
+                val gridValley = plateauGrid.isNotEmpty() &&
+                    valleyGrid[treeCell] > 0.55f &&
+                    plateauGrid[treeCell] <= 0.55f
+                val gridSnowPlateau = plateauGrid.isNotEmpty() &&
+                    plateauGrid[treeCell] > 0.55f &&
+                        if (generatorVersion >= 4) {
+                            gridTemp(gx, gz) < 0.34f ||
+                                hi >= snowLine() - 2
+                        } else {
+                            gridTemp(gx, gz) < 0.42f ||
+                                hi >= snowLine() - 6
+                        }
                 val density = if (generatorVersion >= 10) {
                     when {
-                        isValley(gx, gz) -> 0.04f
-                        isSnowPlateau(gx, gz) -> 0.006f
+                        gridValley -> 0.04f
+                        gridSnowPlateau -> 0.006f
                         biome == Survival.Biome.RAINFOREST -> 0.065f
                         biome == Survival.Biome.JUNGLE -> 0.05f
                         biome == Survival.Biome.CHERRY -> 0.075f
@@ -2668,9 +2866,9 @@ class World(
                     }
                 } else {
                     when {
-                        generatorVersion >= 3 && isValley(gx, gz) -> 0.026f
+                        generatorVersion >= 3 && gridValley -> 0.026f
                         generatorVersion >= 3 &&
-                            isSnowPlateau(gx, gz) -> 0.004f
+                            gridSnowPlateau -> 0.004f
                         biome == Survival.Biome.RAINFOREST -> 0.042f
                         biome == Survival.Biome.JUNGLE -> 0.03f
                         biome == Survival.Biome.CHERRY -> 0.030f
@@ -2683,7 +2881,7 @@ class World(
                         else -> 0.012f
                     }
                 }
-                if (hash2(gx * 13 + 5, gz * 13 + 9) > density) continue
+                if (treeHash > density) continue
                 when (biome) {
                     Survival.Biome.RAINFOREST ->
                         plantRainTree(data, baseX, baseZ, gx, hi + 1, gz)

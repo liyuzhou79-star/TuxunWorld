@@ -169,6 +169,15 @@ inline bool build(int cx, int cz, int topY,
             const float ddx = torches[i] - (x + 0.5f);
             const float ddy = torches[i + 1] - (y + 0.5f);
             const float ddz = torches[i + 2] - (z + 0.5f);
+            // Component early-out (v1.28.0, mirrors Kotlin):
+            // distance >= any component and boost is zero at
+            // 7*scale, so only exact zeros are skipped.
+            const float reach = 7.0f * torches[i + 3];
+            if (ddx >= reach || ddx <= -reach ||
+                ddy >= reach || ddy <= -reach ||
+                ddz >= reach || ddz <= -reach) {
+                continue;
+            }
             const float dist =
                 std::sqrt(ddx * ddx + ddy * ddy + ddz * ddz);
             const float boost = torchBoost(dist / torches[i + 3]);
@@ -211,8 +220,11 @@ inline bool build(int cx, int cz, int topY,
                     (flags & (kFlagWater | kFlagGlass)) != 0
                         ? out.trans
                         : out.opaque;
-                const float light = lightAt(x, y, z);
+                // Lazy torch light (v1.28.0, mirrors Kotlin):
+                // buried blocks emit no face and skip the scan.
+                float light = -1.0f;
                 if ((flags & kFlagShape) != 0) {
+                    light = lightAt(x, y, z);
                     const int32_t begin = tables.shapeOffsets[b];
                     const int32_t end = tables.shapeOffsets[b + 1];
                     for (int32_t bi = begin; bi < end; bi++) {
@@ -262,6 +274,7 @@ inline bool build(int cx, int cz, int topY,
                                           y + kDirs[dir][1],
                                           lz + kDirs[dir][2]);
                     if (!faceVisible(b, nb, tables)) continue;
+                    if (light < 0.0f) light = lightAt(x, y, z);
                     const float shade =
                         std::min(2.0f, kShades[dir] + light) * tint;
                     const float glow =

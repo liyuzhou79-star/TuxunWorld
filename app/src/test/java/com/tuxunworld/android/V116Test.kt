@@ -195,7 +195,7 @@ class V116Test {
     fun farTerrainBuildsHeightfield() {
         val w = World(777L, generatorVersion = 5)
         val far = FarTerrain.build(w, 12, -9)
-        assertEquals(8 * 8 * 36, far.vertices.size)
+        assertEquals(8 * 8 * 24, far.vertices.size) // indexed quads v1.28.0
         assertTrue(far.minY <= far.maxY)
         assertTrue(far.vertices.all { it.isFinite() })
         // Material geography over a wide scan: water below sea

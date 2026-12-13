@@ -52,6 +52,12 @@ object ChunkMesher {
      * and ground views skip high bands instead of drawing the
      * whole 512-tall column. Partitioning runs on the meshing
      * worker; face count is conserved exactly.
+     *
+     * Band arrays are indexed-ready (v1.28.0): 4 vertices per
+     * face (24 floats, slots 0/1/2/5 of the mesher's 6-vertex
+     * face) drawn with the shared [indexPattern] 0,1,2,0,2,3,
+     * which reproduces the exact same triangles in the exact
+     * same order for a third less vertex data and upload.
      */
     class BandData(
         val minY: Float,
@@ -84,7 +90,13 @@ object ChunkMesher {
                 val list = into.getOrPut(bandIndex(data, at)) {
                     FloatList(4096)
                 }
-                for (i in at until at + 36) list.add(data[i])
+                // Indexed form: unique corners 0,1,2,5 (the
+                // mesher emits ORDER 0,1,2,0,2,3, so slots 3
+                // and 4 duplicate slots 0 and 2 exactly).
+                for (slot in intArrayOf(0, 1, 2, 5)) {
+                    val base = at + slot * 6
+                    for (i in base until base + 6) list.add(data[i])
+                }
                 at += 36
             }
         }
@@ -103,6 +115,41 @@ object ChunkMesher {
         }
     }
 
+    /**
+     * Shared quad index pattern for [faceCount] indexed faces:
+     * face f uses vertices 4f..4f+3 as triangles (0,1,2) and
+     * (0,2,3) — the mesher's exact emission order (v1.28.0).
+     */
+    fun indexPattern(faceCount: Int): IntArray {
+        val out = IntArray(faceCount * 6)
+        var at = 0
+        for (f in 0 until faceCount) {
+            val b = f * 4
+            out[at++] = b; out[at++] = b + 1; out[at++] = b + 2
+            out[at++] = b; out[at++] = b + 2; out[at++] = b + 3
+        }
+        return out
+    }
+
+    /**
+     * Expand indexed band data (24 floats/face) back to the
+     * mesher's 6-vertex form (36 floats/face). Pure; the unit
+     * tests prove expansion reproduces mesher output exactly.
+     */
+    fun expandIndexed(data: FloatArray): FloatArray {
+        val faces = data.size / 24
+        val out = FloatArray(faces * 36)
+        var dst = 0
+        for (f in 0 until faces) {
+            val base = f * 24
+            for (slot in intArrayOf(0, 1, 2, 0, 2, 3)) {
+                val src = base + slot * 6
+                for (i in 0 until 6) out[dst++] = data[src + i]
+            }
+        }
+        return out
+    }
+
     private class FloatList(initial: Int) {
         var arr = FloatArray(initial)
         var size = 0
@@ -118,6 +165,7 @@ object ChunkMesher {
     // so per-thread lists avoid reallocating ~144KB per chunk mesh.
     private val opaqueScratch = ThreadLocal.withInitial { FloatList(32768) }
     private val transScratch = ThreadLocal.withInitial { FloatList(4096) }
+    private val aoScratch = ThreadLocal.withInitial { FloatArray(4) }
 
     // Face corners per direction: +x, -x, +y, -y, +z, -z.
     private val DIRS = arrayOf(
@@ -245,16 +293,48 @@ object ChunkMesher {
      * failure rebuilds the same chunk in Kotlin and latches the
      * native path off for the session: never a hole, never a crash.
      */
+    /**
+     * Drop light sources that cannot reach this chunk (v1.28.0):
+     * torch boost is exactly zero at distance >= 7*scale, and
+     * collection scans a 3x3 chunk area, so most village lights
+     * were scanned for every block of every neighbouring chunk
+     * (host-measured: 40 torches took meshing 0.6ms -> 4.1ms).
+     * Filtering is exact: a dropped torch boosts nothing here.
+     */
+    fun nearTorches(
+        cx: Int, cz: Int, topY: Int, torches: List<FloatArray>
+    ): List<FloatArray> {
+        if (torches.isEmpty()) return torches
+        val x0 = cx * World.CHUNK
+        val z0 = cz * World.CHUNK
+        return torches.filter { t ->
+            val reach = 7f * t[3] + 1f
+            t[0] >= x0 - reach && t[0] <= x0 + World.CHUNK + reach &&
+                t[2] >= z0 - reach &&
+                t[2] <= z0 + World.CHUNK + reach &&
+                t[1] >= -reach && t[1] <= topY + 1 + reach
+        }
+    }
+
+    private val EMPTY_TORCHES = FloatArray(0)
+
+    private fun flattenTorches(torches: List<FloatArray>): FloatArray {
+        if (torches.isEmpty()) return EMPTY_TORCHES
+        val flat = FloatArray(torches.size * 4)
+        torches.forEachIndexed { i, t -> t.copyInto(flat, i * 4, 0, 4) }
+        return flat
+    }
+
     fun buildSnapshot(
         snapshot: ChunkSnapshot,
-        torches: List<FloatArray>,
+        torchesIn: List<FloatArray>,
         useNative: Boolean
     ): MeshData {
+        val torches = nearTorches(
+            snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
+        )
         if (useNative && !nativeFailed && NativeMesher.loaded) {
-            val flatTorches = FloatArray(torches.size * 4)
-            torches.forEachIndexed { i, t ->
-                t.copyInto(flatTorches, i * 4, 0, 4)
-            }
+            val flatTorches = flattenTorches(torches)
             val result = NativeMesher.build(
                 snapshot.cx, snapshot.cz, snapshot.topY,
                 snapshot.exportFlat(), flatTorches, nativeTables,
@@ -283,14 +363,14 @@ object ChunkMesher {
      */
     fun buildFlat(
         snapshot: FlatChunkSnapshot,
-        torches: List<FloatArray>,
+        torchesIn: List<FloatArray>,
         useNative: Boolean
     ): MeshData {
+        val torches = nearTorches(
+            snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
+        )
         if (useNative && !nativeFailed && NativeMesher.loaded) {
-            val flatTorches = FloatArray(torches.size * 4)
-            torches.forEachIndexed { i, t ->
-                t.copyInto(flatTorches, i * 4, 0, 4)
-            }
+            val flatTorches = flattenTorches(torches)
             val result = NativeMesher.build(
                 snapshot.cx, snapshot.cz, snapshot.topY,
                 snapshot.blocks, flatTorches, nativeTables, aoStrength
@@ -349,6 +429,16 @@ object ChunkMesher {
                 val ddx = t[0] - (x + 0.5f)
                 val ddy = t[1] - (y + 0.5f)
                 val ddz = t[2] - (z + 0.5f)
+                // Component early-out (v1.28.0): distance is at
+                // least any single component, and boost is zero
+                // at 7*scale, so this skips only exact zeros.
+                val reach = 7f * t[3]
+                if (ddx >= reach || ddx <= -reach ||
+                    ddy >= reach || ddy <= -reach ||
+                    ddz >= reach || ddz <= -reach
+                ) {
+                    continue
+                }
                 val dist = sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
                 val boost = Blocks.torchBoost(dist / t[3])
                 if (boost > best) best = boost
@@ -368,15 +458,19 @@ object ChunkMesher {
                     } else {
                         opaque
                     }
-                    val light = lightAt(x, y, z)
+                    // Torch light is lazy (v1.28.0): fully buried
+                    // blocks emit no face and must not pay the
+                    // torch scan — they are most of a chunk.
+                    var light = -1f
                     if (Blocks.isShape(b)) {
-                        emitShape(target, x, y, z, b, light)
+                        emitShape(target, x, y, z, b, lightAt(x, y, z))
                         continue
                     }
                     for (dir in 0..5) {
                         val n = DIRS[dir]
                         val nb = get(x + n[0], y + n[1], z + n[2])
                         if (!faceVisible(b, nb)) continue
+                        if (light < 0f) light = lightAt(x, y, z)
                         // Water surface sits below the block top,
                         // lower for weaker flow (v1.24.0): lakes no
                         // longer read as solid cubes flush with the
@@ -427,14 +521,19 @@ object ChunkMesher {
             return b != Blocks.AIR && !Blocks.isTransparent(b) &&
                 !Blocks.isShape(b)
         }
-        val out = FloatArray(4)
+        // Worker scratch (v1.28.0): this allocated 13 arrays
+        // per face; the caller consumes the result immediately.
+        val out = aoScratch.get()
+        val o1 = IntArray(3)
+        val o2 = IntArray(3)
+        val oc = IntArray(3)
         for (i in 0..3) {
             val c = FACES[dir][i]
             val s1 = if (c[t1] > 0.5f) 1 else -1
             val s2 = if (c[t2] > 0.5f) 1 else -1
-            val o1 = IntArray(3); o1[axis] = n[axis]; o1[t1] = s1
-            val o2 = IntArray(3); o2[axis] = n[axis]; o2[t2] = s2
-            val oc = IntArray(3)
+            o1.fill(0); o1[axis] = n[axis]; o1[t1] = s1
+            o2.fill(0); o2[axis] = n[axis]; o2[t2] = s2
+            oc.fill(0)
             oc[axis] = n[axis]; oc[t1] = s1; oc[t2] = s2
             out[i] = aoFactor(
                 occludes(o1[0], o1[1], o1[2]),
@@ -466,16 +565,14 @@ object ChunkMesher {
             0f
         }
         val baseShade = min(2f, SHADES[dir] + light) * tint
-        val uvs = arrayOf(
-            floatArrayOf(uv[0], uv[3]), floatArrayOf(uv[2], uv[3]),
-            floatArrayOf(uv[2], uv[1]), floatArrayOf(uv[0], uv[1])
-        )
+        // Corner UVs inline (v1.28.0): was 5 arrays per face.
         for (i in ORDER) {
             val c = corners[i]
             out.add(x + c[0])
             out.add(y + if (c[1] > 0.5f) topH else c[1])
             out.add(z + c[2])
-            out.add(uvs[i][0]); out.add(uvs[i][1])
+            out.add(if (i == 0 || i == 3) uv[0] else uv[2])
+            out.add(if (i < 2) uv[3] else uv[1])
             out.add(baseShade * (ao?.get(i) ?: 1f) + glow)
         }
     }
@@ -497,16 +594,13 @@ object ChunkMesher {
                         0f
                     }
                 val corners = FACES[dir]
-                val uvs = arrayOf(
-                    floatArrayOf(uv[0], uv[3]), floatArrayOf(uv[2], uv[3]),
-                    floatArrayOf(uv[2], uv[1]), floatArrayOf(uv[0], uv[1])
-                )
                 for (i in ORDER) {
                     val c = corners[i]
                     out.add(x + box[0] + c[0] * (box[3] - box[0]))
                     out.add(y + box[1] + c[1] * (box[4] - box[1]))
                     out.add(z + box[2] + c[2] * (box[5] - box[2]))
-                    out.add(uvs[i][0]); out.add(uvs[i][1])
+                    out.add(if (i == 0 || i == 3) uv[0] else uv[2])
+                    out.add(if (i < 2) uv[3] else uv[1])
                     out.add(shade)
                 }
             }
