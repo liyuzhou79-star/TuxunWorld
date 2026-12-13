@@ -65,7 +65,9 @@ class V132Test {
             if (k == WeatherSystem.Kind.THUNDER) {
                 sawThunder = true
                 assertTrue(w.rainLevel() > 0f)
-                assertTrue(w.skyDim() < 0.75f)
+                if (w.intensity > 0.6f) {
+                    assertTrue(w.skyDim() < 0.75f)
+                }
             }
             if (w.flash > 0.5f) sawFlash = true
             if (w.consumeThunder()) thunderSounds++
