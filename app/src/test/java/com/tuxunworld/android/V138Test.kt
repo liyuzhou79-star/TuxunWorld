@@ -295,7 +295,8 @@ class V138Test {
             merged.opaque.size < reference.opaque.size / 4
         )
         assertEquals(0, merged.trans.size)
-        // Shape pieces never merge and land in the trans pass.
+        // Shape pieces never merge; like other shapes they emit
+        // into the opaque pass box by box.
         for (item in listOf(Items.FRAME, Items.FLOWER_POT)) {
             val b = Building.placedId(item, 0)
             val mesh = ChunkMesher.build(
@@ -305,7 +306,8 @@ class V138Test {
                 },
                 emptyList(), true
             )
-            assertTrue(mesh.trans.isNotEmpty())
+            assertTrue(mesh.opaque.isNotEmpty())
+            assertEquals(0, mesh.trans.size)
         }
         // Native tables flag the frame as a transparent shape.
         val tables = ChunkMesher.buildNativeTables()
