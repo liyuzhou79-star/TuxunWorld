@@ -66,6 +66,10 @@ object Blocks {
     const val DOOR_TOP_OPEN_E: Byte = 52
     const val DOOR_TOP_OPEN_N: Byte = 53
     const val DOOR_TOP_OPEN_W: Byte = 54
+    // Village structures (v1.7.0).
+    const val CHEST: Byte = 55
+    const val CHEST_EMPTY: Byte = 56
+    const val CAMPFIRE: Byte = 57
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -87,7 +91,8 @@ object Blocks {
         DOOR_TOP_CLOSED to "木门", DOOR_TOP_CLOSED_E to "木门",
         DOOR_TOP_CLOSED_N to "木门", DOOR_TOP_CLOSED_W to "木门",
         DOOR_TOP_OPEN to "木门", DOOR_TOP_OPEN_E to "木门",
-        DOOR_TOP_OPEN_N to "木门", DOOR_TOP_OPEN_W to "木门"
+        DOOR_TOP_OPEN_N to "木门", DOOR_TOP_OPEN_W to "木门",
+        CHEST to "宝箱", CHEST_EMPTY to "宝箱", CAMPFIRE to "篝火"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -98,7 +103,8 @@ object Blocks {
         DOOR_OPEN_E, DOOR_OPEN_N, DOOR_OPEN_W,
         DOOR_TOP_CLOSED, DOOR_TOP_CLOSED_E, DOOR_TOP_CLOSED_N,
         DOOR_TOP_CLOSED_W, DOOR_TOP_OPEN, DOOR_TOP_OPEN_E,
-        DOOR_TOP_OPEN_N, DOOR_TOP_OPEN_W
+        DOOR_TOP_OPEN_N, DOOR_TOP_OPEN_W,
+        CHEST_EMPTY, CAMPFIRE
     )
 
     /** Blocks shown in the bag (open door is a state, not an item). */
@@ -164,6 +170,8 @@ object Blocks {
         b == STAIRS || b in STAIRS_E..STAIRS_W -> STAIRS.toInt()
         b in STONE_STAIRS..STONE_STAIRS_W -> STONE_STAIRS.toInt()
         isDoor(b) -> DOOR_CLOSED.toInt()
+        b == CHEST_EMPTY -> CHEST.toInt()
+        b == CAMPFIRE -> LOG.toInt()
         else -> b.toInt()
     }
 
@@ -181,6 +189,7 @@ object Blocks {
         STONE_STAIRS, STONE_STAIRS_E, STONE_STAIRS_N, STONE_STAIRS_W,
         STONE_SLAB, STONE_WALL -> 1.1f
         TORCH -> 0.08f
+        CHEST, CHEST_EMPTY, CAMPFIRE -> 0.7f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
         COAL, GOLD -> 1.4f
         CRYSTAL -> 1.8f
@@ -194,12 +203,12 @@ object Blocks {
     fun isTransparent(b: Byte): Boolean =
         b == AIR || b == WATER || b == GLASS || b == ICE ||
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
-            b == STONE_WALL || isDoor(b) || b == TORCH
+            b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE || b == CAMPFIRE
 
     /** True for non-cube building blocks rendered from shape boxes. */
     fun isShape(b: Byte): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
-            b == STONE_WALL || isDoor(b) || b == TORCH
+            b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE || b == CAMPFIRE
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -242,6 +251,11 @@ object Blocks {
                 floatArrayOf(0.44f, 0f, 0.44f, 0.56f, 0.42f, 0.56f),
                 floatArrayOf(0.40f, 0.42f, 0.40f, 0.60f, 0.62f, 0.60f)
             )
+            b == CAMPFIRE -> listOf(
+                floatArrayOf(0.08f, 0f, 0.38f, 0.92f, 0.22f, 0.62f),
+                floatArrayOf(0.38f, 0f, 0.08f, 0.62f, 0.22f, 0.92f),
+                floatArrayOf(0.30f, 0.22f, 0.30f, 0.70f, 0.78f, 0.70f)
+            )
             else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
         }
         val turns = if (isStairs(b) || isDoor(b)) facingOf(b) else 0
@@ -252,6 +266,7 @@ object Blocks {
     fun collisionHeight(b: Byte): Float = when {
         b == SLAB || b == STONE_SLAB -> 0.5f
         b == FENCE || b == STONE_WALL -> 1.5f
+        b == CAMPFIRE -> 0.5f
         b == TORCH || b == AIR || b == WATER || isDoorOpen(b) -> 0f
         else -> 1f
     }
@@ -297,6 +312,8 @@ object Blocks {
         DOOR_TOP_CLOSED_W, DOOR_TOP_OPEN, DOOR_TOP_OPEN_E,
         DOOR_TOP_OPEN_N, DOOR_TOP_OPEN_W -> 0xFF8A5A33.toInt()
         TORCH -> 0xFFFFB84A.toInt()
+        CHEST, CHEST_EMPTY -> 0xFF9A6A34.toInt()
+        CAMPFIRE -> 0xFFFF8A3A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -875,7 +892,217 @@ class World(
                 }
             }
         }
+        stampVillages(data, baseX, baseZ)
         return data
+    }
+
+    // ---- villages (v1.7.0) ---------------------------------------------
+    // One candidate village per 160x160 region, decided by seed hash.
+    // Houses stamp block-by-block into whichever chunk is generating, so
+    // structures crossing chunk borders are identical from either side.
+    // Player edits overlay on top at install time and always win.
+
+    /** Village centre for a region, or null when the region has none. */
+    fun villageCenter(rx: Int, rz: Int): IntArray? {
+        if (hash2(rx * 17 + 1013, rz * 17 - 733) > 0.55f) return null
+        val cx = rx * 160 + 36 + (hash2(rx * 31 + 7, rz * 31 + 3) * 88).toInt()
+        val cz = rz * 160 + 36 + (hash2(rx * 13 - 5, rz * 13 + 11) * 88).toInt()
+        if (abs(cx) < 56 && abs(cz) < 56) return null
+        val h = terrainHeight(cx, cz)
+        if (h <= SEA + 1 || h >= snowLine() - 4) return null
+        val slope = maxOf(
+            abs(terrainHeight(cx + 12, cz) - h),
+            abs(terrainHeight(cx - 12, cz) - h),
+            abs(terrainHeight(cx, cz + 12) - h),
+            abs(terrainHeight(cx, cz - 12) - h)
+        )
+        if (slope > 9) return null
+        return intArrayOf(cx, h, cz)
+    }
+
+    private fun villageHouses(center: IntArray): List<IntArray> {
+        val count = 3 + (hash2(center[0] * 3 + 1, center[2] * 3 - 1) * 3)
+            .toInt()
+        val houses = ArrayList<IntArray>()
+        for (i in 0 until count) {
+            val angle = i * 2.39996f +
+                hash2(center[0] + i * 7, center[2] - i * 7) * 0.9f
+            val radius = 10f + hash2(center[0] - i * 11, center[2] + i * 11) * 6f
+            val hx = center[0] + (kotlin.math.cos(angle) * radius).toInt()
+            val hz = center[2] + (kotlin.math.sin(angle) * radius).toInt()
+            houses.add(intArrayOf(hx, terrainHeight(hx, hz), hz))
+        }
+        return houses
+    }
+
+    private fun stampVillages(data: ChunkColumn, baseX: Int, baseZ: Int) {
+        fun put(px: Int, py: Int, pz: Int, b: Byte) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 1 until HEIGHT) return
+            data[(py * CHUNK + lz) * CHUNK + lx] = b
+        }
+        val rx0 = Math.floorDiv(baseX - 32, 160)
+        val rx1 = Math.floorDiv(baseX + CHUNK + 32, 160)
+        val rz0 = Math.floorDiv(baseZ - 32, 160)
+        val rz1 = Math.floorDiv(baseZ + CHUNK + 32, 160)
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val center = villageCenter(rx, rz) ?: continue
+            val biome = biomeAt(center[0], center[2])
+            val wall = when (biome) {
+                Survival.Biome.DESERT -> Blocks.SANDSTONE
+                Survival.Biome.JUNGLE -> Blocks.LOG
+                else -> Blocks.PLANKS
+            }
+            val roof = when (biome) {
+                Survival.Biome.DESERT -> Blocks.SANDSTONE
+                Survival.Biome.SNOW -> Blocks.SNOW
+                Survival.Biome.JUNGLE -> Blocks.LEAVES
+                else -> Blocks.BRICK
+            }
+            val floor = when (biome) {
+                Survival.Biome.DESERT -> Blocks.SANDSTONE
+                else -> Blocks.STONE_BRICK
+            }
+            // Central campfire with log seats.
+            val cy = center[1]
+            put(center[0], cy + 1, center[2], Blocks.CAMPFIRE)
+            for ((dx, dz) in listOf(2 to 0, -2 to 0, 0 to 2, 0 to -2)) {
+                val sx = center[0] + dx
+                val sz = center[2] + dz
+                put(sx, terrainHeight(sx, sz) + 1, sz, Blocks.LOG)
+            }
+            for (house in villageHouses(center)) {
+                val hx = house[0]
+                val hz = house[2]
+                val base = house[1]
+                if (base <= SEA + 1) continue
+                // Door faces the village centre (dominant axis).
+                val facing = if (abs(center[0] - hx) >= abs(center[2] - hz)) {
+                    if (center[0] > hx) 1 else 3
+                } else {
+                    if (center[2] > hz) 0 else 2
+                }
+                for (dx in -2..2) for (dz in -2..2) {
+                    val x = hx + dx
+                    val z = hz + dz
+                    // Foundation + floor, clear the volume above.
+                    for (y in base - 2 until base) put(x, y, z, floor)
+                    put(x, base, z, floor)
+                    for (y in base + 1..base + 7) put(x, y, z, Blocks.AIR)
+                    val edge = abs(dx) == 2 || abs(dz) == 2
+                    if (edge) {
+                        for (y in base + 1..base + 3) put(x, y, z, wall)
+                    }
+                    // Pyramid roof.
+                    val ring = maxOf(abs(dx), abs(dz))
+                    put(x, base + 4 + (2 - ring), z, roof)
+                }
+                put(hx, base + 7, hz, roof)
+                // Windows on the two side walls.
+                put(hx - 2, base + 2, hz, Blocks.GLASS)
+                put(hx + 2, base + 2, hz, Blocks.GLASS)
+                put(hx, base + 2, hz - 2, Blocks.GLASS)
+                put(hx, base + 2, hz + 2, Blocks.GLASS)
+                // Two-high door on the centre-facing wall.
+                val (ddx, ddz) = when (facing) {
+                    0 -> 0 to 2
+                    1 -> 2 to 0
+                    2 -> 0 to -2
+                    else -> -2 to 0
+                }
+                put(
+                    hx + ddx, base + 1, hz + ddz,
+                    Blocks.doorId(false, false, facing)
+                )
+                put(
+                    hx + ddx, base + 2, hz + ddz,
+                    Blocks.doorId(false, true, facing)
+                )
+                // Interior: chest, torch, bed.
+                put(hx - 1, base + 1, hz - 1, Blocks.CHEST)
+                put(hx + 1, base + 1, hz + 1, Blocks.TORCH)
+                put(hx + 1, base + 1, hz - 1, Blocks.BED)
+                // Gravel path from the door toward the campfire.
+                var px = hx + ddx * 2
+                var pz = hz + ddz * 2
+                repeat(14) {
+                    if (abs(px - center[0]) <= 2 &&
+                        abs(pz - center[2]) <= 2
+                    ) return@repeat
+                    val py = terrainHeight(px, pz)
+                    if (py > SEA) {
+                        put(
+                            px, py, pz,
+                            if (biome == Survival.Biome.DESERT) {
+                                Blocks.SANDSTONE
+                            } else {
+                                Blocks.GRAVEL
+                            }
+                        )
+                    }
+                    if (abs(center[0] - px) >= abs(center[2] - pz)) {
+                        px += if (center[0] > px) 1 else -1
+                    } else {
+                        pz += if (center[2] > pz) 1 else -1
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Deterministic chest loot for a chest at (x, y, z): item id to count.
+     * Same seed and position always give the same loot.
+     */
+    fun lootFor(x: Int, y: Int, z: Int): List<Pair<Int, Int>> {
+        val loot = ArrayList<Pair<Int, Int>>()
+        val r1 = hash3(x * 3 + 17, y, z * 3 - 9)
+        val r2 = hash3(x * 5 - 3, y + 7, z * 5 + 21)
+        val r3 = hash3(x * 7 + 41, y - 3, z * 7 + 5)
+        loot.add(Items.BERRY_BREAD to 1 + (r1 * 3).toInt())
+        loot.add(
+            (if (r2 < 0.5f) Blocks.COAL else Blocks.GOLD).toInt() to
+                2 + (r2 * 5).toInt()
+        )
+        if (r3 < 0.45f) loot.add(Items.BERRY to 2 + (r3 * 6).toInt())
+        if (r3 >= 0.8f) loot.add(Blocks.CRYSTAL.toInt() to 1)
+        loot.add(Blocks.TORCH.toInt() to 2 + (r1 * 4).toInt())
+        return loot
+    }
+
+    /**
+     * Generated light sources (village campfires and house torches) near
+     * a chunk, as (x, y, z, scale). Pure and deterministic, so the
+     * renderer can brighten faces without scanning blocks.
+     */
+    fun structureLights(cx: Int, cz: Int): List<FloatArray> {
+        val lights = ArrayList<FloatArray>()
+        val baseX = cx * CHUNK
+        val baseZ = cz * CHUNK
+        val rx0 = Math.floorDiv(baseX - 32, 160)
+        val rx1 = Math.floorDiv(baseX + CHUNK + 32, 160)
+        val rz0 = Math.floorDiv(baseZ - 32, 160)
+        val rz1 = Math.floorDiv(baseZ + CHUNK + 32, 160)
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val center = villageCenter(rx, rz) ?: continue
+            lights.add(
+                floatArrayOf(
+                    center[0] + 0.5f, center[1] + 1.5f, center[2] + 0.5f, 1.5f
+                )
+            )
+            for (house in villageHouses(center)) {
+                if (house[1] <= SEA + 1) continue
+                lights.add(
+                    floatArrayOf(
+                        house[0] + 1.5f, house[1] + 1.5f,
+                        house[2] + 1.5f, 1f
+                    )
+                )
+            }
+        }
+        return lights
     }
 
     /** Giant tree: 2x2 trunk, layered wide canopy. Deterministic. */

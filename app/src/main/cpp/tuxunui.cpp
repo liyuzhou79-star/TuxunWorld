@@ -227,7 +227,7 @@ int itemLabel(int item) {
 }
 
 // ---- block tiles -----------------------------------------------------------
-// Same tile numbers as Textures.kt (8x4 atlas).
+// Same tile numbers as Textures.kt (8x5 atlas).
 int tileTop(int block) {
     switch (block) {
         case 1: return 0;   // grass top
@@ -265,17 +265,29 @@ int tileSide(int block) {
         case 22: return 24;  // bed side
         case 23: return 26;  // jungle grass side
         case 24: return 27;  // berry bush
+        case 25: return 28;  // wool
+        case 26: case 27: case 28:  // wood stairs/slab/fence
+        case 32: case 33: case 34: return 8;
+        case 35: case 36: case 37: case 38:  // stone stairs/slab/wall
+        case 39: case 40: return 17;
+        case 29: case 30:  // door (all facings/states)
+        case 41: case 42: case 43: case 44: case 45: case 46:
+        case 47: case 48: case 49: case 50: case 51: case 52:
+        case 53: case 54: return 29;
+        case 31: return 30;  // torch
+        case 55: case 56: return 31;  // chest
+        case 57: return 32;  // campfire
         default: return 3;
     }
 }
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 256.0f, insetV = 0.5f / 128.0f;
+    float insetU = 0.5f / 256.0f, insetV = 0.5f / 160.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
-    v0 = row / 4.0f + insetV;
-    v1 = (row + 1) / 4.0f - insetV;
+    v0 = row / 5.0f + insetV;
+    v1 = (row + 1) / 5.0f - insetV;
 }
 
 // Isometric cube: top face unshaded, left 0.72, right 0.88, dark outline.

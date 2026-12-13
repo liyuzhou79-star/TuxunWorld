@@ -1687,6 +1687,30 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onEdit?.invoke()
             return
         }
+        if (hit.block == Blocks.CHEST || hit.block == Blocks.CHEST_EMPTY) {
+            placeCooldown = 0.5f
+            if (hit.block == Blocks.CHEST_EMPTY) {
+                onToast?.invoke("宝箱已经空了")
+            } else {
+                val loot = state.world.lootFor(hit.x, hit.y, hit.z)
+                for ((item, count) in loot) {
+                    if (!state.inventory.creative) {
+                        state.inventory.add(item, count)
+                    }
+                }
+                state.world.set(hit.x, hit.y, hit.z, Blocks.CHEST_EMPTY)
+                markDirtyAt(hit.x, hit.z)
+                spawnParticles(hit.x, hit.y, hit.z, Blocks.CHEST, 18)
+                onPickup?.invoke(loot.first().first)
+                onToast?.invoke(
+                    "开箱得到：" + loot.joinToString("、") {
+                        "${Items.name(it.first)}×${it.second}"
+                    }
+                )
+                onEdit?.invoke()
+            }
+            return
+        }
         if (hit.block == Blocks.BED) {
             placeCooldown = 0.5f
             useBed(hit)
@@ -2407,10 +2431,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     floatArrayOf(
                         (cx + dx) * World.CHUNK + tx + 0.5f,
                         ty + 0.5f,
-                        (cz + dz) * World.CHUNK + tz + 0.5f
+                        (cz + dz) * World.CHUNK + tz + 0.5f,
+                        1f
                     )
                 )
             }
+        }
+        // Village campfires / house torches (generated, not edits).
+        for (light in w.structureLights(cx, cz)) {
+            val lx = floor(light[0]).toInt()
+            val ly = floor(light[1]).toInt()
+            val lz = floor(light[2]).toInt()
+            if (w.isChunkLoaded(w.chunkXOf(lx), w.chunkZOf(lz))) {
+                val b = w.get(lx, ly, lz)
+                if (b != Blocks.TORCH && b != Blocks.CAMPFIRE) continue
+            }
+            torches.add(light)
         }
         fun lightAt(x: Int, y: Int, z: Int): Float {
             if (torches.isEmpty()) return 0f
@@ -2420,7 +2456,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val ddy = t[1] - (y + 0.5f)
                 val ddz = t[2] - (z + 0.5f)
                 val dist = kotlin.math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
-                val boost = Blocks.torchBoost(dist)
+                val boost = Blocks.torchBoost(dist / t[3])
                 if (boost > best) best = boost
             }
             return best
@@ -2491,7 +2527,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val tile = Textures.tileFor(block, dir)
                 val uv = Textures.uv(tile)
                 val shade = min(2f, SHADES[dir] + light) +
-                    if (block == Blocks.TORCH) 0.9f else 0f
+                    if (block == Blocks.TORCH ||
+                        block == Blocks.CAMPFIRE
+                    ) {
+                        0.9f
+                    } else {
+                        0f
+                    }
                 val corners = FACES[dir]
                 val order = intArrayOf(0, 1, 2, 0, 2, 3)
                 val uvs = arrayOf(

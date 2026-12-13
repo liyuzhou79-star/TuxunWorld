@@ -15,7 +15,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 4
+    const val ROWS = 5
     const val TILE = 32
 
     private const val T_GRASS_TOP = 0
@@ -49,6 +49,8 @@ object Textures {
     private const val T_WOOL = 28
     private const val T_DOOR = 29
     private const val T_TORCH = 30
+    private const val T_CHEST = 31
+    private const val T_CAMPFIRE = 32
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -90,6 +92,8 @@ object Textures {
         Blocks.DOOR_TOP_OPEN_E, Blocks.DOOR_TOP_OPEN_N,
         Blocks.DOOR_TOP_OPEN_W -> T_DOOR
         Blocks.TORCH -> T_TORCH
+        Blocks.CHEST, Blocks.CHEST_EMPTY -> T_CHEST
+        Blocks.CAMPFIRE -> T_CAMPFIRE
         else -> T_STONE
     }
 
@@ -581,6 +585,42 @@ object Textures {
             for (y in 20 until TILE) for (x in 12 until 20) {
                 c.set(x, y, argb(96, 62, 32))
             }
+        }
+
+        tile(T_CHEST) { c, r ->
+            // Wooden chest: plank body, dark iron bands, brass latch.
+            c.noisy(154, 106, 52, 11, r)
+            for (x in 0 until TILE) {
+                c.set(x, 10, argb(74, 52, 30))
+                c.set(x, 11, argb(74, 52, 30))
+                c.set(x, 0, argb(96, 64, 32))
+                c.set(x, TILE - 1, argb(96, 64, 32))
+            }
+            for (y in 0 until TILE) {
+                c.set(0, y, argb(96, 64, 32))
+                c.set(TILE - 1, y, argb(96, 64, 32))
+            }
+            for (dy in 0 until 7) for (dx in 0 until 6) {
+                c.set(13 + dx, 8 + dy, argb(226, 178, 62))
+            }
+            c.set(15, 11, argb(70, 50, 20))
+            c.set(16, 11, argb(70, 50, 20))
+            c.speckle(r, 30, argb(178, 128, 70))
+        }
+        tile(T_CAMPFIRE) { c, r ->
+            // Crossed logs under a bright flame.
+            c.noisy(104, 70, 38, 12, r)
+            for (i in 0 until TILE) {
+                c.set(i, TILE - 1 - i / 2, argb(70, 44, 22))
+                c.set(i, TILE - 4 - i / 2, argb(70, 44, 22))
+            }
+            for (y in 2 until 22) {
+                val half = (22 - y) / 3 + 2
+                for (x in 16 - half until 16 + half) {
+                    c.set(x, y, argb(244, 140 + (22 - y) * 4, 44))
+                }
+            }
+            c.speckle(r, 40, argb(255, 210, 110), 2)
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
