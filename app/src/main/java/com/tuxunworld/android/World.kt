@@ -2625,6 +2625,55 @@ class World(
             ColumnSample(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
     }
 
+    /**
+     * Direct sampling-grid reader for the stamp passes
+     * (v1.45.0): decorations/reeds/eco used to receive the
+     * gridHeight/gridBiome/gridRiver local functions as
+     * Function2 values, so every one of their ~1500 grid
+     * reads per chunk went through an interface invoke with
+     * boxed Int/Float results. This holder reads the same
+     * scratch grids with plain method calls; values are the
+     * exact sampled floats/ints the local functions returned
+     * (goldens guard this).
+     */
+    private inner class GridSampler(
+        private val baseX: Int,
+        private val baseZ: Int,
+        private val scratch: GenScratch,
+        private val hasEco: Boolean
+    ) {
+        private fun cellOf(x: Int, z: Int): Int =
+            (z - baseZ + GEN_MARGIN) *
+                (CHUNK + GEN_MARGIN * 2) +
+                (x - baseX + GEN_MARGIN)
+
+        fun height(x: Int, z: Int): Int =
+            scratch.heightGrid[cellOf(x, z)]
+
+        fun river(x: Int, z: Int): Float =
+            scratch.riverGrid[cellOf(x, z)]
+
+        fun biome(x: Int, z: Int): Survival.Biome =
+            if (hasEco) {
+                val cell = cellOf(x, z)
+                biomeForGenSampled(
+                    scratch.tempGrid[cell],
+                    scratch.humidityGrid[cell],
+                    scratch.heightGrid[cell],
+                    scratch.ecoGrid[cell],
+                    scratch.eco2Grid[cell],
+                    scratch.ecoRareGrid[cell]
+                )
+            } else {
+                val cell = cellOf(x, z)
+                biomeForGen(
+                    x, z, scratch.tempGrid[cell],
+                    scratch.humidityGrid[cell],
+                    scratch.heightGrid[cell]
+                )
+            }
+    }
+
     private fun generateChunk(cx: Int, cz: Int): ChunkColumn {
         if (isDimension) return generateStarChunk(cx, cz)
         val scratch = genScratch.get()
@@ -3208,10 +3257,14 @@ class World(
                     else -> 0.86f
                 }
                 val cavernThreshold = 0.9f - 0.05f * district
+                // No STONE check per row (v1.45.0): rows
+                // 2..hi-4 are exactly the fillColumn stone
+                // layer (1..hi-4) and nothing before this loop
+                // writes underground, so the old getLocal
+                // guard was always true — one section lookup
+                // per underground row, tens of thousands per
+                // peak chunk. Goldens guard the invariant.
                 for (y in 2 until max(3, hi - 3)) {
-                    if (data.getLocal(lx, y, lz) != Blocks.STONE) {
-                        continue
-                    }
                     val r = hash3(x, y, z)
                     when {
                         y < 9 && r < 0.006f ->
@@ -3430,13 +3483,11 @@ class World(
                 }
             }
         }
+        val sampler = GridSampler(baseX, baseZ, scratch, hasEco)
         if (generatorVersion >= 4) {
-            stampDecorations(
-                data, baseX, baseZ, ::gridHeight, ::gridBiome,
-                ::gridRiver, spawn
-            )
+            stampDecorations(data, baseX, baseZ, sampler, spawn)
         }
-        stampEco(data, baseX, baseZ, ::gridHeight, ::gridBiome, spawn)
+        stampEco(data, baseX, baseZ, sampler, spawn)
         stampWaterfalls(data, baseX, baseZ)
         stampVillages(data, baseX, baseZ)
         return data
@@ -3452,9 +3503,7 @@ class World(
      */
     private fun stampDecorations(
         data: ChunkColumn, baseX: Int, baseZ: Int,
-        gridHeight: (Int, Int) -> Int,
-        gridBiome: (Int, Int) -> Survival.Biome,
-        gridRiver: (Int, Int) -> Float,
+        sampler: GridSampler,
         spawn: IntArray
     ) {
         fun put(px: Int, py: Int, pz: Int, b: Byte) {
@@ -3467,18 +3516,25 @@ class World(
         }
         for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
             for (gx in baseX - 3 until baseX + CHUNK + 3) {
-                val hi = gridHeight(gx, gz)
-                if (hi <= SEA + 1) continue
-                if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
-                val biome = gridBiome(gx, gz)
+                // Hash early-reject (v1.45.0): every branch
+                // below needs roll >= 0.972 or roll2 > 0.90
+                // (the loosest thresholds are the flower band
+                // and rainforest undergrowth), so ~87% of
+                // origins skip the biome decision and slope
+                // reads entirely. Same branches, same values.
                 val roll = hash2(gx * 53 + 19, gz * 53 + 23)
                 // Independent roll for v5 ecology so v4 decoration
                 // distribution in older worlds is untouched.
                 val roll2 = hash2(gx * 61 + 7, gz * 61 + 13)
+                if (roll < 0.972f && roll2 <= 0.90f) continue
+                val hi = sampler.height(gx, gz)
+                if (hi <= SEA + 1) continue
+                if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
+                val biome = sampler.biome(gx, gz)
                 val v5 = generatorVersion >= 5
                 val slope = maxOf(
-                    abs(gridHeight(gx + 1, gz) - hi),
-                    abs(gridHeight(gx, gz + 1) - hi)
+                    abs(sampler.height(gx + 1, gz) - hi),
+                    abs(sampler.height(gx, gz + 1) - hi)
                 )
                 when {
                     // Rainforest undergrowth (v8): big leaves, rain
@@ -3513,7 +3569,7 @@ class World(
                             }
                         )
                         if (roll2 > 0.996f &&
-                            gridBiome(gx + 1, gz) == biome
+                            sampler.biome(gx + 1, gz) == biome
                         ) {
                             put(gx + 1, hi + 1, gz, Blocks.MUSHROOM_BROWN)
                         }
@@ -3615,36 +3671,37 @@ class World(
                 }
             }
         }
-        stampReeds(data, baseX, baseZ, gridHeight, gridBiome, gridRiver)
+        stampReeds(data, baseX, baseZ, sampler)
     }
 
     /** Reeds on river/lake banks (v5), stamped by stampDecorations. */
     private fun stampReeds(
         data: ChunkColumn, baseX: Int, baseZ: Int,
-        gridHeight: (Int, Int) -> Int,
-        gridBiome: (Int, Int) -> Survival.Biome,
-        gridRiver: (Int, Int) -> Float
+        sampler: GridSampler
     ) {
         if (generatorVersion < 5) return
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
                 val z = baseZ + lz
-                val hi = gridHeight(x, z)
+                val hi = sampler.height(x, z)
                 // Bank column just above the waterline, beside a river
                 // channel or a lake/sea shore (neighbour below SEA).
                 if (hi !in SEA..SEA + 2) continue
-                val biome = gridBiome(x, z)
+                // Hash before biome/water reads (v1.45.0):
+                // most bank columns fail the roll, and the
+                // outcome is the same conjunction either way.
+                if (hash2(x * 67 + 11, z * 67 + 5) < 0.72f) continue
+                val biome = sampler.biome(x, z)
                 if (biome == Survival.Biome.DESERT ||
                     biome == Survival.Biome.SNOW
                 ) continue
-                val nearWater = gridRiver(x, z) > 0.10f ||
-                    gridHeight(x + 1, z) < SEA ||
-                    gridHeight(x - 1, z) < SEA ||
-                    gridHeight(x, z + 1) < SEA ||
-                    gridHeight(x, z - 1) < SEA
+                val nearWater = sampler.river(x, z) > 0.10f ||
+                    sampler.height(x + 1, z) < SEA ||
+                    sampler.height(x - 1, z) < SEA ||
+                    sampler.height(x, z + 1) < SEA ||
+                    sampler.height(x, z - 1) < SEA
                 if (!nearWater) continue
-                if (hash2(x * 67 + 11, z * 67 + 5) < 0.72f) continue
                 val i = ((hi + 1) * CHUNK + lz) * CHUNK + lx
                 if (data[i] == Blocks.AIR) data[i] = Blocks.REED
             }
@@ -4585,8 +4642,7 @@ class World(
      */
     private fun stampEco(
         data: ChunkColumn, baseX: Int, baseZ: Int,
-        gridHeight: (Int, Int) -> Int,
-        gridBiome: (Int, Int) -> Survival.Biome,
+        sampler: GridSampler,
         spawn: IntArray
     ) {
         if (generatorVersion < 9) return
@@ -4610,12 +4666,18 @@ class World(
         val shroomAt = if (v10) 0.80f else 0.90f
         for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
             for (gx in baseX - 3 until baseX + CHUNK + 3) {
-                val hi = gridHeight(gx, gz)
+                // Hash early-reject (v1.45.0): reedAt is the
+                // loosest threshold of every branch below in
+                // both v9 and v10, so most origins skip the
+                // height/biome reads. Same branches, same
+                // values.
+                val roll = hash2(gx * 67 + 29, gz * 67 + 31)
+                if (roll <= reedAt) continue
+                val hi = sampler.height(gx, gz)
                 if (abs(gx - spawn[0]) < 4 && abs(gz - spawn[2]) < 4) {
                     continue
                 }
-                val biome = gridBiome(gx, gz)
-                val roll = hash2(gx * 67 + 29, gz * 67 + 31)
+                val biome = sampler.biome(gx, gz)
                 when (biome) {
                     Survival.Biome.BAMBOO -> if (hi > SEA && roll > bambooAt) {
                         val tall = 3 + (roll * 40f).toInt() % 4

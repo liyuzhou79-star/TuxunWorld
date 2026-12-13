@@ -247,6 +247,24 @@ object ChunkPipeline {
     fun candidateDx(packed: Int): Int = ((packed shr 7) and 0x7F) - 64
 
     fun candidateDz(packed: Int): Int = (packed and 0x7F) - 64
+
+    /**
+     * Far-terrain candidates scanned per frame at most
+     * (v1.45.0): at view radius 32 the far ring holds about
+     * three thousand candidates, and the old scan walked all
+     * of them in one frame every 16 frames (15-frame cooldown
+     * after a fruitless full scan) — thousands of map lookups
+     * landing on a single frame, nine times a second at
+     * 144fps. A cursor now spreads one full pass over a few
+     * frames; nearest-first order is unchanged because the
+     * candidate array is already sorted and the cursor only
+     * ever moves forward within a pass.
+     */
+    const val FAR_SCAN_PER_FRAME = 640
+
+    /** End index (exclusive) of this frame's far scan slice. */
+    fun farScanEnd(total: Int, cursor: Int): Int =
+        minOf(total, cursor + FAR_SCAN_PER_FRAME)
 }
 
 /**

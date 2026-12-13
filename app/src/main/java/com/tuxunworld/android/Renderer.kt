@@ -993,6 +993,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // longer steps; both only scan player edits in loaded chunks.
     private var farmScanTimer = 0f
     private var farmGrowthTimer = 0f
+    /** Farm scan scratch (v1.45.0, see tickFarming). */
+    private var farmTargets = IntArray(256 * 3)
+    private val farmMemoX = IntArray(128)
+    private val farmMemoY = IntArray(128)
+    private val farmMemoZ = IntArray(128)
+    private val farmMemoVal = BooleanArray(128)
+    private val farmMemoStamp = IntArray(128)
+    private var farmMemoGen = 0
     // Fishing (v1.12.0).
     private val fishing = Fishing.Session()
     private var fishingSplashTimer = 0f
@@ -1306,6 +1314,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var unloadRadius = -1
     private var missingScanCooldown = 0
     private var farScanCooldown = 0
+    /** Far scan cursor (v1.45.0, see ChunkPipeline). */
+    private var farScanCursor = 0
+    private var farCycleSubmitted = false
     /** Altitude detail scaling state (v1.26.0). */
     private val detailController = DetailRadiusController()
     @Volatile private var detailRadius =
@@ -5079,6 +5090,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             }
         }
+        // Exposure only matters for rain wetting (v1.45.0):
+        // isMoist is hasWater || (raining && exposed), so with
+        // water nearby or no rain the ten-cell column scan
+        // above the farmland could not change the answer.
+        // Same result, value for value.
+        val raining = state.weatherKind == 1
+        if (hasWater || !raining) {
+            return Farming.isMoist(hasWater, raining, true)
+        }
         var exposed = true
         for (yy in y + 1..min(World.HEIGHT - 1, y + 10)) {
             if (Blocks.isSolid(w.get(x, yy, z))) {
@@ -5086,9 +5106,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 break
             }
         }
-        return Farming.isMoist(
-            hasWater, state.weatherKind == 1, exposed
-        )
+        return Farming.isMoist(false, true, exposed)
+    }
+
+    /**
+     * [farmlandMoist] memoised for one farm scan (v1.45.0):
+     * a planted cell asks twice per scan — once for the
+     * farmland, once for the crop above it — and each ask
+     * scans up to 243 cells for water. Direct-mapped by
+     * exact position, stamped per scan; a collision simply
+     * recomputes. The scan's own edits (wet/dry flips, crop
+     * stages, a popped crop) never change water or exposure,
+     * so a memoised answer stays exact for the whole scan.
+     */
+    private fun farmlandMoistMemo(x: Int, y: Int, z: Int): Boolean {
+        val slot = ((x * 73856093) xor (y * 19349663) xor
+            (z * 83492791)) and 127
+        if (farmMemoStamp[slot] == farmMemoGen &&
+            farmMemoX[slot] == x && farmMemoY[slot] == y &&
+            farmMemoZ[slot] == z
+        ) {
+            return farmMemoVal[slot]
+        }
+        val moist = farmlandMoist(x, y, z)
+        farmMemoStamp[slot] = farmMemoGen
+        farmMemoX[slot] = x
+        farmMemoY[slot] = y
+        farmMemoZ[slot] = z
+        farmMemoVal[slot] = moist
+        return moist
     }
 
     private fun dropItemAt(item: Int, x: Int, y: Int, z: Int, count: Int = 1) {
@@ -5118,33 +5164,54 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val w = state.world
         val raining = state.weatherKind == 1
         var changed = false
-        // Snapshot positions first: world.set below mutates edit maps.
-        val targets = ArrayList<IntArray>()
-        val editsSnapshot = synchronized(w.editsLock) {
-            w.editsByChunk.mapValues { HashMap(it.value) }
-        }
-        for ((key, edits) in editsSnapshot) {
-            val cx = (key shr 32).toInt()
-            val cz = key.toInt()
-            if (!w.isChunkLoaded(cx, cz)) continue
-            for ((index, block) in edits) {
-                if (!Blocks.isFarmland(block) && !Blocks.isCrop(block)) continue
-                val y = index / (World.CHUNK * World.CHUNK)
-                val rem = index % (World.CHUNK * World.CHUNK)
-                targets.add(
-                    intArrayOf(
-                        cx * World.CHUNK + rem % World.CHUNK,
-                        y,
-                        cz * World.CHUNK + rem / World.CHUNK
-                    )
-                )
+        // Collect target positions first: world.set below
+        // mutates edit maps. Only farmland/crop positions are
+        // copied into a reused scratch array (v1.45.0) — the
+        // old code deep-copied the whole edit table (every
+        // chunk, every edit) once a second just to find them,
+        // a per-second allocation spike that grew with the
+        // save. Iteration order is the edit table's own;
+        // growth rolls may land on different crops than the
+        // copied table's order gave, probabilities unchanged.
+        var targetCount = 0
+        synchronized(w.editsLock) {
+            for ((key, edits) in w.editsByChunk) {
+                val cx = (key shr 32).toInt()
+                val cz = key.toInt()
+                if (!w.isChunkLoaded(cx, cz)) continue
+                for ((index, block) in edits) {
+                    if (!Blocks.isFarmland(block) &&
+                        !Blocks.isCrop(block)
+                    ) {
+                        continue
+                    }
+                    if ((targetCount + 1) * 3 > farmTargets.size) {
+                        farmTargets = farmTargets.copyOf(
+                            farmTargets.size * 2
+                        )
+                    }
+                    val at = targetCount * 3
+                    farmTargets[at] = cx * World.CHUNK +
+                        (index and 15)
+                    farmTargets[at + 1] = index shr 8
+                    farmTargets[at + 2] = cz * World.CHUNK +
+                        ((index shr 4) and 15)
+                    targetCount++
+                }
             }
         }
-        for (pos in targets) {
-            val x = pos[0]; val y = pos[1]; val z = pos[2]
+        farmMemoGen++
+        if (farmMemoGen == Int.MAX_VALUE) {
+            farmMemoStamp.fill(0)
+            farmMemoGen = 1
+        }
+        for (ti in 0 until targetCount) {
+            val x = farmTargets[ti * 3]
+            val y = farmTargets[ti * 3 + 1]
+            val z = farmTargets[ti * 3 + 2]
             val block = w.get(x, y, z)
             if (Blocks.isFarmland(block)) {
-                val want = if (farmlandMoist(x, y, z)) {
+                val want = if (farmlandMoistMemo(x, y, z)) {
                     Blocks.FARMLAND_WET
                 } else {
                     Blocks.FARMLAND_DRY
@@ -5166,7 +5233,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 if (!growNow || Farming.isMature(block)) continue
                 val moist = below == Blocks.FARMLAND_WET ||
-                    farmlandMoist(x, y - 1, z)
+                    farmlandMoistMemo(x, y - 1, z)
                 if (Farming.shouldGrow(rnd.nextFloat(), moist, raining)) {
                     val next = Farming.nextStage(block)
                     w.set(x, y, z, next)
@@ -7335,6 +7402,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 farChunks.clear()
                 farSnapshotDirty = true
             }
+            farScanCursor = 0
+            farCycleSubmitted = false
             return
         }
         // Unload far chunks left behind (only on centre/radius move,
@@ -7364,6 +7433,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             farRadius = viewRadius
             farDetail = detail
             farScanCooldown = 0
+            farScanCursor = 0
+            farCycleSubmitted = false
             // Packed candidates (v1.39.0), far ring only.
             farCandidates = ChunkPipeline.streamCandidates(
                 viewRadius, minChebyshev = detail
@@ -7409,60 +7480,65 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         // Submit nearest missing far chunks, low priority.
-        // Same 15-frame cooldown as the missing scan (v1.28.0)
-        // after a full scan that submitted nothing.
+        // Cursor-amortized scan (v1.45.0): one full pass over
+        // the far ring spreads across frames instead of
+        // landing thousands of map lookups on a single frame
+        // every 16 frames. Same 15-frame cooldown after a
+        // full pass that submitted nothing, same 2 submits
+        // per frame and time-slice gates; the cursor pauses
+        // where it stopped and resumes next frame, so
+        // nearest-first order holds within a pass.
         var farSubmits = 0
-        var farScanComplete = true
         if (farScanCooldown > 0) {
             farScanCooldown--
-            farScanComplete = false
-        }
-        for (candidate in if (farScanComplete) {
-            farCandidates
         } else {
-            EMPTY_CANDIDATES
-        }) {
-            if (farSubmits >= 2) {
-                farScanComplete = false
-                break
-            }
-            if (System.nanoTime() >= sliceDeadlineNs) {
-                farScanComplete = false
-                break
-            }
-            val cx = ccx + ChunkPipeline.candidateDx(candidate)
-            val cz = ccz + ChunkPipeline.candidateDz(candidate)
-            val k = key(cx, cz)
-            val existingFar = farChunks[k]
-            if (existingFar != null && existingFar.step == farStep) {
-                continue
-            }
-            if (!farGate.tryAcquire(k, nowMs)) continue
-            farSubmits++
-            val token = worldToken
-            val worldRef = w
-            val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
-            submitChunkTask(500 + dist) {
-                if (token != worldToken) {
-                    farGate.release(k)
-                } else {
-                    try {
-                        val data = FarTerrain.build(
-                            worldRef, cx, cz, farStep
-                        )
-                        farResults.add(
-                            FarResult(
-                                worldRef, token, cx, cz, data, farStep
+            val scanEnd = ChunkPipeline.farScanEnd(
+                farCandidates.size, farScanCursor
+            )
+            while (farScanCursor < scanEnd) {
+                if (farSubmits >= 2) break
+                if (System.nanoTime() >= sliceDeadlineNs) break
+                val candidate = farCandidates[farScanCursor]
+                farScanCursor++
+                val cx = ccx + ChunkPipeline.candidateDx(candidate)
+                val cz = ccz + ChunkPipeline.candidateDz(candidate)
+                val k = key(cx, cz)
+                val existingFar = farChunks[k]
+                if (existingFar != null && existingFar.step == farStep) {
+                    continue
+                }
+                if (!farGate.tryAcquire(k, nowMs)) continue
+                farSubmits++
+                farCycleSubmitted = true
+                val token = worldToken
+                val worldRef = w
+                val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
+                submitChunkTask(500 + dist) {
+                    if (token != worldToken) {
+                        farGate.release(k)
+                    } else {
+                        try {
+                            val data = FarTerrain.build(
+                                worldRef, cx, cz, farStep
                             )
-                        )
-                    } catch (e: Throwable) {
-                        farGate.fail(k, System.currentTimeMillis())
+                            farResults.add(
+                                FarResult(
+                                    worldRef, token, cx, cz, data, farStep
+                                )
+                            )
+                        } catch (e: Throwable) {
+                            farGate.fail(k, System.currentTimeMillis())
+                        }
                     }
                 }
             }
-        }
-        if (farScanComplete && farSubmits == 0) {
-            farScanCooldown = 15
+            if (farScanCursor >= farCandidates.size) {
+                farScanCursor = 0
+                if (!farCycleSubmitted) {
+                    farScanCooldown = 15
+                }
+                farCycleSubmitted = false
+            }
         }
     }
 
