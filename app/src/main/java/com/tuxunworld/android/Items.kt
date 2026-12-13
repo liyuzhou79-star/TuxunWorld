@@ -59,11 +59,15 @@ object Items {
         IRON_HOE to "铁锄"
     )
 
-    fun name(item: Int): String =
-        if (item > 100) NAMES[item] ?: "物品" else Blocks.NAMES[item.toByte()] ?: "物品"
+    fun name(item: Int): String = when {
+        // Enchanted variant (v1.19.0): "石镐·疾掘II".
+        Enchants.isVariant(item) -> Enchants.displayName(item)
+        item > 100 -> NAMES[item] ?: "物品"
+        else -> Blocks.NAMES[item.toByte()] ?: "物品"
+    }
 
     /** Hotbar / panel colour, ARGB. */
-    fun color(item: Int): Int = when (item) {
+    fun color(item: Int): Int = when (Enchants.baseItem(item)) {
         STICK -> 0xFFB07F45.toInt()
         WOOD_PICK, WOOD_AXE -> 0xFFC49A5C.toInt()
         STONE_PICK, STONE_AXE -> 0xFF8B8B92.toInt()
@@ -91,6 +95,7 @@ object Items {
     val CATEGORY_NAMES = listOf("全部", "方块", "工具", "食物材料")
 
     fun categoryOf(item: Int): Int = when {
+        Enchants.isVariant(item) -> CAT_TOOLS
         item <= 100 -> CAT_BLOCKS
         isTool(item) -> CAT_TOOLS
         else -> CAT_FOOD
@@ -99,14 +104,18 @@ object Items {
     fun inCategory(item: Int, category: Int): Boolean =
         category == CAT_ALL || categoryOf(item) == category
 
-    fun isTool(item: Int): Boolean =
-        item == WOOD_PICK || item == STONE_PICK || item == WOOD_AXE ||
-            item == STONE_AXE || item == WOOD_HOE || item == STONE_HOE ||
-            item == FISHING_ROD || item == IRON_PICK || item == IRON_AXE ||
-            item == IRON_HOE
+    fun isTool(item: Int): Boolean {
+        val base = Enchants.baseItem(item)
+        return base == WOOD_PICK || base == STONE_PICK || base == WOOD_AXE ||
+            base == STONE_AXE || base == WOOD_HOE || base == STONE_HOE ||
+            base == FISHING_ROD || base == IRON_PICK || base == IRON_AXE ||
+            base == IRON_HOE
+    }
 
-    fun isHoe(item: Int): Boolean =
-        item == WOOD_HOE || item == STONE_HOE || item == IRON_HOE
+    fun isHoe(item: Int): Boolean {
+        val base = Enchants.baseItem(item)
+        return base == WOOD_HOE || base == STONE_HOE || base == IRON_HOE
+    }
 
     /** Hunger restored by eating this item (0 = not food). */
     fun foodValue(item: Int): Float = when (item) {
@@ -121,7 +130,7 @@ object Items {
     fun isFood(item: Int): Boolean = foodValue(item) > 0f
 
     /** Max durability of a tool kind (0 = not a tool). */
-    fun maxDurability(item: Int): Int = when (item) {
+    fun maxDurability(item: Int): Int = when (Enchants.baseItem(item)) {
         WOOD_PICK, WOOD_AXE, WOOD_HOE -> 60
         STONE_PICK, STONE_AXE, STONE_HOE -> 140
         FISHING_ROD -> 80
@@ -156,17 +165,22 @@ object Items {
      * Dig speed multiplier when the selected hotbar item is [item] and the
      * target is [block]. 1f = bare hands / wrong tool.
      */
-    fun digMultiplier(item: Int, block: Byte): Float = when {
-        item == WOOD_PICK && isStoneLike(block) -> 2.2f
-        item == STONE_PICK && isStoneLike(block) -> 3.5f
-        item == WOOD_AXE && isWoodLike(block) -> 2.2f
-        item == STONE_AXE && isWoodLike(block) -> 3.5f
-        item == WOOD_HOE && isSoilLike(block) -> 1.8f
-        item == STONE_HOE && isSoilLike(block) -> 2.6f
-        item == IRON_PICK && isStoneLike(block) -> 5.2f
-        item == IRON_AXE && isWoodLike(block) -> 5.2f
-        item == IRON_HOE && isSoilLike(block) -> 3.6f
-        else -> 1f
+    fun digMultiplier(item: Int, block: Byte): Float {
+        val base = Enchants.baseItem(item)
+        val plain = when {
+            base == WOOD_PICK && isStoneLike(block) -> 2.2f
+            base == STONE_PICK && isStoneLike(block) -> 3.5f
+            base == WOOD_AXE && isWoodLike(block) -> 2.2f
+            base == STONE_AXE && isWoodLike(block) -> 3.5f
+            base == WOOD_HOE && isSoilLike(block) -> 1.8f
+            base == STONE_HOE && isSoilLike(block) -> 2.6f
+            base == IRON_PICK && isStoneLike(block) -> 5.2f
+            base == IRON_AXE && isWoodLike(block) -> 5.2f
+            base == IRON_HOE && isSoilLike(block) -> 3.6f
+            else -> 1f
+        }
+        // 疾掘 (v1.19.0) multiplies on top; smaller bonus off-tool.
+        return plain * Enchants.digFactor(item, plain > 1f)
     }
 }
 
@@ -268,6 +282,15 @@ object Crafting {
         Recipe(
             Items.COOKED_FISH, 1,
             mapOf(Items.RAW_FISH to 1, Blocks.COAL.toInt() to 1)
+        ),
+        // Enchanting table (v1.19.0), original ratio.
+        Recipe(
+            Blocks.ENCHANT_TABLE.toInt(), 1,
+            mapOf(
+                Blocks.CRYSTAL.toInt() to 2,
+                Blocks.PLANKS.toInt() to 4,
+                Blocks.STONE.toInt() to 2
+            )
         )
     )
 
@@ -333,6 +356,14 @@ class ToolDurability {
     }
 
     fun reset() = left.clear()
+
+    /** Set remaining durability (enchanting carries it to the variant). */
+    fun setRemaining(item: Int, value: Int) {
+        val max = Items.maxDurability(item)
+        if (max == 0) return
+        if (value >= max) left.remove(item)
+        else if (value > 0) left[item] = value
+    }
 
     /** Save encoding "item:left,..."; empty = everything full. */
     fun encode(): String =

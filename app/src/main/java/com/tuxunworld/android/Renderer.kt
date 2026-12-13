@@ -93,6 +93,11 @@ class GameState(var world: World) {
     @Volatile var hunger = 20f
     /** Villager affection/stock book (v1.18.0), saved per world. */
     val villagerBook = VillagerBook()
+    /** Experience level/progress (v1.19.0), saved per world. */
+    val experience = Experience()
+    /** Deterministic 坚韧/聚宝 use counters (v1.19.0). */
+    val wearCounter = UseCounter()
+    val fortuneCounter = UseCounter()
     /** HUD button size scale 0.7..1.3 (v1.1.0, default = new smaller base). */
     @Volatile var buttonScale = 1f
     /** Last HUD touch time (ms), for hotbar idle fade. */
@@ -193,6 +198,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onEat: ((Int) -> Unit)? = null
     var onRainLevel: ((Float) -> Unit)? = null
     var onWaterfallLevel: ((Float) -> Unit)? = null
+    var onOpenEnchant: (() -> Unit)? = null
+    var onLevelUp: ((Int) -> Unit)? = null
 
     private var program = 0
     private var lineProgram = 0
@@ -341,6 +348,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // Waterfall splash/sound (v1.18.0): nearest site, rescanned slowly.
     private var waterfallTimer = 0f
     private var waterfallScanTimer = 0f
+    private var waterfallReportTimer = 0f
+    private var waterfallReportedLevel = -1f
     private var nearestFall: IntArray? = null
     private var flowBudget = 0
     private val flowQueue = ArrayDeque<IntArray>()
@@ -933,7 +942,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     HudLayout.idleAlpha(
                         (System.currentTimeMillis() - state.lastTouchMs) / 1000f
                     ),
-                    state.hudLayout
+                    state.hudLayout,
+                    if (state.inventory.creative) {
+                        -1
+                    } else {
+                        state.experience.level
+                    },
+                    state.experience.fraction()
                 )
             } else {
                 NativeUi.nativeDrawMenu(state.hasSaveUi)
@@ -1219,6 +1234,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         state.vx = 0f; state.vy = 0f; state.vz = 0f
         knockX = 0f; knockZ = 0f
         state.health = Survival.MAX_HEALTH
+        // Death keeps the level, halves progress (v1.19.0).
+        state.experience.onDeath()
         state.hunger = max(state.hunger, Hunger.MAX * 0.5f)
         state.air = 1f
         airLeft = Survival.AIR_SECONDS
@@ -1557,7 +1574,26 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 DropItem(m.x, m.y + 0.6f, m.z, 0f, 3.4f, 0f, loot)
             )
             onMonsterDie?.invoke()
+            gainXp(
+                if (m.kind == 1) Experience.XP_JUMPER
+                else Experience.XP_MONSTER
+            )
         }
+    }
+
+    /** Gain experience (survival only); level-up toast/sound/particles. */
+    private fun gainXp(amount: Int) {
+        if (amount <= 0 || state.inventory.creative) return
+        val gained = state.experience.gain(amount)
+        if (gained > 0) {
+            onToast?.invoke("升级！现在 " + state.experience.level + " 级")
+            onLevelUp?.invoke(state.experience.level)
+            spawnParticles(
+                floor(state.px).toInt(), floor(state.py + 1f).toInt(),
+                floor(state.pz).toInt(), Blocks.CRYSTAL, 30
+            )
+        }
+        onEdit?.invoke()
     }
 
 
@@ -2090,13 +2126,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Open/close a villager's house door (both halves). */
     private fun setVillagerDoor(v: VillagerEnt, open: Boolean) {
         val w = state.world
+        var changed = false
         for (dy in 1..2) {
             val b = w.get(v.doorX, v.baseY + dy, v.doorZ)
             if (Blocks.isDoor(b) && Blocks.isDoorOpen(b) != open) {
                 w.set(v.doorX, v.baseY + dy, v.doorZ, Blocks.toggledDoor(b))
+                changed = true
             }
         }
-        markDirtyAt(v.doorX, v.doorZ)
+        // Only dirty the mesh when the door really moved: this is
+        // called every frame while a villager crosses (priority
+        // rule: no per-frame remesh churn).
+        if (changed) markDirtyAt(v.doorX, v.doorZ)
     }
 
     /**
@@ -2118,7 +2159,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val site = nearestFall
         if (site == null) {
-            onWaterfallLevel?.invoke(0f)
+            reportWaterfallLevel(0f, dt)
             return
         }
         val poolX = site[0] + site[3] * 2
@@ -2133,15 +2174,32 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val standing = state.world.get(curtainX, curtainY, curtainZ) ==
             Blocks.WATERFALL
         if (!standing || dist >= WaterfallFx.AUDIBLE_RADIUS) {
-            onWaterfallLevel?.invoke(0f)
+            reportWaterfallLevel(0f, dt)
             return
         }
-        onWaterfallLevel?.invoke(WaterfallFx.levelForDistance(dist))
+        reportWaterfallLevel(WaterfallFx.levelForDistance(dist), dt)
         waterfallTimer -= dt
         if (waterfallTimer <= 0f) {
             waterfallTimer = 0.12f
             spawnParticles(poolX, poolY, poolZ, Blocks.WATER, 6)
         }
+    }
+
+    /**
+     * Waterfall level reporting throttled to twice a second and
+     * only on real change, like the rain loop: the sound side runs
+     * on an executor and must not be fed every frame.
+     */
+    private fun reportWaterfallLevel(level: Float, dt: Float) {
+        waterfallReportTimer -= dt
+        if (waterfallReportTimer > 0f &&
+            kotlin.math.abs(level - waterfallReportedLevel) < 0.05f
+        ) {
+            return
+        }
+        waterfallReportTimer = 0.5f
+        waterfallReportedLevel = level
+        onWaterfallLevel?.invoke(level)
     }
 
     /** Talk/trade with the aimed villager; true when one was aimed at. */
@@ -2499,6 +2557,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Wear the held tool; on break remove one and notify. */
     private fun wearHeldTool() {
         val item = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
+        // 坚韧 (v1.19.0): only every Nth use costs durability.
+        if (!state.wearCounter.tick(item, Enchants.wearInterval(item))) {
+            return
+        }
         if (state.durability.wear(item, state.inventory.creative)) {
             state.inventory.remove(item, 1)
             spawnParticles(
@@ -2727,9 +2789,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 markDirtyAt(hit.x, hit.z)
             }
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 26)
-            Drops.yieldFor(hit.block)?.let { item ->
-                dropItemAt(item, hit.x, hit.y, hit.z)
+            val dropItem = Drops.yieldFor(hit.block)
+            if (dropItem != null) {
+                dropItemAt(dropItem, hit.x, hit.y, hit.z)
+                // 聚宝 (v1.19.0): every Nth ore/mature-crop dig
+                // drops one extra of the same item.
+                val fortuneEvery = Enchants.fortuneInterval(heldItem)
+                val qualifies = Experience.xpForBlock(hit.block) > 0 ||
+                    Farming.isMature(hit.block)
+                if (fortuneEvery > 0 && qualifies &&
+                    state.fortuneCounter.tick(heldItem, fortuneEvery)
+                ) {
+                    dropItemAt(dropItem, hit.x, hit.y, hit.z)
+                }
             }
+            // Experience: ores and whole mature crops (v1.19.0).
+            gainXp(
+                Experience.xpForBlock(hit.block) +
+                    if (Farming.isMature(hit.block)) {
+                        Experience.XP_HARVEST
+                    } else {
+                        0
+                    }
+            )
             // Farming extras: seeds hidden in grass/berry bushes, and
             // the seed back from a mature crop dug up whole.
             Farming.seedDropFor(hit.block, rnd.nextFloat())?.let { item ->
@@ -2773,7 +2855,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (!fishing.active) return
         val dx = fishing.bobberX - state.px
         val dz = fishing.bobberZ - state.pz
-        if (heldItem() != Items.FISHING_ROD || state.panelKind != 0 ||
+        if (Enchants.baseItem(heldItem()) != Items.FISHING_ROD ||
+            state.panelKind != 0 ||
             dx * dx + dz * dz > Fishing.MAX_DISTANCE * Fishing.MAX_DISTANCE
         ) {
             fishing.cancel()
@@ -2820,6 +2903,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         floor(state.pz).toInt(), Blocks.WATER, 16
                     )
                     onPickup?.invoke(Items.RAW_FISH)
+                    gainXp(Experience.XP_FISH)
                     onToast?.invoke("钓到一条鲜鱼！用煤矿石可以烤成熟鱼")
                     onEdit?.invoke()
                 }
@@ -2830,7 +2914,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return
         }
         if (!state.inventory.creative &&
-            state.inventory.count(Items.FISHING_ROD) <= 0
+            state.inventory.count(heldItem()) <= 0
         ) {
             onPlaceDenied?.invoke(Items.FISHING_ROD)
             return
@@ -2966,6 +3050,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 useBed(hit)
                 return
             }
+            if (hit.block == Blocks.ENCHANT_TABLE) {
+                placeCooldown = 0.5f
+                onOpenEnchant?.invoke()
+                return
+            }
         }
         // Eating: selected food + place button eats one, anywhere.
         val held = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
@@ -2974,7 +3063,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             eatFood(held)
             return
         }
-        if (held == Items.FISHING_ROD) {
+        if (Enchants.baseItem(held) == Items.FISHING_ROD) {
             fishAction()
             return
         }
@@ -3005,6 +3094,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             markDirtyAt(hit.x, hit.z)
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 16)
             onPlace?.invoke()
+            gainXp(Experience.XP_HARVEST)
             onToast?.invoke(
                 "收获：" + yield.entries.joinToString("、") {
                     "${Items.name(it.key)}×${it.value}"

@@ -132,10 +132,11 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96 in a 1536x2112 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 23 rows
+// (134 labels since v1.19.0) in a 1536x2208 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 2112.0f;
+constexpr float kLabelCellH = 96.0f / 2208.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -225,7 +226,9 @@ enum Label {
     L_MUSHROOM_RED, L_MUSHROOM_BROWN, L_FLOWER_YELLOW, L_FLOWER_BLUE,
     L_DEAD_BUSH, L_REED,
     // v1.18.0 waterfall (131..)
-    L_WATERFALL
+    L_WATERFALL,
+    // v1.19.0 enchanting (132..)
+    L_ENCHANT_TABLE, L_ENCHANT
 };
 
 int itemLabel(int item) {
@@ -267,6 +270,9 @@ int itemLabel(int item) {
     if (item == 75) return L_DEAD_BUSH;
     if (item == 76) return L_REED;
     if (item == 85) return L_WATERFALL;
+    if (item == 86) return L_ENCHANT_TABLE;
+    // Enchanted variant ids (v1.19.0) label as their plain tool.
+    if (item >= 1000) item = 100 + (item - 1000) / 100;
     switch (item) {
         case 101: return L_STICK;
         case 102: return L_WOOD_PICK;
@@ -361,6 +367,7 @@ int tileSide(int block) {
         case 75: return 44;           // dead bush
         case 76: return 45;           // reed
         case 85: return 48;           // waterfall curtain
+        case 86: return 49;           // enchanting table
         default: return 3;
     }
 }
@@ -376,6 +383,8 @@ void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
 
 // Isometric cube: top face unshaded, left 0.72, right 0.88, dark outline.
 void drawCube(float cx, float cy, float s, int item, float alpha) {
+    // Enchanted variants draw their plain tool icon (v1.19.0).
+    if (item >= 1000) item = 100 + (item - 1000) / 100;
     if (item == 110 || item == 111 || item == 112 || item == 113) {
         // Farming icons: seed pouch / wheat ear / bread loaf.
         if (item == 113) {
@@ -1053,7 +1062,7 @@ float panelRowHeight(const PanelRow &row) {
     switch (row.type) {
         case ROW_SLIDER: return dp(68) * textScale;
         case ROW_TOGGLE: return dp(54) * textScale;
-        case ROW_RECIPE: return dp(80);
+        case ROW_RECIPE: return dp(80) * textScale;
         case ROW_SAVE: return dp(74);
         case ROW_TEXT: return dp(42) * textScale;
         case ROW_ITEM: return dp(108);
@@ -1341,8 +1350,23 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                       dp(1.5f), argb(0x66E3B84A, alpha));
             }
             drawCube(r.x + r.w * 0.5f, r.y + dp(38), dp(56), row.item, alpha);
-            label(itemLabel(row.item), r.x + r.w * 0.5f, r.y + dp(80),
-                  dp(22), white);
+            if (row.item >= 1000) {
+                // Gold diamond: enchanted variant mark (v1.19.0).
+                float mx = r.x + dp(16), my = r.y + dp(16);
+                pushTri(gAtlasBatch, mx, my - dp(8), -1, -1,
+                        mx + dp(8), my, -1, -1, mx, my + dp(8), -1, -1,
+                        argb(0xFFF2C230, alpha));
+                pushTri(gAtlasBatch, mx, my - dp(8), -1, -1,
+                        mx - dp(8), my, -1, -1, mx, my + dp(8), -1, -1,
+                        argb(0xFFE3B84A, alpha));
+            }
+            if (row.dyn1 >= 0) {
+                dynTextCenter(row.dyn1, r.x + r.w * 0.5f, r.y + dp(80),
+                              dp(22), white);
+            } else {
+                label(itemLabel(row.item), r.x + r.w * 0.5f, r.y + dp(80),
+                      dp(22), white);
+            }
             // Durability bar for tools (row.value = fraction, -1 none).
             if (row.value >= 0.0f) {
                 durabilityBar(r.x + dp(10), r.y + r.h - dp(10),
@@ -1422,8 +1446,22 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             if (row.item > 0) {
                 drawCube(r.x + r.w * 0.5f, r.y + dp(34), dp(50),
                          row.item, alpha);
-                label(itemLabel(row.item), r.x + r.w * 0.5f, r.y + dp(70),
-                      dp(20), white);
+                if (row.item >= 1000) {
+                    float mx = r.x + dp(14), my = r.y + dp(14);
+                    pushTri(gAtlasBatch, mx, my - dp(7), -1, -1,
+                            mx + dp(7), my, -1, -1, mx, my + dp(7), -1, -1,
+                            argb(0xFFF2C230, alpha));
+                    pushTri(gAtlasBatch, mx, my - dp(7), -1, -1,
+                            mx - dp(7), my, -1, -1, mx, my + dp(7), -1, -1,
+                            argb(0xFFE3B84A, alpha));
+                }
+                if (row.dyn1 >= 0) {
+                    dynTextCenter(row.dyn1, r.x + r.w * 0.5f,
+                                  r.y + dp(70), dp(20), white);
+                } else {
+                    label(itemLabel(row.item), r.x + r.w * 0.5f,
+                          r.y + dp(70), dp(20), white);
+                }
             }
             if (row.count < 0) {
                 label(L_INFINITY, r.x + r.w - dp(16), r.y + dp(14), dp(22),
@@ -1455,7 +1493,8 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             float btnY = r.y + (r.h - btnH) * 0.5f;
             bevel(btnX, btnY, btnW, btnH,
                   argb(enabled ? 0xFF2E7A3E : 0x88666666), pressed && enabled);
-            label(enabled ? L_CRAFT_FULL : L_NOT_ENOUGH,
+            label(enabled ? (gPanelKind == 6 ? L_ENCHANT : L_CRAFT_FULL)
+                          : L_NOT_ENOUGH,
                   btnX + btnW * 0.5f, btnY + btnH * 0.5f, dp(24), white);
             break;
         }
@@ -1633,7 +1672,7 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         jfloatArray durability, jintArray minimapColors, jint minimapMode,
         jfloat yaw, jfloat markerDx, jfloat markerDz, jfloat sleepFade,
         jint hunger, jfloat buttonScale, jfloat hotbarAlpha,
-        jfloatArray layout) {
+        jfloatArray layout, jint xpLevel, jfloat xpFraction) {
     if (gWidth == 0 || gHeight == 0) return;
     gJoyScale = joyScale;
     gJoyAlpha = joyAlpha;
@@ -1710,11 +1749,40 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
                  item, alpha);
         label(itemLabel(item), r.x + r.w * 0.5f, r.y + r.h * 0.88f,
               dp(11), argb(0xFFFFFFFF, alpha));
+        if (item >= 1000) {
+            // Gold diamond: enchanted variant mark (v1.19.0).
+            float mx = r.x + dp(11), my = r.y + dp(11);
+            pushTri(gAtlasBatch, mx, my - dp(6), -1, -1,
+                    mx + dp(6), my, -1, -1, mx, my + dp(6), -1, -1,
+                    argb(0xFFF2C230, alpha));
+            pushTri(gAtlasBatch, mx, my - dp(6), -1, -1,
+                    mx - dp(6), my, -1, -1, mx, my + dp(6), -1, -1,
+                    argb(0xFFE3B84A, alpha));
+        }
         drawCount(cnt, creative, r.x + r.w - dp(2), r.y + dp(2), slot);
         if (!creative) {
             durabilityBar(r.x + dp(4), r.y + r.h - dp(6), r.w - dp(8),
                           durVec[i]);
         }
+    }
+
+    // Experience bar (v1.19.0): above the hotbar, level number over
+    // its centre; hidden in creative (xpLevel < 0 from Kotlin).
+    if (!creative && xpLevel >= 0) {
+        float barH = dp(7);
+        float barY = top - dp(16);
+        rect(startX, barY, total, barH, argb(0xCC101820, ha));
+        float frac = xpFraction < 0.0f ? 0.0f
+                     : (xpFraction > 1.0f ? 1.0f : xpFraction);
+        if (frac > 0.0f) {
+            rect(startX + dp(1), barY + dp(1),
+                 (total - dp(2)) * frac, barH - dp(2),
+                 argb(0xFF57E84A, ha));
+        }
+        frame(startX, barY, total, barH, dp(1), argb(0xAAFFFFFF, ha));
+        drawNumber((float) xpLevel, 0, false,
+                   startX + total * 0.5f + dp(14), barY - dp(2), dp(20),
+                   argb(0xFF9FE8A8, ha));
     }
 
     // Hearts (survival) top-left, air bubbles above them underwater,

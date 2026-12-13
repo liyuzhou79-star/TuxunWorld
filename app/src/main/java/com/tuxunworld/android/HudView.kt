@@ -422,6 +422,7 @@ class HudView(
         )
         drawButton(canvas, TouchRole.PAUSE, "暂停", 0xCC1E3A4A.toInt())
         drawHotbar(canvas)
+        drawExperience(canvas)
         drawSurvival(canvas)
         drawMinimap(canvas)
     }
@@ -729,6 +730,41 @@ class HudView(
         }
     }
 
+    /** Experience bar above the hotbar (v1.19.0, fallback HUD). */
+    private fun drawExperience(canvas: Canvas) {
+        if (state.inventory.creative) return
+        val first = hotbarRect(0)
+        val last = hotbarRect(state.hotbar.size - 1)
+        val barH = dp(7f)
+        val barY = first.top - dp(23f)
+        paint.style = Paint.Style.FILL
+        paint.color = 0xCC101820.toInt()
+        canvas.drawRect(first.left, barY, last.right, barY + barH, paint)
+        val frac = state.experience.fraction()
+        if (frac > 0f) {
+            paint.color = 0xFF57E84A.toInt()
+            canvas.drawRect(
+                first.left + dp(1f), barY + dp(1f),
+                first.left + dp(1f) +
+                    (last.right - first.left - dp(2f)) * frac,
+                barY + barH - dp(1f), paint
+            )
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = dp(1f)
+        paint.color = 0xAAFFFFFF.toInt()
+        canvas.drawRect(first.left, barY, last.right, barY + barH, paint)
+        paint.style = Paint.Style.FILL
+        textPaint.textSize =
+            dp(15f * Perf.fontScale(state.fontScaleIndex))
+        textPaint.color = 0xFF9FE8A8.toInt()
+        canvas.drawText(
+            state.experience.level.toString(),
+            (first.left + last.right) / 2f, barY - dp(4f), textPaint
+        )
+        textPaint.color = Color.WHITE
+    }
+
     private fun drawHotbar(canvas: Canvas) {
         val size = hotbarSlotSize()
         // Backing panel.
@@ -773,6 +809,19 @@ class HudView(
             paint.alpha = alpha
             Textures.drawBlockIcon(canvas, iconRect, item, paint)
             paint.alpha = 255
+            if (Enchants.isVariant(item)) {
+                // Gold diamond: enchanted variant mark (v1.19.0).
+                val mx = rect.left + dp(11f)
+                val my = rect.top + dp(11f)
+                val path = Path()
+                path.moveTo(mx, my - dp(6f))
+                path.lineTo(mx + dp(6f), my)
+                path.lineTo(mx, my + dp(6f))
+                path.lineTo(mx - dp(6f), my)
+                path.close()
+                paint.color = 0xFFF2C230.toInt()
+                canvas.drawPath(path, paint)
+            }
             // Name under the icon.
             textPaint.textSize = dp((10f) * Perf.fontScale(state.fontScaleIndex))
             textPaint.alpha = alpha

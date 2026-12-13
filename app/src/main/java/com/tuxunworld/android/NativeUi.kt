@@ -47,7 +47,9 @@ object NativeUi {
         durability: FloatArray, minimapColors: IntArray, minimapMode: Int,
         yaw: Float, markerDx: Float, markerDz: Float, sleepFade: Float,
         hunger: Int, buttonScale: Float, hotbarAlpha: Float,
-        layout: FloatArray
+        layout: FloatArray,
+        // v1.19.0: experience level (-1 hides the bar) + progress.
+        xpLevel: Int, xpFraction: Float
     )
 
     external fun nativeDrawMenu(hasSave: Boolean)
@@ -108,6 +110,7 @@ object NativeUi {
     const val PANEL_INVENTORY = 3
     const val PANEL_CRAFT = 4
     const val PANEL_PAUSE = 5
+    const val PANEL_ENCHANT = 6
 
     const val ROW_BUTTON = 0
     const val ROW_SLIDER = 1
@@ -236,7 +239,9 @@ object NativeUi {
         // v1.15.0 ecology (125..)
         "红蘑菇", "棕蘑菇", "黄花", "蓝花", "枯灌木", "芦苇",
         // v1.18.0 waterfall (131..)
-        "瀑布水帘"
+        "瀑布水帘",
+        // v1.19.0 enchanting (132..)
+        "附魔台", "附魔"
     )
 
     // Label indices used from Kotlin when building panels.
@@ -265,12 +270,14 @@ object NativeUi {
     const val L_HELP = 39
     const val L_CRAFT_FULL = 53
     const val L_BAG_FULL = 54
+    const val L_ENCHANT = 133
 
     private fun uploadLabelTexture(): Int {
         val cols = 6
         val cellW = 256
         val cellH = 96
-        val bitmap = Bitmap.createBitmap(cols * cellW, 22 * cellH, Bitmap.Config.ARGB_8888)
+        val rows = (LABELS.size + cols - 1) / cols
+        val bitmap = Bitmap.createBitmap(cols * cellW, rows * cellH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE

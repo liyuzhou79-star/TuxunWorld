@@ -77,6 +77,8 @@ object Textures {
     // Waterfall curtain (v1.18.0); atlas row 7, original drawing in
     // both art styles (tools/paint_v118_tiles.py, see CREDITS.md).
     private const val T_WATERFALL = 48
+    // Enchanting table (v1.19.0), tile 49, both art styles original.
+    private const val T_ENCHANT_TABLE = 49
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -143,6 +145,7 @@ object Textures {
         Blocks.DEAD_BUSH -> T_DEAD_BUSH
         Blocks.REED -> T_REED
         Blocks.WATERFALL -> T_WATERFALL
+        Blocks.ENCHANT_TABLE -> T_ENCHANT_TABLE
         else -> T_STONE
     }
 
@@ -266,7 +269,10 @@ object Textures {
      * procedural textures, shaded faces, dark outline) inside [rect].
      * Non-block items get a simple bevelled tile with a glyph stripe.
      */
-    fun drawBlockIcon(canvas: Canvas, rect: RectF, item: Int, paint: Paint) {
+    fun drawBlockIcon(canvas: Canvas, rect: RectF, rawItem: Int, paint: Paint) {
+        // Enchanted variants draw their plain tool icon (v1.19.0);
+        // the gold mark is drawn by the hotbar/bag around it.
+        val item = Enchants.baseItem(rawItem)
         val w = rect.width()
         val h = rect.height()
         val cx = rect.centerX()
@@ -1152,6 +1158,45 @@ object Textures {
                         c.set(x, y, argb(246, 252, 255))
                     }
                 }
+            }
+        }
+
+        tile(T_ENCHANT_TABLE) { c, r ->
+            // Dark stone slab, purple cloth, crystal diamond, gold
+            // studs (procedural fallback tile, v1.19.0).
+            c.fill(argb(52, 48, 66))
+            c.speckle(r, 90, argb(70, 64, 88))
+            for (i in 4 until PTILE - 4) {
+                for (j in 4 until PTILE - 4) {
+                    c.set(i, j, argb(74, 44, 128))
+                }
+            }
+            for (i in 3 until PTILE - 3) {
+                c.set(i, 3, argb(227, 184, 74))
+                c.set(i, PTILE - 4, argb(227, 184, 74))
+                c.set(3, i, argb(227, 184, 74))
+                c.set(PTILE - 4, i, argb(227, 184, 74))
+            }
+            val cx = PTILE / 2
+            val cy = PTILE / 2
+            for (dy in -9..9) {
+                val half = 9 - kotlin.math.abs(dy)
+                for (dx in -half..half) {
+                    c.set(
+                        cx + dx, cy + dy,
+                        if (dx < 0) argb(150, 96, 240)
+                        else argb(196, 156, 255)
+                    )
+                }
+            }
+            c.set(cx - 2, cy - 5, argb(240, 228, 255))
+            for ((px, py) in listOf(
+                1 to 1, PTILE - 3 to 1, 1 to PTILE - 3,
+                PTILE - 3 to PTILE - 3
+            )) {
+                c.set(px, py, argb(242, 194, 48))
+                c.set(px + 1, py, argb(242, 194, 48))
+                c.set(px, py + 1, argb(242, 194, 48))
             }
         }
 

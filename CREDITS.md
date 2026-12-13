@@ -79,3 +79,9 @@ CC0 1.0 法律文本：https://creativecommons.org/publicdomain/zero/1.0/
 瀑布水帘瓦片为本项目原创程序绘制（`tools/paint_v118_tiles.py`，
 像素风与写实风各一份），无第三方素材来源。瀑布水声复用上文
 Ylmir 的 CC0 雨声循环录音，按距离衰减播放。
+
+## v1.19.0 新增瓦片（图集第 7 行，49 号）
+
+附魔台瓦片为本项目原创程序绘制（`tools/paint_v119_tiles.py`，
+像素风与写实风各一份），无第三方素材来源。升级/附魔音效复用
+上文 Kenney Interface Sounds 的 CC0 confirmation_001.ogg。

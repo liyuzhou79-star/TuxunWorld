@@ -58,6 +58,9 @@ class MainActivity : Activity() {
     private lateinit var inventoryHotbarRow: LinearLayout
     private lateinit var craftOverlay: FrameLayout
     private lateinit var craftList: LinearLayout
+    private lateinit var enchantOverlay: FrameLayout
+    private lateinit var enchantList: LinearLayout
+    private lateinit var enchantHint: TextView
     private lateinit var modeButton: Button
     private var inventoryCategory = Items.CAT_ALL
     private lateinit var pickupToast: TextView
@@ -184,6 +187,10 @@ class MainActivity : Activity() {
         renderer.onWaterfallLevel = { level ->
             SoundFx.setWaterfall(level)
         }
+        renderer.onLevelUp = { SoundFx.playLevelUp() }
+        renderer.onOpenEnchant = {
+            runOnUiThread { openEnchant() }
+        }
         renderer.onEat = { item ->
             SoundFx.playEat()
             runOnUiThread {
@@ -238,6 +245,8 @@ class MainActivity : Activity() {
         root.addView(inventoryOverlay, FrameLayout.LayoutParams(-1, -1))
         craftOverlay = buildCraft()
         root.addView(craftOverlay, FrameLayout.LayoutParams(-1, -1))
+        enchantOverlay = buildEnchant()
+        root.addView(enchantOverlay, FrameLayout.LayoutParams(-1, -1))
         settingsOverlay = buildSettings()
         root.addView(settingsOverlay, FrameLayout.LayoutParams(-1, -1))
         savesOverlay = buildSaves()
@@ -269,6 +278,7 @@ class MainActivity : Activity() {
         pauseOverlay.visibility = View.GONE
         inventoryOverlay.visibility = View.GONE
         craftOverlay.visibility = View.GONE
+        enchantOverlay.visibility = View.GONE
         settingsOverlay.visibility = View.GONE
         savesOverlay.visibility = View.GONE
         handler.post(infoTicker)
@@ -371,6 +381,7 @@ class MainActivity : Activity() {
             state.panelKind != 0 -> closeNativePanel()
             savesOverlay.visibility == View.VISIBLE -> closeSaves()
             settingsOverlay.visibility == View.VISIBLE -> closeSettings()
+            enchantOverlay.visibility == View.VISIBLE -> closeEnchant()
             craftOverlay.visibility == View.VISIBLE -> closeCraft()
             inventoryOverlay.visibility == View.VISIBLE -> closeInventory()
             pauseOverlay.visibility == View.VISIBLE -> resumeGame()
@@ -625,6 +636,7 @@ class MainActivity : Activity() {
             铁工具：地下深处有铁矿石（比煤深、比金浅），挖到后在合成面板用煤矿石×1+铁矿石×1 炼成铁锭；铁锭+木棍合成铁镐、铁斧、铁锄，挖得更快、耐久 320，是石工具的两倍多。
             河流与村庄（新建世界）：弯曲的河流穿过平原和丛林，连着湖泊与大海，河岸有沙滩和芦苇，林下有蘑菇、草原有黄花蓝花，沙漠的河段是干河床、雪原的河面结冰；夸张地形里河流更宽，还会切穿山体成峡谷河。野外村庄现在有人住了：农夫、樵夫、渔夫白天在村里走动，黄昏推门进屋、夜里在屋内、清晨出门；准星对准村民点「放」能聊天和交易，每人三档货（比如农夫 3 小麦换面包、2 浆果换浆果面包），自动选你付得起的最高档成交；常交易涨好感，好感高了解锁好货、价格还便宜，每档每天库存有限、清晨补货。
             瀑布（新建世界）：山崖、高原边和峡谷壁上偶尔有瀑布，水帘挂在崖面上、下面是水潭，走近能听见水声、看见水花。瀑布比较稀有，沙漠里没有；水帘能挖断，水源挖掉就不会再流，改动都会存档。
+            经验与附魔：生存模式挖煤、铁、金、水晶矿石，打怪，钓鱼，收获成熟作物都能得经验，快捷栏上方绿条是经验进度、数字是等级；升级有飘字和音效，死亡保留等级、进度减半。合成附魔台（水晶矿石×2+木板×4+石头×2）放在家里，准星对准点「放」打开附魔面板：花等级和水晶矿石给工具附魔——疾掘挖得更快、坚韧更耐用、锋芒打怪更疼、聚宝挖矿多掉，最高 III 级。附魔后的工具名字带附魔名、格子左上有金色菱形，和普通工具分开堆叠，丢出去捡回来附魔都在；创造模式附魔免费、也不显示经验条。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -646,7 +658,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.18.0\n\n" +
+                "TuxunWorld（图寻世界）v1.19.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -754,6 +766,18 @@ class MainActivity : Activity() {
     }
 
     private fun itemName(item: Int): String = Items.name(item)
+
+    /**
+     * Bag contents: every placeable block and plain item, plus owned
+     * enchanted variants as their own stacks (v1.19.0).
+     */
+    private fun bagItems(): List<Int> {
+        val variants = state.inventory.snapshot()
+            .filter { it.value > 0 && Enchants.isVariant(it.key) }
+            .keys.sorted()
+        return (Blocks.PLACEABLE + Items.ALL + variants)
+            .filter { Items.inCategory(it, inventoryCategory) }
+    }
 
     private fun rebuildHotbar() {
         if (::hudView.isInitialized) hudView.invalidate()
@@ -950,8 +974,7 @@ class MainActivity : Activity() {
             inventoryHotbarRow.addView(cell)
         }
         inventoryGrid.removeAllViews()
-        val items = (Blocks.PLACEABLE + Items.ALL)
-            .filter { Items.inCategory(it, inventoryCategory) }
+        val items = bagItems()
         var row: LinearLayout? = null
         for ((index, item) in items.withIndex()) {
             if (index % 4 == 0) {
@@ -1184,6 +1207,217 @@ class MainActivity : Activity() {
         saveGame()
     }
 
+// ---- enchanting panel (v1.19.0) -------------------------------------------
+    // C++ panel kind 6 normally; this Kotlin overlay is the fallback.
+    // Both list Enchants.optionsFor rows and share applyEnchantOption.
+
+    private fun enchantRowTitle(option: Enchants.Option): String {
+        val name = Enchants.typeName(option.type) +
+            Enchants.roman(option.targetLevel)
+        return if (Enchants.isVariant(option.source) &&
+            Enchants.typeOf(option.source) == option.type
+        ) {
+            itemName(option.source) + " → " + name
+        } else if (option.overwrites) {
+            itemName(option.source) + " → " + name + "（覆盖原附魔）"
+        } else {
+            itemName(option.source) + " → " + name
+        }
+    }
+
+    private fun enchantRowCost(option: Enchants.Option): String {
+        val effect = Enchants.effectText(option.type, option.targetLevel)
+        return if (state.inventory.creative) {
+            effect + " · 创造免费"
+        } else {
+            effect + " · 消耗 " +
+                Enchants.costLevels(option.targetLevel) + " 级 + " +
+                Enchants.costCrystal(option.targetLevel) + " 水晶矿石"
+        }
+    }
+
+    private fun enchantSubtitle(): String =
+        "当前 " + state.experience.level + " 级 · 水晶矿石 " +
+            state.inventory.count(Blocks.CRYSTAL.toInt()) +
+            " 个 · 点一行附魔一件工具"
+
+    /** Apply one enchant option; true when it went through. */
+    private fun applyEnchantOption(option: Enchants.Option): Boolean {
+        val remaining = state.durability.remaining(option.source)
+        val result = Enchants.apply(
+            state.inventory, state.experience, option
+        )
+        if (result < 0) {
+            SoundFx.playDenied()
+            showPickupToast(
+                "等级或水晶不够：需要 " +
+                    Enchants.costLevels(option.targetLevel) + " 级 + " +
+                    Enchants.costCrystal(option.targetLevel) + " 水晶矿石"
+            )
+            return false
+        }
+        // The enchanted tool keeps the source tool's remaining
+        // durability; if it was the selected hotbar item, swap the
+        // slot to the variant so it is in hand right away.
+        state.durability.setRemaining(result, remaining)
+        val selectedItem =
+            state.hotbar.getOrNull(state.selected) ?: 0
+        if (selectedItem == option.source) {
+            val hotbar = state.hotbar.toMutableList()
+            hotbar[state.selected.coerceIn(0, hotbar.size - 1)] = result
+            state.hotbar = hotbar
+            rebuildHotbar()
+        }
+        SoundFx.playLevelUp()
+        showPickupToast("附魔成功：" + itemName(result))
+        updateHotbar()
+        scheduleSave()
+        return true
+    }
+
+    private fun buildEnchant(): FrameLayout {
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(0x99000000.toInt())
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(22), dp(18), dp(22), dp(18))
+        panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
+
+        val title = TextView(this)
+        title.text = "附魔"
+        title.textSize = fs(28f)
+        title.setTextColor(Color.WHITE)
+        title.gravity = Gravity.CENTER
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        panel.addView(title)
+
+        enchantHint = TextView(this)
+        enchantHint.textSize = fs(14f)
+        enchantHint.setTextColor(0xFFBFE3F2.toInt())
+        enchantHint.gravity = Gravity.CENTER
+        panel.addView(enchantHint)
+
+        enchantList = LinearLayout(this)
+        enchantList.orientation = LinearLayout.VERTICAL
+        val listScroll = ScrollView(this)
+        listScroll.addView(enchantList)
+        val listLp = LinearLayout.LayoutParams(dp(620), dp(330))
+        listLp.topMargin = dp(14)
+        panel.addView(listScroll, listLp)
+
+        val close = menuButton("关闭", primary = true)
+        close.setOnClickListener { closeEnchant() }
+        val closeLp = LinearLayout.LayoutParams(dp(300), dp(54))
+        closeLp.topMargin = dp(14)
+        closeLp.gravity = Gravity.CENTER_HORIZONTAL
+        close.layoutParams = closeLp
+        panel.addView(close)
+
+        val scroll = ScrollView(this)
+        scroll.addView(panel)
+        val lp = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
+        lp.leftMargin = dp(14)
+        lp.rightMargin = dp(14)
+        lp.topMargin = dp(10)
+        lp.bottomMargin = dp(10)
+        overlay.addView(scroll, lp)
+        return overlay
+    }
+
+    private fun refreshEnchant() {
+        enchantHint.text = enchantSubtitle()
+        enchantList.removeAllViews()
+        val options = Enchants.optionsFor(state.inventory)
+        if (options.isEmpty()) {
+            val empty = TextView(this)
+            empty.text = "背包里还没有工具，先去合成一把镐、斧、锄或钓鱼竿再来附魔"
+            empty.textSize = fs(16f)
+            empty.setTextColor(Color.WHITE)
+            empty.gravity = Gravity.CENTER
+            empty.setPadding(dp(16), dp(24), dp(16), dp(24))
+            enchantList.addView(empty)
+            return
+        }
+        for (option in options) {
+            val can = Enchants.canAfford(
+                state.inventory, state.experience, option
+            )
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.background = rounded(0x33FFFFFF, 14)
+            row.setPadding(dp(16), dp(10), dp(16), dp(10))
+            row.alpha = if (can) 1f else 0.55f
+
+            val swatch = BlockIconView(this, option.result)
+            row.addView(swatch, LinearLayout.LayoutParams(dp(54), dp(54)))
+
+            val texts = LinearLayout(this)
+            texts.orientation = LinearLayout.VERTICAL
+            val nameText = TextView(this)
+            nameText.text = enchantRowTitle(option)
+            nameText.textSize = fs(19f)
+            nameText.setTextColor(Color.WHITE)
+            nameText.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            texts.addView(nameText)
+            val costText = TextView(this)
+            costText.text = enchantRowCost(option)
+            costText.textSize = fs(15f)
+            costText.setTextColor(
+                if (can) 0xFF9FE8A8.toInt() else 0xFFFF9A8A.toInt()
+            )
+            texts.addView(costText)
+            val textsLp = LinearLayout.LayoutParams(0, -2, 1f)
+            textsLp.leftMargin = dp(16)
+            texts.layoutParams = textsLp
+            row.addView(texts)
+
+            val action = TextView(this)
+            action.text = if (can) "附魔" else "材料不够"
+            action.textSize = fs(17f)
+            action.setTextColor(Color.WHITE)
+            action.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            action.gravity = Gravity.CENTER
+            action.background = rounded(
+                if (can) 0xE63E8E41.toInt() else 0x88666666.toInt(), 12
+            )
+            action.setPadding(dp(18), dp(12), dp(18), dp(12))
+            row.addView(action)
+
+            row.setOnClickListener {
+                it.performHapticFeedback(1)
+                if (applyEnchantOption(option)) refreshEnchant()
+            }
+            val rowLp = LinearLayout.LayoutParams(-1, -2)
+            rowLp.topMargin = dp(6)
+            rowLp.bottomMargin = dp(6)
+            row.layoutParams = rowLp
+            enchantList.addView(row)
+        }
+    }
+
+    private fun openEnchant() {
+        if (!state.playing) return
+        state.frozen = true
+        state.digHeld = false
+        state.placeHeld = false
+        if (openNativePanel(NativeUi.PANEL_ENCHANT)) return
+        refreshEnchant()
+        enchantOverlay.visibility = View.VISIBLE
+        enchantOverlay.alpha = 0f
+        enchantOverlay.animate().alpha(1f).setDuration(160).start()
+    }
+
+    private fun closeEnchant() {
+        enchantOverlay.visibility = View.GONE
+        if (pauseOverlay.visibility != View.VISIBLE &&
+            inventoryOverlay.visibility != View.VISIBLE &&
+            craftOverlay.visibility != View.VISIBLE
+        ) state.frozen = false
+        updateHotbar()
+        saveGame()
+    }
+
     private fun updateFlyButton() {
         if (::hudView.isInitialized) hudView.invalidate()
     }
@@ -1346,6 +1580,9 @@ class MainActivity : Activity() {
         state.hasRespawn = false
         state.sleepFade = 0f
         state.villagerBook.decode(null)
+        state.experience.reset()
+        state.wearCounter.reset()
+        state.fortuneCounter.reset()
         currentSaveId = saveStore.newId()
         currentSaveName = SaveStore.sanitizeName(
             name.ifBlank { "世界" + (saveEntries.size + 1) }
@@ -1390,7 +1627,8 @@ class MainActivity : Activity() {
                 hunger = state.hunger,
                 generatorVersion = state.world.generatorVersion,
                 exaggerated = state.world.exaggerated,
-                villagers = state.villagerBook.encode()
+                villagers = state.villagerBook.encode(),
+                experience = state.experience.encode()
             )
             saveStore.write(id, state.world.encodeEdits(), meta)
         } catch (e: Exception) {
@@ -1449,6 +1687,9 @@ class MainActivity : Activity() {
             state.hunger = meta.hunger.coerceIn(0f, Hunger.MAX)
             state.sleepFade = 0f
             state.villagerBook.decode(meta.villagers.ifEmpty { null })
+            state.experience.decode(meta.experience.ifEmpty { null })
+            state.wearCounter.reset()
+            state.fortuneCounter.reset()
             if (!state.px.isFinite() || !state.py.isFinite() ||
                 !state.pz.isFinite() || state.py > World.HEIGHT + 32f
             ) {
@@ -2197,6 +2438,10 @@ class MainActivity : Activity() {
                         NativeUi.PANEL_INVENTORY -> inventoryOverlay.visibility = View.VISIBLE
                         NativeUi.PANEL_CRAFT -> craftOverlay.visibility = View.VISIBLE
                         NativeUi.PANEL_PAUSE -> pauseOverlay.visibility = View.VISIBLE
+                        NativeUi.PANEL_ENCHANT -> {
+                            refreshEnchant()
+                            enchantOverlay.visibility = View.VISIBLE
+                        }
                     }
                 }
             }
@@ -2273,7 +2518,8 @@ class MainActivity : Activity() {
                     if (state.playing) state.frozen = false
                 }
             }
-            NativeUi.PANEL_INVENTORY, NativeUi.PANEL_CRAFT -> {
+            NativeUi.PANEL_INVENTORY, NativeUi.PANEL_CRAFT,
+            NativeUi.PANEL_ENCHANT -> {
                 hideNativePanel()
                 state.frozen = false
                 updateHotbar()
@@ -2533,8 +2779,7 @@ class MainActivity : Activity() {
                         flags = NativeUi.FLAG_ENABLED
                     )
                 )
-                val items = (Blocks.PLACEABLE + Items.ALL)
-                    .filter { Items.inCategory(it, inventoryCategory) }
+                val items = bagItems()
                 for (item in items) {
                     val have = state.inventory.count(item)
                     rows.add(
@@ -2542,6 +2787,11 @@ class MainActivity : Activity() {
                             type = NativeUi.ROW_ITEM,
                             item = item,
                             count = if (state.inventory.creative) -1 else have,
+                            dyn1 = if (Enchants.isVariant(item)) {
+                                dyn.add(itemName(item))
+                            } else {
+                                -1
+                            },
                             value = state.durability.fraction(item),
                             flags = if (!state.inventory.creative && have == 0) {
                                 0
@@ -2562,6 +2812,11 @@ class MainActivity : Activity() {
                         NativeUi.PanelRow(
                             type = NativeUi.ROW_HOTBAR,
                             item = item,
+                            dyn1 = if (Enchants.isVariant(item)) {
+                                dyn.add(itemName(item))
+                            } else {
+                                -1
+                            },
                             count = if (state.inventory.creative) {
                                 -1
                             } else {
@@ -2595,6 +2850,44 @@ class MainActivity : Activity() {
                             ),
                             dyn2 = dyn.add("材料：" + recipe.costText()),
                             flags = if (canCraft) NativeUi.FLAG_ENABLED else 0
+                        )
+                    )
+                }
+                totalRows = rows.size
+            }
+            NativeUi.PANEL_ENCHANT -> {
+                title = NativeUi.L_ENCHANT
+                footer0 = NativeUi.L_CLOSE
+                subtitle = dyn.add(enchantSubtitle())
+                // Cap rows so dynamic texts stay inside the
+                // 128-string atlas (2 texts per row + subtitle).
+                val options = Enchants.optionsFor(state.inventory)
+                    .take(60)
+                if (options.isEmpty()) {
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_TEXT,
+                            dyn1 = dyn.add(
+                                "背包里还没有工具，先合成镐、斧、锄或钓鱼竿"
+                            )
+                        )
+                    )
+                }
+                for (option in options) {
+                    val can = Enchants.canAfford(
+                        state.inventory, state.experience, option
+                    )
+                    rows.add(
+                        NativeUi.PanelRow(
+                            type = NativeUi.ROW_RECIPE,
+                            item = option.result,
+                            dyn1 = dyn.add(enchantRowTitle(option)),
+                            dyn2 = dyn.add(enchantRowCost(option)),
+                            flags = if (can) {
+                                NativeUi.FLAG_ENABLED
+                            } else {
+                                0
+                            }
                         )
                     )
                 }
@@ -2871,8 +3164,7 @@ class MainActivity : Activity() {
                 }
             }
             NativeUi.PANEL_INVENTORY -> {
-                val items = (Blocks.PLACEABLE + Items.ALL)
-                    .filter { Items.inCategory(it, inventoryCategory) }
+                val items = bagItems()
                 when {
                     row == 0 -> {
                         state.inventory.creative = !state.inventory.creative
@@ -2922,6 +3214,13 @@ class MainActivity : Activity() {
                     showPickupToast(
                         Crafting.missingText(state.inventory, recipe) ?: "材料不够"
                     )
+                }
+            }
+            NativeUi.PANEL_ENCHANT -> {
+                val option = Enchants.optionsFor(state.inventory)
+                    .getOrNull(row) ?: return
+                if (applyEnchantOption(option)) {
+                    queueNativePanel(kind, restoreScroll = panelScroll())
                 }
             }
             NativeUi.PANEL_SAVES -> {
@@ -3135,6 +3434,20 @@ class BlockIconView(context: Context, private val item: Int) : View(context) {
             android.graphics.RectF(0f, 0f, width.toFloat(), height.toFloat()),
             item, paint
         )
+        if (Enchants.isVariant(item)) {
+            // Gold diamond: enchanted variant mark (v1.19.0).
+            val mx = width * 0.16f
+            val my = height * 0.16f
+            val r = width * 0.10f
+            val path = android.graphics.Path()
+            path.moveTo(mx, my - r)
+            path.lineTo(mx + r, my)
+            path.lineTo(mx, my + r)
+            path.lineTo(mx - r, my)
+            path.close()
+            paint.color = 0xFFF2C230.toInt()
+            canvas.drawPath(path, paint)
+        }
     }
 }
 

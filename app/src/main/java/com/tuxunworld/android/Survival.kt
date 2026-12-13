@@ -44,11 +44,17 @@ object Survival {
     }
 
     /** Player attack damage by held item (tools hit harder). */
-    fun attackDamage(item: Int): Int = when (item) {
-        Items.STONE_PICK, Items.STONE_AXE -> 6
-        Items.WOOD_PICK, Items.WOOD_AXE -> 4
-        Items.STICK -> 2
-        else -> 2
+    fun attackDamage(item: Int): Int {
+        val base = when (Enchants.baseItem(item)) {
+            Items.IRON_PICK, Items.IRON_AXE -> 8
+            Items.STONE_PICK, Items.STONE_AXE -> 6
+            Items.IRON_HOE -> 5
+            Items.WOOD_PICK, Items.WOOD_AXE, Items.STONE_HOE -> 4
+            Items.WOOD_HOE -> 3
+            else -> 2
+        }
+        // 锋芒 (v1.19.0) adds on top of the tool's own damage.
+        return base + Enchants.damageBonus(item)
     }
 
     /** True during the night window when monsters may spawn. */

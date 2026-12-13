@@ -96,6 +96,11 @@ object SoundFx {
     fun playDenied() {
         if (!playClip("denied", 0.8f)) play(tone(150f, 0.11f, 0.3f))
     }
+    /** Level-up / enchant chime: CC0 confirmation clip, brighter. */
+    fun playLevelUp() {
+        if (!playClip("craft", 1.2f)) play(tone(880f, 0.18f, 0.35f))
+    }
+
     fun playCraft() {
         if (!playClip("craft", 0.9f)) play(tone(540f, 0.12f, 0.3f))
     }

@@ -102,6 +102,8 @@ object Blocks {
     // Waterfall curtain (v1.18.0, generator v7): translucent falling
     // water sheet on a cliff face. Not solid, not a bag item.
     const val WATERFALL: Byte = 85
+    // Enchanting table (v1.19.0): placeable, opens the enchant panel.
+    const val ENCHANT_TABLE: Byte = 86
 
     /** Non-solid ground-cover decorations (flowers, mushrooms, reeds). */
     fun isGroundCover(b: Byte): Boolean =
@@ -144,7 +146,7 @@ object Blocks {
         (BED_FOOT + 2).toByte() to "床", (BED_FOOT + 3).toByte() to "床",
         BED_HEAD to "床", (BED_HEAD + 1).toByte() to "床",
         (BED_HEAD + 2).toByte() to "床", (BED_HEAD + 3).toByte() to "床",
-        WATERFALL to "瀑布水帘"
+        WATERFALL to "瀑布水帘", ENCHANT_TABLE to "附魔台"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -306,7 +308,7 @@ object Blocks {
         STONE_STAIRS, STONE_STAIRS_E, STONE_STAIRS_N, STONE_STAIRS_W,
         STONE_SLAB, STONE_WALL -> 1.1f
         TORCH -> 0.08f
-        CHEST, CHEST_EMPTY, CAMPFIRE -> 0.7f
+        CHEST, CHEST_EMPTY, CAMPFIRE, ENCHANT_TABLE -> 0.7f
         WATERFALL -> 0.3f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
         COAL, GOLD, IRON_ORE -> 1.4f
@@ -505,6 +507,7 @@ object Blocks {
         DEAD_BUSH -> 0xFF9A7A4A.toInt()
         REED -> 0xFF6A9A4A.toInt()
         WATERFALL -> 0xFF7FD4F2.toInt()
+        ENCHANT_TABLE -> 0xFF6A4AC8.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
