@@ -12,8 +12,8 @@ class V09Test {
     fun minimapCellsCentreOnPlayer() {
         assertEquals(Minimap.RADIUS, Minimap.cellX(100, 100))
         assertEquals(Minimap.RADIUS, Minimap.cellZ(-50, -50))
-        assertEquals(0, Minimap.cellX(100 - Minimap.RADIUS, 100))
-        assertEquals(Minimap.SIZE - 1, Minimap.cellX(100 + Minimap.RADIUS, 100))
+        assertEquals(0, Minimap.cellX(100 - Minimap.RADIUS * Minimap.STEP, 100))
+        assertEquals(Minimap.SIZE - 1, Minimap.cellX(100 + Minimap.RADIUS * Minimap.STEP, 100))
         assertTrue(Minimap.inside(0))
         assertFalse(Minimap.inside(Minimap.SIZE))
         assertFalse(Minimap.inside(-1))

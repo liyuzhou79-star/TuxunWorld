@@ -15,6 +15,28 @@ import kotlin.math.sqrt
  * disappear.
  */
 object ChunkMesher {
+    /**
+     * Ambient-occlusion strength (v1.24.0 lighting): 0 = off,
+     * 0.55 = basic, 0.8 = fine. Corner shading baked into the
+     * vertex shade at mesh time; zero extra draw cost. The C++
+     * mesher receives the same value and mirrors the math.
+     */
+    @Volatile var aoStrength: Float = Perf.lightingAo(
+        Perf.DEFAULT_LIGHTING_INDEX
+    )
+
+    /** AO factor for one face corner (pure, unit-tested). */
+    fun aoFactor(side1: Boolean, side2: Boolean, corner: Boolean): Float {
+        if (aoStrength <= 0f) return 1f
+        val level = if (side1 && side2) {
+            0
+        } else {
+            3 - ((if (side1) 1 else 0) + (if (side2) 1 else 0) +
+                (if (corner) 1 else 0))
+        }
+        return 1f - aoStrength * 0.16f * (3 - level)
+    }
+
     class MeshData(
         val opaque: FloatArray,
         val trans: FloatArray
@@ -111,9 +133,7 @@ object ChunkMesher {
             var f = 0
             if (Blocks.isTransparent(b)) f = f or FLAG_TRANSPARENT
             if (Blocks.isShape(b)) f = f or FLAG_SHAPE
-            if (b == Blocks.WATER || b == Blocks.WATERFALL ||
-                b == Blocks.LAVA
-            ) {
+            if (WaterFlow.isWater(b) || b == Blocks.LAVA) {
                 f = f or FLAG_WATER
             }
             if (b == Blocks.GLASS) f = f or FLAG_GLASS
@@ -179,7 +199,8 @@ object ChunkMesher {
             }
             val result = NativeMesher.build(
                 snapshot.cx, snapshot.cz, snapshot.topY,
-                snapshot.exportFlat(), flatTorches, nativeTables
+                snapshot.exportFlat(), flatTorches, nativeTables,
+                aoStrength
             )
             if (result != null && result.size == 2 &&
                 result[0].size % 36 == 0 && result[1].size % 36 == 0
@@ -214,7 +235,7 @@ object ChunkMesher {
             }
             val result = NativeMesher.build(
                 snapshot.cx, snapshot.cz, snapshot.topY,
-                snapshot.blocks, flatTorches, nativeTables
+                snapshot.blocks, flatTorches, nativeTables, aoStrength
             )
             if (result != null && result.size == 2 &&
                 result[0].size % 36 == 0 && result[1].size % 36 == 0
@@ -236,11 +257,8 @@ object ChunkMesher {
 
     fun faceVisible(block: Byte, neighbor: Byte): Boolean {
         if (neighbor == Blocks.AIR) return true
-        if (block == Blocks.WATER || block == Blocks.WATERFALL ||
-            block == Blocks.LAVA
-        ) {
-            return neighbor != block && neighbor != Blocks.WATER &&
-                neighbor != Blocks.WATERFALL &&
+        if (WaterFlow.isWater(block) || block == Blocks.LAVA) {
+            return !WaterFlow.isWater(neighbor) &&
                 neighbor != Blocks.LAVA &&
                 Blocks.isTransparent(neighbor)
         }
@@ -285,7 +303,7 @@ object ChunkMesher {
                     val b = get(x, y, z)
                     if (b == Blocks.AIR) continue
                     val target = if (
-                        b == Blocks.WATER || b == Blocks.WATERFALL ||
+                        WaterFlow.isWater(b) ||
                         b == Blocks.LAVA || b == Blocks.GLASS
                     ) {
                         trans
@@ -301,9 +319,28 @@ object ChunkMesher {
                         val n = DIRS[dir]
                         val nb = get(x + n[0], y + n[1], z + n[2])
                         if (!faceVisible(b, nb)) continue
+                        // Water surface sits below the block top,
+                        // lower for weaker flow (v1.24.0): lakes no
+                        // longer read as solid cubes flush with the
+                        // shore, and streams visibly thin out.
+                        val topH = if (
+                            WaterFlow.isWater(b) &&
+                            !WaterFlow.isWater(get(x, y + 1, z))
+                        ) {
+                            WaterFlow.surfaceHeight(b)
+                        } else {
+                            1f
+                        }
+                        val ao = if (
+                            aoStrength > 0f && !Blocks.isTransparent(b)
+                        ) {
+                            faceAo(get, x, y, z, dir)
+                        } else {
+                            null
+                        }
                         emitFace(
                             target, x, y, z, dir,
-                            Textures.tileFor(b, dir), light, b
+                            Textures.tileFor(b, dir), light, b, topH, ao
                         )
                     }
                 }
@@ -312,9 +349,48 @@ object ChunkMesher {
         return MeshData(opaque.toArray(), trans.toArray())
     }
 
+    /**
+     * Per-corner ambient occlusion for one cube face: a corner
+     * darkens when the blocks beside the face plane crowd it.
+     */
+    private fun faceAo(
+        get: (Int, Int, Int) -> Byte, x: Int, y: Int, z: Int, dir: Int
+    ): FloatArray {
+        val n = DIRS[dir]
+        val axis = when {
+            n[0] != 0 -> 0
+            n[1] != 0 -> 1
+            else -> 2
+        }
+        val t1 = (axis + 1) % 3
+        val t2 = (axis + 2) % 3
+        fun occludes(dx: Int, dy: Int, dz: Int): Boolean {
+            val b = get(x + dx, y + dy, z + dz)
+            return b != Blocks.AIR && !Blocks.isTransparent(b) &&
+                !Blocks.isShape(b)
+        }
+        val out = FloatArray(4)
+        for (i in 0..3) {
+            val c = FACES[dir][i]
+            val s1 = if (c[t1] > 0.5f) 1 else -1
+            val s2 = if (c[t2] > 0.5f) 1 else -1
+            val o1 = IntArray(3); o1[axis] = n[axis]; o1[t1] = s1
+            val o2 = IntArray(3); o2[axis] = n[axis]; o2[t2] = s2
+            val oc = IntArray(3)
+            oc[axis] = n[axis]; oc[t1] = s1; oc[t2] = s2
+            out[i] = aoFactor(
+                occludes(o1[0], o1[1], o1[2]),
+                occludes(o2[0], o2[1], o2[2]),
+                occludes(oc[0], oc[1], oc[2])
+            )
+        }
+        return out
+    }
+
     private fun emitFace(
         out: FloatList, x: Int, y: Int, z: Int, dir: Int, tile: Int,
-        light: Float, block: Byte = Blocks.AIR
+        light: Float, block: Byte = Blocks.AIR, topH: Float = 1f,
+        ao: FloatArray? = null
     ) {
         val corners = FACES[dir]
         val uv = Textures.uv(tile)
@@ -331,16 +407,18 @@ object ChunkMesher {
         } else {
             0f
         }
-        val shade = min(2f, SHADES[dir] + light) * tint + glow
+        val baseShade = min(2f, SHADES[dir] + light) * tint
         val uvs = arrayOf(
             floatArrayOf(uv[0], uv[3]), floatArrayOf(uv[2], uv[3]),
             floatArrayOf(uv[2], uv[1]), floatArrayOf(uv[0], uv[1])
         )
         for (i in ORDER) {
             val c = corners[i]
-            out.add(x + c[0]); out.add(y + c[1]); out.add(z + c[2])
+            out.add(x + c[0])
+            out.add(y + if (c[1] > 0.5f) topH else c[1])
+            out.add(z + c[2])
             out.add(uvs[i][0]); out.add(uvs[i][1])
-            out.add(shade)
+            out.add(baseShade * (ao?.get(i) ?: 1f) + glow)
         }
     }
 

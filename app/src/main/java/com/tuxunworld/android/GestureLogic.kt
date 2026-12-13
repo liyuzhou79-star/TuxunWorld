@@ -36,27 +36,51 @@ object GestureLogic {
 object DigCracks {
     // Deterministic crack polylines radiating from the face centre,
     // each entry is (x1, y1, x2, y2); later entries appear later.
+    // v1.24.0: 24 segments in 10 stages so the crack web visibly
+    // grows across the whole face in step with dig progress.
     private val SEGMENTS = arrayOf(
-        floatArrayOf(0.50f, 0.50f, 0.38f, 0.34f),
-        floatArrayOf(0.50f, 0.50f, 0.64f, 0.38f),
-        floatArrayOf(0.50f, 0.50f, 0.42f, 0.66f),
-        floatArrayOf(0.50f, 0.50f, 0.66f, 0.62f),
-        floatArrayOf(0.38f, 0.34f, 0.24f, 0.26f),
-        floatArrayOf(0.64f, 0.38f, 0.80f, 0.30f),
-        floatArrayOf(0.42f, 0.66f, 0.28f, 0.80f),
-        floatArrayOf(0.66f, 0.62f, 0.82f, 0.76f),
-        floatArrayOf(0.38f, 0.34f, 0.34f, 0.16f),
-        floatArrayOf(0.64f, 0.38f, 0.74f, 0.52f),
-        floatArrayOf(0.42f, 0.66f, 0.54f, 0.82f),
-        floatArrayOf(0.50f, 0.50f, 0.52f, 0.30f)
+        floatArrayOf(0.50f, 0.50f, 0.40f, 0.36f),
+        floatArrayOf(0.50f, 0.50f, 0.62f, 0.38f),
+        floatArrayOf(0.50f, 0.50f, 0.43f, 0.64f),
+        floatArrayOf(0.50f, 0.50f, 0.64f, 0.61f),
+        floatArrayOf(0.40f, 0.36f, 0.27f, 0.27f),
+        floatArrayOf(0.62f, 0.38f, 0.77f, 0.30f),
+        floatArrayOf(0.43f, 0.64f, 0.31f, 0.77f),
+        floatArrayOf(0.64f, 0.61f, 0.78f, 0.73f),
+        floatArrayOf(0.27f, 0.27f, 0.16f, 0.18f),
+        floatArrayOf(0.77f, 0.30f, 0.88f, 0.22f),
+        floatArrayOf(0.31f, 0.77f, 0.20f, 0.87f),
+        floatArrayOf(0.78f, 0.73f, 0.89f, 0.83f),
+        floatArrayOf(0.40f, 0.36f, 0.36f, 0.18f),
+        floatArrayOf(0.62f, 0.38f, 0.70f, 0.52f),
+        floatArrayOf(0.43f, 0.64f, 0.52f, 0.80f),
+        floatArrayOf(0.50f, 0.50f, 0.51f, 0.31f),
+        floatArrayOf(0.36f, 0.18f, 0.30f, 0.07f),
+        floatArrayOf(0.70f, 0.52f, 0.86f, 0.52f),
+        floatArrayOf(0.52f, 0.80f, 0.56f, 0.94f),
+        floatArrayOf(0.50f, 0.50f, 0.33f, 0.50f),
+        floatArrayOf(0.33f, 0.50f, 0.15f, 0.46f),
+        floatArrayOf(0.64f, 0.61f, 0.68f, 0.80f),
+        floatArrayOf(0.51f, 0.31f, 0.60f, 0.14f),
+        floatArrayOf(0.15f, 0.46f, 0.06f, 0.38f)
     )
+
+    const val STAGES = 10
+
+    /** Crack stage 0..9 for [progress] 0..1 (strictly monotonic). */
+    fun stage(progress: Float): Int {
+        if (progress <= 0f) return 0
+        return (progress * STAGES).toInt().coerceIn(0, STAGES - 1)
+    }
 
     /** How many crack segments show at [progress] 0..1. */
     fun segmentCount(progress: Float): Int {
-        if (progress <= 0.04f) return 0
-        val n = (progress * SEGMENTS.size).toInt() + 1
+        if (progress <= 0.02f) return 0
+        val n = ((stage(progress) + 1) * SEGMENTS.size + STAGES - 1) / STAGES
         return n.coerceIn(1, SEGMENTS.size)
     }
+
+    fun segmentTotal(): Int = SEGMENTS.size
 
     /** Segment [index] as (x1, y1, x2, y2) in face-local space. */
     fun segment(index: Int): FloatArray = SEGMENTS[index]

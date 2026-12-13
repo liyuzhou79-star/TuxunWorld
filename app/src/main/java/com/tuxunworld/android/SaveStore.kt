@@ -13,7 +13,9 @@ data class SaveEntry(
     /** Exaggerated-terrain world (v1.3.0); old saves default false. */
     var exaggerated: Boolean = false,
     /** Terrain generator version; old saves default 1 (legacy). */
-    var generatorVersion: Int = 1
+    var generatorVersion: Int = 1,
+    /** Exaggerated level 0.1..10 (v1.24.0); old saves default 0.3. */
+    var exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL
 )
 
 /** Player + inventory state stored alongside a world's block edits. */
@@ -64,7 +66,9 @@ data class SaveMeta(
     var dimX: Float = 0f,
     var dimY: Float = 0f,
     var dimZ: Float = 0f,
-    var hasDimPos: Boolean = false
+    var hasDimPos: Boolean = false,
+    /** Exaggerated level 0.1..10 (v1.24.0); old saves default 0.3. */
+    var exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL
 )
 
 /**
@@ -112,7 +116,8 @@ class SaveStore(private val dir: File) {
             entries.add(
                 SaveEntry(
                     id, parsed.name, parsed.seed, parsed.updatedAt,
-                    entrySize(id), parsed.exaggerated, parsed.generatorVersion
+                    entrySize(id), parsed.exaggerated, parsed.generatorVersion,
+                    parsed.exaggeratedLevel
                 )
             )
         }
@@ -253,6 +258,7 @@ class SaveStore(private val dir: File) {
             appendLine("hunger=${meta.hunger}")
             appendLine("generatorVersion=${meta.generatorVersion}")
             appendLine("exaggerated=${meta.exaggerated}")
+            appendLine("exaggeratedLevel=${meta.exaggeratedLevel}")
             appendLine("villagers=${meta.villagers}")
             appendLine("experience=${meta.experience}")
             appendLine("dimension=${meta.dimension}")
@@ -307,8 +313,12 @@ class SaveStore(private val dir: File) {
             meta.respawnZ = finite("respawnZ", 0f).coerceIn(-1e7f, 1e7f)
             meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
-                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 7)
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 8)
             meta.exaggerated = map["exaggerated"] == "true"
+            meta.exaggeratedLevel = TerrainScale.clampLevel(
+                map["exaggeratedLevel"]?.toFloatOrNull()
+                    ?: TerrainScale.DEFAULT_LEVEL
+            )
             meta.villagers = map["villagers"] ?: ""
             meta.experience = map["experience"] ?: ""
             meta.dimension =

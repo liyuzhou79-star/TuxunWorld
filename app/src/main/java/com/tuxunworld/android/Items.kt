@@ -65,6 +65,7 @@ object Items {
     fun name(item: Int): String = when {
         // Enchanted variant (v1.19.0): "石镐·疾掘II".
         Enchants.isVariant(item) -> Enchants.displayName(item)
+        item in Blocks.PLACEABLE -> Blocks.NAMES[item.toByte()] ?: "物品"
         item > 100 -> NAMES[item] ?: "物品"
         else -> Blocks.NAMES[item.toByte()] ?: "物品"
     }
@@ -100,7 +101,7 @@ object Items {
 
     fun categoryOf(item: Int): Int = when {
         Enchants.isVariant(item) -> CAT_TOOLS
-        item <= 100 -> CAT_BLOCKS
+        item <= 100 || item in Blocks.PLACEABLE -> CAT_BLOCKS
         isTool(item) -> CAT_TOOLS
         else -> CAT_FOOD
     }
@@ -173,19 +174,47 @@ object Items {
     fun digMultiplier(item: Int, block: Byte): Float {
         val base = Enchants.baseItem(item)
         val plain = when {
-            base == WOOD_PICK && isStoneLike(block) -> 2.2f
-            base == STONE_PICK && isStoneLike(block) -> 3.5f
-            base == WOOD_AXE && isWoodLike(block) -> 2.2f
-            base == STONE_AXE && isWoodLike(block) -> 3.5f
-            base == WOOD_HOE && isSoilLike(block) -> 1.8f
-            base == STONE_HOE && isSoilLike(block) -> 2.6f
-            base == IRON_PICK && isStoneLike(block) -> 5.2f
-            base == IRON_AXE && isWoodLike(block) -> 5.2f
-            base == IRON_HOE && isSoilLike(block) -> 3.6f
+            // v1.24.0: right tool clearly faster, wrong tool stays
+            // near bare hands, better tiers pull further ahead.
+            base == WOOD_PICK && isStoneLike(block) -> 2.6f
+            base == STONE_PICK && isStoneLike(block) -> 4.2f
+            base == WOOD_AXE && isWoodLike(block) -> 2.6f
+            base == STONE_AXE && isWoodLike(block) -> 4.2f
+            base == WOOD_HOE && isSoilLike(block) -> 2.2f
+            base == STONE_HOE && isSoilLike(block) -> 3.2f
+            base == IRON_PICK && isStoneLike(block) -> 6.5f
+            base == IRON_AXE && isWoodLike(block) -> 6.5f
+            base == IRON_HOE && isSoilLike(block) -> 4.5f
             else -> 1f
         }
         // 疾掘 (v1.19.0) multiplies on top; smaller bonus off-tool.
         return plain * Enchants.digFactor(item, plain > 1f)
+    }
+
+    /** One-line true description for the inventory info popup. */
+    fun describe(item: Int): String {
+        val base = Enchants.baseItem(item)
+        val food = foodValue(base)
+        if (food > 0f) return "食物 · 吃了恢复 " + food.toInt() + " 点饥饿"
+        return when {
+            base == WOOD_PICK || base == STONE_PICK || base == IRON_PICK ->
+                "镐 · 挖石头和矿石更快"
+            base == WOOD_AXE || base == STONE_AXE || base == IRON_AXE ->
+                "斧 · 砍木头更快"
+            base == WOOD_HOE || base == STONE_HOE || base == IRON_HOE ->
+                "锄 · 松土种地、挖土更快"
+            base == FISHING_ROD -> "鱼竿 · 对着水面点「放」钓鱼"
+            base in 1..127 -> {
+                val h = Blocks.hardness(base.toByte())
+                when {
+                    h >= 4f -> "方块 · 很硬，徒手挖要好几秒"
+                    h >= 2f -> "方块 · 偏硬，用对工具挖得快"
+                    h >= 1f -> "方块 · 硬度中等"
+                    else -> "方块 · 松软好挖"
+                }
+            }
+            else -> "材料 · 合成时用得上"
+        }
     }
 }
 

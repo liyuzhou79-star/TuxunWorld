@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 8
+    const val ROWS = 10
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -97,6 +97,13 @@ object Textures {
     private const val T_SIGNAL_PLATE_ON = 61
     private const val T_SIGNAL_LAMP = 62
     private const val T_SIGNAL_LAMP_ON = 63
+    // Rainforest tiles (v1.24.0); atlas rows 9-10, tiles 64..68,
+    // original drawing in both art styles (tools/paint_v124_tiles.py).
+    private const val T_VINE = 64
+    private const val T_RAIN_TOP = 65
+    private const val T_RAIN_SIDE = 66
+    private const val T_BIG_LEAF = 67
+    private const val T_RAIN_FLOWER = 68
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -112,6 +119,12 @@ object Textures {
         Blocks.GLASS -> T_GLASS
         Blocks.BRICK -> T_BRICK
         Blocks.WATER -> T_WATER
+        Blocks.FLOW_WATER_1, (Blocks.FLOW_WATER_1 + 1).toByte(),
+        (Blocks.FLOW_WATER_1 + 2).toByte(),
+        (Blocks.FLOW_WATER_1 + 3).toByte(),
+        (Blocks.FLOW_WATER_1 + 4).toByte(),
+        (Blocks.FLOW_WATER_1 + 5).toByte(),
+        Blocks.FLOW_WATER_7 -> T_WATER
         Blocks.COAL -> T_COAL
         Blocks.CRYSTAL -> T_CRYSTAL
         Blocks.BEDROCK -> T_BEDROCK
@@ -178,6 +191,11 @@ object Textures {
         Blocks.SIGNAL_PLATE_ON -> T_SIGNAL_PLATE_ON
         Blocks.SIGNAL_LAMP -> T_SIGNAL_LAMP
         Blocks.SIGNAL_LAMP_ON -> T_SIGNAL_LAMP_ON
+        Blocks.VINE -> T_VINE
+        Blocks.RAIN_GRASS -> if (dir == 2) T_RAIN_TOP
+            else if (dir == 3) T_DIRT else T_RAIN_SIDE
+        Blocks.BIG_LEAF -> T_BIG_LEAF
+        Blocks.RAIN_FLOWER -> T_RAIN_FLOWER
         else -> T_STONE
     }
 
@@ -1382,6 +1400,69 @@ object Textures {
         }
         signalLamp(T_SIGNAL_LAMP, false)
         signalLamp(T_SIGNAL_LAMP_ON, true)
+
+        // Rainforest tiles (v1.24.0), procedural fallback. Plant
+        // tiles keep a transparent background (no black border).
+        tile(T_VINE) { c, r ->
+            for (sx in intArrayOf(6, 14, 22, 28)) {
+                for (y in 0 until PTILE) {
+                    c.set(sx, y, argb(34, 96, 40))
+                    c.set(sx + 1, y, argb(34, 96, 40))
+                }
+                for (i in 0 until 5) {
+                    val y = 3 + i * 6
+                    for (dy in -2..2) for (dx in -3..3) {
+                        c.set(sx + dx, y + dy, argb(46, 138, 56))
+                    }
+                }
+            }
+        }
+        tile(T_RAIN_TOP) { c, r ->
+            c.noisy(26, 104, 48, 14, r)
+            c.speckle(r, 90, argb(52, 160, 72))
+        }
+        tile(T_RAIN_SIDE) { c, r ->
+            c.noisy(92, 62, 36, 12, r)
+            for (y in 0..7) for (x in 0 until PTILE) {
+                c.set(x, y, argb(26, 104, 48))
+            }
+            c.speckle(r, 40, argb(52, 160, 72))
+        }
+        tile(T_BIG_LEAF) { c, r ->
+            for (y in 14 until PTILE) {
+                c.set(15, y, argb(40, 110, 48))
+                c.set(16, y, argb(40, 110, 48))
+            }
+            for (dy in -5..5) for (dx in -13..13) {
+                if (dx * dx / 169f + dy * dy / 25f <= 1f) {
+                    c.set(16 + dx, 10 + dy, argb(38, 140, 62))
+                }
+            }
+            for (dy in -4..4) for (dx in -10..10) {
+                if (dx * dx / 100f + dy * dy / 16f <= 1f) {
+                    c.set(16 + dx, 5 + dy, argb(52, 158, 72))
+                }
+            }
+        }
+        tile(T_RAIN_FLOWER) { c, r ->
+            for (y in 14 until PTILE) {
+                c.set(15, y, argb(40, 110, 48))
+                c.set(16, y, argb(40, 110, 48))
+            }
+            for ((cx, cy) in arrayOf(
+                intArrayOf(16, 4), intArrayOf(8, 9), intArrayOf(24, 9),
+                intArrayOf(11, 15), intArrayOf(21, 15)
+            )) {
+                for (dy in -3..3) for (dx in -3..3) {
+                    if (dx * dx + dy * dy <= 10) {
+                        c.set(cx + dx, cy + dy, argb(232, 90, 138))
+                    }
+                }
+            }
+            for (dy in -2..2) for (dx in -2..2) {
+                c.set(16 + dx, 10 + dy, argb(255, 196, 64))
+            }
+        }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         bmp.setPixels(px, 0, w, 0, 0, w, h)

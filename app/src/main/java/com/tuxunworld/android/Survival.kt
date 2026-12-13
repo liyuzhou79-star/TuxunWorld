@@ -71,7 +71,7 @@ object Survival {
     /** Morning time the player wakes up at after sleeping. */
     const val WAKE_TIME = 0.03f
 
-    enum class Biome { PLAINS, DESERT, SNOW, JUNGLE }
+    enum class Biome { PLAINS, DESERT, SNOW, JUNGLE, RAINFOREST }
 
     /**
      * Biome from a temperature value in 0..1 (low-frequency noise) and
@@ -93,6 +93,26 @@ object Survival {
         if (height <= seaLevel + 1) return Biome.PLAINS // shores stay sandy
         return when {
             temperature > 0.56f && humidity > 0.56f -> Biome.JUNGLE
+            temperature > 0.68f -> Biome.DESERT
+            temperature < 0.32f -> Biome.SNOW
+            else -> Biome.PLAINS
+        }
+    }
+
+    /**
+     * Generator v8 biome (v1.24.0): the hottest, wettest lowlands are
+     * rainforest, distinct from the merely hot-wet jungle. Older
+     * generators keep [biomeFor] so their worlds never change.
+     */
+    fun biomeForV8(
+        temperature: Float, humidity: Float, height: Int, seaLevel: Int,
+        snowHeight: Int = 30
+    ): Biome {
+        if (height >= snowHeight) return Biome.SNOW
+        if (height <= seaLevel + 1) return Biome.PLAINS
+        return when {
+            temperature > 0.64f && humidity > 0.66f -> Biome.RAINFOREST
+            temperature > 0.54f && humidity > 0.54f -> Biome.JUNGLE
             temperature > 0.68f -> Biome.DESERT
             temperature < 0.32f -> Biome.SNOW
             else -> Biome.PLAINS
@@ -132,12 +152,21 @@ object Survival {
 object Minimap {
     const val RADIUS = 32
     const val SIZE = RADIUS * 2 + 1
+    /** Blocks per map cell (v1.24.0): the minimap now spans
+     *  193x193 blocks instead of 65x65, same 65x65 cells. */
+    const val STEP = 3
+    const val WORLD_RADIUS = RADIUS * STEP
+
+    fun cellForOffset(offsetBlocks: Int): Int =
+        RADIUS + offsetBlocks / STEP
 
     /** Map cell column for a world x relative to the player block. */
-    fun cellX(worldX: Int, playerBlockX: Int): Int = worldX - playerBlockX + RADIUS
+    fun cellX(worldX: Int, playerBlockX: Int): Int =
+        cellForOffset(worldX - playerBlockX)
 
     /** Map cell row for a world z relative to the player block. */
-    fun cellZ(worldZ: Int, playerBlockZ: Int): Int = worldZ - playerBlockZ + RADIUS
+    fun cellZ(worldZ: Int, playerBlockZ: Int): Int =
+        cellForOffset(worldZ - playerBlockZ)
 
     fun inside(cell: Int): Boolean = cell in 0 until SIZE
 
@@ -146,7 +175,7 @@ object Minimap {
      * a far-away home still shows as a flag on the border.
      */
     fun markerCell(target: Int, playerBlock: Int): Int =
-        (target - playerBlock + RADIUS).coerceIn(0, SIZE - 1)
+        cellForOffset(target - playerBlock).coerceIn(0, SIZE - 1)
 
     /** True when the target is actually inside the sampled square. */
     fun markerInside(targetX: Int, targetZ: Int, px: Int, pz: Int): Boolean =
@@ -196,4 +225,25 @@ object Hunger {
         if (hunger >= MAX - 0.01f) return null
         return (hunger + restore).coerceAtMost(MAX)
     }
+}
+
+/**
+ * Swimming vertical control (v1.24.0): hold down to dive, hold jump
+ * to rise, hold neither to drift up and float at the surface. The
+ * old code always buoyed the player up, so the down button did
+ * nothing underwater and diving was impossible.
+ */
+object Swim {
+    const val DIVE_SPEED = -3.2f
+    const val RISE_SPEED = 4.4f
+    const val DRIFT_UP_SPEED = 2.2f
+    const val FLOAT_SPEED = 0.35f
+
+    fun targetVy(downHeld: Boolean, jumpHeld: Boolean, headInWater: Boolean): Float =
+        when {
+            downHeld && !jumpHeld -> DIVE_SPEED
+            jumpHeld && !downHeld -> RISE_SPEED
+            headInWater -> DRIFT_UP_SPEED
+            else -> FLOAT_SPEED
+        }
 }

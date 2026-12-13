@@ -108,6 +108,18 @@ class MainActivity : Activity() {
     private var settingExaggerated = false
     /** Art style: 0 pixel (default), 1 realistic (v1.13.0). */
     private var settingStyle = 0
+    /** Anti-aliasing index into Perf.MSAA_SAMPLES (v1.24.0). */
+    private var settingMsaaIndex = Perf.DEFAULT_MSAA_INDEX
+    /** Exaggerated level default for new saves (v1.24.0). */
+    private var settingExaggeratedLevel = TerrainScale.DEFAULT_LEVEL
+    /** Inventory selection (v1.24.0): bag item picked, -1 = none. */
+    private var bagSelectedItem = -1
+    private var bagInfoItem = -1
+    /** Native panel long-press timing (v1.24.0 bag drop). */
+    private var panelTouchDown = false
+    private var panelTouchStartX = 0f
+    private var panelTouchStartY = 0f
+    private var ignoreNextPanelClick = false
     private val handler = Handler(Looper.getMainLooper())
     private var saveScheduled = false
     private var hasSave = false
@@ -284,13 +296,18 @@ class MainActivity : Activity() {
                 if (!state.playing) showMenu()
             }
         }
+        // Settings first: the anti-aliasing choice decides the EGL
+        // config, which must be set before the renderer starts.
+        loadSettings()
         glView = GLSurfaceView(this)
         glView.setEGLContextClientVersion(3)
+        val msaa = Perf.msaaSamples(settingMsaaIndex)
+        if (msaa > 0) {
+            glView.setEGLConfigChooser(MsaaConfigChooser(msaa))
+        }
         glView.preserveEGLContextOnPause = true
         glView.setRenderer(renderer)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
-
-        loadSettings()
         val root = FrameLayout(this)
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))
         hudOverlay = buildHud()
@@ -698,7 +715,7 @@ class MainActivity : Activity() {
             往远处走有沙漠（仙人掌、砂岩）和雪原（雪地、松树、结冰的湖面），高山上也是雪。
             生存模式有血量（左上角红心）：从高处摔下来会扣血，头没在水里太久会溺水扣血（看气泡），安静一会儿会慢慢回血；血扣完回到出生点重生。创造模式不扣血。
             夜里会刷出夜影怪追着你打，准星对准它按住「挖」就能打它，工具打得更疼；打倒有掉落，天亮它们会自己消散。
-            右上角有小地图：俯视周围地形，白箭头是你和朝向，黄旗是出生点或床；点一下地图放大/缩小，设置里能关掉。
+            右上角有小地图：俯视周围地形，白箭头是你和朝向，黄旗是出生点或床；点一下打开全屏地图（双指缩放、拖动平移，村庄和家都有标记），设置里能关掉。
             镐和斧有耐久：挖方块、打怪都会磨损，快捷栏和背包里看耐久条（变红就是快坏了），用坏会碎掉，创造模式不磨损。
             合成一张床（木板×3+树叶×3）放在家里：准星对准床点「放」，晚上睡觉直接跳到天亮，白天点床把重生点设在床边，死了就回床边。
             主菜单「存档列表」里每个世界单独存档，可改名、载入、删除，最多 10000 个；「设置」里能调视距、灵敏度、音量和摇杆。
@@ -717,6 +734,10 @@ class MainActivity : Activity() {
             经验与附魔：生存模式挖煤、铁、金、水晶矿石，打怪，钓鱼，收获成熟作物都能得经验，快捷栏上方绿条是经验进度、数字是等级；升级有飘字和音效，死亡保留等级、进度减半。合成附魔台（水晶矿石×2+木板×4+石头×2）放在家里，准星对准点「放」打开附魔面板：花等级和水晶矿石给工具附魔——疾掘挖得更快、坚韧更耐用、锋芒打怪更疼、聚宝挖矿多掉，最高 III 级。附魔后的工具名字带附魔名、格子左上有金色菱形，和普通工具分开堆叠，丢出去捡回来附魔都在；创造模式附魔免费、也不显示经验条。
             星门与星砂原野：合成星门（水晶矿石×2+石砖×4+金矿石×2）放在地上，走进去就传送到另一个世界「星砂原野」——紫色暮空、星砂平原、熔纹岩丘陵和熔岩池，熔晶矿石挖掉得熔晶，4 个熔晶合成会发光的熔晶块。那里全天有熔岩兽出没（血厚、打人疼，掉熔晶），踩进熔岩会持续烫伤；到达的平台是安全的，平台上有现成的星门走回去。两个世界的位置和方块改动分别保存，退出重进还在原地；在星砂原野里死亡会回到主世界出生点（或床边），下次再进从平台出发；那里的床睡不着、也不设重生点。
             局域网联机：暂停菜单里点「局域网联机」，一台开房（会显示 IP 和房间码），朋友连同一个 WiFi 后输入房主 IP 加入，就能进入同一个世界一起玩——能看见对方的方块小人和名字，挖/放方块实时同步，还能发一句聊天。客人进入的是房主的世界，改动会存进房主存档；客人自己的存档不受影响，断开或房主退出后自动回到自己的存档。背包、血量、怪物、作物生长和水流各算各的；去星砂原野最好一起走星门，在不同世界时对方的方块改动不会同步。最多房主加 4 名客人。\n            星辉机关：合成星辉线、星辉开关、星辉压力板和星辉灯（配方在合成页）。把星辉线铺在地上连成路，一头接开关或压力板，另一头接灯：准星对准开关点「放」拨动，或踩上压力板，整条线会亮起来、灯也跟着亮；关掉开关或离开压力板就熄灭。线和压力板可以直接踩过去，怪物踩上压力板也会通电。机关状态会存档，联机时拨开关对方也能看见灯亮。
+            下水游泳：按住「降」潜下去、按住「跳」浮上来，不按会慢慢漂浮；水是半透明的，水下有蓝色雾。水会真的流动：挖开堤坝水往低处扩散、堵住后水面慢慢退回去，瀑布水帘挖断源头也会塌下来。
+            背包一屏看全：单击物品选中（下方显示名称说明），再点下方快捷栏格子就换进去；长按物品直接丢出一组。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
+            新建世界能调夸张程度（0.1 到 10，默认 0.3 就是以前的程度）：程度越高山越高、谷越深；热带雨林也来了，高大乔木、多层树冠、垂着藤蔓，雨下得勤，还有鹦鹉和林蛙。
+            设置里多了抗锯齿（关/2x/4x，重启生效）和光影（关/基础/精美）：基础档有角落阴影、水面反光和昼夜光色，精美档更浓郁但吃性能。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -738,7 +759,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.23.0\n\n" +
+                "TuxunWorld（图寻世界）v1.24.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -769,10 +790,7 @@ class MainActivity : Activity() {
                     TouchRole.PAUSE -> pauseGame()
                     TouchRole.BAG -> openInventory()
                     TouchRole.CRAFT -> openCraft()
-                    TouchRole.MINIMAP -> {
-                        state.minimapMode = Minimap.nextMode(state.minimapMode)
-                        hudView.invalidate()
-                    }
+                    TouchRole.MINIMAP -> openMap()
                     else -> Unit
                 }
             },
@@ -881,6 +899,58 @@ class MainActivity : Activity() {
             }.start()
     }
 
+    /** Info line under the bag array (v1.24.0). */
+    private fun bagInfoText(): String {
+        val item = bagInfoItem
+        if (item <= 0) {
+            return "单击物品选中看说明，再点下方快捷栏换进去；长按丢出一组"
+        }
+        val count = if (state.inventory.creative) {
+            "创造模式 · 无限"
+        } else {
+            "背包里有 " + state.inventory.count(item) + " 个"
+        }
+        return itemName(item) + " · " + Items.describe(item) +
+            " · " + count
+    }
+
+    /** Swap the picked bag item into a hotbar slot (v1.24.0). */
+    private fun swapBagIntoHotbar(slot: Int) {
+        val item = bagSelectedItem
+        if (item <= 0 || slot !in state.hotbar.indices) return
+        val hotbar = state.hotbar.toMutableList()
+        hotbar[slot] = item
+        state.hotbar = hotbar
+        state.selected = slot
+        bagInfoItem = item
+        bagSelectedItem = -1
+        rebuildHotbar()
+        updateHotbar()
+        SoundFx.playClick()
+        showPickupToast(itemName(item) + " 已放入快捷栏")
+        scheduleSave()
+    }
+
+    /** Long-press a bag item: drop one stack (64) in front. */
+    private fun dropBagStack(item: Int) {
+        val amount = state.inventory.dropAmount(item)
+        if (amount <= 0) {
+            showPickupToast("没有" + itemName(item) + "了，丢不出来")
+            return
+        }
+        if (!state.inventory.creative) {
+            state.inventory.remove(item, amount)
+        }
+        renderer.requestDropStack(item, amount)
+        SoundFx.playClick()
+        showPickupToast(
+            "丢出 " + itemName(item) + " ×" + amount +
+                if (state.inventory.creative) "（创造模式不减数量）" else ""
+        )
+        updateHotbar()
+        scheduleSave()
+    }
+
     /** Long-press a hotbar slot: drop one stack (64) in front. */
     private fun dropHotbarStack(index: Int) {
         val item = state.hotbar.getOrNull(index) ?: return
@@ -921,7 +991,7 @@ class MainActivity : Activity() {
         panel.addView(title)
 
         val hint = TextView(this)
-        hint.text = "点一个方块或工具，把它换进当前选中的快捷栏格子"
+        hint.text = "点物品选中，再点下方快捷栏换进去；长按丢出一组"
         hint.textSize = fs(14f)
         hint.setTextColor(0xFFBFE3F2.toInt())
         hint.gravity = Gravity.CENTER
@@ -956,14 +1026,15 @@ class MainActivity : Activity() {
 
         inventoryGrid = LinearLayout(this)
         inventoryGrid.orientation = LinearLayout.VERTICAL
-        val gridScroll = ScrollView(this)
-        gridScroll.addView(inventoryGrid)
-        val gridLp = LinearLayout.LayoutParams(dp(560), dp(300))
-        gridLp.topMargin = dp(14)
-        panel.addView(gridScroll, gridLp)
+        // One-screen grid (v1.24.0): no scrolling page, cells are
+        // sized from the item count in refreshInventory.
+        val gridLp = LinearLayout.LayoutParams(-2, -2)
+        gridLp.topMargin = dp(8)
+        gridLp.gravity = Gravity.CENTER_HORIZONTAL
+        panel.addView(inventoryGrid, gridLp)
 
         val hotbarLabel = TextView(this)
-        hotbarLabel.text = "快捷栏（点一格选中，再点上面物品换进来）"
+        hotbarLabel.text = "快捷栏（和游戏里一样，点一格把选中物品换进来）"
         hotbarLabel.textSize = fs(15f)
         hotbarLabel.setTextColor(0xFFBFE3F2.toInt())
         hotbarLabel.gravity = Gravity.CENTER
@@ -988,7 +1059,7 @@ class MainActivity : Activity() {
         lp.rightMargin = dp(14)
         lp.topMargin = dp(10)
         lp.bottomMargin = dp(10)
-        overlay.addView(scroll, lp)
+        overlay.addView(panel, lp)
         return overlay
     }
 
@@ -1015,11 +1086,9 @@ class MainActivity : Activity() {
             }
             inventoryTabs.addView(tab)
         }
-        val held = state.hotbar.getOrNull(state.selected) ?: 0
-        inventoryPreview.text = "手持：" +
-            (if (held > 0) itemName(held) else "空手") +
-            " · 快捷栏第 " + (state.selected + 1) + " 格" +
-            if (state.inventory.creative) " · 创造无限" else " · 一组 64 个"
+        inventoryPreview.text = bagInfoText()
+        inventoryPreview.background = rounded(0xCC16262E.toInt(), 12)
+        inventoryPreview.setPadding(dp(14), dp(8), dp(14), dp(8))
         inventoryHotbarRow.removeAllViews()
         for ((slot, item) in state.hotbar.withIndex()) {
             val cell = FrameLayout(this)
@@ -1041,12 +1110,17 @@ class MainActivity : Activity() {
             count.gravity = Gravity.END or Gravity.BOTTOM
             cell.addView(count, FrameLayout.LayoutParams(-1, -1))
             cell.setOnClickListener {
-                state.selected = slot
-                SoundFx.playClick()
+                if (bagSelectedItem > 0) {
+                    swapBagIntoHotbar(slot)
+                } else {
+                    state.selected = slot
+                    bagInfoItem = item
+                    SoundFx.playClick()
+                }
                 refreshInventory()
                 updateHotbar()
             }
-            cell.layoutParams = LinearLayout.LayoutParams(dp(58), dp(58)).apply {
+            cell.layoutParams = LinearLayout.LayoutParams(dp(46), dp(50)).apply {
                 leftMargin = dp(2)
                 rightMargin = dp(2)
                 topMargin = dp(6)
@@ -1055,55 +1129,122 @@ class MainActivity : Activity() {
         }
         inventoryGrid.removeAllViews()
         val items = bagItems()
+        // Dense classic array sized to fit one screen (v1.24.0).
+        val cols = when {
+            items.size <= 36 -> 9
+            items.size <= 72 -> 12
+            else -> 16
+        }
+        val cellDp = when (cols) {
+            9 -> 64
+            12 -> 54
+            else -> 46
+        }
         var row: LinearLayout? = null
         for ((index, item) in items.withIndex()) {
-            if (index % 4 == 0) {
+            if (index % cols == 0) {
                 row = LinearLayout(this)
                 row.orientation = LinearLayout.HORIZONTAL
                 inventoryGrid.addView(row)
             }
             val cell = FrameLayout(this)
-            cell.background = rounded(0x33FFFFFF, 12)
+            val picked = item == bagSelectedItem
+            cell.background = rounded(
+                if (picked) 0xAA2E7A3E.toInt() else 0x33FFFFFF, 10,
+                if (picked) 0xFFE3B84A.toInt() else 0, if (picked) 2 else 0
+            )
             val swatch = BlockIconView(this, item)
-            val swLp = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-            swLp.topMargin = dp(10)
+            val iconDp = cellDp - 14
+            val swLp = FrameLayout.LayoutParams(
+                dp(iconDp), dp(iconDp), Gravity.CENTER
+            )
             cell.addView(swatch, swLp)
-            val name = TextView(this)
-            name.text = itemName(item)
-            name.textSize = fs(14f)
-            name.setTextColor(Color.WHITE)
-            name.gravity = Gravity.CENTER
-            val nameLp = FrameLayout.LayoutParams(-1, dp(22), Gravity.BOTTOM)
-            nameLp.bottomMargin = dp(24)
-            cell.addView(name, nameLp)
             val count = TextView(this)
             val have = state.inventory.count(item)
             count.text = Inventory.countLabel(have, state.inventory.creative)
-            count.textSize = fs(15f)
+            count.textSize = fs(12f)
             count.setTextColor(0xFFFFD98A.toInt())
             count.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            count.gravity = Gravity.CENTER
-            cell.addView(count, FrameLayout.LayoutParams(-1, dp(24), Gravity.BOTTOM))
-            cell.alpha = if (!state.inventory.creative && have == 0) 0.5f else 1f
+            count.gravity = Gravity.END or Gravity.BOTTOM
+            cell.addView(count, FrameLayout.LayoutParams(-1, -1))
+            cell.alpha = if (!state.inventory.creative && have == 0) 0.45f else 1f
             cell.setOnClickListener {
-                val hotbar = state.hotbar.toMutableList()
-                hotbar[state.selected.coerceIn(0, hotbar.size - 1)] = item
-                state.hotbar = hotbar
-                rebuildHotbar()
+                bagSelectedItem = if (picked) -1 else item
+                bagInfoItem = item
                 SoundFx.playClick()
                 it.performHapticFeedback(1)
-                showPickupToast(itemName(item) + " 已放入快捷栏")
-                scheduleSave()
                 refreshInventory()
             }
-            val cellLp = LinearLayout.LayoutParams(dp(128), dp(112))
-            cellLp.leftMargin = dp(5)
-            cellLp.rightMargin = dp(5)
-            cellLp.topMargin = dp(5)
-            cellLp.bottomMargin = dp(5)
+            cell.setOnLongClickListener {
+                dropBagStack(item)
+                refreshInventory()
+                true
+            }
+            val cellLp = LinearLayout.LayoutParams(dp(cellDp), dp(cellDp))
+            cellLp.leftMargin = dp(2)
+            cellLp.rightMargin = dp(2)
+            cellLp.topMargin = dp(2)
+            cellLp.bottomMargin = dp(2)
             cell.layoutParams = cellLp
             row?.addView(cell)
         }
+    }
+
+    private var mapOverlay: FrameLayout? = null
+
+    /** Fullscreen map page (v1.24.0), shared by native + fallback. */
+    private fun openMap() {
+        if (mapOverlay != null || !state.playing) return
+        state.frozen = true
+        SoundFx.playClick()
+        val overlay = FrameLayout(this)
+        val map = MapView(this, state)
+        overlay.addView(map, FrameLayout.LayoutParams(-1, -1))
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.END
+        fun mapButton(text: String, action: () -> Unit): Button {
+            val b = menuButton(text)
+            b.layoutParams = LinearLayout.LayoutParams(dp(84), dp(52))
+                .apply { leftMargin = dp(10) }
+            b.setOnClickListener { action() }
+            return b
+        }
+        bar.addView(mapButton("放大") { map.zoomBy(1.5f) })
+        bar.addView(mapButton("缩小") { map.zoomBy(1f / 1.5f) })
+        bar.addView(mapButton("回玩家") { map.centerOnPlayer() })
+        bar.addView(mapButton("关闭") { closeMap() })
+        val barLp = FrameLayout.LayoutParams(-1, dp(64), Gravity.TOP)
+        barLp.topMargin = dp(44)
+        barLp.rightMargin = dp(12)
+        overlay.addView(bar, barLp)
+        overlay.alpha = 0f
+        overlay.scaleX = 0.96f
+        overlay.scaleY = 0.96f
+        (window.decorView as? FrameLayout)?.addView(
+            overlay, FrameLayout.LayoutParams(-1, -1)
+        ) ?: run {
+            val root = findViewById<FrameLayout>(android.R.id.content)
+            root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        }
+        mapOverlay = overlay
+        overlay.animate().alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(220).start()
+    }
+
+    private fun closeMap() {
+        val overlay = mapOverlay ?: return
+        mapOverlay = null
+        SoundFx.playClick()
+        overlay.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+            .setDuration(180)
+            .withEndAction {
+                (overlay.parent as? android.view.ViewGroup)
+                    ?.removeView(overlay)
+            }
+            .start()
+        state.frozen = false
+        hudView.invalidate()
     }
 
     private fun openInventory() {
@@ -1719,6 +1860,7 @@ class MainActivity : Activity() {
                         seed = main.seed,
                         generatorVersion = main.generatorVersion,
                         exaggerated = main.exaggerated,
+                        exaggeratedLevel = main.exaggeratedLevel,
                         dimension = dimension,
                         px = state.px, py = state.py, pz = state.pz,
                         editsB64 = LanProtocol.encodeBytes(
@@ -1855,7 +1997,8 @@ class MainActivity : Activity() {
             return
         }
         val main = World(
-            world.seed, world.generatorVersion, world.exaggerated
+            world.seed, world.generatorVersion, world.exaggerated,
+            exaggeratedLevel = world.exaggeratedLevel
         )
         if (edits != null) main.applyEncoded(edits)
         mainWorld = main
@@ -1969,19 +2112,52 @@ class MainActivity : Activity() {
         modeGroup.orientation = LinearLayout.HORIZONTAL
         val survivalRadio = android.widget.RadioButton(this)
         survivalRadio.text = "生存（空手开局）"
-        survivalRadio.isChecked = true
+        survivalRadio.id = View.generateViewId()
         val creativeRadio = android.widget.RadioButton(this)
         creativeRadio.text = "创造（全物品无限）"
+        creativeRadio.id = View.generateViewId()
         modeGroup.addView(survivalRadio)
         modeGroup.addView(creativeRadio)
+        // Check AFTER adding to the group (v1.24.0): checking the
+        // button first left the group unaware, so tapping creative
+        // showed both selected and neither could be cleared.
+        modeGroup.check(survivalRadio.id)
         layout.addView(modeGroup)
         val exaggeratedCheck = android.widget.CheckBox(this)
         exaggeratedCheck.text = "夸张的地形生成器"
         exaggeratedCheck.isChecked = settingExaggerated
         layout.addView(exaggeratedCheck)
+        // Exaggerated level slider (v1.24.0): 0.1 gentlest (still
+        // exaggerated) .. 10 wildest, default 0.3 = previous terrain.
+        val levelLabel = TextView(this)
+        var levelValue = settingExaggeratedLevel
+        fun levelText(): String =
+            "夸张程度：" + TerrainScale.label(levelValue) +
+                "（0.1 最平缓，0.3 是原来的程度，10 最夸张）"
+        levelLabel.text = levelText()
+        levelLabel.textSize = fs(15f)
+        layout.addView(levelLabel)
+        val levelSeek = GuardedSeekBar(this)
+        levelSeek.max = 100
+        levelSeek.progress =
+            (TerrainScale.levelToSlider(levelValue) * 100).toInt()
+        levelSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    bar: SeekBar?, value: Int, fromUser: Boolean
+                ) {
+                    levelValue = TerrainScale.sliderToLevel(value / 100f)
+                    levelLabel.text = levelText()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            }
+        )
+        layout.addView(levelSeek)
         val note = TextView(this)
-        note.text = "夸张地形：山更高、峡谷更深、巨树更大，只对这个新存档生效。" +
-            "同一种子生成的世界完全一样，种子会显示在存档列表里。"
+        note.text = "夸张地形：程度越高山越高、谷越深、瀑布越宽、巨树越大；" +
+            "程度低则平缓小巧，夸张元素都还在。只对这个新存档生效，" +
+            "老存档地形不变。同一种子生成的世界完全一样。"
         note.textSize = fs(14f)
         layout.addView(note)
         AlertDialog.Builder(this)
@@ -1989,12 +2165,14 @@ class MainActivity : Activity() {
             .setView(layout)
             .setPositiveButton("创建") { _, _ ->
                 settingExaggerated = exaggeratedCheck.isChecked
+                settingExaggeratedLevel = levelValue
                 persistSettings()
                 newGame(
                     nameInput.text.toString(),
                     seedInput.text.toString(),
                     exaggeratedCheck.isChecked,
-                    creativeRadio.isChecked
+                    creativeRadio.isChecked,
+                    levelValue
                 )
             }
             .setNegativeButton("取消", null)
@@ -2005,10 +2183,16 @@ class MainActivity : Activity() {
         name: String = "",
         seedText: String = "",
         exaggerated: Boolean = settingExaggerated,
-        creative: Boolean = false
+        creative: Boolean = false,
+        exaggeratedLevel: Float = settingExaggeratedLevel
     ) {
         val seed = SeedParse.parse(seedText) { Random.nextLong() }
-        val world = World(seed, generatorVersion = 7, exaggerated = exaggerated)
+        // Generator v8 (v1.24.0): rainforest + level scaling; old
+        // saves keep their own generator version and formula.
+        val world = World(
+            seed, generatorVersion = 8, exaggerated = exaggerated,
+            exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel)
+        )
         mainWorld = world
         dimWorld = null
         dimension = 0
@@ -2083,6 +2267,7 @@ class MainActivity : Activity() {
                 hunger = state.hunger,
                 generatorVersion = main.generatorVersion,
                 exaggerated = main.exaggerated,
+                exaggeratedLevel = main.exaggeratedLevel,
                 villagers = state.villagerBook.encode(),
                 experience = state.experience.encode(),
                 dimension = dimension,
@@ -2108,7 +2293,8 @@ class MainActivity : Activity() {
             val seed = World.seedFromEncoded(bytes) ?: entry.seed
             val meta = saveStore.readMeta(entry.id) ?: SaveMeta()
             val world = World(
-                seed, meta.generatorVersion, meta.exaggerated
+                seed, meta.generatorVersion, meta.exaggerated,
+                exaggeratedLevel = meta.exaggeratedLevel
             )
             if (!world.applyEncoded(bytes)) return false
             mainWorld = world
@@ -2443,6 +2629,53 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /**
+     * EGL config with MSAA sample buffers (v1.24.0). Picks the
+     * smallest sample count that meets the request with RGBA8 and
+     * a depth buffer; falls back to any RGBA8+depth config so an
+     * unsupported device still starts (no anti-aliasing then).
+     */
+    private class MsaaConfigChooser(
+        private val samples: Int
+    ) : GLSurfaceView.EGLConfigChooser {
+        override fun chooseConfig(
+            egl: javax.microedition.khronos.egl.EGL10,
+            display: javax.microedition.khronos.egl.EGLDisplay
+        ): javax.microedition.khronos.egl.EGLConfig {
+            val attribs = intArrayOf(
+                javax.microedition.khronos.egl.EGL10.EGL_RED_SIZE, 8,
+                javax.microedition.khronos.egl.EGL10.EGL_GREEN_SIZE, 8,
+                javax.microedition.khronos.egl.EGL10.EGL_BLUE_SIZE, 8,
+                javax.microedition.khronos.egl.EGL10.EGL_ALPHA_SIZE, 8,
+                javax.microedition.khronos.egl.EGL10.EGL_DEPTH_SIZE, 16,
+                javax.microedition.khronos.egl.EGL10.EGL_RENDERABLE_TYPE, 4,
+                javax.microedition.khronos.egl.EGL10.EGL_NONE
+            )
+            val count = IntArray(1)
+            egl.eglChooseConfig(display, attribs, null, 0, count)
+            val configs = arrayOfNulls<
+                javax.microedition.khronos.egl.EGLConfig>(count[0])
+            egl.eglChooseConfig(display, attribs, configs, count[0], count)
+            var best: javax.microedition.khronos.egl.EGLConfig? = null
+            var bestSamples = Int.MAX_VALUE
+            var fallback: javax.microedition.khronos.egl.EGLConfig? = null
+            val value = IntArray(1)
+            for (config in configs) {
+                if (config == null) continue
+                if (fallback == null) fallback = config
+                egl.eglGetConfigAttrib(
+                    display, config, 0x3032, value // EGL_SAMPLES
+                )
+                val s = value[0]
+                if (s >= samples && s < bestSamples) {
+                    bestSamples = s
+                    best = config
+                }
+            }
+            return best ?: fallback ?: configs[0]!!
+        }
+    }
+
     // ---- settings -----------------------------------------------------------
 
     private fun loadSettings() {
@@ -2472,6 +2705,18 @@ class MainActivity : Activity() {
         settingMuted = prefs.getBoolean("muted", false)
         settingExaggerated = prefs.getBoolean("exaggeratedTerrain", false)
         settingStyle = prefs.getInt("artStyle", 0).coerceIn(0, 1)
+        settingMsaaIndex = prefs.getInt(
+            "msaaIndex", Perf.DEFAULT_MSAA_INDEX
+        ).coerceIn(0, Perf.MSAA_SAMPLES.size - 1)
+        state.lightingIndex = prefs.getInt(
+            "lightingIndex", Perf.DEFAULT_LIGHTING_INDEX
+        ).coerceIn(0, Perf.LIGHTING_LABELS.size - 1)
+        ChunkMesher.aoStrength = Perf.lightingAo(state.lightingIndex)
+        settingExaggeratedLevel = TerrainScale.clampLevel(
+            prefs.getFloat(
+                "exaggeratedLevel", TerrainScale.DEFAULT_LEVEL
+            )
+        )
         Textures.setStyle(settingStyle)
         state.showFps = prefs.getBoolean("showFps", true)
         state.showMinimap = prefs.getBoolean("showMinimap", true)
@@ -2501,6 +2746,9 @@ class MainActivity : Activity() {
             .putBoolean("muted", settingMuted)
             .putBoolean("exaggeratedTerrain", settingExaggerated)
             .putInt("artStyle", settingStyle)
+            .putInt("msaaIndex", settingMsaaIndex)
+            .putInt("lightingIndex", state.lightingIndex)
+            .putFloat("exaggeratedLevel", settingExaggeratedLevel)
             .putBoolean("showFps", state.showFps)
             .putBoolean("showMinimap", state.showMinimap)
             .putBoolean("weatherEnabled", state.weatherEnabled)
@@ -2511,6 +2759,12 @@ class MainActivity : Activity() {
             .putInt("fpsCap", state.fpsCap)
             .putInt("renderScaleIndex", state.renderScaleIndex)
             .apply()
+    }
+
+    /** Lighting quality change: AO strength + full remesh. */
+    private fun applyLighting() {
+        ChunkMesher.aoStrength = Perf.lightingAo(state.lightingIndex)
+        if (::renderer.isInitialized) renderer.markAllDirty()
     }
 
     private fun applyVolume() {
@@ -2648,6 +2902,37 @@ class MainActivity : Activity() {
             SoundFx.playClick()
         }
         content.addView(fontButton)
+        val msaaButton = menuButton(
+            "抗锯齿：" + Perf.MSAA_LABELS[settingMsaaIndex]
+        )
+        msaaButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+            topMargin = dp(10)
+        }
+        msaaButton.setOnClickListener {
+            settingMsaaIndex = Perf.nextMsaaIndex(settingMsaaIndex)
+            msaaButton.text =
+                "抗锯齿：" + Perf.MSAA_LABELS[settingMsaaIndex]
+            persistSettings()
+            showPickupToast("抗锯齿重启游戏后生效，吃性能")
+            SoundFx.playClick()
+        }
+        content.addView(msaaButton)
+        val lightingButton = menuButton(
+            "光影：" + Perf.LIGHTING_LABELS[state.lightingIndex]
+        )
+        lightingButton.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(52)).apply {
+                topMargin = dp(10)
+            }
+        lightingButton.setOnClickListener {
+            state.lightingIndex = Perf.nextLightingIndex(state.lightingIndex)
+            lightingButton.text =
+                "光影：" + Perf.LIGHTING_LABELS[state.lightingIndex]
+            applyLighting()
+            persistSettings()
+            SoundFx.playClick()
+        }
+        content.addView(lightingButton)
         val fpsNote = TextView(this)
         fpsNote.text = "高帧更耗电、更发热；发热明显时把帧率上限调低一点。"
         fpsNote.textSize = fs(14f)
@@ -2930,7 +3215,12 @@ class MainActivity : Activity() {
             val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
                 .format(Date(entry.updatedAt))
             detailView.text = "种子 " + entry.seed +
-                (if (entry.exaggerated) " · 夸张地形" else "") +
+                (if (entry.exaggerated) {
+                            " · 夸张地形 ×" +
+                                TerrainScale.label(entry.exaggeratedLevel)
+                        } else {
+                            ""
+                        }) +
                 " · 大小 " + SaveStore.formatSize(entry.sizeBytes) +
                 " · 上次游玩 " + date
             detailView.textSize = fs(14f)
@@ -3027,6 +3317,23 @@ class MainActivity : Activity() {
                 MotionEvent.ACTION_UP -> 2
                 MotionEvent.ACTION_CANCEL -> 3
                 else -> -1
+            }
+            when (action) {
+                0 -> {
+                    panelTouchDown = true
+                    panelTouchStartX = event.x
+                    panelTouchStartY = event.y
+                }
+                1 -> {
+                    if (kotlin.math.abs(event.x - panelTouchStartX) >
+                        dp(24) ||
+                        kotlin.math.abs(event.y - panelTouchStartY) >
+                        dp(24)
+                    ) {
+                        panelTouchDown = false
+                    }
+                }
+                2, 3 -> panelTouchDown = false
             }
             if (action >= 0 && state.panelKind != 0) {
                 try {
@@ -3207,6 +3514,22 @@ class MainActivity : Activity() {
                 )
                 rows.add(
                     NativeUi.PanelRow(
+                        type = NativeUi.ROW_CYCLE,
+                        dyn1 = dyn.add("抗锯齿（重启生效）"),
+                        dyn2 = dyn.add(Perf.MSAA_LABELS[settingMsaaIndex])
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_CYCLE,
+                        dyn1 = dyn.add("光影"),
+                        dyn2 = dyn.add(
+                            Perf.LIGHTING_LABELS[state.lightingIndex]
+                        )
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
                         type = NativeUi.ROW_TOGGLE,
                         dyn1 = dyn.add("静音"),
                         flags = NativeUi.FLAG_ENABLED or
@@ -3312,7 +3635,12 @@ class MainActivity : Activity() {
                     val name = entry.name +
                         if (entry.id == currentSaveId) "（当前）" else ""
                     val detail = "种子 " + entry.seed +
-                        (if (entry.exaggerated) " · 夸张地形" else "") +
+                        (if (entry.exaggerated) {
+                            " · 夸张地形 ×" +
+                                TerrainScale.label(entry.exaggeratedLevel)
+                        } else {
+                            ""
+                        }) +
                         " · 大小 " + SaveStore.formatSize(entry.sizeBytes) +
                         " · 上次游玩 " + dateFormat.format(Date(entry.updatedAt))
                     rows.add(
@@ -3336,7 +3664,7 @@ class MainActivity : Activity() {
             NativeUi.PANEL_INVENTORY -> {
                 title = NativeUi.L_BAG_FULL
                 footer0 = NativeUi.L_CLOSE
-                subtitle = dyn.add("点物品换进快捷栏，点下方快捷栏格选格")
+                subtitle = -1
                 rows.add(
                     NativeUi.PanelRow(
                         type = NativeUi.ROW_BUTTON,
@@ -3363,25 +3691,6 @@ class MainActivity : Activity() {
                         flags = NativeUi.FLAG_ENABLED
                     )
                 )
-                // Character preview holding the selected item.
-                val held = state.hotbar.getOrNull(state.selected) ?: 0
-                rows.add(
-                    NativeUi.PanelRow(
-                        type = NativeUi.ROW_PREVIEW,
-                        item = held,
-                        dyn1 = dyn.add(
-                            "手持：" + if (held > 0) itemName(held) else "空手"
-                        ),
-                        dyn2 = dyn.add(
-                            (if (state.inventory.creative) {
-                                "创造模式 · 物品无限"
-                            } else {
-                                "生存模式 · 一组 64 个"
-                            }) + " · 快捷栏第 " + (state.selected + 1) + " 格"
-                        ),
-                        flags = NativeUi.FLAG_ENABLED
-                    )
-                )
                 val items = bagItems()
                 for (item in items) {
                     val have = state.inventory.count(item)
@@ -3396,18 +3705,19 @@ class MainActivity : Activity() {
                                 -1
                             },
                             value = state.durability.fraction(item),
-                            flags = if (!state.inventory.creative && have == 0) {
-                                0
-                            } else {
-                                NativeUi.FLAG_ENABLED
-                            }
+                            flags = NativeUi.FLAG_ENABLED or
+                                if (item == bagSelectedItem) {
+                                    NativeUi.FLAG_ON
+                                } else {
+                                    0
+                                }
                         )
                     )
                 }
                 rows.add(
                     NativeUi.PanelRow(
                         type = NativeUi.ROW_TEXT,
-                        dyn1 = dyn.add("快捷栏（点一格选中，再点上面物品换进来）")
+                        dyn1 = dyn.add(bagInfoText())
                     )
                 )
                 for ((slot, item) in state.hotbar.withIndex()) {
@@ -3425,6 +3735,7 @@ class MainActivity : Activity() {
                             } else {
                                 state.inventory.count(item)
                             },
+                            value = state.durability.fraction(item),
                             flags = NativeUi.FLAG_ENABLED or
                                 if (slot == state.selected) {
                                     NativeUi.FLAG_ON
@@ -3540,6 +3851,28 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun armBagLongPress(row: Int) {
+        val items = bagItems()
+        val item = items.getOrNull(row - 2) ?: return
+        val startX = panelTouchStartX
+        val startY = panelTouchStartY
+        window.decorView.postDelayed({
+            if (!panelTouchDown) return@postDelayed
+            if (kotlin.math.abs(panelTouchStartX - startX) > dp(24) ||
+                kotlin.math.abs(panelTouchStartY - startY) > dp(24)
+            ) {
+                return@postDelayed
+            }
+            if (state.panelKind != NativeUi.PANEL_INVENTORY) {
+                return@postDelayed
+            }
+            ignoreNextPanelClick = true
+            bagInfoItem = item
+            dropBagStack(item)
+            queueNativePanel(NativeUi.PANEL_INVENTORY)
+        }, 550L)
+    }
+
     private fun onNativePanelEvent(code: Int) {
         val kind = state.panelKind
         when {
@@ -3590,8 +3923,15 @@ class MainActivity : Activity() {
                 SoundFx.playClick()
                 queueNativePanel(kind)
             }
+            code in 8000..8999 -> armBagLongPress(code - 8000)
             code == 900 || code == 901 -> onNativePanelFooter(kind, code - 900)
-            code >= 1000 -> onNativePanelRow(kind, code - 1000)
+            code >= 1000 -> {
+                if (ignoreNextPanelClick) {
+                    ignoreNextPanelClick = false
+                } else {
+                    onNativePanelRow(kind, code - 1000)
+                }
+            }
         }
     }
 
@@ -3777,29 +4117,28 @@ class MainActivity : Activity() {
                         SoundFx.playClick()
                         updateHotbar()
                         scheduleSave()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
+                        queueNativePanel(kind)
                     }
-                    row in 3 until 3 + items.size -> {
-                        val item = items[row - 3]
-                        val hotbar = state.hotbar.toMutableList()
-                        hotbar[state.selected.coerceIn(0, hotbar.size - 1)] =
-                            item
-                        state.hotbar = hotbar
-                        rebuildHotbar()
+                    row in 2 until 2 + items.size -> {
+                        val item = items[row - 2]
+                        bagSelectedItem =
+                            if (bagSelectedItem == item) -1 else item
+                        bagInfoItem = item
                         SoundFx.playClick()
-                        showPickupToast(itemName(item) + " 已放入快捷栏")
-                        scheduleSave()
-                        queueNativePanel(kind, restoreScroll = panelScroll())
+                        queueNativePanel(kind)
                     }
-                    row > 3 + items.size -> {
-                        val slot = row - (4 + items.size)
+                    row > 2 + items.size -> {
+                        val slot = row - (3 + items.size)
                         if (slot in state.hotbar.indices) {
-                            state.selected = slot
-                            SoundFx.playClick()
-                            updateHotbar()
-                            queueNativePanel(
-                                kind, restoreScroll = panelScroll()
-                            )
+                            if (bagSelectedItem > 0) {
+                                swapBagIntoHotbar(slot)
+                            } else {
+                                state.selected = slot
+                                bagInfoItem = state.hotbar[slot]
+                                SoundFx.playClick()
+                                updateHotbar()
+                            }
+                            queueNativePanel(kind)
                         }
                     }
                 }

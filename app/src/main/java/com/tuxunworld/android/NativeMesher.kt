@@ -28,14 +28,15 @@ object NativeMesher {
         topY: Int,
         blocks: ByteArray,
         torches: FloatArray,
-        tables: ChunkMesher.NativeTables
+        tables: ChunkMesher.NativeTables,
+        aoStrength: Float
     ): Array<FloatArray>? {
         if (!loaded) return null
         return try {
             nativeBuildMesh(
                 cx, cz, topY, blocks, torches,
                 tables.tiles, tables.flags, tables.shapeOffsets,
-                tables.shapeBoxes, tables.uv
+                tables.shapeBoxes, tables.uv, aoStrength
             )
         } catch (e: Throwable) {
             null
@@ -52,6 +53,7 @@ object NativeMesher {
         flags: ByteArray,
         shapeOffsets: IntArray,
         shapeBoxes: FloatArray,
-        uv: FloatArray
+        uv: FloatArray,
+        aoStrength: Float
     ): Array<FloatArray>?
 }

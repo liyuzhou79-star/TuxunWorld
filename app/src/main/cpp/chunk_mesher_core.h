@@ -118,7 +118,8 @@ inline bool faceVisible(uint8_t block, uint8_t neighbor,
 inline bool build(int cx, int cz, int topY,
                   const uint8_t* blocks, size_t blockCount,
                   const float* torches, size_t torchFloats,
-                  const Tables& tables, Result& out) {
+                  const Tables& tables, Result& out,
+                  float aoStrength = 0.0f) {
     if (blocks == nullptr || topY < -1 || topY > kMaxTopY) {
         return false;
     }
@@ -176,7 +177,10 @@ inline bool build(int cx, int cz, int topY,
         return best;
     };
     auto emitFace = [&](std::vector<float>& dst, int x, int y, int z,
-                        int dir, int32_t tile, float shade) {
+                        int dir, int32_t tile, float shade,
+                        float topH = 1.0f,
+                        const float* ao = nullptr,
+                        float glow = 0.0f) {
         const float* uv = tables.uv + static_cast<size_t>(tile) * 4;
         const float uvs[4][2] = {
             {uv[0], uv[3]}, {uv[2], uv[3]},
@@ -186,11 +190,12 @@ inline bool build(int cx, int cz, int topY,
             const int i = kOrder[oi];
             const float* c = kFaces[dir][i];
             dst.push_back(x + c[0]);
-            dst.push_back(y + c[1]);
+            dst.push_back(y + (c[1] > 0.5f ? topH : c[1]));
             dst.push_back(z + c[2]);
             dst.push_back(uvs[i][0]);
             dst.push_back(uvs[i][1]);
-            dst.push_back(shade);
+            dst.push_back(shade * (ao != nullptr ? ao[i] : 1.0f) +
+                          glow);
         }
     };
 
@@ -258,10 +263,70 @@ inline bool build(int cx, int cz, int topY,
                                           lz + kDirs[dir][2]);
                     if (!faceVisible(b, nb, tables)) continue;
                     const float shade =
-                        std::min(2.0f, kShades[dir] + light) * tint +
-                        ((flags & kFlagEmissive) != 0 ? 0.9f : 0.0f);
+                        std::min(2.0f, kShades[dir] + light) * tint;
+                    const float glow =
+                        (flags & kFlagEmissive) != 0 ? 0.9f : 0.0f;
+                    // Corner ambient occlusion (v1.24.0), mirrors
+                    // ChunkMesher.faceAo/aoFactor exactly.
+                    float ao[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                    const bool useAo =
+                        aoStrength > 0.0f &&
+                        (flags & kFlagTransparent) == 0;
+                    if (useAo) {
+                        const int axis = kDirs[dir][0] != 0
+                                             ? 0
+                                             : kDirs[dir][1] != 0 ? 1 : 2;
+                        const int t1 = (axis + 1) % 3;
+                        const int t2 = (axis + 2) % 3;
+                        auto occludes = [&](int dx, int dy,
+                                            int dz) -> bool {
+                            uint8_t ob = at(lx + dx, y + dy, lz + dz);
+                            if (ob == 0) return false;
+                            uint8_t of = tables.flags[ob];
+                            return (of & kFlagTransparent) == 0 &&
+                                   (of & kFlagShape) == 0;
+                        };
+                        for (int i = 0; i < 4; i++) {
+                            const float* c = kFaces[dir][i];
+                            int s1 = c[t1] > 0.5f ? 1 : -1;
+                            int s2 = c[t2] > 0.5f ? 1 : -1;
+                            int o1[3] = {0, 0, 0};
+                            int o2[3] = {0, 0, 0};
+                            int oc[3] = {0, 0, 0};
+                            o1[axis] = kDirs[dir][axis]; o1[t1] = s1;
+                            o2[axis] = kDirs[dir][axis]; o2[t2] = s2;
+                            oc[axis] = kDirs[dir][axis];
+                            oc[t1] = s1; oc[t2] = s2;
+                            bool side1 = occludes(o1[0], o1[1], o1[2]);
+                            bool side2 = occludes(o2[0], o2[1], o2[2]);
+                            bool corner = occludes(oc[0], oc[1], oc[2]);
+                            int level = (side1 && side2)
+                                            ? 0
+                                            : 3 - ((side1 ? 1 : 0) +
+                                                   (side2 ? 1 : 0) +
+                                                   (corner ? 1 : 0));
+                            ao[i] = 1.0f -
+                                    aoStrength * 0.16f * (3 - level);
+                        }
+                    }
+                    // Water surface below block top, lower for
+                    // weaker flow (v1.24.0, mirrors ChunkMesher.kt;
+                    // ids: 10/85 source, 106..112 flow levels 1..7).
+                    float topH = 1.0f;
+                    if ((flags & kFlagWater) != 0 &&
+                        (tables.flags[at(lx, y + 1, lz)] &
+                         kFlagWater) == 0) {
+                        int level = 8;
+                        if (b >= 106 && b <= 112) level = b - 105;
+                        if (b == 10 || b == 85) {
+                            topH = 0.88f;
+                        } else if (level < 8) {
+                            topH = level / 8.0f * 0.88f;
+                        }
+                    }
                     emitFace(target, x, y, z, dir,
-                             tables.tiles[b * 6 + dir], shade);
+                             tables.tiles[b * 6 + dir], shade, topH,
+                             useAo ? ao : nullptr, glow);
                 }
             }
         }

@@ -444,8 +444,8 @@ class HudView(
         val cell = rect.width() / Minimap.SIZE
         for (dz in -Minimap.RADIUS..Minimap.RADIUS) {
             for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
-                val x = bx + dx
-                val z = bz + dz
+                val x = bx + dx * Minimap.STEP
+                val z = bz + dz * Minimap.STEP
                 var color = Blocks.color(Blocks.GRASS)
                 if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
                     val b = w.topBlockAt(x, z)

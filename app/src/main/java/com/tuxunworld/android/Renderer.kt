@@ -71,6 +71,8 @@ class GameState(var world: World) {
     @Volatile var nativeMeshing = true
     /** Font size index into Perf.FONT_SCALES (v1.17.0). */
     @Volatile var fontScaleIndex = Perf.DEFAULT_FONT_SCALE_INDEX
+    /** Lighting quality index into Perf.LIGHTING_LABELS (v1.24.0). */
+    @Volatile var lightingIndex = Perf.DEFAULT_LIGHTING_INDEX
     /** Current display refresh rate (Hz), for the FPS readout. */
     @Volatile var refreshRate = 60f
     /** Survival state (v0.8.0): health 0..20, air 0..1, hurt flash 0..1. */
@@ -87,6 +89,9 @@ class GameState(var world: World) {
     /** Minimap: setting on/off + size mode (1 small, 2 large). */
     @Volatile var showMinimap = true
     @Volatile var minimapMode = 1
+    /** Explored chunk keys for the fullscreen map (v1.24.0). */
+    val exploredChunks: MutableSet<Long> =
+        java.util.Collections.synchronizedSet(HashSet())
     /** Sleep black-fade 0..1, decays after waking. */
     @Volatile var sleepFade = 0f
     /** Hunger 0..20 (v1.0.0); old saves load full. */
@@ -242,6 +247,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         while (budget-- > 0) {
             val edit = remoteEditQueue.poll() ?: break
             remoteEditCount.decrementAndGet()
+            // A guest digging a shore wakes the water here too;
+            // queueWaterAround is defined below but same class.
+            pendingFlowWake.add(intArrayOf(edit.x, edit.y, edit.z))
             // Edits for the other dimension are dropped (documented):
             // both players should travel together.
             if (edit.dimension != state.world.dimension) continue
@@ -434,6 +442,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         } else {
             Animals.CHICKEN_HEALTH
         }
+        var hopTimer = 0f
         var facing = 0f
         var walkPhase = 0f
         var flash = 0f
@@ -516,6 +525,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var uFogStart = -1
     private var uFogEnd = -1
     private var uTime = -1
+    private var uQuality = -1
+    private var uSunTint = -1
     private var uChunkFade = -1
     private var uCam = -1
     private var aPosLoc = -1
@@ -747,6 +758,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         uFogStart = GLES30.glGetUniformLocation(program, "uFogStart")
         uFogEnd = GLES30.glGetUniformLocation(program, "uFogEnd")
         uTime = GLES30.glGetUniformLocation(program, "uTime")
+        uQuality = GLES30.glGetUniformLocation(program, "uQuality")
+        uSunTint = GLES30.glGetUniformLocation(program, "uSunTint")
         uChunkFade = GLES30.glGetUniformLocation(program, "uChunkFade")
         uCam = GLES30.glGetUniformLocation(program, "uCam")
         aPosLoc = GLES30.glGetAttribLocation(program, "aPos")
@@ -882,7 +895,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
 
         val sky = skyColor()
-        GLES30.glClearColor(sky[0], sky[1], sky[2], 1f)
+        // Underwater view (v1.24.0): eyes below the surface get
+        // deep-blue fog with a short view distance instead of the
+        // sky-coloured fog that made water look like solid blocks.
+        val eyeBlock = state.world.get(
+            floor(state.px).toInt(), floor(state.eyeY()).toInt(),
+            floor(state.pz).toInt()
+        )
+        val eyeInWater = state.playing && WaterFlow.isWater(eyeBlock)
+        if (eyeInWater) {
+            GLES30.glClearColor(0.05f, 0.22f, 0.42f, 1f)
+        } else {
+            GLES30.glClearColor(sky[0], sky[1], sky[2], 1f)
+        }
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         setupCamera()
@@ -900,23 +925,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniform1i(uTex, 0)
         GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
         GLES30.glUniform1f(uBright, brightness())
-        GLES30.glUniform3f(uFogColor, sky[0], sky[1], sky[2])
+        if (eyeInWater) {
+            GLES30.glUniform3f(uFogColor, 0.05f, 0.22f, 0.42f)
+        } else {
+            GLES30.glUniform3f(uFogColor, sky[0], sky[1], sky[2])
+        }
         val viewRadius = state.viewChunks.coerceIn(
             ChunkPipeline.MIN_VIEW_CHUNKS, ChunkPipeline.MAX_VIEW_CHUNKS
         )
-        val fogDensity = (0.030f / (viewRadius + 4f))
-            .coerceIn(0.0008f, 0.006f) + weather.fogBonus() +
-            if (state.world.isDimension) 0.0016f else 0f
+        val fogDensity = if (eyeInWater) {
+            0.055f
+        } else {
+            (0.030f / (viewRadius + 4f))
+                .coerceIn(0.0008f, 0.006f) + weather.fogBonus() +
+                if (state.world.isDimension) 0.0016f else 0f
+        }
         GLES30.glUniform1f(uFogDensity, fogDensity)
         // Fog window synced to view distance (v1.16.0) hides the
         // ungenerated ring beyond the loaded edge at any setting.
         val radius = viewRadius
         val weatherShrink = 1f - weather.intensity * 0.25f
         GLES30.glUniform1f(
-            uFogStart, ChunkPipeline.fogStart(radius) * weatherShrink
+            uFogStart,
+            if (eyeInWater) 4f
+            else ChunkPipeline.fogStart(radius) * weatherShrink
         )
         GLES30.glUniform1f(
-            uFogEnd, ChunkPipeline.fogEnd(radius) * weatherShrink
+            uFogEnd,
+            if (eyeInWater) 26f
+            else ChunkPipeline.fogEnd(radius) * weatherShrink
         )
         GLES30.glUniform1f(
             uTime,
@@ -924,6 +961,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         )
         val eye = cameraPos()
         GLES30.glUniform3f(uCam, eye[0], eye[1], eye[2])
+        // Lighting quality (v1.24.0): shader extras only; AO is
+        // baked at mesh time. Sun tint warms dawn/dusk, cools night.
+        GLES30.glUniform1f(uQuality, state.lightingIndex.toFloat())
+        if (state.lightingIndex == 0 || state.world.isDimension) {
+            GLES30.glUniform3f(uSunTint, 1f, 1f, 1f)
+        } else {
+            val sunH = sin(state.timeOfDay * Math.PI.toFloat() * 2f)
+            val dawn = max(0f, 1f - abs(sunH) * 3.2f)
+            val night = max(0f, -sunH)
+            val k = if (state.lightingIndex >= 2) 1f else 0.55f
+            GLES30.glUniform3f(
+                uSunTint,
+                1f + dawn * 0.16f * k - night * 0.10f * k,
+                1f + dawn * 0.04f * k - night * 0.04f * k,
+                1f - dawn * 0.14f * k + night * 0.10f * k
+            )
+        }
 
         // True frustum culling (v1.16.0): MVP planes against each
         // chunk's bounding box. The old sphere test (radius 40,
@@ -1304,8 +1358,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             floor(state.pz).toInt()
         )
         val inLava = feetBlock == Blocks.LAVA
-        val inWater = feetBlock == Blocks.WATER ||
-            feetBlock == Blocks.WATERFALL || inLava
+        val inWater = WaterFlow.isWater(feetBlock) || inLava
         if (portalCooldown > 0f) portalCooldown -= dt
         // Lava burns (v1.20.0): steady ticks while standing in it,
         // creative immune; buoyancy above still lets you climb out.
@@ -1354,23 +1407,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
         if (state.fly) {
             state.vy = when {
+                inWater && state.downHeld && !state.jumpHeld -> -3.6f
+                inWater && state.jumpHeld && !state.downHeld -> 4.4f
                 state.jumpHeld -> 8.5f
                 state.downHeld -> -8.5f
                 else -> 0f
             }
         } else if (inWater) {
-            // Buoyancy: drift up until the head is above the surface,
-            // hold jump to swim up faster and climb onto the shore.
+            // Swim control (v1.24.0): hold down to dive, hold jump
+            // to rise, neither drifts up to float. The old buoyancy
+            // always pushed up, so diving was impossible.
             val headInWater = w.get(
                 floor(state.px).toInt(), floor(state.eyeY()).toInt(), floor(state.pz).toInt()
-            ) == Blocks.WATER
-            val targetVy = when {
-                state.jumpHeld -> 4.4f
-                headInWater -> 2.6f
-                else -> 0.4f
-            }
+            ).let { WaterFlow.isWater(it) }
+            val targetVy = Swim.targetVy(
+                state.downHeld, state.jumpHeld, headInWater
+            )
             state.vy += (targetVy - state.vy) * min(1f, dt * 6f)
-            state.vy = state.vy.coerceIn(-3.5f, 4.4f)
+            state.vy = state.vy.coerceIn(-3.6f, 4.4f)
         } else {
             state.vy -= Movement.GRAVITY * dt
             if (state.vy < -44f) state.vy = -44f
@@ -1555,10 +1609,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
 
         // Drowning: air drains with the head underwater.
-        val headInWater = state.world.get(
-            floor(state.px).toInt(), floor(state.eyeY()).toInt(),
-            floor(state.pz).toInt()
-        ) == Blocks.WATER
+        val headInWater = WaterFlow.isWater(
+            state.world.get(
+                floor(state.px).toInt(), floor(state.eyeY()).toInt(),
+                floor(state.pz).toInt()
+            )
+        )
         if (headInWater) {
             airLeft -= dt
             if (airLeft <= 0f) {
@@ -2019,9 +2075,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val groundY = w.heightAt(mx, mz)
                 val surface = w.get(mx, groundY, mz)
                 if (groundY > World.SEA &&
-                    (surface == Blocks.GRASS || surface == Blocks.JUNGLE_GRASS)
+                    (surface == Blocks.GRASS || surface == Blocks.JUNGLE_GRASS ||
+                        surface == Blocks.RAIN_GRASS)
                 ) {
-                    val kind = if (rnd.nextFloat() < 0.55f) {
+                    // Rainforest fauna (v1.24.0): parrots and frogs
+                    // replace sheep/chickens under the canopy.
+                    val kind = if (surface == Blocks.RAIN_GRASS) {
+                        if (rnd.nextFloat() < 0.5f) Animals.PARROT
+                        else Animals.FROG
+                    } else if (rnd.nextFloat() < 0.55f) {
                         Animals.SHEEP
                     } else {
                         Animals.CHICKEN
@@ -2063,6 +2125,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     }
                 }
                 if (a.grazeTimer > 0f) a.grazeTimer -= dt
+                // Frogs hop, parrots flutter up and settle (v1.24.0).
+                if ((a.kind == Animals.FROG || a.kind == Animals.PARROT) &&
+                    a.onGround
+                ) {
+                    a.hopTimer -= dt
+                    if (a.hopTimer <= 0f) {
+                        a.hopTimer = 0.9f + rnd.nextFloat() * 1.6f
+                        a.vy = if (a.kind == Animals.PARROT) 6.4f else 5.2f
+                    }
+                }
                 moveX = a.dirX * Animals.WANDER_SPEED * dt
                 moveZ = a.dirZ * Animals.WANDER_SPEED * dt
                 if (a.dirX != 0f || a.dirZ != 0f) {
@@ -2650,6 +2722,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.17f, lz + ph,
                         0.09f, 0.17f, 0.09f, mix(0.32f), mix(0.28f), mix(0.26f))
                 }
+            } else if (a.kind == Animals.PARROT) {
+                // Parrot: scarlet body, blue wing, long tail, pale beak.
+                val flap = sin(a.walkPhase * 2.2f) * 0.10f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, 0f,
+                    0.20f, 0.26f, 0.26f, mix(0.85f), mix(0.20f), mix(0.18f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.62f - graze, 0.20f,
+                    0.16f, 0.16f, 0.16f, mix(0.90f), mix(0.24f), mix(0.20f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.58f - graze, 0.40f,
+                    0.07f, 0.06f, 0.09f, mix(0.95f), mix(0.88f), mix(0.72f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.24f, 0.42f + flap, -0.02f,
+                    0.05f, 0.20f, 0.30f, mix(0.16f), mix(0.36f), mix(0.85f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.24f, 0.42f - flap, -0.02f,
+                    0.05f, 0.20f, 0.30f, mix(0.16f), mix(0.36f), mix(0.85f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.22f, -0.44f,
+                    0.08f, 0.05f, 0.34f, mix(0.90f), mix(0.62f), mix(0.14f))
+            } else if (a.kind == Animals.FROG) {
+                // Frog: squat green body, eye bumps, folded legs.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.20f, 0f,
+                    0.30f, 0.18f, 0.34f, mix(0.24f), mix(0.62f), mix(0.26f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, 0.26f,
+                    0.24f, 0.12f, 0.14f, mix(0.30f), mix(0.70f), mix(0.30f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.13f, 0.44f, 0.28f,
+                    0.07f, 0.07f, 0.07f, mix(0.95f), mix(0.80f), mix(0.20f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.13f, 0.44f, 0.28f,
+                    0.07f, 0.07f, 0.07f, mix(0.95f), mix(0.80f), mix(0.20f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.34f, 0.12f, -0.18f,
+                    0.10f, 0.12f, 0.26f, mix(0.20f), mix(0.54f), mix(0.22f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.34f, 0.12f, -0.18f,
+                    0.10f, 0.12f, 0.26f, mix(0.20f), mix(0.54f), mix(0.22f))
             } else {
                 // Chicken: white body, orange beak, red comb, tail up.
                 emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, 0f,
@@ -3035,8 +3136,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (!state.showMinimap) return
         val bx = floor(state.px).toInt()
         val bz = floor(state.pz).toInt()
-        val moved = abs(bx - minimapSampleX) >= 2 ||
-            abs(bz - minimapSampleZ) >= 2
+        val moved = abs(bx - minimapSampleX) >= 3 ||
+            abs(bz - minimapSampleZ) >= 3
         if (!moved && minimapTimer > 0f) return
         minimapTimer = 0.3f
         minimapSampleX = bx
@@ -3044,11 +3145,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val w = state.world
         for (dz in -Minimap.RADIUS..Minimap.RADIUS) {
             for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
-                val x = bx + dx
-                val z = bz + dz
-                val cell = Minimap.cellZ(z, bz) * Minimap.SIZE +
-                    Minimap.cellX(x, bx)
+                val x = bx + dx * Minimap.STEP
+                val z = bz + dz * Minimap.STEP
+                val cell = (dz + Minimap.RADIUS) * Minimap.SIZE +
+                    (dx + Minimap.RADIUS)
                 minimapColors[cell] = minimapColorAt(w, x, z)
+            }
+        }
+        // Remember explored chunks for the fullscreen map.
+        val pcx = w.chunkXOf(bx)
+        val pcz = w.chunkZOf(bz)
+        synchronized(state.exploredChunks) {
+            if (state.exploredChunks.size > 40000) {
+                state.exploredChunks.clear()
+            }
+            for (dz in -2..2) for (dx in -2..2) {
+                state.exploredChunks.add(
+                    ((pcx + dx).toLong() shl 32) or
+                        ((pcz + dz).toLong() and 0xFFFFFFFFL)
+                )
             }
         }
     }
@@ -3160,7 +3275,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         outer@ for (dz in -Farming.MOISTURE_RADIUS..Farming.MOISTURE_RADIUS) {
             for (dx in -Farming.MOISTURE_RADIUS..Farming.MOISTURE_RADIUS) {
                 for (dy in -1..1) {
-                    if (w.get(x + dx, y + dy, z + dz) == Blocks.WATER) {
+                    if (WaterFlow.isWater(w.get(x + dx, y + dy, z + dz))) {
                         hasWater = true
                         break@outer
                     }
@@ -3280,7 +3395,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val heldItem = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
         val speedMul = Items.digMultiplier(heldItem, hit.block)
-        state.digProgress += dt * speedMul / Blocks.hardness(hit.block)
+        // Creative still breaks instantly; survival uses the
+        // per-block hardness and tool multiplier (v1.24.0).
+        state.digProgress += if (state.inventory.creative) {
+            1f
+        } else {
+            dt * speedMul / Blocks.hardness(hit.block)
+        }
         particleTimer -= dt
         if (particleTimer <= 0f) {
             particleTimer = 0.09f
@@ -3473,10 +3594,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val by = floor(y).toInt()
             val bz = floor(z).toInt()
             val b = state.world.get(bx, by, bz)
-            if (b == Blocks.WATER) {
+            if (WaterFlow.isWater(b)) {
                 // Bobber floats on the highest water cell of the column.
                 var topY = by
-                while (state.world.get(bx, topY + 1, bz) == Blocks.WATER) {
+                while (WaterFlow.isWater(state.world.get(bx, topY + 1, bz))) {
                     topY++
                 }
                 fishing.cast(
@@ -3725,7 +3846,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val y = hit.y + hit.ny
         val z = hit.z + hit.nz
         val existing = state.world.get(x, y, z)
-        if (existing != Blocks.AIR && existing != Blocks.WATER) return
+        if (existing != Blocks.AIR && !WaterFlow.isWater(existing)) return
         val item = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
         if (item > 100) { // tools/sticks are not placeable blocks
             placeCooldown = 0.35f
@@ -3872,7 +3993,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 // Step-up assist: climb a 1-block ledge when swimming
                 // against a shore or holding jump against a block.
-                if (axis != 1 && (inWater || state.jumpHeld || state.fly)) {
+                if (axis != 1 && !state.downHeld && (inWater || state.jumpHeld || state.fly)) {
                     val savedY = state.py
                     val targetTop = floor(state.py) + 1.01f
                     // On land the assist may only reach about one block
@@ -3920,59 +4041,74 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private fun queueWaterAround(x: Int, y: Int, z: Int) {
-        flowBudget = max(flowBudget, 256)
-        for (dy in -1..1) for (dx in -1..1) for (dz in -1..1) {
-            if (state.world.get(x + dx, y + dy, z + dz) == Blocks.WATER) {
+        // v1.24.0: wider trigger (digging a shore, placing into
+        // water, breaking a waterfall source all wake the water)
+        // and a budget big enough to form a real stream, still
+        // capped so it can never flood the frame or the save.
+        flowBudget = max(flowBudget, WaterFlow.EVENT_BUDGET)
+        for (dy in -2..2) for (dx in -2..2) for (dz in -2..2) {
+            if (dx * dx + dy * dy + dz * dz > 6) continue
+            if (WaterFlow.isWater(
+                    state.world.get(x + dx, y + dy, z + dz)
+                )
+            ) {
                 enqueueFlow(x + dx, y + dy, z + dz)
             }
         }
-        if (state.world.get(x, y, z) == Blocks.WATER) {
-            enqueueFlow(x, y, z)
-        }
     }
 
+    private val pendingFlowWake = ArrayList<IntArray>()
+
     private fun tickWaterFlow(dt: Float) {
-        if (flowQueue.isEmpty() || flowBudget <= 0) return
+        if (pendingFlowWake.isNotEmpty()) {
+            for (p in pendingFlowWake) queueWaterAround(p[0], p[1], p[2])
+            pendingFlowWake.clear()
+        }
+        if (flowQueue.isEmpty()) return
         flowTimer -= dt
         if (flowTimer > 0f) return
-        flowTimer = 0.12f
+        flowTimer = WaterFlow.TICK_SECONDS
         var processed = 0
-        while (flowQueue.isNotEmpty() && processed < 40 && flowBudget > 0) {
+        // Budget caps new cells per edit event; decay (retreat)
+        // always runs so a rebuilt dam drains its stream even
+        // after the creation budget is spent.
+        while (flowQueue.isNotEmpty() &&
+            processed < WaterFlow.TICK_CELLS
+        ) {
             val pos = flowQueue.removeFirst()
             flowQueued.remove(flowKey(pos[0], pos[1], pos[2]))
             processed++
-            val (x, y, z) = Triple(pos[0], pos[1], pos[2])
-            if (state.world.get(x, y, z) != Blocks.WATER) continue
-            val below = state.world.get(x, y - 1, z)
-            if (below == Blocks.AIR && y > 1) {
-                fillWater(x, y - 1, z)
-                continue
+            val x = pos[0]; val y = pos[1]; val z = pos[2]
+            if (!WaterFlow.isWater(state.world.get(x, y, z))) continue
+            val changes = WaterFlow.step(x, y, z) { gx, gy, gz ->
+                state.world.get(gx, gy, gz)
             }
-            if (below == Blocks.WATER) continue
-            for ((dx, dz) in arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) {
-                val nx = x + dx
-                val nz = z + dz
-                if (state.world.get(nx, y, nz) != Blocks.AIR) continue
-                val under = state.world.get(nx, y - 1, nz)
-                if (under == Blocks.AIR) {
-                    fillWater(nx, y, nz)
-                } else if (Blocks.isSolid(under) || under == Blocks.WATER) {
-                    fillWater(nx, y, nz)
+            for (c in changes) {
+                val newBlock = c[3].toByte()
+                val old = state.world.get(c[0], c[1], c[2])
+                if (old == newBlock) continue
+                val creating = WaterFlow.level(newBlock) >
+                    WaterFlow.level(old)
+                if (creating) {
+                    if (flowBudget <= 0) continue
+                    flowBudget--
                 }
-                if (flowBudget <= 0) break
+                // Through editBlock so flow syncs to LAN guests.
+                editBlock(c[0], c[1], c[2], newBlock)
+                markDirtyAt(c[0], c[2])
+                onEdit?.invoke()
+                // Wake the changed cell and its neighbours so the
+                // stream keeps spreading / retreating step by step.
+                enqueueFlow(c[0], c[1], c[2])
+                enqueueFlow(c[0] + 1, c[1], c[2])
+                enqueueFlow(c[0] - 1, c[1], c[2])
+                enqueueFlow(c[0], c[1] + 1, c[2])
+                enqueueFlow(c[0], c[1] - 1, c[2])
+                enqueueFlow(c[0], c[1], c[2] + 1)
+                enqueueFlow(c[0], c[1], c[2] - 1)
             }
         }
         if (flowQueue.isEmpty()) flowBudget = 0
-    }
-
-    private fun fillWater(x: Int, y: Int, z: Int) {
-        if (flowBudget <= 0) return
-        if (state.world.get(x, y, z) != Blocks.AIR) return
-        flowBudget--
-        state.world.set(x, y, z, Blocks.WATER)
-        markDirtyAt(x, z)
-        enqueueFlow(x, y, z)
-        onEdit?.invoke()
     }
 
     // ---- dropped items -----------------------------------------------------
@@ -4318,7 +4454,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         buf.position(3)
         GLES30.glEnableVertexAttribArray(aColor)
         GLES30.glVertexAttribPointer(aColor, 3, GLES30.GL_FLOAT, false, 24, buf)
-        GLES30.glLineWidth(3f)
+        GLES30.glLineWidth(4f)
         GLES30.glDrawArrays(GLES30.GL_LINES, 0, vertices)
         GLES30.glDisableVertexAttribArray(aPos)
         GLES30.glDisableVertexAttribArray(aColor)
@@ -4994,7 +5130,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         (cx + dx) * World.CHUNK + tx + 0.5f,
                         ty + 0.5f,
                         (cz + dz) * World.CHUNK + tz + 0.5f,
-                        1f
+                        if (state.lightingIndex >= 2) 1.3f else 1f
                     )
                 )
             }
@@ -5220,26 +5356,49 @@ uniform float uFogStart;
 uniform float uFogEnd;
 uniform float uTime;
 uniform float uChunkFade;
+uniform float uQuality;
+uniform vec3 uSunTint;
 in vec2 vUv;
 in float vShade;
 in float vDist;
 out vec4 fragColor;
 void main() {
     vec2 uv = vUv;
-    // Water tile (col 3, row 1 of the 8x6 atlas): ripple the UVs.
-    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.1667 && uv.y < 0.3333) {
+    // Water tile (col 3, row 1 of the 8x10 atlas): ripple the UVs
+    // and force translucency. The shipped tile is opaque, which
+    // made every lake a solid blue block (v1.24.0 fix); the old
+    // ripple bounds also predated the taller atlas.
+    float alphaMul = 1.0;
+    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.1 && uv.y < 0.2) {
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
-        uv = clamp(uv, vec2(0.378, 0.170), vec2(0.497, 0.330));
+        uv = clamp(uv, vec2(0.378, 0.103), vec2(0.497, 0.197));
+        alphaMul = 0.62;
+    }
+    // Waterfall curtain tile (col 0, row 6): scroll downwards,
+    // translucent sheet instead of a solid slab.
+    if (uv.x < 0.125 && uv.y > 0.6 && uv.y < 0.7) {
+        uv.y = 0.6 + fract(uv.y - 0.6 + uTime * 0.35) * 0.1;
+        alphaMul = 0.55;
     }
     vec4 c = texture(uTex, uv);
     if (c.a < 0.05) discard;
-    vec3 col = c.rgb * vShade * uBright;
+    vec3 col = c.rgb * vShade * uBright * uSunTint;
+    // Water sun glint (v1.24.0 lighting): moving sparkle on the
+    // water tile only, stronger on the fine tier, off on tier 0.
+    if (uQuality >= 1.0 && alphaMul < 1.0) {
+        float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
+                        sin(uv.y * 290.0 - uTime * 2.1);
+        float glint = smoothstep(0.86, 1.0, sparkle) *
+                      (uQuality >= 2.0 ? 0.34 : 0.16);
+        col += vec3(1.0, 0.97, 0.88) * glint *
+               clamp(1.0 - vDist / 90.0, 0.0, 1.0);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
-    fragColor = vec4(col, c.a);
+    fragColor = vec4(col, c.a * alphaMul);
 }
 """
         private const val LINE_VERT = """#version 300 es

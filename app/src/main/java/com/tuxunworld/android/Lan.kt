@@ -45,7 +45,9 @@ object LanProtocol {
             val dimension: Int,
             val px: Float, val py: Float, val pz: Float,
             val editsB64: String,
-            val dimEditsB64: String
+            val dimEditsB64: String,
+            /** Exaggerated level (v1.24.0); old peers omit it. */
+            val exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL
         ) : Msg()
         data class Pos(
             val id: Int, val dimension: Int,
@@ -88,7 +90,8 @@ object LanProtocol {
             "${if (msg.exaggerated) 1 else 0} ${msg.dimension} " +
             "${msg.px} ${msg.py} ${msg.pz} " +
             "${msg.editsB64.ifEmpty { "-" }} " +
-            msg.dimEditsB64.ifEmpty { "-" }
+            "${msg.dimEditsB64.ifEmpty { "-" }} " +
+            msg.exaggeratedLevel.toString()
         is Msg.Pos -> "TW1 POS ${msg.id} ${msg.dimension} " +
             "${msg.x} ${msg.y} ${msg.z} ${msg.yaw}"
         is Msg.Edit -> "TW1 EDIT ${msg.dimension} " +
@@ -144,7 +147,7 @@ object LanProtocol {
                 "LEAVE" -> Msg.Leave(parts[2].toInt())
                 "WORLD" -> Msg.WorldMsg(
                     seed = parts[2].toLong(),
-                    generatorVersion = parts[3].toInt().coerceIn(1, 7),
+                    generatorVersion = parts[3].toInt().coerceIn(1, 8),
                     exaggerated = parts[4] == "1",
                     dimension = parts[5].toInt().coerceIn(0, 1),
                     px = finiteFloat(parts[6]),
@@ -152,7 +155,11 @@ object LanProtocol {
                     pz = finiteFloat(parts[8]),
                     editsB64 = parts[9].takeIf { it != "-" } ?: "",
                     dimEditsB64 = parts.getOrNull(10)
-                        ?.takeIf { it != "-" } ?: ""
+                        ?.takeIf { it != "-" } ?: "",
+                    exaggeratedLevel = TerrainScale.clampLevel(
+                        parts.getOrNull(11)?.toFloatOrNull()
+                            ?: TerrainScale.DEFAULT_LEVEL
+                    )
                 )
                 "POS" -> Msg.Pos(
                     parts[2].toInt(), parts[3].toInt().coerceIn(0, 1),

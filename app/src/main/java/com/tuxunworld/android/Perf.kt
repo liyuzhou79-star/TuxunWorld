@@ -41,6 +41,35 @@ object Perf {
     fun nextRenderScaleIndex(index: Int): Int =
         (index + 1).mod(RENDER_SCALES.size)
 
+    /** Anti-aliasing choices (v1.24.0): off / 2x / 4x MSAA samples.
+     *  Default is the balanced 2x; the setting notes the cost. */
+    val MSAA_SAMPLES = listOf(0, 2, 4)
+    val MSAA_LABELS = listOf("关（最省电）", "2x（均衡）", "4x（最清晰·吃性能）")
+    const val DEFAULT_MSAA_INDEX = 1
+
+    fun msaaSamples(index: Int): Int =
+        MSAA_SAMPLES[index.coerceIn(0, MSAA_SAMPLES.size - 1)]
+
+    // ---- lighting quality (v1.24.0): off / basic / fine --------
+    // Basic (default) = face shading + corner ambient occlusion +
+    // gentle water glint. Fine deepens AO, warms the sun tint and
+    // strengthens glint/torch glow. Off drops AO and shader extras
+    // for the highest frame rate.
+    val LIGHTING_LABELS = arrayOf(
+        "关（帧率最高）", "基础（推荐）", "精美（吃性能）"
+    )
+    const val DEFAULT_LIGHTING_INDEX = 1
+    val LIGHTING_AO = floatArrayOf(0f, 0.55f, 0.8f)
+
+    fun lightingAo(index: Int): Float =
+        LIGHTING_AO[index.coerceIn(0, LIGHTING_AO.size - 1)]
+
+    fun nextLightingIndex(index: Int): Int =
+        (index + 1).mod(LIGHTING_LABELS.size)
+
+    fun nextMsaaIndex(index: Int): Int =
+        (index + 1).mod(MSAA_SAMPLES.size)
+
     /** Surface pixel size for a view size at [scale], at least 1x1. */
     fun scaledSize(width: Int, height: Int, scale: Float): IntArray {
         val s = scale.coerceIn(0.5f, 1f)

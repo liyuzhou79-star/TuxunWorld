@@ -79,7 +79,7 @@ object ChunkPipeline {
 
     /** Hard caps for long-session lists (v1.14.0 audit). */
     const val MAX_DROPS = 256
-    const val MAX_FLOW_QUEUE = 1024
+    const val MAX_FLOW_QUEUE = 4096
     const val MAX_PARTICLES = 420
     /** Drops farther than this from the player despawn (blocks). */
     const val DROP_DESPAWN_DIST = 80f

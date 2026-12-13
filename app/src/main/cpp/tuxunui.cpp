@@ -133,7 +133,7 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 
 // ---- label atlas -----------------------------------------------------------
 // Grid shared with NativeUi.kt: 6 columns, cell 256x96, 24 rows
-// (145 labels since v1.23.0) in a 1536x2400 atlas.
+// (149 labels since v1.24.0) in a 1536x2400 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
 constexpr float kLabelCellH = 96.0f / 2400.0f;
@@ -233,7 +233,9 @@ enum Label {
     L_STAR_GATE, L_STAR_SAND, L_EMBER_ROCK, L_EMBER_ORE, L_LAVA,
     L_EMBER_BLOCK, L_EMBER_CRYSTAL,
     // v1.23.0 star-glow signal blocks (141..)
-    L_SIGNAL_WIRE, L_SIGNAL_LEVER, L_SIGNAL_PLATE, L_SIGNAL_LAMP
+    L_SIGNAL_WIRE, L_SIGNAL_LEVER, L_SIGNAL_PLATE, L_SIGNAL_LAMP,
+    // v1.24.0 rainforest blocks (145..)
+    L_VINE, L_RAIN_GRASS, L_BIG_LEAF, L_RAIN_FLOWER
 };
 
 int itemLabel(int item) {
@@ -286,6 +288,10 @@ int itemLabel(int item) {
     if (item == 96 || item == 97) return L_SIGNAL_LEVER;
     if (item == 98 || item == 99) return L_SIGNAL_PLATE;
     if (item == 100 || item == 101) return L_SIGNAL_LAMP;
+    if (item == 122) return L_VINE;
+    if (item == 123) return L_RAIN_GRASS;
+    if (item == 124) return L_BIG_LEAF;
+    if (item == 125) return L_RAIN_FLOWER;
     // Enchanted variant ids (v1.19.0) label as their plain tool.
     if (item >= 1000) item = 100 + (item - 1000) / 100;
     switch (item) {
@@ -1077,8 +1083,15 @@ struct PanelLayout {
 
 PanelLayout panelLayout() {
     PanelLayout L;
-    L.w = std::min(dp(760), gWidth - dp(20));
-    L.h = std::min(dp(540), gHeight - dp(16));
+    if (gPanelKind == PANEL_INVENTORY) {
+        // One-screen bag (v1.24.0): use nearly the whole display
+        // so the item array never needs a scrolling page.
+        L.w = std::min(dp(920), gWidth - dp(12));
+        L.h = std::min(dp(640), gHeight - dp(8));
+    } else {
+        L.w = std::min(dp(760), gWidth - dp(20));
+        L.h = std::min(dp(540), gHeight - dp(16));
+    }
     L.x = (gWidth - L.w) * 0.5f;
     L.y = (gHeight - L.h) * 0.5f;
     if (gPanelKind == PANEL_SAVES) {
@@ -1086,9 +1099,11 @@ PanelLayout panelLayout() {
         L.h -= dp(58);
         L.y += dp(52);
     }
-    float titleH = dp(58);
+    float titleH = gPanelKind == PANEL_INVENTORY ? dp(44) : dp(58);
     float subH = gPanelSubtitleDyn >= 0 ? dp(30) : 0.0f;
-    float footerH = (gPanelFooter[0] >= 0 || gPanelFooter[1] >= 0) ? dp(72) : dp(14);
+    float footerH = (gPanelFooter[0] >= 0 || gPanelFooter[1] >= 0)
+                        ? (gPanelKind == PANEL_INVENTORY ? dp(56) : dp(72))
+                        : dp(14);
     L.contentX = L.x + dp(18);
     L.contentW = L.w - dp(36);
     L.contentY = L.y + titleH + subH;
@@ -1097,7 +1112,47 @@ PanelLayout panelLayout() {
     return L;
 }
 
+int inventoryCountOf(int type) {
+    int n = 0;
+    for (const PanelRow &row : gPanelRows) {
+        if (row.type == type) n++;
+    }
+    return n;
+}
+
+int inventoryItemCols() {
+    int n = inventoryCountOf(ROW_ITEM);
+    if (n <= 36) return 9;
+    if (n <= 72) return 12;
+    return 16;
+}
+
+float inventoryCellH() {
+    PanelLayout L;
+    L.w = std::min(dp(920), gWidth - dp(12));
+    L.h = std::min(dp(640), gHeight - dp(8));
+    float contentH = L.h - dp(44) - dp(56);
+    int n = inventoryCountOf(ROW_ITEM);
+    int cols = inventoryItemCols();
+    int lines = n > 0 ? (n + cols - 1) / cols : 1;
+    // Fixed rows: mode + tabs + info + hotbar + gaps.
+    float avail = contentH - dp(40 + 42 + 40 + 50 + 36);
+    float cell = avail / (float) lines;
+    if (cell < dp(30)) cell = dp(30);
+    if (cell > dp(64)) cell = dp(64);
+    return cell;
+}
+
 float panelRowHeight(const PanelRow &row) {
+    if (gPanelKind == PANEL_INVENTORY) {
+        switch (row.type) {
+            case ROW_ITEM: return inventoryCellH();
+            case ROW_HOTBAR: return dp(50);
+            case ROW_TABS: return dp(42);
+            case ROW_TEXT: return dp(40);
+            default: return dp(40);
+        }
+    }
     float textScale = 1.0f + (gFontScale - 1.0f) * 0.7f;
     switch (row.type) {
         case ROW_SLIDER: return dp(68) * textScale;
@@ -1115,6 +1170,13 @@ float panelRowHeight(const PanelRow &row) {
 
 int panelGridCols() { return 6; }
 
+int panelGridColsFor(const PanelRow &row) {
+    if (gPanelKind == PANEL_INVENTORY) {
+        return row.type == ROW_HOTBAR ? 12 : inventoryItemCols();
+    }
+    return panelGridCols();
+}
+
 bool isGridRow(const PanelRow &row) {
     return row.type == ROW_ITEM || row.type == ROW_HOTBAR;
 }
@@ -1125,12 +1187,20 @@ float panelContentHeight() {
         // tabs/preview/hotbar rows share the same flow).
         float h = 0.0f;
         int gridInLine = 0;
+        int gridType = -1;
         float gridLineH = 0.0f;
         for (const PanelRow &row : gPanelRows) {
             if (isGridRow(row)) {
+                if (gridType != -1 && gridType != row.type &&
+                    gridInLine > 0) {
+                    h += gridLineH + dp(6);
+                    gridInLine = 0;
+                    gridLineH = 0.0f;
+                }
+                gridType = row.type;
                 gridLineH = std::max(gridLineH, panelRowHeight(row));
                 gridInLine++;
-                if (gridInLine == panelGridCols()) {
+                if (gridInLine == panelGridColsFor(row)) {
                     h += gridLineH + dp(6);
                     gridInLine = 0;
                     gridLineH = 0.0f;
@@ -1173,13 +1243,21 @@ float panelRowOffsetY(int absRow) {
     if (gPanelKind == PANEL_INVENTORY) {
         float y = 0.0f;
         int gridInLine = 0;
+        int gridType = -1;
         float gridLineH = 0.0f;
         for (int i = 0; i < absRow && i < (int) gPanelRows.size(); i++) {
             const PanelRow &row = gPanelRows[i];
             if (isGridRow(row)) {
+                if (gridType != -1 && gridType != row.type &&
+                    gridInLine > 0) {
+                    y += gridLineH + dp(6);
+                    gridInLine = 0;
+                    gridLineH = 0.0f;
+                }
+                gridType = row.type;
                 gridLineH = std::max(gridLineH, panelRowHeight(row));
                 gridInLine++;
-                if (gridInLine == panelGridCols()) {
+                if (gridInLine == panelGridColsFor(row)) {
                     y += gridLineH + dp(6);
                     gridInLine = 0;
                     gridLineH = 0.0f;
@@ -1215,11 +1293,12 @@ RectF panelRowRect(const PanelLayout &L, int absRow, const PanelRow &row) {
     if (gPanelKind == PANEL_INVENTORY && isGridRow(row)) {
         int gridIndex = 0;
         for (int i = absRow - 1; i >= 0 && i < (int) gPanelRows.size(); i--) {
-            if (!isGridRow(gPanelRows[i])) break;
+            if (gPanelRows[i].type != row.type) break;
             gridIndex++;
         }
-        int col = gridIndex % panelGridCols();
-        float cellW = L.contentW / panelGridCols();
+        int cols = panelGridColsFor(row);
+        int col = gridIndex % cols;
+        float cellW = L.contentW / cols;
         return {L.contentX + col * cellW + dp(3), y + dp(3),
                 cellW - dp(6), panelRowHeight(row) - dp(6)};
     }
@@ -1383,43 +1462,40 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             break;
         }
         case ROW_ITEM: {
+            // Compact one-screen cell (v1.24.0): icon + count only,
+            // the name/description lives in the info row below.
+            bool picked = (row.flags & 4) != 0;
+            float cellAlpha = alpha * (row.count == 0 ? 0.45f : 1.0f);
             bevel(r.x, r.y, r.w, r.h,
-                  argb(pressed ? 0xAA3E7A4E : 0x593E5A44, alpha), pressed);
-            if (row.count != 0) {
-                frame(r.x + dp(2), r.y + dp(2), r.w - dp(4), r.h - dp(4),
-                      dp(1.5f), argb(0x66E3B84A, alpha));
+                  argb(picked || pressed ? 0xAA3E7A4E : 0x593E5A44,
+                       cellAlpha), pressed);
+            if (picked) {
+                frame(r.x + dp(1), r.y + dp(1), r.w - dp(2), r.h - dp(2),
+                      dp(2.5f), argb(0xFFE3B84A));
             }
-            drawCube(r.x + r.w * 0.5f, r.y + dp(38), dp(56), row.item, alpha);
+            float icon = std::min(r.w, r.h) * 0.72f;
+            drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.46f, icon,
+                     row.item, cellAlpha);
             if (row.item >= 1000) {
-                // Gold diamond: enchanted variant mark (v1.19.0).
-                float mx = r.x + dp(16), my = r.y + dp(16);
-                pushTri(gAtlasBatch, mx, my - dp(8), -1, -1,
-                        mx + dp(8), my, -1, -1, mx, my + dp(8), -1, -1,
-                        argb(0xFFF2C230, alpha));
-                pushTri(gAtlasBatch, mx, my - dp(8), -1, -1,
-                        mx - dp(8), my, -1, -1, mx, my + dp(8), -1, -1,
-                        argb(0xFFE3B84A, alpha));
+                float mx = r.x + dp(10), my = r.y + dp(10);
+                pushTri(gAtlasBatch, mx, my - dp(6), -1, -1,
+                        mx + dp(6), my, -1, -1, mx, my + dp(6), -1, -1,
+                        argb(0xFFF2C230, cellAlpha));
+                pushTri(gAtlasBatch, mx, my - dp(6), -1, -1,
+                        mx - dp(6), my, -1, -1, mx, my + dp(6), -1, -1,
+                        argb(0xFFE3B84A, cellAlpha));
             }
-            if (row.dyn1 >= 0) {
-                dynTextCenter(row.dyn1, r.x + r.w * 0.5f, r.y + dp(80),
-                              dp(22), white);
-            } else {
-                label(itemLabel(row.item), r.x + r.w * 0.5f, r.y + dp(80),
-                      dp(22), white);
-            }
-            // Durability bar for tools (row.value = fraction, -1 none).
             if (row.value >= 0.0f) {
-                durabilityBar(r.x + dp(10), r.y + r.h - dp(10),
-                              r.w - dp(20), row.value);
+                durabilityBar(r.x + dp(5), r.y + r.h - dp(7),
+                              r.w - dp(10), row.value);
             }
-            // Count: -1 means infinite (creative).
             if (row.count < 0) {
-                label(L_INFINITY, r.x + r.w - dp(16), r.y + dp(14), dp(22),
-                      argb(0xFFFFD54A, alpha));
-            } else {
+                label(L_INFINITY, r.x + r.w - dp(11), r.y + dp(11),
+                      dp(18), argb(0xFFFFD54A, cellAlpha));
+            } else if (row.count > 0) {
                 drawNumber((float) row.count, 0, false,
-                           r.x + r.w - dp(6), r.y + dp(14), dp(22),
-                           argb(row.count == 0 ? 0xFFFF9A8A : 0xFFFFD98A, alpha));
+                           r.x + r.w - dp(4), r.y + dp(11), dp(18),
+                           argb(0xFFFFD98A, cellAlpha));
             }
             break;
         }
@@ -1476,40 +1552,50 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             break;
         }
         case ROW_HOTBAR: {
+            // Same look as the in-game hotbar (v1.24.0): dark slot,
+            // gold frame on the selected slot, icon, small name,
+            // count corner and durability bar.
             bool sel = (row.flags & 4) != 0;
-            bevel(r.x, r.y, r.w, r.h,
-                  argb(sel ? 0xAA2E7A3E : 0x593E5A44, alpha), pressed);
+            rect(r.x, r.y, r.w, r.h,
+                 argb(sel ? 0xFF2E5A3E : 0xFF16262E,
+                      (sel ? 0.85f : 0.72f) * alpha));
             if (sel) {
-                frame(r.x + dp(2), r.y + dp(2), r.w - dp(4), r.h - dp(4),
-                      dp(2), argb(0xFFE3B84A));
+                frame(r.x, r.y, r.w, r.h, dp(2.5f),
+                      argb(0xFFE3B84A, 0.95f * alpha));
             }
             if (row.item > 0) {
-                drawCube(r.x + r.w * 0.5f, r.y + dp(34), dp(50),
-                         row.item, alpha);
+                float slot = std::min(r.w, r.h);
+                drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.42f,
+                         slot * 0.74f, row.item, alpha);
                 if (row.item >= 1000) {
-                    float mx = r.x + dp(14), my = r.y + dp(14);
-                    pushTri(gAtlasBatch, mx, my - dp(7), -1, -1,
-                            mx + dp(7), my, -1, -1, mx, my + dp(7), -1, -1,
+                    float mx = r.x + dp(9), my = r.y + dp(9);
+                    pushTri(gAtlasBatch, mx, my - dp(5), -1, -1,
+                            mx + dp(5), my, -1, -1, mx, my + dp(5), -1, -1,
                             argb(0xFFF2C230, alpha));
-                    pushTri(gAtlasBatch, mx, my - dp(7), -1, -1,
-                            mx - dp(7), my, -1, -1, mx, my + dp(7), -1, -1,
+                    pushTri(gAtlasBatch, mx, my - dp(5), -1, -1,
+                            mx - dp(5), my, -1, -1, mx, my + dp(5), -1, -1,
                             argb(0xFFE3B84A, alpha));
                 }
                 if (row.dyn1 >= 0) {
                     dynTextCenter(row.dyn1, r.x + r.w * 0.5f,
-                                  r.y + dp(70), dp(20), white);
+                                  r.y + r.h * 0.88f, dp(13), white);
                 } else {
                     label(itemLabel(row.item), r.x + r.w * 0.5f,
-                          r.y + dp(70), dp(20), white);
+                          r.y + r.h * 0.88f, dp(13),
+                          argb(0xFFFFFFFF, alpha));
                 }
-            }
-            if (row.count < 0) {
-                label(L_INFINITY, r.x + r.w - dp(16), r.y + dp(14), dp(22),
-                      argb(0xFFFFD54A, alpha));
-            } else if (row.item > 0) {
-                drawNumber((float) row.count, 0, false,
-                           r.x + r.w - dp(6), r.y + dp(14), dp(22),
-                           argb(0xFFFFD98A, alpha));
+                if (row.count < 0) {
+                    label(L_INFINITY, r.x + r.w - dp(11), r.y + dp(11),
+                          dp(18), argb(0xFFFFD54A, alpha));
+                } else if (row.count > 0) {
+                    drawNumber((float) row.count, 0, false,
+                               r.x + r.w - dp(4), r.y + dp(11), dp(18),
+                               argb(0xFFFFD98A, alpha));
+                }
+                if (row.value >= 0.0f) {
+                    durabilityBar(r.x + dp(4), r.y + r.h - dp(6),
+                                  r.w - dp(8), row.value);
+                }
             }
             break;
         }
@@ -1937,8 +2023,9 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
                 }
             }
             // Home / bed flag (clamped to the map edge).
-            float fx = m.x + (markerDx + 32.5f) / 65.0f * m.w;
-            float fy = m.y + (markerDz + 32.5f) / 65.0f * m.h;
+            // Minimap cells span 3 blocks each (v1.24.0).
+            float fx = m.x + (markerDx / 3.0f + 32.5f) / 65.0f * m.w;
+            float fy = m.y + (markerDz / 3.0f + 32.5f) / 65.0f * m.h;
             fx = std::max(m.x + dp(5), std::min(m.x + m.w - dp(5), fx));
             fy = std::max(m.y + dp(5), std::min(m.y + m.h - dp(5), fy));
             seg(fx, fy - dp(9), fx, fy + dp(5), dp(2.5f),
@@ -2215,6 +2302,14 @@ Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
         int row = panelHitRow(L, x, y, sub, slider);
         if (row >= 0) {
             gPanelPressedRow = row;
+            if (gPanelKind == PANEL_INVENTORY) {
+                int local = row - gPanelWindowStart;
+                if (local >= 0 && local < (int) gPanelRows.size() &&
+                    gPanelRows[local].type == ROW_ITEM) {
+                    // Kotlin times the long press (drop a stack).
+                    return 8000 + row;
+                }
+            }
             if (slider) {
                 // Do not change the value yet (v1.16.0): direction
                 // decides slider drag vs page scroll on move, so

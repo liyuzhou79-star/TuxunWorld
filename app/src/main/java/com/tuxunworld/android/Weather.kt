@@ -52,10 +52,15 @@ class WeatherSystem(seed: Long = 20261213L) {
         timer -= dt
         if (timer <= 0f) {
             precipitating = !precipitating
+            // Rainforest (v1.24.0): rain comes far more often and
+            // lasts longer; desert still never precipitates.
+            val rainforest = biome == Survival.Biome.RAINFOREST
             timer = if (precipitating) {
-                45f + rnd.nextFloat() * 55f   // precipitation 45..100s
+                if (rainforest) 90f + rnd.nextFloat() * 90f
+                else 45f + rnd.nextFloat() * 55f
             } else {
-                150f + rnd.nextFloat() * 150f // clear 2.5..5min
+                if (rainforest) 45f + rnd.nextFloat() * 60f
+                else 150f + rnd.nextFloat() * 150f
             }
         }
         val form = if (precipitating) formFor(biome) else Kind.CLEAR
@@ -97,6 +102,8 @@ class WeatherSystem(seed: Long = 20261213L) {
 object Animals {
     const val SHEEP = 0
     const val CHICKEN = 1
+    const val PARROT = 2
+    const val FROG = 3
     const val MAX_ANIMALS = 6
     const val SHEEP_HEALTH = 8
     const val CHICKEN_HEALTH = 4
@@ -106,7 +113,8 @@ object Animals {
 
     /** Animals only spawn on friendly biomes (not desert, not snow). */
     fun canSpawnIn(biome: Survival.Biome): Boolean =
-        biome == Survival.Biome.PLAINS || biome == Survival.Biome.JUNGLE
+        biome == Survival.Biome.PLAINS || biome == Survival.Biome.JUNGLE ||
+            biome == Survival.Biome.RAINFOREST
 
     /** Daytime window for animal spawning (not the monster night). */
     fun spawnWindow(timeOfDay: Float): Boolean = !Survival.isNight(timeOfDay)
@@ -126,9 +134,10 @@ object Animals {
     }
 
     /** Loot item id dropped by an animal kind. */
-    fun lootFor(kind: Int): Int = if (kind == SHEEP) {
-        Blocks.WOOL.toInt()
-    } else {
-        Items.BERRY
+    fun lootFor(kind: Int): Int = when (kind) {
+        SHEEP -> Blocks.WOOL.toInt()
+        PARROT -> Blocks.RAIN_FLOWER.toInt()
+        FROG -> Items.BERRY
+        else -> Items.BERRY
     }
 }
