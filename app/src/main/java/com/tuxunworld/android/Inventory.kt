@@ -106,6 +106,8 @@ object Drops {
     fun yieldFor(block: Byte): Int? = when (block) {
         Blocks.AIR, Blocks.WATER, Blocks.BEDROCK -> null
         Blocks.GRASS -> Blocks.DIRT.toInt()
+        Blocks.JUNGLE_GRASS -> Blocks.DIRT.toInt()
+        Blocks.BERRY_BUSH -> Items.BERRY
         else -> block.toInt()
     }
 }

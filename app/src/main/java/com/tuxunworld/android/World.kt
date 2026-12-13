@@ -31,6 +31,8 @@ object Blocks {
     const val SANDSTONE: Byte = 20
     const val ICE: Byte = 21
     const val BED: Byte = 22
+    const val JUNGLE_GRASS: Byte = 23
+    const val BERRY_BUSH: Byte = 24
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -38,13 +40,14 @@ object Blocks {
         BRICK to "砖块", WATER to "水", COAL to "煤矿石", CRYSTAL to "水晶矿石",
         BEDROCK to "基岩", GRAVEL to "沙砾", SNOW to "雪块",
         STONE_BRICK to "石砖", GOLD to "金矿石", WORKBENCH to "工作台",
-        CACTUS to "仙人掌", SANDSTONE to "砂岩", ICE to "冰块", BED to "床"
+        CACTUS to "仙人掌", SANDSTONE to "砂岩", ICE to "冰块", BED to "床",
+        JUNGLE_GRASS to "丛林草", BERRY_BUSH to "浆果丛"
     )
 
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when (b) {
-        LEAVES, GLASS -> 0.12f
-        GRASS, DIRT, SAND, GRAVEL, SNOW -> 0.35f
+        LEAVES, GLASS, BERRY_BUSH -> 0.12f
+        GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS -> 0.35f
         PLANKS, LOG, WORKBENCH, CACTUS, BED -> 0.7f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
         COAL, GOLD -> 1.4f
@@ -81,6 +84,8 @@ object Blocks {
         SANDSTONE -> 0xFFDCC794.toInt()
         ICE -> 0xFFBFE4F2.toInt()
         BED -> 0xFFC83A3A.toInt()
+        JUNGLE_GRASS -> 0xFF2E7A34.toInt()
+        BERRY_BUSH -> 0xFF3E7A2E.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -280,8 +285,14 @@ class World(val seed: Long) {
     fun temperatureAt(x: Int, z: Int): Float =
         fbm(x * 0.0028f + 700f, z * 0.0028f + 700f).coerceIn(0f, 1f)
 
+    /** Low-frequency humidity 0..1 (independent noise field). */
+    fun humidityAt(x: Int, z: Int): Float =
+        fbm(x * 0.0031f + 1400f, z * 0.0031f + 1400f).coerceIn(0f, 1f)
+
     fun biomeAt(x: Int, z: Int): Survival.Biome =
-        Survival.biomeFor(temperatureAt(x, z), terrainHeight(x, z), SEA)
+        Survival.biomeFor(
+            temperatureAt(x, z), humidityAt(x, z), terrainHeight(x, z), SEA
+        )
 
     fun terrainHeight(x: Int, z: Int): Int {
         val continent = fbm(x * 0.0045f + 300f, z * 0.0045f + 300f)
@@ -312,7 +323,7 @@ class World(val seed: Long) {
                 val z = baseZ + lz
                 val hi = terrainHeight(x, z)
                 heights[lz * CHUNK + lx] = hi
-                val biome = Survival.biomeFor(temperatureAt(x, z), hi, SEA)
+                val biome = Survival.biomeFor(temperatureAt(x, z), humidityAt(x, z), hi, SEA)
                 for (y in 0..hi) {
                     val b: Byte = when {
                         y == 0 -> Blocks.BEDROCK
@@ -320,6 +331,7 @@ class World(val seed: Long) {
                             hi <= SEA + 1 -> Blocks.SAND
                             biome == Survival.Biome.DESERT -> Blocks.SAND
                             biome == Survival.Biome.SNOW -> Blocks.SNOW
+                            biome == Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
                             else -> Blocks.GRASS
                         }
                         y >= hi - 3 -> when {
@@ -353,6 +365,24 @@ class World(val seed: Long) {
                         }
                     }
                 }
+                // Berry bushes: common in jungle, rare on plains.
+                if (hi > SEA + 1 && hi < 30 &&
+                    (biome == Survival.Biome.JUNGLE ||
+                        biome == Survival.Biome.PLAINS)
+                ) {
+                    val spawn = spawnBlock()
+                    val chance = if (biome == Survival.Biome.JUNGLE) {
+                        0.985f
+                    } else {
+                        0.997f
+                    }
+                    if ((abs(x - spawn[0]) >= 3 || abs(z - spawn[2]) >= 3) &&
+                        hash2(x * 23 + 7, z * 23 + 3) > chance &&
+                        data[idx(lx, hi + 1, lz)] == Blocks.AIR
+                    ) {
+                        data[idx(lx, hi + 1, lz)] = Blocks.BERRY_BUSH
+                    }
+                }
                 // Ores and caves underground.
                 for (y in 2 until max(3, hi - 3)) {
                     if (data[idx(lx, y, lz)] != Blocks.STONE) continue
@@ -374,13 +404,17 @@ class World(val seed: Long) {
             for (gx in baseX - 2 until baseX + CHUNK + 2) {
                 val hi = terrainHeight(gx, gz)
                 if (hi <= SEA + 1 || hi >= 30) continue
-                val biome = Survival.biomeFor(temperatureAt(gx, gz), hi, SEA)
+                val biome = Survival.biomeFor(
+                    temperatureAt(gx, gz), humidityAt(gx, gz), hi, SEA
+                )
                 if (biome == Survival.Biome.DESERT) continue
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
-                if (hash2(gx * 13 + 5, gz * 13 + 9) > 0.012f) continue
+                val density = if (biome == Survival.Biome.JUNGLE) 0.03f else 0.012f
+                if (hash2(gx * 13 + 5, gz * 13 + 9) > density) continue
                 plantTree(
                     data, baseX, baseZ, gx, hi + 1, gz,
-                    pine = biome == Survival.Biome.SNOW
+                    pine = biome == Survival.Biome.SNOW,
+                    jungle = biome == Survival.Biome.JUNGLE
                 )
             }
         }
@@ -389,7 +423,8 @@ class World(val seed: Long) {
 
     private fun plantTree(
         data: ByteArray, baseX: Int, baseZ: Int,
-        x: Int, baseY: Int, z: Int, pine: Boolean = false
+        x: Int, baseY: Int, z: Int, pine: Boolean = false,
+        jungle: Boolean = false
     ) {
         fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
             val lx = px - baseX
@@ -400,9 +435,17 @@ class World(val seed: Long) {
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
         }
-        val trunk = (if (pine) 6 else 4) + (hash2(x, z) * 2f).toInt()
+        val trunk = (when {
+            jungle -> 7
+            pine -> 6
+            else -> 4
+        }) + (hash2(x, z) * 2f).toInt()
         for (dy in trunk - 2..trunk + 1) {
-            val r = if (dy >= trunk) 1 else 2
+            val r = if (dy >= trunk) {
+                if (jungle) 2 else 1
+            } else {
+                if (jungle) 3 else 2
+            }
             for (dx in -r..r) {
                 for (dz in -r..r) {
                     if (dx == 0 && dz == 0 && dy <= trunk) continue

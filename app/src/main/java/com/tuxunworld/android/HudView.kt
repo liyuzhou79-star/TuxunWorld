@@ -434,6 +434,41 @@ class HudView(
             if (points >= 2) heart(0xFFE63A3A.toInt(), false)
             else if (points == 1) heart(0xFFE63A3A.toInt(), true)
         }
+        // Hunger drumsticks under the hearts (fallback).
+        val hungerPoints = Hunger.displayPoints(state.hunger)
+        for (i in 0 until 10) {
+            val cx = startX + i * dp(30f)
+            val hy = cy + dp(34f)
+            val hs = dp(13f)
+            val points = hungerPoints - i * 2
+            paint.style = Paint.Style.FILL
+            paint.color = if (points > 0) 0xFFF2EDE0.toInt() else 0xAA2A2A30.toInt()
+            paint.strokeWidth = dp(4.5f)
+            paint.style = Paint.Style.STROKE
+            canvas.drawLine(
+                cx + hs * 0.25f, hy + hs * 0.35f,
+                cx + hs * 0.85f, hy + hs * 0.95f, paint
+            )
+            paint.style = Paint.Style.FILL
+            paint.color = 0xAA2A2A30.toInt()
+            canvas.drawCircle(cx - hs * 0.15f, hy - hs * 0.10f, hs * 0.78f, paint)
+            if (points >= 1) {
+                paint.color = 0xFFB5651D.toInt()
+                if (points >= 2) {
+                    canvas.drawCircle(
+                        cx - hs * 0.15f, hy - hs * 0.10f, hs * 0.68f, paint
+                    )
+                } else {
+                    canvas.drawArc(
+                        android.graphics.RectF(
+                            cx - hs * 0.83f, hy - hs * 0.78f,
+                            cx + hs * 0.53f, hy + hs * 0.58f
+                        ),
+                        90f, 180f, true, paint
+                    )
+                }
+            }
+        }
         if (state.air < 0.999f) {
             val bubbles = kotlin.math.ceil(state.air * 10f).toInt()
             for (i in 0 until 10) {

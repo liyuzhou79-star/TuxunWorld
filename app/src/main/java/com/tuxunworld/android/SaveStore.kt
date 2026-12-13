@@ -37,7 +37,9 @@ data class SaveMeta(
     var hasRespawn: Boolean = false,
     var respawnX: Float = 0f,
     var respawnY: Float = 0f,
-    var respawnZ: Float = 0f
+    var respawnZ: Float = 0f,
+    /** Hunger 0..20; old saves load full. */
+    var hunger: Float = 20f
 )
 
 /**
@@ -167,6 +169,7 @@ class SaveStore(private val dir: File) {
             appendLine("respawnX=${meta.respawnX}")
             appendLine("respawnY=${meta.respawnY}")
             appendLine("respawnZ=${meta.respawnZ}")
+            appendLine("hunger=${meta.hunger}")
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -198,6 +201,7 @@ class SaveStore(private val dir: File) {
             meta.respawnX = map["respawnX"]?.toFloatOrNull() ?: 0f
             meta.respawnY = map["respawnY"]?.toFloatOrNull() ?: 0f
             meta.respawnZ = map["respawnZ"]?.toFloatOrNull() ?: 0f
+            meta.hunger = (map["hunger"]?.toFloatOrNull() ?: 20f).coerceIn(0f, 20f)
             return meta
         }
     }

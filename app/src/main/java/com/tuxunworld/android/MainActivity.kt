@@ -148,7 +148,7 @@ class MainActivity : Activity() {
         renderer.onMonsterHit = { SoundFx.playMonsterHit() }
         renderer.onMonsterDie = {
             SoundFx.playMonsterDie()
-            runOnUiThread { showPickupToast("打倒夜影怪！") }
+            runOnUiThread { showPickupToast("打倒怪物！") }
         }
         renderer.onToast = { text ->
             runOnUiThread { showPickupToast(text); scheduleSave() }
@@ -162,12 +162,26 @@ class MainActivity : Activity() {
             }
         }
         renderer.onSleep = { SoundFx.playSleep() }
+        renderer.onEat = { item ->
+            SoundFx.playEat()
+            runOnUiThread {
+                showPickupToast(
+                    "吃了" + itemName(item) + "，饥饿 +" +
+                        Items.foodValue(item).toInt()
+                )
+                updateHotbar()
+                scheduleSave()
+            }
+        }
         renderer.onPlaceDenied = { item ->
             SoundFx.playDenied()
             runOnUiThread {
                 showPickupToast(
-                    if (item > 100) itemName(item) + "不能当方块放，选中它挖方块更快"
-                    else "没有" + itemName(item) + "了，挖一点或开创造模式"
+                    when {
+                        Items.isFood(item) -> "没有" + itemName(item) + "了，去采浆果吧"
+                        item > 100 -> itemName(item) + "不能当方块放，选中它挖方块更快"
+                        else -> "没有" + itemName(item) + "了，挖一点或开创造模式"
+                    }
                 )
             }
         }
@@ -575,6 +589,9 @@ class MainActivity : Activity() {
             镐和斧有耐久：挖方块、打怪都会磨损，快捷栏和背包里看耐久条（变红就是快坏了），用坏会碎掉，创造模式不磨损。
             合成一张床（木板×3+树叶×3）放在家里：准星对准床点「放」，晚上睡觉直接跳到天亮，白天点床把重生点设在床边，死了就回床边。
             主菜单「存档列表」里每个世界单独存档，可改名、载入、删除，最多 10000 个；「设置」里能调视距、灵敏度、音量和摇杆。
+            红心下面是饥饿值（鸡腿图标）：疾跑、挖方块、回血都会消耗；太饿跑不动也不回血，饿到底会慢慢扣血但不会饿死。丛林和平原有浆果丛，准星对准点「放」采浆果，选中浆果或浆果面包（浆果×3 合成）点「放」吃掉回饥饿。
+            夜里除了夜影怪还有跳跳怪：橙色圆身子、一个大眼睛，蓄力跳着扑过来，打倒掉浆果或木棍。
+            往远处走还有丛林：深绿草地、高大树木和浆果丛；沙漠、雪原、平原、丛林四种地貌都有。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -596,8 +613,8 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v0.9.0\n\n" +
-                    "一款方块沙盒游戏：程序生成的海岛世界，挖矿、盖房子、看日出日落。\n\n" +
+                "TuxunWorld（图寻世界）v1.0.0\n\n" +
+                    "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
             )
@@ -1117,6 +1134,7 @@ class MainActivity : Activity() {
         state.air = 1f
         state.hurtFlash = 0f
         state.durability.reset()
+        state.hunger = Hunger.MAX
         state.hasRespawn = false
         state.sleepFade = 0f
         currentSaveId = saveStore.newId()
@@ -1157,7 +1175,8 @@ class MainActivity : Activity() {
                 hasRespawn = state.hasRespawn,
                 respawnX = state.respawnX,
                 respawnY = state.respawnY,
-                respawnZ = state.respawnZ
+                respawnZ = state.respawnZ,
+                hunger = state.hunger
             )
             saveStore.write(id, state.world.encodeEdits(), meta)
         } catch (e: Exception) {
@@ -1211,6 +1230,7 @@ class MainActivity : Activity() {
             state.respawnX = meta.respawnX
             state.respawnY = meta.respawnY
             state.respawnZ = meta.respawnZ
+            state.hunger = meta.hunger.coerceIn(0f, Hunger.MAX)
             state.sleepFade = 0f
             renderer.markAllDirty()
             true

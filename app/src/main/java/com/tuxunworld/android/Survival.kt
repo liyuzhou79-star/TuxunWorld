@@ -62,21 +62,45 @@ object Survival {
     /** Morning time the player wakes up at after sleeping. */
     const val WAKE_TIME = 0.03f
 
-    enum class Biome { PLAINS, DESERT, SNOW }
+    enum class Biome { PLAINS, DESERT, SNOW, JUNGLE }
 
     /**
      * Biome from a temperature value in 0..1 (low-frequency noise) and
      * terrain height. High ground is always snowy; hot lowlands become
      * desert; cold lowlands become snow fields.
      */
-    fun biomeFor(temperature: Float, height: Int, seaLevel: Int): Biome {
+    fun biomeFor(temperature: Float, height: Int, seaLevel: Int): Biome =
+        biomeFor(temperature, 0.5f, height, seaLevel)
+
+    /**
+     * Biome from temperature + humidity (both 0..1) and height.
+     * Hot + wet = jungle, hot + dry = desert, cold = snow.
+     */
+    fun biomeFor(
+        temperature: Float, humidity: Float, height: Int, seaLevel: Int
+    ): Biome {
         if (height >= 30) return Biome.SNOW
         if (height <= seaLevel + 1) return Biome.PLAINS // shores stay sandy
         return when {
+            temperature > 0.56f && humidity > 0.56f -> Biome.JUNGLE
             temperature > 0.68f -> Biome.DESERT
             temperature < 0.32f -> Biome.SNOW
             else -> Biome.PLAINS
         }
+    }
+
+    // ---- jumper monster (v1.0.0) ----
+    const val JUMPER_MAX_HEALTH = 8
+    const val JUMPER_DAMAGE = 2
+    const val JUMPER_HOP_VY = 8.4f
+    const val JUMPER_HOP_SPEED = 5.2f
+    const val JUMPER_HOP_PAUSE = 0.55f
+
+    /** Horizontal hop velocity toward a target offset (pure, tested). */
+    fun hopVelocity(dx: Float, dz: Float): FloatArray {
+        val len = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.01f)
+        val speed = JUMPER_HOP_SPEED.coerceAtMost(len * 1.4f)
+        return floatArrayOf(dx / len * speed, dz / len * speed)
     }
 }
 
@@ -116,4 +140,40 @@ object Minimap {
 
     /** Next minimap size mode on tap: 1 small <-> 2 large (0 = off). */
     fun nextMode(mode: Int): Int = if (mode == 2) 1 else 2
+}
+
+/**
+ * Hunger rules (v1.0.0, pure logic): 20 points, sprinting / digging /
+ * regenerating cost hunger, low hunger blocks sprint and regeneration,
+ * empty hunger slowly drains health but never kills (floor 2).
+ */
+object Hunger {
+    const val MAX = 20f
+    const val SPRINT_MIN = 6f
+    const val REGEN_MIN = 18f
+    const val STARVE_FLOOR_HEALTH = 2
+    const val SPRINT_COST_PER_SECOND = 1f / 12f
+    const val DIG_COST = 0.08f
+    const val REGEN_COST = 0.7f
+    const val PASSIVE_COST_PER_SECOND = 1f / 240f
+    const val STARVE_TICK_SECONDS = 4f
+
+    fun canSprint(hunger: Float, creative: Boolean): Boolean =
+        creative || hunger > SPRINT_MIN
+
+    fun canRegen(hunger: Float, creative: Boolean): Boolean =
+        creative || hunger >= REGEN_MIN
+
+    /** Health after one starvation tick (never below the floor). */
+    fun starveHealth(health: Int): Int =
+        maxOf(STARVE_FLOOR_HEALTH, health - 1)
+
+    fun displayPoints(hunger: Float): Int =
+        kotlin.math.ceil(hunger.coerceIn(0f, MAX)).toInt()
+
+    /** Eating result: new hunger, or null when already full. */
+    fun eat(hunger: Float, restore: Float): Float? {
+        if (hunger >= MAX - 0.01f) return null
+        return (hunger + restore).coerceAtMost(MAX)
+    }
 }

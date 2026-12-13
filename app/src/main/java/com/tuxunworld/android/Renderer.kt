@@ -82,6 +82,8 @@ class GameState(var world: World) {
     @Volatile var minimapMode = 1
     /** Sleep black-fade 0..1, decays after waking. */
     @Volatile var sleepFade = 0f
+    /** Hunger 0..20 (v1.0.0); old saves load full. */
+    @Volatile var hunger = 20f
     /** UI coordinate space (view pixels), independent of render scale. */
     @Volatile var uiWidth = 0
     @Volatile var uiHeight = 0
@@ -145,6 +147,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onToast: ((String) -> Unit)? = null
     var onToolBroken: ((Int) -> Unit)? = null
     var onSleep: (() -> Unit)? = null
+    var onEat: ((Int) -> Unit)? = null
 
     private var program = 0
     private var lineProgram = 0
@@ -174,13 +177,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var prevVy = 0f
     private var wasOnGround = true
     private var monsterSpawnTimer = 3f
+    private var starveTimer = 0f
+    private var hungryToastTimer = 0f
 
     /** Original night monster: blocky body, glowing eyes, simple AI. */
     private class Monster(
-        var x: Float, var y: Float, var z: Float
+        var x: Float, var y: Float, var z: Float,
+        /** 0 = night shade, 1 = jumper (v1.0.0). */
+        val kind: Int = 0
     ) {
         var vy = 0f
-        var health = Survival.MONSTER_MAX_HEALTH
+        var vx = 0f
+        var vz = 0f
+        var hopCd = 0.4f
+        var health = if (kind == 1) {
+            Survival.JUMPER_MAX_HEALTH
+        } else {
+            Survival.MONSTER_MAX_HEALTH
+        }
         var attackCd = 0f
         var walkPhase = 0f
         var flash = 0f
@@ -478,7 +492,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     durs, minimapColors,
                     if (state.showMinimap) state.minimapMode else 0,
                     state.yaw, markerX - state.px, markerZ - state.pz,
-                    state.sleepFade
+                    state.sleepFade, Hunger.displayPoints(state.hunger)
                 )
             } else {
                 NativeUi.nativeDrawMenu(state.hasSaveUi)
@@ -557,6 +571,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun tick(dt: Float) {
         state.timeOfDay = (state.timeOfDay + dt / 600f) % 1f
         if (minimapTimer > 0f) minimapTimer -= dt
+        if (hungryToastTimer > 0f) hungryToastTimer -= dt
         if (state.sleepFade > 0f) {
             state.sleepFade = max(0f, state.sleepFade - dt * 1.4f)
         }
@@ -565,10 +580,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             floor(state.px).toInt(), floor(state.py + 0.4f).toInt(), floor(state.pz).toInt()
         ) == Blocks.WATER
 
+        val canSprint = Hunger.canSprint(
+            state.hunger, state.inventory.creative
+        )
+        val sprinting = state.sprintHeld && canSprint
+        if (state.sprintHeld && !canSprint && !state.fly &&
+            hungryToastTimer <= 0f
+        ) {
+            hungryToastTimer = 6f
+            onToast?.invoke("太饿了，跑不动，吃点东西吧")
+        }
         val speed = when {
             state.fly -> if (state.sprintHeld) 17f else 11f
             inWater -> 3.4f
-            state.sprintHeld -> 8.4f
+            sprinting -> 8.4f
             else -> 5.4f
         }
         val fx = sin(state.yaw)
@@ -707,10 +732,33 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
         if (creative) {
             state.health = Survival.MAX_HEALTH
+            state.hunger = Hunger.MAX
             state.air = 1f
             airLeft = Survival.AIR_SECONDS
             if (monsters.isNotEmpty()) monsters.clear()
             return
+        }
+
+        // Hunger: passive + sprinting costs (creative handled above).
+        var hungerCost = Hunger.PASSIVE_COST_PER_SECOND * dt
+        val movingFast = state.sprintHeld &&
+            Hunger.canSprint(state.hunger, false) && !state.fly &&
+            (abs(state.vx) + abs(state.vz) > 1f)
+        if (movingFast) hungerCost += Hunger.SPRINT_COST_PER_SECOND * dt
+        state.hunger = (state.hunger - hungerCost).coerceAtLeast(0f)
+        // Starving: slow health drain that never kills.
+        if (state.hunger <= 0f &&
+            state.health > Hunger.STARVE_FLOOR_HEALTH
+        ) {
+            starveTimer += dt
+            if (starveTimer >= Hunger.STARVE_TICK_SECONDS) {
+                starveTimer = 0f
+                state.health = Hunger.starveHealth(state.health)
+                state.hurtFlash = 0.7f
+                onHurt?.invoke()
+            }
+        } else {
+            starveTimer = 0f
         }
 
         // Drowning: air drains with the head underwater.
@@ -737,14 +785,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         state.air = (airLeft / Survival.AIR_SECONDS).coerceIn(0f, 1f)
 
-        // Slow regeneration once things have been quiet a while.
+        // Slow regeneration once quiet and well fed; costs hunger.
         if (state.health in 1 until Survival.MAX_HEALTH &&
-            sinceHurt > Survival.REGEN_DELAY_SECONDS
+            sinceHurt > Survival.REGEN_DELAY_SECONDS &&
+            Hunger.canRegen(state.hunger, false)
         ) {
             regenTimer += dt
             if (regenTimer >= Survival.REGEN_INTERVAL_SECONDS) {
                 regenTimer = 0f
                 state.health += 1
+                state.hunger = (state.hunger - Hunger.REGEN_COST)
+                    .coerceAtLeast(0f)
             }
         }
 
@@ -770,8 +821,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (groundY > World.SEA && Blocks.isSolid(surface) &&
                     surface != Blocks.WATER
                 ) {
+                    val kind = if (rnd.nextFloat() < 0.35f) 1 else 0
                     monsters.add(
-                        Monster(mx + 0.5f, groundY + 1.01f, mz + 0.5f)
+                        Monster(mx + 0.5f, groundY + 1.01f, mz + 0.5f, kind)
                     )
                 }
             }
@@ -809,10 +861,28 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             val dist = kotlin.math.sqrt(distSq).coerceAtLeast(0.01f)
             m.facing = kotlin.math.atan2(dx, dz)
-            // Chase the player; hop when blocked.
             var moveX = 0f
             var moveZ = 0f
-            if (dist > 1.1f) {
+            if (m.kind == 1) {
+                // Jumper: pause on the ground, then leap at the player.
+                m.hopCd -= dt
+                if (m.onGround) {
+                    m.vx = 0f
+                    m.vz = 0f
+                    if (m.hopCd <= 0f && dist > 0.9f) {
+                        val v = Survival.hopVelocity(dx, dz)
+                        m.vx = v[0]
+                        m.vz = v[1]
+                        m.vy = Survival.JUMPER_HOP_VY
+                        m.onGround = false
+                        m.hopCd = Survival.JUMPER_HOP_PAUSE
+                        m.walkPhase += 1.2f
+                    }
+                }
+                moveX = m.vx * dt
+                moveZ = m.vz * dt
+            } else if (dist > 1.1f) {
+                // Night shade: chase the player; hop when blocked.
                 moveX = dx / dist * Survival.MONSTER_SPEED * dt
                 moveZ = dz / dist * Survival.MONSTER_SPEED * dt
                 m.walkPhase += dt * 9f
@@ -847,7 +917,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val dy = (state.py + 0.9f) - (m.y + 0.9f)
             if (dist < 1.7f && abs(dy) < 1.8f && m.attackCd <= 0f) {
                 m.attackCd = Survival.MONSTER_ATTACK_COOLDOWN
-                hurtPlayer(Survival.MONSTER_DAMAGE, m.x, m.z)
+                hurtPlayer(
+                    if (m.kind == 1) {
+                        Survival.JUMPER_DAMAGE
+                    } else {
+                        Survival.MONSTER_DAMAGE
+                    },
+                    m.x, m.z
+                )
             }
         }
     }
@@ -931,10 +1008,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 floor(m.x).toInt(), floor(m.y + 1f).toInt(),
                 floor(m.z).toInt(), Blocks.CRYSTAL, 26
             )
-            val loot = when (rnd.nextInt(3)) {
-                0 -> Blocks.COAL.toInt()
-                1 -> Blocks.GOLD.toInt()
-                else -> Items.STICK
+            val loot = if (m.kind == 1) {
+                if (rnd.nextBoolean()) Items.BERRY else Items.STICK
+            } else {
+                when (rnd.nextInt(3)) {
+                    0 -> Blocks.COAL.toInt()
+                    1 -> Blocks.GOLD.toInt()
+                    else -> Items.STICK
+                }
             }
             drops.add(
                 DropItem(m.x, m.y + 0.6f, m.z, 0f, 3.4f, 0f, loot)
@@ -950,6 +1031,36 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         for (m in monsters) {
             val flash = m.flash
             fun mix(base: Float): Float = base + (1f - base) * flash
+            if (m.kind == 1) {
+                // Jumper: round orange body, one big eye, big feet;
+                // stretches in the air, squashes on the ground.
+                val stretch = if (m.onGround) 0.82f else 1.12f
+                emitBox(data, m, 0f, 0.52f * stretch, 0f,
+                    0.42f, 0.44f * stretch, 0.40f,
+                    mix(0.92f), mix(0.52f), mix(0.16f))
+                emitBox(data, m, 0f, 1.02f * stretch, 0f,
+                    0.34f, 0.20f * stretch, 0.32f,
+                    mix(0.96f), mix(0.60f), mix(0.22f))
+                // Single big eye.
+                emitBox(data, m, 0f, 0.72f * stretch, 0.41f,
+                    0.16f, 0.16f, 0.03f, 1f, 1f, 1f)
+                emitBox(data, m, 0f, 0.72f * stretch, 0.44f,
+                    0.07f, 0.07f, 0.02f, 0.08f, 0.08f, 0.12f)
+                // Mouth.
+                emitBox(data, m, 0f, 0.36f * stretch, 0.41f,
+                    0.14f, 0.035f, 0.03f,
+                    mix(0.30f), mix(0.14f), mix(0.06f))
+                // Stubby arms + big feet.
+                emitBox(data, m, -0.52f, 0.55f * stretch, 0f,
+                    0.10f, 0.26f, 0.12f, mix(0.85f), mix(0.46f), mix(0.14f))
+                emitBox(data, m, 0.52f, 0.55f * stretch, 0f,
+                    0.10f, 0.26f, 0.12f, mix(0.85f), mix(0.46f), mix(0.14f))
+                emitBox(data, m, -0.22f, 0.07f, 0.08f,
+                    0.17f, 0.07f, 0.26f, mix(0.55f), mix(0.30f), mix(0.10f))
+                emitBox(data, m, 0.22f, 0.07f, 0.08f,
+                    0.17f, 0.07f, 0.26f, mix(0.55f), mix(0.30f), mix(0.10f))
+                continue
+            }
             val swing = sin(m.walkPhase) * 0.16f
             // Body (deep teal), head, glowing eyes, arms, legs.
             emitBox(data, m, 0f, 0.55f, 0f, 0.34f, 0.42f, 0.22f,
@@ -1134,10 +1245,30 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             state.digProgress = 0f
             digKey = Long.MIN_VALUE
             wearHeldTool()
+            if (!state.inventory.creative) {
+                state.hunger = (state.hunger - Hunger.DIG_COST)
+                    .coerceAtLeast(0f)
+            }
             queueWaterAround(hit.x, hit.y, hit.z)
             onBreak?.invoke(hit.block)
             onEdit?.invoke()
         }
+    }
+
+    private fun eatFood(item: Int) {
+        if (!state.inventory.creative && state.inventory.count(item) <= 0) {
+            onPlaceDenied?.invoke(item)
+            return
+        }
+        val after = Hunger.eat(state.hunger, Items.foodValue(item))
+        if (after == null) {
+            onToast?.invoke("已经吃饱了")
+            return
+        }
+        if (!state.inventory.creative) state.inventory.remove(item, 1)
+        state.hunger = after
+        onEat?.invoke(item)
+        onEdit?.invoke()
     }
 
     private fun tickPlace(dt: Float, hit: Hit?) {
@@ -1146,7 +1277,28 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             placeCooldown = min(placeCooldown, 0f)
             return
         }
-        if (hit == null || placeCooldown > 0f) return
+        if (placeCooldown > 0f) return
+        // Eating: selected food + place button eats one, anywhere.
+        val held = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
+        if (Items.isFood(held)) {
+            placeCooldown = 0.45f
+            eatFood(held)
+            return
+        }
+        if (hit == null) return
+        // Harvest a berry bush: berries in, plain leaves left behind.
+        if (hit.block == Blocks.BERRY_BUSH) {
+            placeCooldown = 0.4f
+            state.world.set(hit.x, hit.y, hit.z, Blocks.LEAVES)
+            markDirtyAt(hit.x, hit.z)
+            if (!state.inventory.creative) {
+                state.inventory.add(Items.BERRY, 1)
+            }
+            spawnParticles(hit.x, hit.y, hit.z, Blocks.BERRY_BUSH, 14)
+            onPickup?.invoke(Items.BERRY)
+            onEdit?.invoke()
+            return
+        }
         if (hit.block == Blocks.BED) {
             placeCooldown = 0.5f
             useBed(hit)

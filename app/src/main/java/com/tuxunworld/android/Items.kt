@@ -11,15 +11,19 @@ object Items {
     const val STONE_PICK = 103
     const val WOOD_AXE = 104
     const val STONE_AXE = 105
+    const val BERRY = 106
+    const val BERRY_BREAD = 107
 
-    val ALL = listOf(STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE)
+    val ALL = listOf(STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD)
 
     val NAMES = mapOf(
         STICK to "木棍",
         WOOD_PICK to "木镐",
         STONE_PICK to "石镐",
         WOOD_AXE to "木斧",
-        STONE_AXE to "石斧"
+        STONE_AXE to "石斧",
+        BERRY to "浆果",
+        BERRY_BREAD to "浆果面包"
     )
 
     fun name(item: Int): String =
@@ -30,11 +34,22 @@ object Items {
         STICK -> 0xFFB07F45.toInt()
         WOOD_PICK, WOOD_AXE -> 0xFFC49A5C.toInt()
         STONE_PICK, STONE_AXE -> 0xFF8B8B92.toInt()
+        BERRY -> 0xFFC83A4A.toInt()
+        BERRY_BREAD -> 0xFFD89A4A.toInt()
         else -> Blocks.color(item.toByte())
     }
 
     fun isTool(item: Int): Boolean =
         item == WOOD_PICK || item == STONE_PICK || item == WOOD_AXE || item == STONE_AXE
+
+    /** Hunger restored by eating this item (0 = not food). */
+    fun foodValue(item: Int): Float = when (item) {
+        BERRY -> 4f
+        BERRY_BREAD -> 10f
+        else -> 0f
+    }
+
+    fun isFood(item: Int): Boolean = foodValue(item) > 0f
 
     /** Max durability of a tool kind (0 = not a tool). */
     fun maxDurability(item: Int): Int = when (item) {
@@ -97,6 +112,7 @@ object Crafting {
             Items.STONE_AXE, 1,
             mapOf(Blocks.STONE.toInt() to 3, Items.STICK to 2)
         ),
+        Recipe(Items.BERRY_BREAD, 1, mapOf(Items.BERRY to 3)),
         // Bed: plank frame + leaf stuffing (original recipe).
         Recipe(
             Blocks.BED.toInt(), 1,

@@ -202,7 +202,8 @@ enum Label {
     // v0.8.0 new blocks (80..)
     L_CACTUS = 80, L_SANDSTONE, L_ICE,
     // v0.9.0 (83..)
-    L_BED = 83, L_NORTH
+    L_BED = 83, L_NORTH,
+    L_JUNGLE_GRASS = 85, L_BERRY_BUSH, L_BERRY, L_BERRY_BREAD
 };
 
 int itemLabel(int item) {
@@ -211,12 +212,16 @@ int itemLabel(int item) {
     if (item == 20) return L_SANDSTONE;
     if (item == 21) return L_ICE;
     if (item == 22) return L_BED;
+    if (item == 23) return L_JUNGLE_GRASS;
+    if (item == 24) return L_BERRY_BUSH;
     switch (item) {
         case 101: return L_STICK;
         case 102: return L_WOOD_PICK;
         case 103: return L_STONE_PICK;
         case 104: return L_WOOD_AXE;
         case 105: return L_STONE_AXE;
+        case 106: return L_BERRY;
+        case 107: return L_BERRY_BREAD;
         default: return L_STICK;
     }
 }
@@ -228,6 +233,7 @@ int tileTop(int block) {
         case 1: return 0;   // grass top
         case 5: return 6;   // log rings
         case 22: return 23; // bed top (blanket + pillow)
+        case 23: return 25; // jungle grass top
         default: break;
     }
     return -1;
@@ -257,6 +263,8 @@ int tileSide(int block) {
         case 20: return 21;  // sandstone
         case 21: return 22;  // ice
         case 22: return 24;  // bed side
+        case 23: return 26;  // jungle grass side
+        case 24: return 27;  // berry bush
         default: return 3;
     }
 }
@@ -272,6 +280,28 @@ void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
 
 // Isometric cube: top face unshaded, left 0.72, right 0.88, dark outline.
 void drawCube(float cx, float cy, float s, int item, float alpha) {
+    if (item == 106 || item == 107) {
+        // Food icons: berry cluster / berry bread loaf.
+        if (item == 106) {
+            circle(cx, cy - s * 0.26f, s * 0.16f, argb(0xFF3E7A2E, alpha), 16);
+            circle(cx - s * 0.15f, cy + s * 0.06f, s * 0.25f,
+                   argb(0xFFC83A4A, alpha), 20);
+            circle(cx + s * 0.17f, cy + s * 0.14f, s * 0.21f,
+                   argb(0xFFB02E40, alpha), 20);
+            circle(cx - s * 0.23f, cy - s * 0.02f, s * 0.07f,
+                   argb(0xFFFFB3C0, alpha), 12);
+        } else {
+            bevel(cx - s * 0.38f, cy - s * 0.24f, s * 0.76f, s * 0.52f,
+                  argb(0xFFD89A4A, alpha), false);
+            rect(cx - s * 0.38f, cy + s * 0.10f, s * 0.76f, s * 0.18f,
+                 argb(0xFFB57A34, alpha));
+            circle(cx - s * 0.16f, cy - s * 0.08f, s * 0.07f,
+                   argb(0xFFC83A4A, alpha), 12);
+            circle(cx + s * 0.15f, cy - s * 0.02f, s * 0.07f,
+                   argb(0xFFC83A4A, alpha), 12);
+        }
+        return;
+    }
     if (item > 100) {
         // Tool / stick: bevelled square with handle and head strokes.
         uint32_t base = (item == 101) ? 0xFFB07F45
@@ -1252,7 +1282,8 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         jfloat joyScale, jfloat joyAlpha, jintArray items, jintArray counts,
         jint health, jfloat air, jfloat hurtFlash,
         jfloatArray durability, jintArray minimapColors, jint minimapMode,
-        jfloat yaw, jfloat markerDx, jfloat markerDz, jfloat sleepFade) {
+        jfloat yaw, jfloat markerDx, jfloat markerDz, jfloat sleepFade,
+        jint hunger) {
     if (gWidth == 0 || gHeight == 0) return;
     gJoyScale = joyScale;
     gJoyAlpha = joyAlpha;
@@ -1372,6 +1403,46 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
                            argb(0xFFFFFFFF), 10);
                 } else {
                     ring(cx, cy, dp(8), dp(2), argb(0x667FD4F2), 16);
+                }
+            }
+        }
+    }
+    // Hunger drumsticks under the hearts (original icon: meat + bone).
+    if (!creative && hunger >= 0) {
+        float hx = dp(24);
+        float hy = dp(98);
+        float hs = dp(13);
+        for (int i = 0; i < 10; i++) {
+            float cx = hx + i * dp(30);
+            int points = hunger - i * 2;
+            Color dark = argb(0xAA2A2A30);
+            Color meat = argb(0xFFB5651D);
+            Color meatLight = argb(0xFFD98A3A);
+            // Bone handle.
+            seg(cx + hs * 0.25f, hy + hs * 0.35f, cx + hs * 0.85f,
+                hy + hs * 0.95f, dp(4.5f),
+                points > 0 ? argb(0xFFF2EDE0) : dark);
+            circle(cx + hs * 0.92f, hy + hs * 0.88f, hs * 0.24f,
+                   points > 0 ? argb(0xFFF2EDE0) : dark, 12);
+            // Meat blob (dark silhouette first).
+            circle(cx - hs * 0.15f, hy - hs * 0.10f, hs * 0.78f, dark, 20);
+            if (points >= 2) {
+                circle(cx - hs * 0.15f, hy - hs * 0.10f, hs * 0.68f, meat, 20);
+                circle(cx - hs * 0.38f, hy - hs * 0.34f, hs * 0.28f,
+                       meatLight, 14);
+            } else if (points == 1) {
+                // Half: left half of the meat only.
+                for (int k = 0; k < 10; k++) {
+                    float a1 = 1.5708f + k * 0.31416f;
+                    float a2 = 1.5708f + (k + 1) * 0.31416f;
+                    pushTri(gAtlasBatch, cx - hs * 0.15f, hy - hs * 0.10f,
+                            -1, -1,
+                            cx - hs * 0.15f + std::cos(a1) * hs * 0.68f,
+                            hy - hs * 0.10f + std::sin(a1) * hs * 0.68f,
+                            -1, -1,
+                            cx - hs * 0.15f + std::cos(a2) * hs * 0.68f,
+                            hy - hs * 0.10f + std::sin(a2) * hs * 0.68f,
+                            -1, -1, meat);
                 }
             }
         }

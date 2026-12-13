@@ -43,6 +43,9 @@ object Textures {
     private const val T_ICE = 22
     private const val T_BED_TOP = 23
     private const val T_BED_SIDE = 24
+    private const val T_JUNGLE_TOP = 25
+    private const val T_JUNGLE_SIDE = 26
+    private const val T_BERRY_BUSH = 27
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -68,6 +71,8 @@ object Textures {
         Blocks.SANDSTONE -> T_SANDSTONE
         Blocks.ICE -> T_ICE
         Blocks.BED -> if (dir == 2) T_BED_TOP else if (dir == 3) T_PLANKS else T_BED_SIDE
+        Blocks.JUNGLE_GRASS -> if (dir == 2) T_JUNGLE_TOP else if (dir == 3) T_DIRT else T_JUNGLE_SIDE
+        Blocks.BERRY_BUSH -> T_BERRY_BUSH
         else -> T_STONE
     }
 
@@ -144,6 +149,34 @@ object Textures {
         val top = floatArrayOf(cx, topY, rightX, midY, cx, rect.top + h * 0.56f, leftX, midY)
         val left = floatArrayOf(leftX, midY, cx, rect.top + h * 0.56f, cx, botY, leftX, rect.top + h * 0.74f)
         val right = floatArrayOf(cx, rect.top + h * 0.56f, rightX, midY, rightX, rect.top + h * 0.74f, cx, botY)
+        if (item == Items.BERRY || item == Items.BERRY_BREAD) {
+            paint.style = Paint.Style.FILL
+            if (item == Items.BERRY) {
+                paint.color = 0xFF3E7A2E.toInt()
+                canvas.drawCircle(cx, rect.top + h * 0.30f, w * 0.16f, paint)
+                paint.color = 0xFFC83A4A.toInt()
+                canvas.drawCircle(cx - w * 0.14f, cy + h * 0.08f, w * 0.24f, paint)
+                canvas.drawCircle(cx + w * 0.16f, cy + h * 0.14f, w * 0.20f, paint)
+                paint.color = 0xFFFFB3C0.toInt()
+                canvas.drawCircle(cx - w * 0.22f, cy, w * 0.07f, paint)
+            } else {
+                paint.color = 0xFFD89A4A.toInt()
+                canvas.drawRoundRect(
+                    RectF(rect.left + w * 0.12f, rect.top + h * 0.28f,
+                        rect.right - w * 0.12f, rect.bottom - h * 0.24f),
+                    w * 0.30f, w * 0.30f, paint
+                )
+                paint.color = 0xFFB57A34.toInt()
+                canvas.drawRect(
+                    rect.left + w * 0.12f, cy + h * 0.10f,
+                    rect.right - w * 0.12f, rect.bottom - h * 0.24f, paint
+                )
+                paint.color = 0xFFC83A4A.toInt()
+                canvas.drawCircle(cx - w * 0.16f, rect.top + h * 0.42f, w * 0.07f, paint)
+                canvas.drawCircle(cx + w * 0.14f, rect.top + h * 0.48f, w * 0.07f, paint)
+            }
+            return
+        }
         if (item > 100) {
             // Tool/stick: bevelled square in the item colour with a handle stripe.
             paint.style = Paint.Style.FILL
@@ -460,6 +493,37 @@ object Textures {
             }
             for (x in 4 until TILE step 12) {
                 for (y in 14 until TILE - 2) c.set(x, y, argb(120, 86, 48))
+            }
+        }
+
+        tile(T_JUNGLE_TOP) { c, r ->
+            c.noisy(38, 122, 44, 15, r)
+            c.speckle(r, 100, argb(24, 92, 32), 3)
+            c.speckle(r, 60, argb(66, 162, 62))
+        }
+        tile(T_JUNGLE_SIDE) { c, r ->
+            c.noisy(110, 76, 46, 13, r)
+            c.speckle(r, 44, argb(86, 58, 34))
+            for (x in 0 until TILE) {
+                val depth = 8 + r.nextInt(6)
+                for (y in 0 until depth) {
+                    val d = r.nextInt(-12, 13)
+                    c.set(x, y, argb(38 + d, 122 + d, 44 + d))
+                }
+            }
+        }
+        tile(T_BERRY_BUSH) { c, r ->
+            c.noisy(46, 110, 40, 17, r)
+            c.speckle(r, 100, argb(30, 80, 28), 3)
+            c.speckle(r, 70, argb(72, 148, 54), 2)
+            // Red berries dotted through the leaves.
+            repeat(16) {
+                val x = 2 + r.nextInt(TILE - 5)
+                val y = 2 + r.nextInt(TILE - 5)
+                for (dy in 0 until 3) for (dx in 0 until 3) {
+                    c.set(x + dx, y + dy, argb(200, 48, 66))
+                }
+                c.set(x, y, argb(244, 150, 160))
             }
         }
 

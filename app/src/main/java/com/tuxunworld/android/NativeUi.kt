@@ -44,7 +44,8 @@ object NativeUi {
         health: Int, air: Float, hurtFlash: Float,
         // v0.9.0: per-slot durability fraction (-1 = none), minimap.
         durability: FloatArray, minimapColors: IntArray, minimapMode: Int,
-        yaw: Float, markerDx: Float, markerDz: Float, sleepFade: Float
+        yaw: Float, markerDx: Float, markerDz: Float, sleepFade: Float,
+        hunger: Int
     )
 
     external fun nativeDrawMenu(hasSave: Boolean)
@@ -190,7 +191,7 @@ object NativeUi {
         "石砖", "金矿石", "工作台",
         "木棍", "木镐", "石镐", "木斧", "石斧",
         "图寻世界", "方块沙盒，挖矿盖房", "继续游戏", "存档列表",
-        "开始新世界", "设置", "玩法说明", "关于", "v0.9.0 · 免费开源",
+        "开始新世界", "设置", "玩法说明", "关于", "v1.0.0 · 免费开源",
         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
         "飞行开", "合成", "背包", "暂停",
         // v0.7.0 panels (56..)
@@ -204,7 +205,9 @@ object NativeUi {
         // v0.8.0 new blocks (80..)
         "仙人掌", "砂岩", "冰块",
         // v0.9.0 (83..)
-        "床", "北"
+        "床", "北",
+        // v1.0.0 (85..)
+        "丛林草", "浆果丛", "浆果", "浆果面包"
     )
 
     // Label indices used from Kotlin when building panels.
