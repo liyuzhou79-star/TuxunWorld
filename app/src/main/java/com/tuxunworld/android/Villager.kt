@@ -88,7 +88,39 @@ object Villagers {
      * talking settles the highest tier the player can pay for and
      * the villager stocks.
      */
-    fun tradesFor(profession: Int): List<Trade> = when (profession) {
+    // Static trade tables (v1.37.0): tradesFor used to rebuild
+    // the list, four Trade objects and their cost maps on every
+    // call, and chooseTier/costFor rebuilt them per tier again.
+    // Trades are read-only everywhere, so one table per
+    // profession (index 3 = fisher, the old else branch) plus
+    // prebuilt discounted costs serve every call.
+    private val TRADE_TABLES: Array<List<Trade>> = arrayOf(
+        buildTrades(FARMER), buildTrades(WOODCUTTER),
+        buildTrades(FISHER), buildTrades(MASON)
+    )
+
+    private val DISCOUNTED_COSTS: Array<Array<Map<Int, Int>>> =
+        Array(TRADE_TABLES.size) { profession ->
+            Array(TIERS) { tier ->
+                if (tier < 2) {
+                    TRADE_TABLES[profession][tier].cost.mapValues {
+                        maxOf(1, it.value - 1)
+                    }
+                } else {
+                    TRADE_TABLES[profession][tier].cost
+                }
+            }
+        }
+
+    fun tradesFor(profession: Int): List<Trade> =
+        if (profession in TRADE_TABLES.indices) {
+            TRADE_TABLES[profession]
+        } else {
+            TRADE_TABLES[FISHER]
+        }
+
+    private fun buildTrades(profession: Int): List<Trade> =
+        when (profession) {
         FARMER -> listOf(
             Trade(Items.WHEAT, 3, Items.BREAD, 1),
             Trade(Items.BERRY, 2, Items.BERRY_BREAD, 1),
@@ -134,7 +166,7 @@ object Villagers {
                 Items.COOKED_FISH, 3
             )
         )
-    }
+        }
 
     /** The original standing offer (tier 0) of a profession. */
     fun tradeFor(profession: Int): Trade = tradesFor(profession)[0]
@@ -165,7 +197,13 @@ object Villagers {
     ): Map<Int, Int> {
         val base = tradesFor(profession)[tier].cost
         if (affection < AFFECTION_DISCOUNT || tier >= 2) return base
-        return base.mapValues { maxOf(1, it.value - 1) }
+        return DISCOUNTED_COSTS[
+            if (profession in TRADE_TABLES.indices) {
+                profession
+            } else {
+                FISHER
+            }
+        ][tier]
     }
 
     fun tierUnlocked(tier: Int, affection: Int): Boolean = when {

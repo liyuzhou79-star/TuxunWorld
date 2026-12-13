@@ -1979,6 +1979,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     /** One visible-band pass: bind + indexed draw per band. */
     private fun drawBandPass(trans: Boolean, nowMs: Long) {
+        // Bands are grouped by mesh in both passes, so the
+        // fade-in value repeats per band (v1.37.0): compute it
+        // once per mesh instead of a division per band per pass.
+        var fadeMesh: ChunkMesh? = null
+        var fadeValue = 1f
         for (i in visibleBandList.indices) {
             val band = visibleBandList[i]
             val vao = if (trans) band.transVao else band.opaqueVao
@@ -1988,7 +1993,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 band.opaqueCount
             }
             if (vao == 0 || count == 0) continue
-            val fade = chunkFade(visibleBandMeshes[i], nowMs)
+            val mesh = visibleBandMeshes[i]
+            if (mesh !== fadeMesh) {
+                fadeMesh = mesh
+                fadeValue = chunkFade(mesh, nowMs)
+            }
+            val fade = fadeValue
             if (fade != bandFadeCache) {
                 GLES30.glUniform1f(cuChunkFade, fade)
                 bandFadeCache = fade
@@ -7118,7 +7128,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val b = w.get(lx, ly, lz)
                 if (b != Blocks.TORCH && b != Blocks.CAMPFIRE &&
                     b != Blocks.EMBER_BLOCK &&
-                    b != Blocks.SIGNAL_LAMP_ON
+                    b != Blocks.SIGNAL_LAMP_ON &&
+                    !Building.isLantern(b)
                 ) continue
             }
             torches.add(light)

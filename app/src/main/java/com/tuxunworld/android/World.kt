@@ -801,6 +801,38 @@ class ChunkColumn {
     /** Non-air cells per section, so empty sections can be freed. */
     private val sectionCounts = IntArray(World.HEIGHT / World.SECTION)
 
+    /**
+     * Highest non-air y per (lz, lx) column, -1 when empty
+     * (v1.37.0). The minimap samples 65x65 columns in row slices
+     * every frame and topBlockAt/topYAt used to scan down from
+     * the chunk's highest section per column — hundreds of cell
+     * reads when a neighbouring peak or a tall build raised the
+     * chunk top far above this column. Maintained on write:
+     * raising is one compare, only digging the top cell itself
+     * rescans that one column. Save format untouched.
+     */
+    private val columnTops = IntArray(16 * 16) { -1 }
+
+    /** Highest allocated section index, -1 when empty (v1.37.0). */
+    private var highestSection = -1
+
+    /** Highest non-air y in local column ([lx], [lz]), or -1. */
+    fun columnTopY(lx: Int, lz: Int): Int = columnTops[lz * 16 + lx]
+
+    /** Rescan one column after its top cell was dug away. */
+    private fun rescanColumnTop(lx: Int, lz: Int, belowY: Int) {
+        var y = belowY
+        while (y >= 0) {
+            val section = sections[y / World.SECTION]
+            if (section != null) {
+                val local = ((y % World.SECTION) * 16 + lz) * 16 + lx
+                if (section[local] != Blocks.AIR) break
+            }
+            y--
+        }
+        columnTops[lz * 16 + lx] = y
+    }
+
     /** Allocated section count (memory checks/tests). */
     fun sectionCount(): Int {
         var n = 0
@@ -830,6 +862,11 @@ class ChunkColumn {
             section[local] = block
             sections[sectionIndex] = section
             sectionCounts[sectionIndex] = 1
+            if (sectionIndex > highestSection) {
+                highestSection = sectionIndex
+            }
+            val col = index % 256
+            if (y > columnTops[col]) columnTops[col] = y
             return
         }
         val old = existing[local]
@@ -843,8 +880,19 @@ class ChunkColumn {
             // topY() drops and meshing stops scanning empty sky.
             sections[sectionIndex] = null
             sectionCounts[sectionIndex] = 0
+            if (sectionIndex == highestSection) {
+                var i = sectionIndex - 1
+                while (i >= 0 && sections[i] == null) i--
+                highestSection = i
+            }
         } else {
             sectionCounts[sectionIndex] = count
+        }
+        val col = index % 256
+        if (block != Blocks.AIR) {
+            if (y > columnTops[col]) columnTops[col] = y
+        } else if (y == columnTops[col]) {
+            rescanColumnTop(col % 16, col / 16, y - 1)
         }
     }
 
@@ -861,14 +909,12 @@ class ChunkColumn {
     }
 
     /** Highest allocated section top y, or -1 when empty. */
-    fun topY(): Int {
-        for (i in sections.size - 1 downTo 0) {
-            if (sections[i] != null) {
-                return i * World.SECTION + World.SECTION - 1
-            }
+    fun topY(): Int =
+        if (highestSection < 0) {
+            -1
+        } else {
+            highestSection * World.SECTION + World.SECTION - 1
         }
-        return -1
-    }
 
     /** Deep copy for background meshing (v1.9.0): edits after the copy
      *  never leak into a mesh that is already being built. */
@@ -878,6 +924,8 @@ class ChunkColumn {
             out.sections[i] = sections[i]?.copyOf()
         }
         sectionCounts.copyInto(out.sectionCounts)
+        columnTops.copyInto(out.columnTops)
+        out.highestSection = highestSection
         return out
     }
 }
@@ -1115,10 +1163,20 @@ class World(
     private fun biomeForGen(
         x: Int, z: Int,
         temperature: Float, humidity: Float, height: Int
-    ): Survival.Biome = biomeForGenSampled(
-        temperature, humidity, height,
-        ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z)
-    )
+    ): Survival.Biome =
+        if (generatorVersion >= 9) {
+            biomeForGenSampled(
+                temperature, humidity, height,
+                ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z)
+            )
+        } else {
+            // Ecosystem noises only feed v9+ decisions (v1.37.0):
+            // older generators computed all three and the branch
+            // below discarded them. Same decision, value for value.
+            biomeForGenSampled(
+                temperature, humidity, height, 0f, 0f, 0f
+            )
+        }
 
     /**
      * Same biome decision with pre-sampled ecosystem noises
@@ -1324,41 +1382,20 @@ class World(
             ?: return Blocks.AIR
         val lx = Math.floorMod(x, CHUNK)
         val lz = Math.floorMod(z, CHUNK)
-        var sectionIndex = column.topY() / SECTION
-        while (sectionIndex >= 0) {
-            val section = column.sections[sectionIndex]
-            if (section != null) {
-                for (ly in SECTION - 1 downTo 0) {
-                    val b = section[(ly * CHUNK + lz) * CHUNK + lx]
-                    if (b != Blocks.AIR) return b
-                }
-            }
-            sectionIndex--
-        }
-        return Blocks.AIR
+        // Maintained column top (v1.37.0): direct read instead
+        // of scanning down from the chunk's highest section.
+        val y = column.columnTopY(lx, lz)
+        if (y < 0) return Blocks.AIR
+        return column[(y * CHUNK + lz) * CHUNK + lx]
     }
 
     /** Y of the highest non-air block in a loaded column, -1 if none. */
     fun topYAt(x: Int, z: Int): Int {
         val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
             ?: return -1
-        val lx = Math.floorMod(x, CHUNK)
-        val lz = Math.floorMod(z, CHUNK)
-        var sectionIndex = column.topY() / SECTION
-        while (sectionIndex >= 0) {
-            val section = column.sections[sectionIndex]
-            if (section != null) {
-                for (ly in SECTION - 1 downTo 0) {
-                    if (section[(ly * CHUNK + lz) * CHUNK + lx] !=
-                        Blocks.AIR
-                    ) {
-                        return sectionIndex * SECTION + ly
-                    }
-                }
-            }
-            sectionIndex--
-        }
-        return -1
+        return column.columnTopY(
+            Math.floorMod(x, CHUNK), Math.floorMod(z, CHUNK)
+        )
     }
 
     /**
@@ -1438,11 +1475,23 @@ class World(
      * and mutating the chunk map from both sides corrupted it.
      */
     fun heightAt(x: Int, z: Int): Int {
-        if (!isChunkLoaded(chunkXOf(x), chunkZOf(z))) {
-            return terrainHeight(x, z)
-        }
-        for (y in chunkTopY(chunkXOf(x), chunkZOf(z)) downTo 0) {
-            if (Blocks.isSolid(get(x, y, z))) return y
+        val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
+            ?: return terrainHeight(x, z)
+        val lx = Math.floorMod(x, CHUNK)
+        val lz = Math.floorMod(z, CHUNK)
+        // Direct section reads from the maintained column top
+        // (v1.37.0): was a hash lookup per y through get(),
+        // starting at the whole chunk's top section.
+        var y = column.columnTopY(lx, lz)
+        while (y >= 0) {
+            val section = column.sections[y / SECTION]
+            if (section != null) {
+                val b = section[
+                    ((y % SECTION) * CHUNK + lz) * CHUNK + lx
+                ]
+                if (Blocks.isSolid(b)) return y
+            }
+            y--
         }
         return terrainHeight(x, z)
     }
@@ -2889,19 +2938,26 @@ class World(
                         y < 30 && r < 0.020f -> data[idx(lx, y, lz)] = Blocks.IRON_ORE
                         r < 0.036f -> data[idx(lx, y, lz)] = Blocks.COAL
                     }
-                    val cave = valueNoise(x * 0.11f + y * 0.37f, z * 0.11f - y * 0.23f)
-                    // Cave districts (v9): mountain/canyon country
-                    // carves bigger connected caverns.
-                    val caveThreshold = when {
-                        generatorVersion >= 9 ->
-                            0.86f - 0.10f * district -
-                                if (exaggerated) 0.03f else 0f
-                        exaggerated -> 0.8f
-                        generatorVersion >= 2 -> 0.84f
-                        else -> 0.86f
-                    }
-                    if (y in 4 until hi - 5 && cave > caveThreshold) {
-                        data[idx(lx, y, lz)] = Blocks.AIR
+                    // Cave noise only inside its y range (v1.37.0):
+                    // rows outside 4 until hi-5 computed the full
+                    // 4-hash valueNoise and discarded it.
+                    if (y in 4 until hi - 5) {
+                        val cave = valueNoise(
+                            x * 0.11f + y * 0.37f, z * 0.11f - y * 0.23f
+                        )
+                        // Cave districts (v9): mountain/canyon
+                        // country carves bigger connected caverns.
+                        val caveThreshold = when {
+                            generatorVersion >= 9 ->
+                                0.86f - 0.10f * district -
+                                    if (exaggerated) 0.03f else 0f
+                            exaggerated -> 0.8f
+                            generatorVersion >= 2 -> 0.84f
+                            else -> 0.86f
+                        }
+                        if (cave > caveThreshold) {
+                            data[idx(lx, y, lz)] = Blocks.AIR
+                        }
                     }
                     // Large caverns deep under exaggerated terrain.
                     if (exaggerated && y in 4 until hi - 10) {
@@ -3320,8 +3376,35 @@ class World(
     // structures crossing chunk borders are identical from either side.
     // Player edits overlay on top at install time and always win.
 
+    // Village centre/house caches (v1.37.0), same bounded shape
+    // as the waterfall cache: a centre costs five terrainHeight
+    // calls plus riverMask and was recomputed per generated
+    // chunk, per structure-light scan, per villager scan and per
+    // map marker pass. Values are seed-determined and callers
+    // treat the returned arrays/lists as read-only (audited).
+    private val villageCenterCache = HashMap<Long, IntArray>()
+    private val villageHousesCache = HashMap<Long, List<IntArray>>()
+
     /** Village centre for a region, or null when the region has none. */
     fun villageCenter(rx: Int, rz: Int): IntArray? {
+        if (isDimension) return null
+        val key = (rx.toLong() shl 32) or (rz.toLong() and 0xFFFFFFFFL)
+        synchronized(villageCenterCache) {
+            villageCenterCache[key]?.let {
+                return if (it.isEmpty()) null else it
+            }
+        }
+        val found = computeVillageCenter(rx, rz)
+        synchronized(villageCenterCache) {
+            if (villageCenterCache.size > 512) {
+                villageCenterCache.clear()
+            }
+            villageCenterCache[key] = found ?: IntArray(0)
+        }
+        return found
+    }
+
+    private fun computeVillageCenter(rx: Int, rz: Int): IntArray? {
         if (isDimension) return null
         if (hash2(rx * 17 + 1013, rz * 17 - 733) > 0.55f) return null
         val cx = rx * 160 + 36 + (hash2(rx * 31 + 7, rz * 31 + 3) * 88).toInt()
@@ -3342,6 +3425,22 @@ class World(
 
     /** House origins of a village (also where its villagers live). */
     fun villageHouses(center: IntArray): List<IntArray> {
+        val key = (center[0].toLong() shl 32) or
+            (center[2].toLong() and 0xFFFFFFFFL)
+        synchronized(villageHousesCache) {
+            villageHousesCache[key]?.let { return it }
+        }
+        val found = computeVillageHouses(center)
+        synchronized(villageHousesCache) {
+            if (villageHousesCache.size > 512) {
+                villageHousesCache.clear()
+            }
+            villageHousesCache[key] = found
+        }
+        return found
+    }
+
+    private fun computeVillageHouses(center: IntArray): List<IntArray> {
         val count = 3 + (hash2(center[0] * 3 + 1, center[2] * 3 - 1) * 3)
             .toInt()
         val houses = ArrayList<IntArray>()
@@ -3685,6 +3784,9 @@ class World(
         val rz1 = Math.floorDiv(baseZ + CHUNK + 16, 128)
         for (rz in rz0..rz1) for (rx in rx0..rx1) {
             val site = waterfallSite(rx, rz) ?: continue
+            if (!stampReaches(site[0], site[2], baseX, baseZ, 7)) {
+                continue
+            }
             val top = site[1]
             val dirX = site[3]
             val dirZ = site[4]
@@ -3875,19 +3977,65 @@ class World(
         }
         // Lamp posts on the other two diagonals + plaza corners:
         // fence post with a lantern that really glows at night.
-        for ((dx, dz) in listOf(5 to -5, -5 to 5, 4 to 0, 0 to -4)) {
-            val x = cx + dx
-            val z = cz + dz
-            if (!clearOfHouses(x, z, 5)) continue
-            val gy = ground(x, z)
-            if (gy <= SEA) continue
-            put(x, gy + 1, z, Blocks.FENCE)
-            put(x, gy + 2, z, Blocks.FENCE)
+        for (lamp in villageLampPositions(center)) {
+            put(lamp[0], lamp[1] - 2, lamp[2], Blocks.FENCE)
+            put(lamp[0], lamp[1] - 1, lamp[2], Blocks.FENCE)
             put(
-                x, gy + 3, z,
+                lamp[0], lamp[1], lamp[2],
                 Building.placedId(Items.LANTERN, 0)
             )
         }
+    }
+
+    /**
+     * Lantern cells of a v11 village square's lamp posts as
+     * (x, y, z), same house-clearance and ground rules the stamp
+     * uses (v1.37.0). Shared by the stamp and structureLights:
+     * before this the square lamps only had an emissive face and
+     * never lit the plaza around them. Empty before v11.
+     */
+    fun villageLampPositions(center: IntArray): List<IntArray> {
+        if (generatorVersion < 11 || isDimension) return emptyList()
+        val houses = villageHouses(center)
+        val out = ArrayList<IntArray>()
+        for ((dx, dz) in listOf(5 to -5, -5 to 5, 4 to 0, 0 to -4)) {
+            val x = center[0] + dx
+            val z = center[2] + dz
+            var clear = true
+            for (house in houses) {
+                val hx = house[0] - x
+                val hz = house[2] - z
+                if (hx * hx + hz * hz <= 25) {
+                    clear = false
+                    break
+                }
+            }
+            if (!clear) continue
+            val gy = terrainHeight(x, z)
+            if (gy <= SEA) continue
+            out.add(intArrayOf(x, gy + 3, z))
+        }
+        return out
+    }
+
+    /**
+     * True when a stamp centred at ([cx], [cz]) with the given
+     * square [radius] can land a block in the chunk at
+     * ([baseX], [baseZ]) (v1.37.0). Village stamps reach at most
+     * 21 blocks from the centre on either axis (house offset
+     * <=15 plus yard 5 / path start 6, square <=6, seats 2) and
+     * waterfall stamps at most 7 from the site edge (curtain
+     * half-width <=5, pool 5 along), so radius 22 / 7 skip only
+     * stamps whose every put() would miss this chunk — but the
+     * old code still paid hundreds of terrainHeight calls per
+     * far village on every generated chunk in its region.
+     */
+    fun stampReaches(
+        cx: Int, cz: Int, baseX: Int, baseZ: Int, radius: Int
+    ): Boolean {
+        val dx = maxOf(baseX - cx, cx - (baseX + CHUNK - 1), 0)
+        val dz = maxOf(baseZ - cz, cz - (baseZ + CHUNK - 1), 0)
+        return dx <= radius && dz <= radius
     }
 
     private fun stampVillages(data: ChunkColumn, baseX: Int, baseZ: Int) {
@@ -3904,6 +4052,9 @@ class World(
         val rz1 = Math.floorDiv(baseZ + CHUNK + 32, 160)
         for (rz in rz0..rz1) for (rx in rx0..rx1) {
             val center = villageCenter(rx, rz) ?: continue
+            if (!stampReaches(center[0], center[2], baseX, baseZ, 22)) {
+                continue
+            }
             val biome = biomeAt(center[0], center[2])
             val wall = when (biome) {
                 Survival.Biome.DESERT -> Blocks.SANDSTONE
@@ -4073,6 +4224,13 @@ class World(
         val rz1 = Math.floorDiv(baseZ + CHUNK + 32, 160)
         for (rz in rz0..rz1) for (rx in rx0..rx1) {
             val center = villageCenter(rx, rz) ?: continue
+            // No village light can reach this chunk from farther
+            // than 30 blocks out (house lights sit <=16.5 from
+            // the centre, torch reach <=11.5); the mesher's
+            // near-filter would drop them all anyway (v1.37.0).
+            if (!stampReaches(center[0], center[2], baseX, baseZ, 30)) {
+                continue
+            }
             lights.add(
                 floatArrayOf(
                     center[0] + 0.5f, center[1] + 1.5f, center[2] + 0.5f, 1.5f
@@ -4084,6 +4242,16 @@ class World(
                     floatArrayOf(
                         house[0] + 1.5f, house[1] + 1.5f,
                         house[2] + 1.5f, 1f
+                    )
+                )
+            }
+            // Square lamp posts (v1.37.0): same lantern cells
+            // the v11 stamp places, so the plaza really lights.
+            for (lamp in villageLampPositions(center)) {
+                lights.add(
+                    floatArrayOf(
+                        lamp[0] + 0.5f, lamp[1] + 0.5f,
+                        lamp[2] + 0.5f, 1f
                     )
                 )
             }
