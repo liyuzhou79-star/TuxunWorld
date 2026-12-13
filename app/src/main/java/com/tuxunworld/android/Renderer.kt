@@ -3413,12 +3413,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if ((a.kind == Animals.FROG || a.kind == Animals.PARROT ||
                     a.kind == Animals.RABBIT ||
                     a.kind == Animals.BIRD ||
-                    a.kind == Animals.REED_HERON) && a.onGround
+                    a.kind == Animals.REED_HERON ||
+                    a.kind == Animals.CANYON_SWIFT) && a.onGround
                 ) {
                     a.hopTimer -= adt
                     if (a.hopTimer <= 0f) {
                         a.hopTimer = 0.9f + rnd.nextFloat() * 1.6f
                         a.vy = when (a.kind) {
+                            Animals.CANYON_SWIFT -> 7.6f
                             Animals.BIRD -> 7.2f
                             Animals.REED_HERON -> 6.8f
                             Animals.PARROT -> 6.4f
@@ -3460,9 +3462,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (a.vy < -40f) a.vy = -40f
             }
             // Songbirds glide down instead of dropping (v1.32.0);
-            // reed herons (v1.42.0) glide down the same way.
+            // reed herons (v1.42.0) and canyon swifts (v1.44.0)
+            // glide down the same way.
             if ((a.kind == Animals.BIRD ||
-                    a.kind == Animals.REED_HERON) && a.vy < -2.4f
+                    a.kind == Animals.REED_HERON ||
+                    a.kind == Animals.CANYON_SWIFT) && a.vy < -2.4f
             ) a.vy = -2.4f
             val oldX = a.x
             val oldZ = a.z
@@ -4440,6 +4444,72 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     0.045f, 0.32f, 0.045f, mixFlash(0.36f, flash), mixFlash(0.38f, flash), mixFlash(0.42f, flash))
                 emitBox(data, a.x, a.y, a.z, a.facing, 0.11f, 0.32f, -swing * 0.6f,
                     0.045f, 0.32f, 0.045f, mixFlash(0.36f, flash), mixFlash(0.38f, flash), mixFlash(0.42f, flash))
+            } else if (a.kind == Animals.CANYON_SWIFT) {
+                // Canyon swift: slate-blue body, rust throat,
+                // cream belly, long swept wings, forked tail;
+                // dips its head to peck while grazing.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.36f, 0f,
+                    0.20f, 0.18f, 0.36f, mixFlash(0.24f, flash), mixFlash(0.30f, flash), mixFlash(0.44f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.26f, 0.04f,
+                    0.16f, 0.08f, 0.28f, mixFlash(0.94f, flash), mixFlash(0.88f, flash), mixFlash(0.74f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.48f - graze, 0.36f,
+                    0.16f, 0.15f, 0.17f, mixFlash(0.28f, flash), mixFlash(0.34f, flash), mixFlash(0.48f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.40f - graze, 0.48f,
+                    0.12f, 0.09f, 0.10f, mixFlash(0.78f, flash), mixFlash(0.36f, flash), mixFlash(0.20f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.44f - graze, 0.58f,
+                    0.05f, 0.04f, 0.10f, mixFlash(0.16f, flash), mixFlash(0.14f, flash), mixFlash(0.14f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.07f, 0.52f - graze, 0.50f,
+                    0.04f, 0.05f, 0.04f, mixFlash(0.10f, flash), mixFlash(0.10f, flash), mixFlash(0.12f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.07f, 0.52f - graze, 0.50f,
+                    0.04f, 0.05f, 0.04f, mixFlash(0.10f, flash), mixFlash(0.10f, flash), mixFlash(0.12f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.34f, 0.44f, -0.10f,
+                    0.30f, 0.05f, 0.20f, mixFlash(0.20f, flash), mixFlash(0.26f, flash), mixFlash(0.40f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.34f, 0.44f, -0.10f,
+                    0.30f, 0.05f, 0.20f, mixFlash(0.20f, flash), mixFlash(0.26f, flash), mixFlash(0.40f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.10f, 0.36f, -0.48f,
+                    0.07f, 0.04f, 0.24f, mixFlash(0.22f, flash), mixFlash(0.28f, flash), mixFlash(0.42f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.10f, 0.36f, -0.48f,
+                    0.07f, 0.04f, 0.24f, mixFlash(0.22f, flash), mixFlash(0.28f, flash), mixFlash(0.42f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.08f, 0.08f, swing * 0.6f,
+                    0.035f, 0.08f, 0.035f, mixFlash(0.36f, flash), mixFlash(0.28f, flash), mixFlash(0.20f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.08f, 0.08f, -swing * 0.6f,
+                    0.035f, 0.08f, 0.035f, mixFlash(0.36f, flash), mixFlash(0.28f, flash), mixFlash(0.20f, flash))
+            } else if (a.kind == Animals.STONE_BADGER) {
+                // Stone badger: stocky grey body, cream stripe
+                // down the back, black face with white brow
+                // bands; digs head-down while grazing.
+                val dig = graze * 1.4f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.36f, 0f,
+                    0.34f, 0.30f, 0.46f, mixFlash(0.46f, flash), mixFlash(0.47f, flash), mixFlash(0.50f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.64f, -0.02f,
+                    0.16f, 0.07f, 0.48f, mixFlash(0.92f, flash), mixFlash(0.88f, flash), mixFlash(0.76f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.24f, 0.04f,
+                    0.28f, 0.10f, 0.38f, mixFlash(0.30f, flash), mixFlash(0.30f, flash), mixFlash(0.33f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.44f - dig, 0.46f,
+                    0.24f, 0.20f, 0.22f, mixFlash(0.20f, flash), mixFlash(0.20f, flash), mixFlash(0.22f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f - dig, 0.62f,
+                    0.14f, 0.10f, 0.12f, mixFlash(0.88f, flash), mixFlash(0.84f, flash), mixFlash(0.74f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.09f, 0.54f - dig, 0.54f,
+                    0.07f, 0.05f, 0.05f, mixFlash(0.95f, flash), mixFlash(0.94f, flash), mixFlash(0.90f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.09f, 0.54f - dig, 0.54f,
+                    0.07f, 0.05f, 0.05f, mixFlash(0.95f, flash), mixFlash(0.94f, flash), mixFlash(0.90f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.08f, 0.46f - dig, 0.58f,
+                    0.04f, 0.05f, 0.04f, mixFlash(0.08f, flash), mixFlash(0.08f, flash), mixFlash(0.09f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.08f, 0.46f - dig, 0.58f,
+                    0.04f, 0.05f, 0.04f, mixFlash(0.08f, flash), mixFlash(0.08f, flash), mixFlash(0.09f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.18f, 0.62f - dig, 0.36f,
+                    0.09f, 0.09f, 0.05f, mixFlash(0.34f, flash), mixFlash(0.34f, flash), mixFlash(0.37f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.18f, 0.62f - dig, 0.36f,
+                    0.09f, 0.09f, 0.05f, mixFlash(0.34f, flash), mixFlash(0.34f, flash), mixFlash(0.37f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.36f, -0.52f,
+                    0.14f, 0.12f, 0.14f, mixFlash(0.40f, flash), mixFlash(0.40f, flash), mixFlash(0.43f, flash))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.20f else 0.20f
+                    val lz = if (leg < 2) 0.30f else -0.30f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.10f, lz + ph,
+                        0.13f, 0.10f, 0.15f, mixFlash(0.26f, flash), mixFlash(0.26f, flash), mixFlash(0.28f, flash))
+                }
             } else {
                 // Chicken: white body, orange beak, red comb, tail up.
                 emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, 0f,

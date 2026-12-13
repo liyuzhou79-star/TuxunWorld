@@ -219,8 +219,8 @@ class V136Test {
 
     @Test
     fun tilesAndLabels() {
-        assertEquals(15, Textures.ROWS)
-        assertEquals(184, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(16, Textures.ROWS)
+        assertEquals(188, NativeUi.LABELS.size) // v1.42.0
         val tiles = HashSet<Int>()
         for (item in Items.CARPET_RED..Items.GLASS_PINK) {
             val b = Building.iconBlock(item)

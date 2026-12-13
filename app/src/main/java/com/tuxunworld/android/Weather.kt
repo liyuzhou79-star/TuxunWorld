@@ -390,6 +390,9 @@ object Animals {
     // v1.42.0 ecosystem additions.
     const val MARMOT = 15
     const val REED_HERON = 16
+    // v1.44.0 ecosystem additions.
+    const val CANYON_SWIFT = 17
+    const val STONE_BADGER = 18
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -465,8 +468,18 @@ object Animals {
             roll < 0.85f -> SHEEP
             else -> BIRD
         }
-        Survival.Biome.STONE_FOREST -> if (roll < 0.55f) GOAT else SHEEP
-        Survival.Biome.CANYON -> if (roll < 0.5f) GOAT else LIZARD
+        // Stone-forest badger (v1.44.0) digs among the pillars.
+        Survival.Biome.STONE_FOREST -> when {
+            roll < 0.45f -> STONE_BADGER
+            roll < 0.80f -> GOAT
+            else -> SHEEP
+        }
+        // Canyon swift (v1.44.0) rides the canyon updrafts.
+        Survival.Biome.CANYON -> when {
+            roll < 0.40f -> CANYON_SWIFT
+            roll < 0.75f -> GOAT
+            else -> LIZARD
+        }
         // Mushroom beast (v1.40.0) owns the mushroom isle.
         Survival.Biome.MUSHROOM_ISLE -> when {
             roll < 0.60f -> MUSHROOM_BEAST
@@ -538,6 +551,16 @@ object Animals {
             else -> 2
         }
         REED_HERON -> if (roll < 0.40f) 2 else 1
+        CANYON_SWIFT -> when {
+            roll < 0.35f -> 4
+            roll < 0.70f -> 3
+            else -> 2
+        }
+        STONE_BADGER -> when {
+            roll < 0.30f -> 3
+            roll < 0.65f -> 2
+            else -> 1
+        }
         CHICKEN, RABBIT -> when {
             roll < 0.25f -> 4
             roll < 0.55f -> 3
@@ -581,6 +604,8 @@ object Animals {
         MUSHROOM_BEAST -> Blocks.MUSHROOM_RED.toInt()
         MARMOT -> Items.BERRY
         REED_HERON -> Items.RAW_FISH
+        CANYON_SWIFT -> Items.BERRY_SEEDS
+        STONE_BADGER -> Blocks.STONE.toInt()
         else -> Items.BERRY
     }
 
@@ -595,6 +620,8 @@ object Animals {
         MUSHROOM_BEAST -> 10
         MARMOT -> 6
         REED_HERON -> 5
+        CANYON_SWIFT -> 3
+        STONE_BADGER -> 8
         else -> CHICKEN_HEALTH
     }
 
@@ -610,6 +637,8 @@ object Animals {
         MUSHROOM_BEAST -> 0.9f
         MARMOT -> 1.0f
         REED_HERON -> 0.7f
+        CANYON_SWIFT -> 1.8f
+        STONE_BADGER -> 0.9f
         else -> WANDER_SPEED
     }
 
@@ -625,6 +654,8 @@ object Animals {
         MUSHROOM_BEAST -> 3.4f
         MARMOT -> 4.2f
         REED_HERON -> 4.8f
+        CANYON_SWIFT -> 5.4f
+        STONE_BADGER -> 3.6f
         else -> FLEE_SPEED
     }
 }

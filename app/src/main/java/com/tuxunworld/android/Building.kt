@@ -37,10 +37,14 @@ package com.tuxunworld.android
  * full cube), mossy stone wall (240, wall shape), brick
  * wall (241, wall shape), log stairs (242..245 facing,
  * shape). Bag items 156..159.
+ *
+ * v1.44.0 adds 246..249: yellow/green/purple/white carpet
+ * (thin shape, same profile as red/blue). Bag items
+ * 160..163. Only unsigned 250..255 remain after this.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 52
+    const val COUNT = 56
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -74,6 +78,11 @@ object Building {
     const val MOSSY_WALL = 24
     const val BRICK_WALL = 25
     const val LOG_STAIRS = 26
+    // v1.44.0 kinds.
+    const val CARPET_YELLOW = 27
+    const val CARPET_GREEN = 28
+    const val CARPET_PURPLE = 29
+    const val CARPET_WHITE = 30
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
@@ -81,7 +90,8 @@ object Building {
         "红地毯", "蓝地毯", "篱笆门", "烟囱砖", "青玻璃", "粉玻璃",
         "书架", "画框", "花盆", "砖楼梯",
         "木桌", "木椅", "长凳",
-        "柜子", "苔石墙", "砖墙", "原木台阶"
+        "柜子", "苔石墙", "砖墙", "原木台阶",
+        "黄地毯", "绿地毯", "紫地毯", "白地毯"
     )
 
     private fun id(unsigned: Int): Byte = unsigned.toByte()
@@ -105,7 +115,7 @@ object Building {
      */
     private val KIND_TABLE = IntArray(256) { computeKind(it.toByte()) }
 
-    /** Kind 0..26 of a variant, -1 for anything else. */
+    /** Kind 0..30 of a variant, -1 for anything else. */
     fun kindOf(b: Byte): Int = KIND_TABLE[b.toInt() and 0xFF]
 
     private fun computeKind(b: Byte): Int {
@@ -138,6 +148,10 @@ object Building {
             240 -> MOSSY_WALL
             241 -> BRICK_WALL
             in 242..245 -> LOG_STAIRS
+            246 -> CARPET_YELLOW
+            247 -> CARPET_GREEN
+            248 -> CARPET_PURPLE
+            249 -> CARPET_WHITE
             else -> -1
         }
     }
@@ -149,7 +163,8 @@ object Building {
     fun isBeam(b: Byte): Boolean = kindOf(b) == BEAM
     fun isLantern(b: Byte): Boolean = kindOf(b) == LANTERN
     fun isCarpet(b: Byte): Boolean =
-        kindOf(b) == CARPET_RED || kindOf(b) == CARPET_BLUE
+        kindOf(b) == CARPET_RED || kindOf(b) == CARPET_BLUE ||
+            kindOf(b) in CARPET_YELLOW..CARPET_WHITE
     fun isFenceGate(b: Byte): Boolean = kindOf(b) == FENCE_GATE
     fun isGateOpen(b: Byte): Boolean =
         (b.toInt() and 0xFF) in 213..214
@@ -196,7 +211,9 @@ object Building {
         ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN,
         CARPET_RED, CARPET_BLUE, FENCE_GATE,
         FRAME, FLOWER_POT, BRICK_STAIRS, TABLE, CHAIR, BENCH,
-        MOSSY_WALL, BRICK_WALL, LOG_STAIRS -> true
+        MOSSY_WALL, BRICK_WALL, LOG_STAIRS,
+        CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE,
+        CARPET_WHITE -> true
         else -> false
     }
 
@@ -277,6 +294,11 @@ object Building {
             Items.MOSSY_WALL -> id(240)
             Items.BRICK_WALL -> id(241)
             Items.LOG_STAIRS -> id(242 + f)
+            // Carpet colours are symmetric like red/blue.
+            Items.CARPET_YELLOW -> id(246)
+            Items.CARPET_GREEN -> id(247)
+            Items.CARPET_PURPLE -> id(248)
+            Items.CARPET_WHITE -> id(249)
             else -> Blocks.AIR
         }
     }
@@ -285,7 +307,7 @@ object Building {
     fun iconBlock(item: Int): Byte = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.LOG_STAIRS
+        item in Items.WOOL_RED..Items.CARPET_WHITE
 
     /** Bag item a variant drops as. */
     fun itemOf(b: Byte): Int = when (kindOf(b)) {
@@ -316,6 +338,10 @@ object Building {
         MOSSY_WALL -> Items.MOSSY_WALL
         BRICK_WALL -> Items.BRICK_WALL
         LOG_STAIRS -> Items.LOG_STAIRS
+        CARPET_YELLOW -> Items.CARPET_YELLOW
+        CARPET_GREEN -> Items.CARPET_GREEN
+        CARPET_PURPLE -> Items.CARPET_PURPLE
+        CARPET_WHITE -> Items.CARPET_WHITE
         else -> b.toInt()
     }
 
@@ -328,7 +354,8 @@ object Building {
         ROOF_TILE, ROOF_STAIRS, PILLAR -> 2.6f
         WINDOW, BEAM, FENCE_GATE -> 1.6f
         LANTERN -> 0.8f
-        CARPET_RED, CARPET_BLUE -> 0.12f
+        CARPET_RED, CARPET_BLUE, CARPET_YELLOW,
+        CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE -> 0.12f
         CHIMNEY_BRICK, BRICK_STAIRS -> 2.6f
         GLASS_CYAN, GLASS_PINK -> 0.25f
         BOOKSHELF, FRAME, TABLE, CHAIR, BENCH, CABINET,
@@ -378,6 +405,10 @@ object Building {
         MOSSY_WALL -> 0xFF6E7A62.toInt()
         BRICK_WALL -> 0xFF9A4A3A.toInt()
         LOG_STAIRS -> 0xFF7A5230.toInt()
+        CARPET_YELLOW -> 0xFFE3B84A.toInt()
+        CARPET_GREEN -> 0xFF4E9A3E.toInt()
+        CARPET_PURPLE -> 0xFF7A4A9A.toInt()
+        CARPET_WHITE -> 0xFFF2EEE4.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -427,7 +458,8 @@ object Building {
             floatArrayOf(0.22f, 0.62f, 0.22f, 0.78f, 0.74f, 0.78f),
             floatArrayOf(0.44f, 0.74f, 0.44f, 0.56f, 0.92f, 0.56f)
         )
-        CARPET_RED, CARPET_BLUE -> listOf(
+        CARPET_RED, CARPET_BLUE, CARPET_YELLOW,
+        CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE -> listOf(
             // Thin woven sheet, stepped over like a rug.
             floatArrayOf(0f, 0f, 0f, 1f, 0.08f, 1f)
         )

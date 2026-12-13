@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 15
+    const val ROWS = 16
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -174,6 +174,13 @@ object Textures {
     private const val T_MOSSY_WALL = 116
     private const val T_BRICK_WALL = 117
     private const val T_LOG_STAIRS = 118
+    // Building tiles VI (v1.44.0); atlas grows to 8x16, tiles
+    // 119..122, original drawing in both art styles
+    // (tools/paint_v144_tiles.py).
+    private const val T_CARPET_YELLOW = 119
+    private const val T_CARPET_GREEN = 120
+    private const val T_CARPET_PURPLE = 121
+    private const val T_CARPET_WHITE = 122
 
     /**
      * Tile table for all 256 ids x 6 dirs (v1.41.0): tileFor
@@ -251,6 +258,10 @@ object Textures {
                 Building.MOSSY_WALL -> T_MOSSY_WALL
                 Building.BRICK_WALL -> T_BRICK_WALL
                 Building.LOG_STAIRS -> T_LOG_STAIRS
+                Building.CARPET_YELLOW -> T_CARPET_YELLOW
+                Building.CARPET_GREEN -> T_CARPET_GREEN
+                Building.CARPET_PURPLE -> T_CARPET_PURPLE
+                Building.CARPET_WHITE -> T_CARPET_WHITE
                 else -> T_CHIMNEY_BRICK
             }
         }
@@ -2200,6 +2211,23 @@ object Textures {
         carpetTile(
             T_CARPET_BLUE, intArrayOf(52, 76, 168),
             intArrayOf(196, 220, 240)
+        )
+        // Carpet colours (v1.44.0), same woven border pattern.
+        carpetTile(
+            T_CARPET_YELLOW, intArrayOf(214, 168, 52),
+            intArrayOf(150, 96, 40)
+        )
+        carpetTile(
+            T_CARPET_GREEN, intArrayOf(72, 140, 64),
+            intArrayOf(226, 238, 190)
+        )
+        carpetTile(
+            T_CARPET_PURPLE, intArrayOf(116, 72, 150),
+            intArrayOf(232, 206, 248)
+        )
+        carpetTile(
+            T_CARPET_WHITE, intArrayOf(238, 234, 222),
+            intArrayOf(178, 164, 140)
         )
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

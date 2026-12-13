@@ -74,6 +74,11 @@ object Items {
     const val MOSSY_WALL = 157
     const val BRICK_WALL = 158
     const val LOG_STAIRS = 159
+    // Building expansion VI (v1.44.0): carpet colours.
+    const val CARPET_YELLOW = 160
+    const val CARPET_GREEN = 161
+    const val CARPET_PURPLE = 162
+    const val CARPET_WHITE = 163
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -87,7 +92,8 @@ object Items {
         GLASS_CYAN, GLASS_PINK,
         BOOKSHELF, FRAME, FLOWER_POT, BRICK_STAIRS,
         TABLE, CHAIR, BENCH,
-        CABINET, MOSSY_WALL, BRICK_WALL, LOG_STAIRS
+        CABINET, MOSSY_WALL, BRICK_WALL, LOG_STAIRS,
+        CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE
     )
 
     val NAMES = mapOf(
@@ -143,7 +149,11 @@ object Items {
         CABINET to "柜子",
         MOSSY_WALL to "苔石墙",
         BRICK_WALL to "砖墙",
-        LOG_STAIRS to "原木台阶"
+        LOG_STAIRS to "原木台阶",
+        CARPET_YELLOW to "黄地毯",
+        CARPET_GREEN to "绿地毯",
+        CARPET_PURPLE to "紫地毯",
+        CARPET_WHITE to "白地毯"
     )
 
     fun name(item: Int): String = when {
@@ -204,6 +214,10 @@ object Items {
         MOSSY_WALL -> 0xFF6E7A62.toInt()
         BRICK_WALL -> 0xFF9A4A3A.toInt()
         LOG_STAIRS -> 0xFF7A5230.toInt()
+        CARPET_YELLOW -> 0xFFE3B84A.toInt()
+        CARPET_GREEN -> 0xFF4E9A3E.toInt()
+        CARPET_PURPLE -> 0xFF7A4A9A.toInt()
+        CARPET_WHITE -> 0xFFF2EEE4.toInt()
         else -> Blocks.color(item.toByte())
     }
 
@@ -355,7 +369,9 @@ object Items {
             base == PILLAR -> "方块 · 石柱，撑门廊搭亭子"
             base == BEAM -> "方块 · 木梁，沿朝向横放，搭房梁"
             base == LANTERN -> "方块 · 灯笼，夜里照亮周围"
-            base == CARPET_RED || base == CARPET_BLUE ->
+            base == CARPET_RED || base == CARPET_BLUE ||
+                base == CARPET_YELLOW || base == CARPET_GREEN ||
+                base == CARPET_PURPLE || base == CARPET_WHITE ->
                 "方块 · 地毯，铺在地上直接踩过去"
             base == FENCE_GATE ->
                 "方块 · 篱笆门，配栅栏围院子，点放开合"
@@ -694,6 +710,30 @@ object Crafting {
         Recipe(
             Items.LOG_STAIRS, 4,
             mapOf(Blocks.LOG.toInt() to 6)
+        ),
+        // Building expansion VI (v1.44.0), original ratios:
+        // wool plus a natural dye source, two carpets each.
+        Recipe(
+            Items.CARPET_YELLOW, 2,
+            mapOf(
+                Blocks.WOOL.toInt() to 1,
+                Blocks.FLOWER_YELLOW.toInt() to 1
+            )
+        ),
+        Recipe(
+            Items.CARPET_GREEN, 2,
+            mapOf(Blocks.WOOL.toInt() to 1, Blocks.LEAVES.toInt() to 1)
+        ),
+        Recipe(
+            Items.CARPET_PURPLE, 2,
+            mapOf(
+                Blocks.WOOL.toInt() to 1, Items.BERRY to 1,
+                Blocks.FLOWER_BLUE.toInt() to 1
+            )
+        ),
+        Recipe(
+            Items.CARPET_WHITE, 2,
+            mapOf(Blocks.WOOL.toInt() to 1, Blocks.SNOW.toInt() to 1)
         ),
         // Enchanting table (v1.19.0), original ratio.
         Recipe(
