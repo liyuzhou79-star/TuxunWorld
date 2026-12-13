@@ -10,10 +10,10 @@ class V111Test {
     @Test
     fun atlasGeometryIs128PxTiles() {
         assertEquals(8, Textures.COLS)
-        assertEquals(5, Textures.ROWS)
+        assertEquals(6, Textures.ROWS) // row 6 added v1.15.0
         assertEquals(128, Textures.TILE)
         // Every used tile maps inside the atlas with a sane inset.
-        for (tile in 0..39) {
+        for (tile in 0..45) {
             val uv = Textures.uv(tile)
             assertTrue(uv[0] >= 0f && uv[2] <= 1f && uv[0] < uv[2])
             assertTrue(uv[1] >= 0f && uv[3] <= 1f && uv[1] < uv[3])

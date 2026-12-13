@@ -1176,7 +1176,9 @@ class World(
                 } else {
                     1f - smoothstep(SEA + 14f, SEA + 30f, h)
                 }
-                val strength = river * reach
+                // Centre of the channel carves fully (mask 0.8+),
+                // edges blend into the banks.
+                val strength = smoothstep(0.30f, 0.80f, river) * reach
                 if (strength > 0f) {
                     val bed = SEA - 2f + hills * 1.2f
                     h = h * (1f - strength) + min(h, bed) * strength
@@ -1633,7 +1635,9 @@ class World(
                                 Blocks.MUSHROOM_BROWN
                             }
                         )
-                        if (roll2 > 0.996f) {
+                        if (roll2 > 0.996f &&
+                            gridBiome(gx + 1, gz) == biome
+                        ) {
                             put(gx + 1, hi + 1, gz, Blocks.MUSHROOM_BROWN)
                         }
                     }
