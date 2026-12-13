@@ -476,10 +476,23 @@ class World(
                 } else {
                     0f
                 }
-                val biome = Survival.biomeFor(
+                val biomeRaw = Survival.biomeFor(
+                    temperatureAt(x, z), humidityAt(x, z), hi, SEA, snowLine()
+                )
+                val biomeJittered = Survival.biomeFor(
                     temperatureAt(x, z) + jitter,
                     humidityAt(x, z) - jitter, hi, SEA, snowLine()
                 )
+                // Hard rule: desert columns never get grass, so the
+                // border blend may not jitter a desert column away.
+                val biome = if (
+                    biomeRaw == Survival.Biome.DESERT ||
+                    biomeJittered == Survival.Biome.DESERT
+                ) {
+                    Survival.Biome.DESERT
+                } else {
+                    biomeJittered
+                }
                 val plateau = isPlateau(x, z)
                 val snowPeak = hi >= snowLine()
                 // Steep columns (cliff/canyon walls) expose rock.
