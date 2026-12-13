@@ -121,7 +121,7 @@ class V138Test {
     fun buildingThreeEncodingAndFacing() {
         assertEquals(42, Building.COUNT)
         val ids = (218..228).map { it.toByte() }
-        assertEquals(ids, Building.allIds().takeLast(11))
+        assertEquals(ids, Building.allIds().subList(24, 35))
         for (b in ids) {
             assertTrue(Building.isAny(b))
             assertTrue(b in Blocks.NAMES)

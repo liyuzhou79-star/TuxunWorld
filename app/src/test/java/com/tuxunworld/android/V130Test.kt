@@ -17,11 +17,11 @@ class V130Test {
     @Test
     fun encodingRoundTripsAndDoesNotCollide() {
         val ids = Building.allIds()
-        assertEquals(35, ids.size) // v1.38.0
-        assertEquals(35, ids.toSet().size)
+        assertEquals(42, ids.size) // v1.40.0
+        assertEquals(42, ids.toSet().size)
         for (b in ids) {
             val unsigned = b.toInt() and 0xFF
-            assertTrue(unsigned in 194..228)
+            assertTrue(unsigned in 194..235)
             assertTrue(Building.isAny(b))
             assertFalse(Piston.isAny(b))
             assertFalse(Rail.isRail(b))
