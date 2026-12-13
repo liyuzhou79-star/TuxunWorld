@@ -128,8 +128,8 @@ class V136Test {
     @Test
     fun newBuildingEncodingFacingAndGateState() {
         val ids = Building.allIds()
-        assertEquals(52, ids.size) // v1.42.0
-        assertEquals(52, ids.toSet().size)
+        assertEquals(56, ids.size) // v1.42.0
+        assertEquals(56, ids.toSet().size)
         for (item in Items.CARPET_RED..Items.GLASS_PINK) {
             for (facing in 0..3) {
                 val placed = Building.placedId(item, facing)

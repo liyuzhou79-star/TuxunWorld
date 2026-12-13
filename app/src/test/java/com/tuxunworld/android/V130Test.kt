@@ -17,8 +17,8 @@ class V130Test {
     @Test
     fun encodingRoundTripsAndDoesNotCollide() {
         val ids = Building.allIds()
-        assertEquals(52, ids.size) // v1.42.0
-        assertEquals(52, ids.toSet().size)
+        assertEquals(56, ids.size) // v1.42.0
+        assertEquals(56, ids.toSet().size)
         for (b in ids) {
             val unsigned = b.toInt() and 0xFF
             assertTrue(unsigned in 194..249) // v1.42.0
