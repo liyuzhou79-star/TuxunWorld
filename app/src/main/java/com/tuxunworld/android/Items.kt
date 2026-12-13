@@ -31,16 +31,16 @@ object Items {
     // Star-sand dimension (v1.20.0): ember crystal from ember ore.
     const val EMBER_CRYSTAL = 121
     // Pistons (v1.26.0): bag items; placed variants encode facing
-    // and state in negative-byte block ids (see Piston.kt).
+    // and state in block id variants 128..163 (see Piston.kt).
     const val PISTON = 128
     const val STICKY_PISTON = 129
     // Rails + minecart (v1.27.0): bag items; placed rail variants
-    // encode shape/kind/power in negative-byte ids (see Rail.kt).
+    // encode shape/kind/power in block ids 164..193 (see Rail.kt).
     const val RAIL = 130
     const val POWERED_RAIL = 131
     const val MINECART = 132
     // Building expansion (v1.30.0): bag items; placed variants
-    // encode kind/facing/axis in negative-byte ids (see Building.kt).
+    // encode kind/facing/axis in block ids 194+ (see Building.kt).
     const val WOOL_RED = 133
     const val WOOL_BLUE = 134
     const val WOOL_YELLOW = 135
@@ -79,6 +79,8 @@ object Items {
     const val CARPET_GREEN = 161
     const val CARPET_PURPLE = 162
     const val CARPET_WHITE = 163
+    // Building expansion VII (v1.46.0): mossy stone brick.
+    const val MOSSY_STONE_BRICK = 164
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -93,7 +95,8 @@ object Items {
         BOOKSHELF, FRAME, FLOWER_POT, BRICK_STAIRS,
         TABLE, CHAIR, BENCH,
         CABINET, MOSSY_WALL, BRICK_WALL, LOG_STAIRS,
-        CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE
+        CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE,
+        MOSSY_STONE_BRICK
     )
 
     val NAMES = mapOf(
@@ -153,15 +156,16 @@ object Items {
         CARPET_YELLOW to "黄地毯",
         CARPET_GREEN to "绿地毯",
         CARPET_PURPLE to "紫地毯",
-        CARPET_WHITE to "白地毯"
+        CARPET_WHITE to "白地毯",
+        MOSSY_STONE_BRICK to "苔纹石砖"
     )
 
     fun name(item: Int): String = when {
         // Enchanted variant (v1.19.0): "石镐·疾掘II".
         Enchants.isVariant(item) -> Enchants.displayName(item)
-        item in Blocks.PLACEABLE -> Blocks.NAMES[item.toByte()] ?: "物品"
+        item in Blocks.PLACEABLE -> Blocks.NAMES[item] ?: "物品"
         item > 100 -> NAMES[item] ?: "物品"
-        else -> Blocks.NAMES[item.toByte()] ?: "物品"
+        else -> Blocks.NAMES[item] ?: "物品"
     }
 
     /** Hotbar / panel colour, ARGB. */
@@ -218,7 +222,8 @@ object Items {
         CARPET_GREEN -> 0xFF4E9A3E.toInt()
         CARPET_PURPLE -> 0xFF7A4A9A.toInt()
         CARPET_WHITE -> 0xFFF2EEE4.toInt()
-        else -> Blocks.color(item.toByte())
+        MOSSY_STONE_BRICK -> 0xFF75806A.toInt()
+        else -> Blocks.color(item)
     }
 
     /** Inventory tab categories (v1.17.0). */
@@ -276,7 +281,7 @@ object Items {
         else -> 0
     }
 
-    private fun isStoneLike(block: Byte): Boolean = when (block) {
+    private fun isStoneLike(block: Int): Boolean = when (block) {
         Blocks.STONE, Blocks.BRICK, Blocks.STONE_BRICK,
         Blocks.STONE_STAIRS, Blocks.STONE_STAIRS_E, Blocks.STONE_STAIRS_N,
         Blocks.STONE_STAIRS_W, Blocks.STONE_SLAB, Blocks.STONE_WALL,
@@ -286,7 +291,7 @@ object Items {
         else -> Piston.isAny(block) || Building.isStoneLike(block)
     }
 
-    private fun isWoodLike(block: Byte): Boolean = when (block) {
+    private fun isWoodLike(block: Int): Boolean = when (block) {
         Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES,
         Blocks.SLAB, Blocks.FENCE -> true
         else -> ((Blocks.isStairs(block) &&
@@ -294,7 +299,7 @@ object Items {
             Blocks.isDoor(block) || Building.isWoodLike(block))
     }
 
-    private fun isSoilLike(block: Byte): Boolean = when (block) {
+    private fun isSoilLike(block: Int): Boolean = when (block) {
         Blocks.GRASS, Blocks.JUNGLE_GRASS, Blocks.DIRT, Blocks.SAND,
         Blocks.GRAVEL, Blocks.SNOW, Blocks.FARMLAND_DRY,
         Blocks.FARMLAND_WET -> true
@@ -305,7 +310,7 @@ object Items {
      * Dig speed multiplier when the selected hotbar item is [item] and the
      * target is [block]. 1f = bare hands / wrong tool.
      */
-    fun digMultiplier(item: Int, block: Byte): Float {
+    fun digMultiplier(item: Int, block: Int): Float {
         val base = Enchants.baseItem(item)
         val plain = when {
             // v1.24.0: right tool clearly faster, wrong tool stays
@@ -401,8 +406,10 @@ object Items {
                 "方块 · 砖墙，围院子跳不过，配篱笆门"
             base == LOG_STAIRS ->
                 "方块 · 原木台阶，朝向看放置方向，搭门廊"
+            base == MOSSY_STONE_BRICK ->
+                "方块 · 苔纹石砖，砌旧墙和庭院地面"
             base in 1..127 -> {
-                val h = Blocks.hardness(base.toByte())
+                val h = Blocks.hardness(base)
                 when {
                     h >= 4f -> "方块 · 很硬，徒手挖要好几秒"
                     h >= 2f -> "方块 · 偏硬，用对工具挖得快"
@@ -743,6 +750,11 @@ object Crafting {
                 Blocks.PLANKS.toInt() to 4,
                 Blocks.STONE.toInt() to 2
             )
+        ),
+        // Mossy stone brick (v1.46.0), original ratio.
+        Recipe(
+            Items.MOSSY_STONE_BRICK, 4,
+            mapOf(Blocks.STONE_BRICK to 4, Blocks.LEAVES to 2)
         )
     )
 

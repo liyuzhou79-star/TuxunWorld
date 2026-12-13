@@ -13,17 +13,17 @@ import org.junit.Test
 class V124Test {
 
     private class Grid {
-        val map = HashMap<Triple<Int, Int, Int>, Byte>()
-        fun set(x: Int, y: Int, z: Int, b: Byte) {
+        val map = HashMap<Triple<Int, Int, Int>, Int>()
+        fun set(x: Int, y: Int, z: Int, b: Int) {
             map[Triple(x, y, z)] = b
         }
-        fun get(x: Int, y: Int, z: Int): Byte =
+        fun get(x: Int, y: Int, z: Int): Int =
             map[Triple(x, y, z)] ?: Blocks.AIR
         fun floor(y: Int, range: IntRange = -4..4) {
             for (x in range) for (z in range) set(x, y, z, Blocks.STONE)
         }
         fun apply(changes: List<IntArray>) {
-            for (c in changes) set(c[0], c[1], c[2], c[3].toByte())
+            for (c in changes) set(c[0], c[1], c[2], c[3])
         }
     }
 
@@ -46,7 +46,7 @@ class V124Test {
         assertEquals(7, WaterFlow.level(Blocks.FLOW_WATER_7))
         assertEquals(0, WaterFlow.level(Blocks.STONE))
         assertTrue(WaterFlow.isWater(WaterFlow.blockForLevel(3)))
-        assertEquals(110.toByte(), WaterFlow.blockForLevel(5))
+        assertEquals(110, WaterFlow.blockForLevel(5))
         assertEquals(Blocks.AIR, WaterFlow.blockForLevel(0))
         assertTrue(
             WaterFlow.surfaceHeight(Blocks.WATER) in 0.8f..0.95f
@@ -258,7 +258,7 @@ class V124Test {
             assertTrue(Blocks.NAMES.containsKey(b))
         }
         assertEquals(16, Textures.ROWS)
-        assertEquals(188, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(189, NativeUi.LABELS.size) // v1.42.0
     }
 
     @Test

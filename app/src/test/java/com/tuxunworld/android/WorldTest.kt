@@ -40,8 +40,8 @@ class WorldTest {
         var water = 0
         var trees = 0
         for (cz in -4..4) for (cx in -4..4) {
-            for (block in w.ensureChunk(cx, cz).snapshot()) {
-                when (block) {
+            for (raw in w.ensureChunk(cx, cz).snapshot()) {
+                when (raw.toInt() and 0xFF) {
                     Blocks.GRASS -> grass++
                     Blocks.WATER -> water++
                     Blocks.LOG -> trees++
@@ -118,7 +118,7 @@ class WorldTest {
             val index = (pos.second * 96 + pos.third) * 96 + pos.first
             var v = index
             repeat(4) { bytes[p++] = (v and 0xFF).toByte(); v = v shr 8 }
-            bytes[p++] = block
+            bytes[p++] = block.toByte()
         }
         assertEquals(seed, World.seedFromEncoded(bytes))
         val w = World(seed)

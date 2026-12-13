@@ -167,10 +167,11 @@ object LanProtocol {
                     finiteFloat(parts[6]), finiteFloat(parts[7])
                 )
                 "EDIT" -> {
-                    // Block ids are bytes; an out-of-range value used
-                    // to truncate into an arbitrary block (v1.22.0).
-                    // Piston variants are negative bytes (v1.26.0),
-                    // so the full signed byte range is legal.
+                    // The wire value is the signed-byte face of
+                    // the block id (128..255 travel as -128..-1);
+                    // an out-of-range value used to truncate into
+                    // an arbitrary block (v1.22.0), so the full
+                    // signed byte range is legal and no more.
                     val block = parts[6].toInt()
                     require(block in -128..127) { "block range" }
                     Msg.Edit(

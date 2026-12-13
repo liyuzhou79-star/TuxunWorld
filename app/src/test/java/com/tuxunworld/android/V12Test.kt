@@ -66,7 +66,7 @@ class V12Test {
         int(0); int(0) // cx, cz
         int(1) // edit count
         int((30 * 16 + 3) * 16 + 4) // local index x=4,y=30,z=3
-        bytes.add(Blocks.BRICK)
+        bytes.add(Blocks.BRICK.toByte())
         val world = World(seed)
         assertTrue(world.applyEncoded(bytes.toByteArray()))
         world.ensureChunk(0, 0)

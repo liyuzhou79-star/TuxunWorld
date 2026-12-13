@@ -218,7 +218,7 @@ class V131Test {
                 for (z in -160..160 step 19) {
                     val est = w.surfaceEstimate(x, z)
                     assertEquals(
-                        est[1].toByte(),
+                        est[1],
                         w.surfaceBlockAt(x, z, est[0])
                     )
                 }

@@ -243,12 +243,12 @@ class V120Test {
         for (z in -300..300 step 7) for (x in -300..300 step 7) {
             val est = dim.surfaceEstimate(x, z)
             assertTrue(
-                est[1].toByte() in setOf(
+                est[1] in setOf(
                     Blocks.LAVA, Blocks.EMBER_ROCK, Blocks.STAR_SAND
                 )
             )
-            if (est[1].toByte() == Blocks.LAVA) sawLava = true
-            if (est[1].toByte() == Blocks.STAR_SAND) sawSand = true
+            if (est[1] == Blocks.LAVA) sawLava = true
+            if (est[1] == Blocks.STAR_SAND) sawSand = true
         }
         assertTrue(sawLava)
         assertTrue(sawSand)

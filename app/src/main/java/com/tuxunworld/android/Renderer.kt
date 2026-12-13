@@ -249,7 +249,7 @@ private class Particle(
 
 class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onEdit: (() -> Unit)? = null
-    var onBreak: ((Byte) -> Unit)? = null
+    var onBreak: ((Int) -> Unit)? = null
     var onPlace: (() -> Unit)? = null
     var onPickup: ((Int) -> Unit)? = null
     var onPlaceDenied: ((Int) -> Unit)? = null
@@ -276,10 +276,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onBlockEdit: ((LanProtocol.Msg.Edit) -> Unit)? = null
 
     /** Player edit: applies locally and reports for LAN sync. */
-    private fun editBlock(x: Int, y: Int, z: Int, b: Byte) {
+    private fun editBlock(x: Int, y: Int, z: Int, b: Int) {
         state.world.set(x, y, z, b)
         onBlockEdit?.invoke(
-            LanProtocol.Msg.Edit(state.world.dimension, x, y, z, b.toInt())
+            LanProtocol.Msg.Edit(
+                state.world.dimension, x, y, z, b.toByte().toInt()
+            )
         )
     }
 
@@ -309,9 +311,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // both players should travel together.
             if (edit.dimension != state.world.dimension) continue
             if (edit.y !in 0 until World.HEIGHT) continue
-            state.world.set(edit.x, edit.y, edit.z, edit.block.toByte())
+            state.world.set(
+                edit.x, edit.y, edit.z, edit.block and 0xFF
+            )
             if (edit.block == Blocks.TORCH.toInt() ||
-                Building.isLantern(edit.block.toByte()) ||
+                Building.isLantern(edit.block and 0xFF) ||
                 edit.block == Blocks.EMBER_BLOCK.toInt() ||
                 edit.block == Blocks.SIGNAL_LAMP_ON.toInt() ||
                 edit.block == Blocks.SIGNAL_LAMP.toInt()
@@ -322,7 +326,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             // A remote lever/plate/wire change re-evaluates the
             // local circuit too (idempotent, v1.23.0).
-            if (Signal.isSignalBlock(edit.block.toByte())) {
+            if (Signal.isSignalBlock(edit.block and 0xFF)) {
                 recomputeSignal(edit.x, edit.y, edit.z)
             }
             // Rails (v1.27.0): shape/power arrive in the EDIT id;
@@ -330,7 +334,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // peer broadcasts its own neighbour edits too), and a
             // rail whose support was dug away pops off silently
             // (the digging side drops the item, no duplication).
-            if (Rail.isRail(edit.block.toByte()) ||
+            if (Rail.isRail(edit.block and 0xFF) ||
                 edit.block == Blocks.AIR.toInt()
             ) {
                 reorientRailNeighbours(edit.x, edit.y, edit.z, broadcast = false)
@@ -4972,7 +4976,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // topBlockAt, two map lookups per sampled cell.
         val top = w.loadedTopBlock(x, z)
         if (top >= 0) {
-            val b = top.toByte()
+            val b = top
             return if (b == Blocks.AIR) {
                 Blocks.color(Blocks.WATER)
             } else {
@@ -5949,16 +5953,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         if (facing == 1 || facing == 3) 1 else 0
                     )
                 )
-            item.toByte() == Blocks.STAIRS ->
+            item == Blocks.STAIRS ->
                 Blocks.stairsId(false, facing)
-            item.toByte() == Blocks.STONE_STAIRS ->
+            item == Blocks.STONE_STAIRS ->
                 Blocks.stairsId(true, facing)
-            item.toByte() == Blocks.DOOR_CLOSED ->
+            item == Blocks.DOOR_CLOSED ->
                 Blocks.doorId(false, false, facing)
-            item.toByte() == Blocks.BED -> Blocks.bedFootId(facing)
+            item == Blocks.BED -> Blocks.bedFootId(facing)
             Building.isBuildingItem(item) ->
                 Building.placedId(item, facing)
-            else -> item.toByte()
+            else -> item
         }
         // Two-block bed: head cell in front must be free.
         var bedHeadX = x
@@ -6236,7 +6240,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 state.world.get(gx, gy, gz)
             }
             for (c in changes) {
-                val newBlock = c[3].toByte()
+                val newBlock = c[3]
                 val old = state.world.get(c[0], c[1], c[2])
                 if (old == newBlock) continue
                 val creating = WaterFlow.level(newBlock) >
@@ -6394,7 +6398,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 d.item < 100
             ) {
                 // Textured mini block.
-                val block = d.item.toByte()
+                val block = d.item
                 val half = 0.21f
                 val cosA = cos(angle)
                 val sinA = sin(angle)
@@ -6474,7 +6478,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     // ---- particles -------------------------------------------------------
 
-    private fun spawnParticles(bx: Int, by: Int, bz: Int, block: Byte, count: Int) {
+    private fun spawnParticles(bx: Int, by: Int, bz: Int, block: Int, count: Int) {
         val c = Blocks.color(block)
         val r = ((c shr 16) and 0xFF) / 255f
         val g = ((c shr 8) and 0xFF) / 255f

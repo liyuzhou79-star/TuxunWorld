@@ -17,7 +17,7 @@ class V139Test {
     fun shapeBoxesCachedAndUnchanged() {
         // Same instance every call (no per-call allocation).
         for (id in 0..255) {
-            val b = id.toByte()
+            val b = id
             assertSame(Blocks.shapeBoxes(b), Blocks.shapeBoxes(b))
         }
         // Values still match the building definitions.

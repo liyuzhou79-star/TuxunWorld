@@ -61,7 +61,7 @@ class V122Test {
         evil[23] = 0xFF.toByte()
         evil[24] = 0xFF.toByte()
         evil[25] = 0xFF.toByte()
-        evil[26] = 0x7F
+        evil[26] = 0x7F.toByte()
         val fresh2 = World(1234L)
         assertFalse(fresh2.applyEncoded(evil))
         // The good payload still applies cleanly.

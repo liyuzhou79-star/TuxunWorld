@@ -17,11 +17,11 @@ class V130Test {
     @Test
     fun encodingRoundTripsAndDoesNotCollide() {
         val ids = Building.allIds()
-        assertEquals(56, ids.size) // v1.42.0
-        assertEquals(56, ids.toSet().size)
+        assertEquals(57, ids.size) // v1.46.0
+        assertEquals(57, ids.toSet().size)
         for (b in ids) {
             val unsigned = b.toInt() and 0xFF
-            assertTrue(unsigned in 194..249) // v1.42.0
+            assertTrue(unsigned in 194..250) // v1.46.0
             assertTrue(Building.isAny(b))
             assertFalse(Piston.isAny(b))
             assertFalse(Rail.isRail(b))
@@ -179,7 +179,7 @@ class V130Test {
     @Test
     fun tilesAndLabels() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(188, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(189, NativeUi.LABELS.size) // v1.46.0
         val tiles = HashSet<Int>()
         for (item in Items.WOOL_RED..Items.LANTERN) {
             val b = Building.iconBlock(item)
@@ -240,7 +240,7 @@ class V130Test {
     @Test
     fun lanEditRoundTrip() {
         for (b in Building.allIds()) {
-            val msg = LanProtocol.Msg.Edit(0, 3, 40, -7, b.toInt())
+            val msg = LanProtocol.Msg.Edit(0, 3, 40, -7, b.toByte().toInt())
             val decoded = LanProtocol.decode(LanProtocol.encode(msg))
             assertEquals(msg, decoded)
         }

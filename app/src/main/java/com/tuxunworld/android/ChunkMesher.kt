@@ -348,7 +348,7 @@ object ChunkMesher {
         val shapeOffsets = IntArray(257)
         val boxes = ArrayList<Float>()
         for (id in 0..255) {
-            val b = id.toByte()
+            val b = id
             for (dir in 0..5) tiles[id * 6 + dir] = Textures.tileFor(b, dir)
             var f = 0
             if (Blocks.isTransparent(b)) f = f or FLAG_TRANSPARENT
@@ -514,7 +514,7 @@ object ChunkMesher {
         )
     }
 
-    fun faceVisible(block: Byte, neighbor: Byte): Boolean {
+    fun faceVisible(block: Int, neighbor: Int): Boolean {
         if (neighbor == Blocks.AIR) return true
         if (WaterFlow.isWater(block) || block == Blocks.LAVA) {
             return !WaterFlow.isWater(neighbor) &&
@@ -547,7 +547,7 @@ object ChunkMesher {
         cx: Int,
         cz: Int,
         topY: Int,
-        get: (Int, Int, Int) -> Byte,
+        get: (Int, Int, Int) -> Int,
         torches: List<FloatArray>,
         greedy: Boolean = true
     ): MeshData {
@@ -651,7 +651,7 @@ object ChunkMesher {
                                 (dir shl 24) or (plane shl 15) or
                                     (a shl 11) or (bb shl 2),
                                 (shade.toRawBits().toLong() shl 16) or
-                                    ((b.toInt() and 0xFF).toLong() shl 8) or
+                                    (b.toLong() shl 8) or
                                     tile.toLong()
                             )
                         } else {
@@ -671,7 +671,7 @@ object ChunkMesher {
     }
 
     /** Direction shade x leaf tint (before AO and glow). */
-    private fun faceShade(dir: Int, light: Float, block: Byte): Float {
+    private fun faceShade(dir: Int, light: Float, block: Int): Float {
         val tint = when (block) {
             Blocks.LEAVES_DARK -> 0.68f
             Blocks.LEAVES_LIGHT -> 1.22f
@@ -680,7 +680,7 @@ object ChunkMesher {
         return min(2f, SHADES[dir] + light) * tint
     }
 
-    private fun faceGlow(block: Byte): Float =
+    private fun faceGlow(block: Int): Float =
         if (block == Blocks.EMBER_BLOCK || block == Blocks.LAVA) {
             0.9f
         } else {
@@ -869,7 +869,7 @@ object ChunkMesher {
      * darkens when the blocks beside the face plane crowd it.
      */
     private fun faceAo(
-        get: (Int, Int, Int) -> Byte, x: Int, y: Int, z: Int, dir: Int
+        get: (Int, Int, Int) -> Int, x: Int, y: Int, z: Int, dir: Int
     ): FloatArray {
         val n = DIRS[dir]
         val axis = when {
@@ -915,7 +915,7 @@ object ChunkMesher {
 
     private fun emitFace(
         out: FloatList, x: Int, y: Int, z: Int, dir: Int, tile: Int,
-        light: Float, block: Byte = Blocks.AIR, topH: Float = 1f,
+        light: Float, block: Int = Blocks.AIR, topH: Float = 1f,
         ao: FloatArray? = null
     ) {
         val corners = FACES[dir]
@@ -943,7 +943,7 @@ object ChunkMesher {
 
     /** Emit every face of a shape block's boxes (stairs/slab/fence/door). */
     private fun emitShape(
-        out: FloatList, x: Int, y: Int, z: Int, block: Byte, light: Float
+        out: FloatList, x: Int, y: Int, z: Int, block: Int, light: Float
     ) {
         // Per-face tile/shade once per block (v1.39.0): a
         // nine-box flower pot recomputed both 54 times. Output

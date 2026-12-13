@@ -17,11 +17,11 @@ import kotlin.math.abs
 class V127Test {
 
     private class Grid {
-        val map = HashMap<Triple<Int, Int, Int>, Byte>()
-        fun set(x: Int, y: Int, z: Int, b: Byte) {
+        val map = HashMap<Triple<Int, Int, Int>, Int>()
+        fun set(x: Int, y: Int, z: Int, b: Int) {
             map[Triple(x, y, z)] = b
         }
-        fun get(x: Int, y: Int, z: Int): Byte =
+        fun get(x: Int, y: Int, z: Int): Int =
             map[Triple(x, y, z)] ?: Blocks.AIR
         fun recompute(x: Int, y: Int, z: Int): Int =
             Signal.recomputeAround(::get, x, y, z) { cx, cy, cz, next ->
@@ -43,7 +43,7 @@ class V127Test {
 
     @Test
     fun encodingRoundTripAllVariants() {
-        val seen = HashSet<Byte>()
+        val seen = HashSet<Int>()
         for (powered in listOf(false, true)) {
             for (on in listOf(false, true)) {
                 if (!powered && on) continue
@@ -58,7 +58,7 @@ class V127Test {
                         if (powered) Items.POWERED_RAIL else Items.RAIL,
                         Rail.itemOf(id)
                     )
-                    assertTrue(id < 0)
+                    assertTrue(id in 164..193) // v1.46.0 Int ids
                 }
             }
         }
@@ -364,7 +364,7 @@ class V127Test {
     @Test
     fun tilesLabelsAndAtlas() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(188, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(189, NativeUi.LABELS.size) // v1.42.0
         assertEquals("轨道", NativeUi.LABELS[154])
         assertEquals("动力轨", NativeUi.LABELS[155])
         assertEquals("矿车", NativeUi.LABELS[156])
@@ -642,11 +642,11 @@ class V127Test {
     fun lanEditRoundTripNegativeRailIds() {
         for (shape in 0..9) {
             val block = Rail.id(true, true, shape)
-            val msg = LanProtocol.Msg.Edit(0, 5, 10, -7, block.toInt())
+            val msg = LanProtocol.Msg.Edit(0, 5, 10, -7, block.toByte().toInt())
             val line = LanProtocol.encode(msg)
             val back = LanProtocol.decode(line)
             assertTrue(back is LanProtocol.Msg.Edit)
-            assertEquals(block.toInt(), (back as LanProtocol.Msg.Edit).block)
+            assertEquals(block.toByte().toInt(), (back as LanProtocol.Msg.Edit).block)
         }
     }
 }

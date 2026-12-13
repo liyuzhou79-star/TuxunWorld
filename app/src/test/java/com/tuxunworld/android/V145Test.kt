@@ -13,8 +13,9 @@ import org.junit.Test
  * can matter, far-terrain candidate scan amortised by cursor.
  * Equivalence transforms only — chunk goldens (incl. v11 and
  * same-thread interleaved worlds) prove terrain froze, and
- * the remaining unsigned block ids 250..255 stay unused while
- * the id-widening plan is only designed, not built.
+ * the remaining block ids 250..255 stayed unused while
+ * the id-widening plan was only designed, not built
+ * (v1.46.0 later took 250; see the headroom test).
  */
 class V145Test {
 
@@ -188,14 +189,13 @@ class V145Test {
 
     @Test
     fun blockIdHeadroomUntouched() {
-        // Id widening is designed, not built: 250..255 stay
-        // free and no building variant claims them.
-        assertEquals(56, Building.COUNT)
-        val maxId = Building.allIds()
-            .maxOf { it.toInt() and 0xFF }
-        assertEquals(249, maxId)
-        for (unsigned in 250..255) {
-            assertFalse(Building.isAny(unsigned.toByte()))
+        // v1.46.0 update: step one of the widening landed and
+        // id 250 went to mossy stone brick; 251..255 stay free.
+        assertEquals(57, Building.COUNT)
+        val maxId = Building.allIds().max()
+        assertEquals(250, maxId)
+        for (id in 251..255) {
+            assertFalse(Building.isAny(id))
         }
         // Entity budgets unchanged by the performance round.
         assertEquals(28, Animals.MAX_ANIMALS)

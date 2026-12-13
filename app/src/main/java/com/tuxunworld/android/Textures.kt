@@ -181,6 +181,10 @@ object Textures {
     private const val T_CARPET_GREEN = 120
     private const val T_CARPET_PURPLE = 121
     private const val T_CARPET_WHITE = 122
+    // Building tile VII (v1.46.0); atlas slot 123 (8x16, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v146_tiles.py).
+    private const val T_MOSSY_STONE_BRICK = 123
 
     /**
      * Tile table for all 256 ids x 6 dirs (v1.41.0): tileFor
@@ -189,18 +193,18 @@ object Textures {
      * once from the same decision below, value for value.
      */
     private val TILE_TABLE = IntArray(256 * 6) {
-        computeTileFor((it / 6).toByte(), it % 6)
+        computeTileFor((it / 6), it % 6)
     }
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
-    fun tileFor(block: Byte, dir: Int): Int =
+    fun tileFor(block: Int, dir: Int): Int =
         if (dir in 0..5) {
-            TILE_TABLE[(block.toInt() and 0xFF) * 6 + dir]
+            TILE_TABLE[block * 6 + dir]
         } else {
             computeTileFor(block, dir)
         }
 
-    private fun computeTileFor(block: Byte, dir: Int): Int {
+    private fun computeTileFor(block: Int, dir: Int): Int {
         if (Building.isAny(block)) {
             return when (Building.kindOf(block)) {
                 Building.WOOL_RED -> T_WOOL_RED
@@ -262,6 +266,7 @@ object Textures {
                 Building.CARPET_GREEN -> T_CARPET_GREEN
                 Building.CARPET_PURPLE -> T_CARPET_PURPLE
                 Building.CARPET_WHITE -> T_CARPET_WHITE
+                Building.MOSSY_STONE_BRICK -> T_MOSSY_STONE_BRICK
                 else -> T_CHIMNEY_BRICK
             }
         }
@@ -301,7 +306,7 @@ object Textures {
         return tileForPlain(block, dir)
     }
 
-    private fun tileForPlain(block: Byte, dir: Int): Int = when (block) {
+    private fun tileForPlain(block: Int, dir: Int): Int = when (block) {
         Blocks.GRASS -> if (dir == 2) T_GRASS_TOP else if (dir == 3) T_DIRT else T_GRASS_SIDE
         Blocks.DIRT -> T_DIRT
         Blocks.STONE -> T_STONE
@@ -314,11 +319,11 @@ object Textures {
         Blocks.GLASS -> T_GLASS
         Blocks.BRICK -> T_BRICK
         Blocks.WATER -> T_WATER
-        Blocks.FLOW_WATER_1, (Blocks.FLOW_WATER_1 + 1).toByte(),
-        (Blocks.FLOW_WATER_1 + 2).toByte(),
-        (Blocks.FLOW_WATER_1 + 3).toByte(),
-        (Blocks.FLOW_WATER_1 + 4).toByte(),
-        (Blocks.FLOW_WATER_1 + 5).toByte(),
+        Blocks.FLOW_WATER_1, (Blocks.FLOW_WATER_1 + 1),
+        (Blocks.FLOW_WATER_1 + 2),
+        (Blocks.FLOW_WATER_1 + 3),
+        (Blocks.FLOW_WATER_1 + 4),
+        (Blocks.FLOW_WATER_1 + 5),
         Blocks.FLOW_WATER_7 -> T_WATER
         Blocks.COAL -> T_COAL
         Blocks.CRYSTAL -> T_CRYSTAL
@@ -332,11 +337,11 @@ object Textures {
         Blocks.SANDSTONE -> T_SANDSTONE
         Blocks.ICE -> T_ICE
         Blocks.BED -> if (dir == 2) T_BED_TOP else if (dir == 3) T_PLANKS else T_BED_SIDE
-        Blocks.BED_HEAD, (Blocks.BED_HEAD + 1).toByte(),
-        (Blocks.BED_HEAD + 2).toByte(), (Blocks.BED_HEAD + 3).toByte() ->
+        Blocks.BED_HEAD, (Blocks.BED_HEAD + 1),
+        (Blocks.BED_HEAD + 2), (Blocks.BED_HEAD + 3) ->
             if (dir == 2) T_BED_HEAD else if (dir == 3) T_PLANKS else T_BED_SIDE
-        Blocks.BED_FOOT, (Blocks.BED_FOOT + 1).toByte(),
-        (Blocks.BED_FOOT + 2).toByte(), (Blocks.BED_FOOT + 3).toByte() ->
+        Blocks.BED_FOOT, (Blocks.BED_FOOT + 1),
+        (Blocks.BED_FOOT + 2), (Blocks.BED_FOOT + 3) ->
             if (dir == 2) T_BED_FOOT else if (dir == 3) T_PLANKS else T_BED_SIDE
         Blocks.JUNGLE_GRASS -> if (dir == 2) T_JUNGLE_TOP else if (dir == 3) T_DIRT else T_JUNGLE_SIDE
         Blocks.BERRY_BUSH -> T_BERRY_BUSH
@@ -875,7 +880,7 @@ object Textures {
             paint.style = Paint.Style.FILL
             return
         }
-        val block = item.toByte()
+        val block = item
         drawFace(canvas, tileBitmap(tileFor(block, 2)), top, 1f, paint)
         drawFace(canvas, tileBitmap(tileFor(block, 4)), left, 0.72f, paint)
         drawFace(canvas, tileBitmap(tileFor(block, 0)), right, 0.88f, paint)
@@ -2229,6 +2234,32 @@ object Textures {
             T_CARPET_WHITE, intArrayOf(238, 234, 222),
             intArrayOf(178, 164, 140)
         )
+        // Mossy stone brick (v1.46.0), procedural fallback:
+        // grey brick courses with green moss creeping over the
+        // mortar joints and lower corners.
+        tile(T_MOSSY_STONE_BRICK) { c, r ->
+            c.noisy(128, 130, 124, 9, r)
+            for (row in 0 until 4) {
+                val y0 = row * 8
+                for (x in 0 until PTILE) {
+                    c.set(x, y0, argb(92, 96, 90))
+                    c.set(x, y0 + 7, argb(104, 108, 100))
+                }
+                val off = if (row % 2 == 0) 0 else 8
+                for (x in off until PTILE step 16) {
+                    for (y in y0 until y0 + 8) {
+                        c.set(x, y, argb(92, 96, 90))
+                    }
+                }
+            }
+            c.speckle(r, 90, argb(86, 122, 64), 2)
+            c.speckle(r, 50, argb(64, 98, 52), 2)
+            for (y in 24 until PTILE) for (x in 0 until PTILE) {
+                if (r.nextInt(14) < y - 22) {
+                    c.set(x, y, argb(74, 110, 58))
+                }
+            }
+        }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)
             for (y in intArrayOf(6, 7, 22, 23)) {

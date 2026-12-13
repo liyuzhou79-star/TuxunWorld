@@ -16,11 +16,11 @@ import kotlin.math.PI
 class V126Test {
 
     private class Grid {
-        val map = HashMap<Triple<Int, Int, Int>, Byte>()
-        fun set(x: Int, y: Int, z: Int, b: Byte) {
+        val map = HashMap<Triple<Int, Int, Int>, Int>()
+        fun set(x: Int, y: Int, z: Int, b: Int) {
             map[Triple(x, y, z)] = b
         }
-        fun get(x: Int, y: Int, z: Int): Byte =
+        fun get(x: Int, y: Int, z: Int): Int =
             map[Triple(x, y, z)] ?: Blocks.AIR
         fun recompute(x: Int, y: Int, z: Int): Int =
             Signal.recomputeAround(::get, x, y, z) { cx, cy, cz, next ->
@@ -30,7 +30,7 @@ class V126Test {
 
     @Test
     fun encodingRoundTripAllVariants() {
-        val seen = HashSet<Byte>()
+        val seen = HashSet<Int>()
         for (sticky in listOf(false, true)) {
             for (extended in listOf(false, true)) {
                 for (head in listOf(false, true)) {
@@ -54,8 +54,8 @@ class V126Test {
                             },
                             Piston.itemOf(id)
                         )
-                        // Stored as a negative byte (unsigned 128+).
-                        assertTrue(id < 0)
+                        // Int id in the piston range (v1.46.0).
+                        assertTrue(id in 128..163)
                     }
                 }
             }
@@ -276,7 +276,7 @@ class V126Test {
         val extended = Piston.id(false, true, false, 2)
         assertEquals(84, Textures.tileFor(extended, 5)) // rod socket
         // Labels appended for the native panels.
-        assertEquals(188, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(189, NativeUi.LABELS.size) // v1.42.0
         assertEquals("活塞", NativeUi.LABELS[152])
         assertEquals("黏性活塞", NativeUi.LABELS[153])
     }
@@ -302,7 +302,7 @@ class V126Test {
     @Test
     fun lanEditCarriesNegativePistonIds() {
         val base = Piston.id(false, true, false, 4)
-        val msg = LanProtocol.Msg.Edit(0, 5, 40, -7, base.toInt())
+        val msg = LanProtocol.Msg.Edit(0, 5, 40, -7, base.toByte().toInt())
         val decoded = LanProtocol.decode(LanProtocol.encode(msg))
         assertEquals(msg, decoded)
         // Out-of-byte-range values are still refused.

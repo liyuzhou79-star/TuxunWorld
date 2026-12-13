@@ -65,8 +65,8 @@ class V118Test {
         for (cz in cz0..cz1) {
             for (cx in cx0..cx1) {
                 val data = w.generateChunkData(cx, cz)
-                for (b in data.snapshot()) {
-                    when (b) {
+                for (raw in data.snapshot()) {
+                    when (raw.toInt() and 0xFF) {
                         Blocks.WATERFALL -> curtain++
                         Blocks.WATER -> sourceWater++
                         Blocks.GRAVEL -> gravel++
@@ -150,7 +150,7 @@ class V118Test {
             val data = v6.generateChunkData(
                 v6.chunkXOf(site[0]), v6.chunkZOf(site[2])
             )
-            assertFalse(data.snapshot().contains(Blocks.WATERFALL))
+            assertFalse(data.snapshot().contains(Blocks.WATERFALL.toByte()))
         }
     }
 

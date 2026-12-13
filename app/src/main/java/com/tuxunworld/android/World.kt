@@ -6,159 +6,171 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Block ids. All artwork is generated procedurally in [Textures]. */
+/**
+ * Block ids (v1.46.0): plain Int values end to end — constants,
+ * get/set, rule tables and every subsystem predicate. Ids
+ * 128..255 used to travel as negative bytes; that signed-byte
+ * face is gone. Storage is still one byte per cell this step
+ * (chunk sections, flat snapshots, the TW2 save's one byte per
+ * edit, the native mesher's uint8_t), so ids are capped at
+ * [MAX_ID] and writes outside 0..[MAX_ID] are dropped instead
+ * of truncating. Widening the storage itself is step two.
+ * All artwork is generated procedurally in [Textures].
+ */
 object Blocks {
-    const val AIR: Byte = 0
-    const val GRASS: Byte = 1
-    const val DIRT: Byte = 2
-    const val STONE: Byte = 3
-    const val SAND: Byte = 4
-    const val LOG: Byte = 5
-    const val LEAVES: Byte = 6
-    const val PLANKS: Byte = 7
-    const val GLASS: Byte = 8
-    const val BRICK: Byte = 9
-    const val WATER: Byte = 10
-    const val COAL: Byte = 11
-    const val CRYSTAL: Byte = 12
-    const val BEDROCK: Byte = 13
-    const val GRAVEL: Byte = 14
-    const val SNOW: Byte = 15
-    const val STONE_BRICK: Byte = 16
-    const val GOLD: Byte = 17
-    const val WORKBENCH: Byte = 18
-    const val CACTUS: Byte = 19
-    const val SANDSTONE: Byte = 20
-    const val ICE: Byte = 21
-    const val BED: Byte = 22
-    const val JUNGLE_GRASS: Byte = 23
-    const val BERRY_BUSH: Byte = 24
-    const val WOOL: Byte = 25
-    const val STAIRS: Byte = 26
-    const val SLAB: Byte = 27
-    const val FENCE: Byte = 28
-    const val DOOR_CLOSED: Byte = 29
-    const val DOOR_OPEN: Byte = 30
-    const val TORCH: Byte = 31
+    /** Highest storable block id while storage is one byte. */
+    const val MAX_ID = 255
+    const val AIR = 0
+    const val GRASS = 1
+    const val DIRT = 2
+    const val STONE = 3
+    const val SAND = 4
+    const val LOG = 5
+    const val LEAVES = 6
+    const val PLANKS = 7
+    const val GLASS = 8
+    const val BRICK = 9
+    const val WATER = 10
+    const val COAL = 11
+    const val CRYSTAL = 12
+    const val BEDROCK = 13
+    const val GRAVEL = 14
+    const val SNOW = 15
+    const val STONE_BRICK = 16
+    const val GOLD = 17
+    const val WORKBENCH = 18
+    const val CACTUS = 19
+    const val SANDSTONE = 20
+    const val ICE = 21
+    const val BED = 22
+    const val JUNGLE_GRASS = 23
+    const val BERRY_BUSH = 24
+    const val WOOL = 25
+    const val STAIRS = 26
+    const val SLAB = 27
+    const val FENCE = 28
+    const val DOOR_CLOSED = 29
+    const val DOOR_OPEN = 30
+    const val TORCH = 31
     // Orientation variants (v1.6.0): facing is encoded in the block id so
     // it rides along in chunk edits; old saves keep the base id = south.
     // Facing turns: 0=south(+z) 1=east(+x) 2=north(-z) 3=west(-x).
-    const val STAIRS_E: Byte = 32
-    const val STAIRS_N: Byte = 33
-    const val STAIRS_W: Byte = 34
-    const val STONE_STAIRS: Byte = 35
-    const val STONE_STAIRS_E: Byte = 36
-    const val STONE_STAIRS_N: Byte = 37
-    const val STONE_STAIRS_W: Byte = 38
-    const val STONE_SLAB: Byte = 39
-    const val STONE_WALL: Byte = 40
-    const val DOOR_CLOSED_E: Byte = 41
-    const val DOOR_CLOSED_N: Byte = 42
-    const val DOOR_CLOSED_W: Byte = 43
-    const val DOOR_OPEN_E: Byte = 44
-    const val DOOR_OPEN_N: Byte = 45
-    const val DOOR_OPEN_W: Byte = 46
-    const val DOOR_TOP_CLOSED: Byte = 47
-    const val DOOR_TOP_CLOSED_E: Byte = 48
-    const val DOOR_TOP_CLOSED_N: Byte = 49
-    const val DOOR_TOP_CLOSED_W: Byte = 50
-    const val DOOR_TOP_OPEN: Byte = 51
-    const val DOOR_TOP_OPEN_E: Byte = 52
-    const val DOOR_TOP_OPEN_N: Byte = 53
-    const val DOOR_TOP_OPEN_W: Byte = 54
+    const val STAIRS_E = 32
+    const val STAIRS_N = 33
+    const val STAIRS_W = 34
+    const val STONE_STAIRS = 35
+    const val STONE_STAIRS_E = 36
+    const val STONE_STAIRS_N = 37
+    const val STONE_STAIRS_W = 38
+    const val STONE_SLAB = 39
+    const val STONE_WALL = 40
+    const val DOOR_CLOSED_E = 41
+    const val DOOR_CLOSED_N = 42
+    const val DOOR_CLOSED_W = 43
+    const val DOOR_OPEN_E = 44
+    const val DOOR_OPEN_N = 45
+    const val DOOR_OPEN_W = 46
+    const val DOOR_TOP_CLOSED = 47
+    const val DOOR_TOP_CLOSED_E = 48
+    const val DOOR_TOP_CLOSED_N = 49
+    const val DOOR_TOP_CLOSED_W = 50
+    const val DOOR_TOP_OPEN = 51
+    const val DOOR_TOP_OPEN_E = 52
+    const val DOOR_TOP_OPEN_N = 53
+    const val DOOR_TOP_OPEN_W = 54
     // Village structures (v1.7.0).
-    const val CHEST: Byte = 55
-    const val CHEST_EMPTY: Byte = 56
-    const val CAMPFIRE: Byte = 57
+    const val CHEST = 55
+    const val CHEST_EMPTY = 56
+    const val CAMPFIRE = 57
     // Farming (v1.8.0): growth stage is encoded in the block id so crops
     // ride along in chunk edits and old saves need no migration.
-    const val FARMLAND_DRY: Byte = 58
-    const val FARMLAND_WET: Byte = 59
-    const val BERRY_CROP_1: Byte = 60
-    const val BERRY_CROP_2: Byte = 61
-    const val BERRY_CROP_3: Byte = 62
-    const val WHEAT_CROP_1: Byte = 63
-    const val WHEAT_CROP_2: Byte = 64
-    const val WHEAT_CROP_3: Byte = 65
+    const val FARMLAND_DRY = 58
+    const val FARMLAND_WET = 59
+    const val BERRY_CROP_1 = 60
+    const val BERRY_CROP_2 = 61
+    const val BERRY_CROP_3 = 62
+    const val WHEAT_CROP_1 = 63
+    const val WHEAT_CROP_2 = 64
+    const val WHEAT_CROP_3 = 65
     // Fishing + iron (v1.12.0).
-    const val IRON_ORE: Byte = 66
+    const val IRON_ORE = 66
     // Tree variety + ground cover (v1.13.0, generator v4).
-    const val LEAVES_DARK: Byte = 67
-    const val LEAVES_LIGHT: Byte = 68
-    const val FLOWER: Byte = 69
-    const val GRASS_TUFT: Byte = 70
+    const val LEAVES_DARK = 67
+    const val LEAVES_LIGHT = 68
+    const val FLOWER = 69
+    const val GRASS_TUFT = 70
     // Ecology details (v1.15.0, generator v5).
-    const val MUSHROOM_RED: Byte = 71
-    const val MUSHROOM_BROWN: Byte = 72
-    const val FLOWER_YELLOW: Byte = 73
-    const val FLOWER_BLUE: Byte = 74
-    const val DEAD_BUSH: Byte = 75
-    const val REED: Byte = 76
+    const val MUSHROOM_RED = 71
+    const val MUSHROOM_BROWN = 72
+    const val FLOWER_YELLOW = 73
+    const val FLOWER_BLUE = 74
+    const val DEAD_BUSH = 75
+    const val REED = 76
     // Two-block bed (v1.17.0): foot 77..80, head 81..84, index is
     // facing (0 south, 1 east, 2 north, 3 west). The old one-block
     // BED id stays valid in old saves.
-    const val BED_FOOT: Byte = 77
-    const val BED_HEAD: Byte = 81
+    const val BED_FOOT = 77
+    const val BED_HEAD = 81
     // Waterfall curtain (v1.18.0, generator v7): translucent falling
     // water sheet on a cliff face. Not solid, not a bag item.
-    const val WATERFALL: Byte = 85
+    const val WATERFALL = 85
     // Enchanting table (v1.19.0): placeable, opens the enchant panel.
-    const val ENCHANT_TABLE: Byte = 86
+    const val ENCHANT_TABLE = 86
     // Star-sand dimension (v1.20.0): two-block portal gate plus the
     // dimension's own terrain blocks. The gate top is a variant.
-    const val STAR_GATE: Byte = 87
-    const val STAR_GATE_TOP: Byte = 88
-    const val STAR_SAND: Byte = 89
-    const val EMBER_ROCK: Byte = 90
-    const val EMBER_ORE: Byte = 91
-    const val LAVA: Byte = 92
-    const val EMBER_BLOCK: Byte = 93
+    const val STAR_GATE = 87
+    const val STAR_GATE_TOP = 88
+    const val STAR_SAND = 89
+    const val EMBER_ROCK = 90
+    const val EMBER_ORE = 91
+    const val LAVA = 92
+    const val EMBER_BLOCK = 93
     // Star-glow signal contraptions (v1.23.0): off/on state pairs.
-    const val SIGNAL_WIRE: Byte = 94
-    const val SIGNAL_WIRE_ON: Byte = 95
-    const val SIGNAL_LEVER: Byte = 96
-    const val SIGNAL_LEVER_ON: Byte = 97
-    const val SIGNAL_PLATE: Byte = 98
-    const val SIGNAL_PLATE_ON: Byte = 99
-    const val SIGNAL_LAMP: Byte = 100
-    const val SIGNAL_LAMP_ON: Byte = 101
+    const val SIGNAL_WIRE = 94
+    const val SIGNAL_WIRE_ON = 95
+    const val SIGNAL_LEVER = 96
+    const val SIGNAL_LEVER_ON = 97
+    const val SIGNAL_PLATE = 98
+    const val SIGNAL_PLATE_ON = 99
+    const val SIGNAL_LAMP = 100
+    const val SIGNAL_LAMP_ON = 101
     // Rainforest (v1.24.0, generator v8). Ids 122+ because item
     // ids occupy 101..121; block ids must not collide in the bag.
-    const val VINE: Byte = 122
-    const val RAIN_GRASS: Byte = 123
-    const val BIG_LEAF: Byte = 124
-    const val RAIN_FLOWER: Byte = 125
+    const val VINE = 122
+    const val RAIN_GRASS = 123
+    const val BIG_LEAF = 124
+    const val RAIN_FLOWER = 125
     // Flowing water levels 1..7 (v1.24.0). Terrain-only ids in the
     // item range: never bag items (see VARIANTS), dig/place treat
     // them as water, drops yield a source water item.
-    const val FLOW_WATER_1: Byte = 106
-    const val FLOW_WATER_7: Byte = 112
+    const val FLOW_WATER_1 = 106
+    const val FLOW_WATER_7 = 112
     // Fifteen-ecosystem batch (v1.25.0, generator v9). The last
     // two bag-safe ids go to the most iconic placeable blocks;
     // the rest are terrain-only ids in the item range (VARIANTS,
     // drops mapped to existing items in baseItem).
-    const val CHERRY_LEAVES: Byte = 126
-    const val BAMBOO: Byte = 127
-    const val CORAL_PINK: Byte = 113
-    const val CORAL_ORANGE: Byte = 114
-    const val STALACTITE: Byte = 115
-    const val MAPLE_LEAVES: Byte = 116
-    const val MANGROVE_ROOT: Byte = 117
-    const val BASALT: Byte = 118
-    const val SNOW_LAYER: Byte = 119
-    const val MUSHROOM_CAP: Byte = 120
-    const val MYCELIUM: Byte = 121
+    const val CHERRY_LEAVES = 126
+    const val BAMBOO = 127
+    const val CORAL_PINK = 113
+    const val CORAL_ORANGE = 114
+    const val STALACTITE = 115
+    const val MAPLE_LEAVES = 116
+    const val MANGROVE_ROOT = 117
+    const val BASALT = 118
+    const val SNOW_LAYER = 119
+    const val MUSHROOM_CAP = 120
+    const val MYCELIUM = 121
 
-    fun isStarGate(b: Byte): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
+    fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
     /** Non-solid ground-cover decorations (flowers, mushrooms, reeds). */
-    fun isGroundCover(b: Byte): Boolean =
+    fun isGroundCover(b: Int): Boolean =
         b == FLOWER || b == GRASS_TUFT || b in MUSHROOM_RED..REED ||
             b == VINE || b == BIG_LEAF || b == RAIN_FLOWER ||
             b == BAMBOO || b == CORAL_PINK || b == CORAL_ORANGE ||
             b == STALACTITE || b == SNOW_LAYER
 
-    val NAMES = mapOf<Byte, String>(
+    val NAMES = mapOf<Int, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
         LOG to "原木", LEAVES to "树叶", PLANKS to "木板", GLASS to "玻璃",
         BRICK to "砖块", WATER to "水", COAL to "煤矿石", CRYSTAL to "水晶矿石",
@@ -191,10 +203,10 @@ object Blocks {
         MUSHROOM_RED to "红蘑菇", MUSHROOM_BROWN to "棕蘑菇",
         FLOWER_YELLOW to "黄花", FLOWER_BLUE to "蓝花",
         DEAD_BUSH to "枯灌木", REED to "芦苇",
-        BED_FOOT to "床", (BED_FOOT + 1).toByte() to "床",
-        (BED_FOOT + 2).toByte() to "床", (BED_FOOT + 3).toByte() to "床",
-        BED_HEAD to "床", (BED_HEAD + 1).toByte() to "床",
-        (BED_HEAD + 2).toByte() to "床", (BED_HEAD + 3).toByte() to "床",
+        BED_FOOT to "床", (BED_FOOT + 1) to "床",
+        (BED_FOOT + 2) to "床", (BED_FOOT + 3) to "床",
+        BED_HEAD to "床", (BED_HEAD + 1) to "床",
+        (BED_HEAD + 2) to "床", (BED_HEAD + 3) to "床",
         WATERFALL to "瀑布水帘", ENCHANT_TABLE to "附魔台",
         STAR_GATE to "星门", STAR_GATE_TOP to "星门",
         STAR_SAND to "星砂", EMBER_ROCK to "熔纹岩",
@@ -205,11 +217,11 @@ object Blocks {
         SIGNAL_LAMP to "星辉灯", SIGNAL_LAMP_ON to "星辉灯",
         VINE to "藤蔓", RAIN_GRASS to "雨林草", BIG_LEAF to "大叶植物",
         RAIN_FLOWER to "雨林花",
-        FLOW_WATER_1 to "流动水", (FLOW_WATER_1 + 1).toByte() to "流动水",
-        (FLOW_WATER_1 + 2).toByte() to "流动水",
-        (FLOW_WATER_1 + 3).toByte() to "流动水",
-        (FLOW_WATER_1 + 4).toByte() to "流动水",
-        (FLOW_WATER_1 + 5).toByte() to "流动水",
+        FLOW_WATER_1 to "流动水", (FLOW_WATER_1 + 1) to "流动水",
+        (FLOW_WATER_1 + 2) to "流动水",
+        (FLOW_WATER_1 + 3) to "流动水",
+        (FLOW_WATER_1 + 4) to "流动水",
+        (FLOW_WATER_1 + 5) to "流动水",
         FLOW_WATER_7 to "流动水",
         CHERRY_LEAVES to "樱花叶", BAMBOO to "竹子",
         CORAL_PINK to "粉珊瑚", CORAL_ORANGE to "橙珊瑚",
@@ -234,13 +246,13 @@ object Blocks {
         FARMLAND_DRY, FARMLAND_WET,
         BERRY_CROP_1, BERRY_CROP_2, BERRY_CROP_3,
         WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3,
-        BED_FOOT, (BED_FOOT + 1).toByte(), (BED_FOOT + 2).toByte(),
-        (BED_FOOT + 3).toByte(), BED_HEAD, (BED_HEAD + 1).toByte(),
-        (BED_HEAD + 2).toByte(), (BED_HEAD + 3).toByte(),
+        BED_FOOT, (BED_FOOT + 1), (BED_FOOT + 2),
+        (BED_FOOT + 3), BED_HEAD, (BED_HEAD + 1),
+        (BED_HEAD + 2), (BED_HEAD + 3),
         WATERFALL, STAR_GATE_TOP, LAVA,
-        FLOW_WATER_1, (FLOW_WATER_1 + 1).toByte(),
-        (FLOW_WATER_1 + 2).toByte(), (FLOW_WATER_1 + 3).toByte(),
-        (FLOW_WATER_1 + 4).toByte(), (FLOW_WATER_1 + 5).toByte(),
+        FLOW_WATER_1, (FLOW_WATER_1 + 1),
+        (FLOW_WATER_1 + 2), (FLOW_WATER_1 + 3),
+        (FLOW_WATER_1 + 4), (FLOW_WATER_1 + 5),
         FLOW_WATER_7,
         SIGNAL_WIRE_ON, SIGNAL_LEVER_ON, SIGNAL_PLATE_ON, SIGNAL_LAMP_ON,
         CORAL_PINK, CORAL_ORANGE, STALACTITE, MAPLE_LEAVES,
@@ -252,40 +264,40 @@ object Blocks {
     val PLACEABLE: List<Int> =
         NAMES.keys.filter { it !in VARIANTS }.map { it.toInt() }.sorted()
 
-    fun isStairs(b: Byte): Boolean = b == STAIRS || b in STAIRS_E..STAIRS_W ||
+    fun isStairs(b: Int): Boolean = b == STAIRS || b in STAIRS_E..STAIRS_W ||
         b in STONE_STAIRS..STONE_STAIRS_W || Building.isBuildingStairs(b)
 
-    fun isDoor(b: Byte): Boolean = b in DOOR_CLOSED..DOOR_OPEN ||
+    fun isDoor(b: Int): Boolean = b in DOOR_CLOSED..DOOR_OPEN ||
         b in DOOR_CLOSED_E..DOOR_TOP_OPEN_W
 
-    fun isDoorOpen(b: Byte): Boolean = b == DOOR_OPEN ||
+    fun isDoorOpen(b: Int): Boolean = b == DOOR_OPEN ||
         b in DOOR_OPEN_E..DOOR_OPEN_W || b in DOOR_TOP_OPEN..DOOR_TOP_OPEN_W
 
-    fun isDoorTop(b: Byte): Boolean = b in DOOR_TOP_CLOSED..DOOR_TOP_OPEN_W
+    fun isDoorTop(b: Int): Boolean = b in DOOR_TOP_CLOSED..DOOR_TOP_OPEN_W
 
     /** Any bed block: old one-block bed or two-block halves. */
-    fun isBed(b: Byte): Boolean =
-        b == BED || b in BED_FOOT..(BED_HEAD + 3).toByte()
+    fun isBed(b: Int): Boolean =
+        b == BED || b in BED_FOOT..(BED_HEAD + 3)
 
-    fun isBedHead(b: Byte): Boolean = b in BED_HEAD..(BED_HEAD + 3).toByte()
+    fun isBedHead(b: Int): Boolean = b in BED_HEAD..(BED_HEAD + 3)
 
-    fun isBedFoot(b: Byte): Boolean = b in BED_FOOT..(BED_FOOT + 3).toByte()
+    fun isBedFoot(b: Int): Boolean = b in BED_FOOT..(BED_FOOT + 3)
 
     /** Facing 0..3 of a two-block bed half (0 for the old bed). */
-    fun bedFacing(b: Byte): Int = when {
+    fun bedFacing(b: Int): Int = when {
         isBedFoot(b) -> b - BED_FOOT
         isBedHead(b) -> b - BED_HEAD
         else -> 0
     }
 
-    fun bedFootId(facing: Int): Byte =
-        (BED_FOOT + facing.coerceIn(0, 3)).toByte()
+    fun bedFootId(facing: Int): Int =
+        (BED_FOOT + facing.coerceIn(0, 3))
 
-    fun bedHeadId(facing: Int): Byte =
-        (BED_HEAD + facing.coerceIn(0, 3)).toByte()
+    fun bedHeadId(facing: Int): Int =
+        (BED_HEAD + facing.coerceIn(0, 3))
 
     /** Offset (dx, dz) from one bed half to its partner. */
-    fun bedPartnerOffset(b: Byte): IntArray {
+    fun bedPartnerOffset(b: Int): IntArray {
         val dir = when (bedFacing(b)) {
             0 -> intArrayOf(0, 1)
             1 -> intArrayOf(1, 0)
@@ -299,13 +311,13 @@ object Blocks {
         }
     }
 
-    fun isFarmland(b: Byte): Boolean = b == FARMLAND_DRY || b == FARMLAND_WET
+    fun isFarmland(b: Int): Boolean = b == FARMLAND_DRY || b == FARMLAND_WET
 
-    fun isCrop(b: Byte): Boolean =
+    fun isCrop(b: Int): Boolean =
         b in BERRY_CROP_1..BERRY_CROP_3 || b in WHEAT_CROP_1..WHEAT_CROP_3
 
     /** Facing turn 0..3 encoded in a stairs/door variant id. */
-    fun facingOf(b: Byte): Int = when (b) {
+    fun facingOf(b: Int): Int = when (b) {
         STAIRS_E, STONE_STAIRS_E, DOOR_CLOSED_E, DOOR_OPEN_E,
         DOOR_TOP_CLOSED_E, DOOR_TOP_OPEN_E -> 1
         STAIRS_N, STONE_STAIRS_N, DOOR_CLOSED_N, DOOR_OPEN_N,
@@ -326,29 +338,29 @@ object Blocks {
         }
     }
 
-    fun stairsId(stone: Boolean, facing: Int): Byte {
+    fun stairsId(stone: Boolean, facing: Int): Int {
         val base = if (stone) STONE_STAIRS else STAIRS
-        return (base + facing.coerceIn(0, 3)).toByte()
+        return (base + facing.coerceIn(0, 3))
     }
 
-    fun doorId(open: Boolean, top: Boolean, facing: Int): Byte {
+    fun doorId(open: Boolean, top: Boolean, facing: Int): Int {
         val f = facing.coerceIn(0, 3)
         return when {
-            top && open -> (DOOR_TOP_OPEN + f).toByte()
-            top -> (DOOR_TOP_CLOSED + f).toByte()
+            top && open -> (DOOR_TOP_OPEN + f)
+            top -> (DOOR_TOP_CLOSED + f)
             open && f == 0 -> DOOR_OPEN
-            open -> (DOOR_OPEN_E + f - 1).toByte()
+            open -> (DOOR_OPEN_E + f - 1)
             f == 0 -> DOOR_CLOSED
-            else -> (DOOR_CLOSED_E + f - 1).toByte()
+            else -> (DOOR_CLOSED_E + f - 1)
         }
     }
 
     /** Same door half with open state flipped. */
-    fun toggledDoor(b: Byte): Byte =
+    fun toggledDoor(b: Int): Int =
         doorId(!isDoorOpen(b), isDoorTop(b), facingOf(b))
 
     /** Bag item a variant block drops as. */
-    fun baseItem(b: Byte): Int = when {
+    fun baseItem(b: Int): Int = when {
         b == STAIRS || b in STAIRS_E..STAIRS_W -> STAIRS.toInt()
         b in STONE_STAIRS..STONE_STAIRS_W -> STONE_STAIRS.toInt()
         isDoor(b) -> DOOR_CLOSED.toInt()
@@ -378,7 +390,7 @@ object Blocks {
     }
 
     /** Seconds of holding the dig button needed to break the block. */
-    fun hardness(b: Byte): Float = when {
+    fun hardness(b: Int): Float = when {
         isBed(b) -> 1.2f
         Piston.isAny(b) -> 2.2f
         Rail.isRail(b) -> 0.5f
@@ -386,7 +398,7 @@ object Blocks {
         else -> hardnessOf(b)
     }
 
-    private fun hardnessOf(b: Byte): Float = when (b) {
+    private fun hardnessOf(b: Int): Float = when (b) {
         LEAVES, LEAVES_DARK, LEAVES_LIGHT, GLASS, BERRY_BUSH,
         WOOL, FLOWER, GRASS_TUFT,
         MUSHROOM_RED, MUSHROOM_BROWN, FLOWER_YELLOW, FLOWER_BLUE,
@@ -441,17 +453,17 @@ object Blocks {
      * unchanged.
      */
     private val SOLID_TABLE =
-        BooleanArray(256) { computeIsSolid(it.toByte()) }
+        BooleanArray(256) { computeIsSolid(it) }
     private val TRANSPARENT_TABLE =
-        BooleanArray(256) { computeIsTransparent(it.toByte()) }
+        BooleanArray(256) { computeIsTransparent(it) }
     private val SHAPE_TABLE =
-        BooleanArray(256) { computeIsShape(it.toByte()) }
+        BooleanArray(256) { computeIsShape(it) }
     private val COLLISION_HEIGHT_TABLE =
-        FloatArray(256) { computeCollisionHeight(it.toByte()) }
+        FloatArray(256) { computeCollisionHeight(it) }
 
-    fun isSolid(b: Byte): Boolean = SOLID_TABLE[b.toInt() and 0xFF]
+    fun isSolid(b: Int): Boolean = SOLID_TABLE[b]
 
-    private fun computeIsSolid(b: Byte): Boolean =
+    private fun computeIsSolid(b: Int): Boolean =
         b != AIR && b != WATER && b != WATERFALL &&
             !WaterFlow.isFlowing(b) && b != TORCH &&
             b != LAVA && !isStarGate(b) &&
@@ -462,10 +474,10 @@ object Blocks {
             // Rails are stepped over too (v1.27.0).
             !Rail.isRail(b)
 
-    fun isTransparent(b: Byte): Boolean =
-        TRANSPARENT_TABLE[b.toInt() and 0xFF]
+    fun isTransparent(b: Int): Boolean =
+        TRANSPARENT_TABLE[b]
 
-    private fun computeIsTransparent(b: Byte): Boolean =
+    private fun computeIsTransparent(b: Int): Boolean =
         b == AIR || b == WATER || b == WATERFALL ||
             WaterFlow.isFlowing(b) || b == LAVA ||
             isStarGate(b) || b == GLASS ||
@@ -478,9 +490,9 @@ object Blocks {
             Rail.isRail(b) || Building.isShape(b)
 
     /** True for non-cube building blocks rendered from shape boxes. */
-    fun isShape(b: Byte): Boolean = SHAPE_TABLE[b.toInt() and 0xFF]
+    fun isShape(b: Int): Boolean = SHAPE_TABLE[b]
 
-    private fun computeIsShape(b: Byte): Boolean =
+    private fun computeIsShape(b: Int): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
@@ -514,13 +526,13 @@ object Blocks {
      * cached lists are shared read-only; values are unchanged.
      */
     private val shapeBoxCache: Array<List<FloatArray>> by lazy {
-        Array(256) { computeShapeBoxes(it.toByte()) }
+        Array(256) { computeShapeBoxes(it) }
     }
 
-    fun shapeBoxes(b: Byte): List<FloatArray> =
-        shapeBoxCache[b.toInt() and 0xFF]
+    fun shapeBoxes(b: Int): List<FloatArray> =
+        shapeBoxCache[b]
 
-    private fun computeShapeBoxes(b: Byte): List<FloatArray> {
+    private fun computeShapeBoxes(b: Int): List<FloatArray> {
         val base: List<FloatArray> = when {
             isStairs(b) -> listOf(
                 floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f),
@@ -690,8 +702,8 @@ object Blocks {
     }
 
     /** Collision top height of a block (fence blocks jumps at 1.5). */
-    fun collisionHeight(b: Byte): Float =
-        COLLISION_HEIGHT_TABLE[b.toInt() and 0xFF]
+    fun collisionHeight(b: Int): Float =
+        COLLISION_HEIGHT_TABLE[b]
 
     /**
      * Barriers whose collision top sits at 1.5, above their
@@ -702,11 +714,11 @@ object Blocks {
      * jumped while the stone wall could not; one predicate now
      * feeds collision and the unit tests.
      */
-    fun isTallBarrier(b: Byte): Boolean =
+    fun isTallBarrier(b: Int): Boolean =
         b == FENCE || b == STONE_WALL || Building.isWall(b) ||
             (Building.isFenceGate(b) && !Building.isGateOpen(b))
 
-    private fun computeCollisionHeight(b: Byte): Float = when {
+    private fun computeCollisionHeight(b: Int): Float = when {
         b == SLAB || b == STONE_SLAB -> 0.5f
         b == FENCE || b == STONE_WALL -> 1.5f
         // Carpet is stepped over; a closed gate blocks like a
@@ -738,7 +750,7 @@ object Blocks {
         if (dist >= 7f) 0f else (1f - dist / 7f) * 1.05f
 
     /** Hotbar / particle colour, ARGB. */
-    fun color(b: Byte): Int = when {
+    fun color(b: Int): Int = when {
         Piston.isSticky(b) -> 0xFF6FA84A.toInt()
         Piston.isAny(b) -> 0xFFB08A5C.toInt()
         Rail.isPoweredOn(b) -> 0xFFFFC440.toInt()
@@ -748,7 +760,7 @@ object Blocks {
         else -> colorOf(b)
     }
 
-    private fun colorOf(b: Byte): Int = when (b) {
+    private fun colorOf(b: Int): Int = when (b) {
         GRASS -> 0xFF5FA83C.toInt()
         DIRT -> 0xFF8A5A33.toInt()
         STONE -> 0xFF7D7D84.toInt()
@@ -759,9 +771,9 @@ object Blocks {
         GLASS -> 0xFFBFE6F2.toInt()
         BRICK -> 0xFFA34A38.toInt()
         WATER -> 0xFF2E6FD8.toInt()
-        FLOW_WATER_1, (FLOW_WATER_1 + 1).toByte(),
-        (FLOW_WATER_1 + 2).toByte(), (FLOW_WATER_1 + 3).toByte(),
-        (FLOW_WATER_1 + 4).toByte(), (FLOW_WATER_1 + 5).toByte(),
+        FLOW_WATER_1, (FLOW_WATER_1 + 1),
+        (FLOW_WATER_1 + 2), (FLOW_WATER_1 + 3),
+        (FLOW_WATER_1 + 4), (FLOW_WATER_1 + 5),
         FLOW_WATER_7 -> 0xFF3E8AE8.toInt()
         COAL -> 0xFF3A3A40.toInt()
         CRYSTAL -> 0xFF37C8E8.toInt()
@@ -841,7 +853,7 @@ object Blocks {
         else -> 0xFFFFFFFF.toInt()
     }
 
-    val HOTBAR = byteArrayOf(
+    val HOTBAR = intArrayOf(
         GRASS, DIRT, STONE, PLANKS, LOG, SAND,
         GLASS, BRICK, LEAVES, STONE_BRICK, SNOW, GRAVEL
     )
@@ -850,7 +862,7 @@ object Blocks {
 class Hit(
     val x: Int, val y: Int, val z: Int,
     val nx: Int, val ny: Int, val nz: Int,
-    val block: Byte, val dist: Float
+    val block: Int, val dist: Float
 )
 
 /**
@@ -897,7 +909,7 @@ class ChunkColumn {
             val section = sections[y shr 4]
             if (section != null) {
                 val local = ((y and 15) shl 8) or (lz shl 4) or lx
-                if (section[local] != Blocks.AIR) break
+                if (section[local].toInt() != Blocks.AIR) break
             }
             y--
         }
@@ -918,13 +930,14 @@ class ChunkColumn {
     // three remainders per cell read/write on the collision,
     // entity, raycast and generation paths. Values identical
     // for every in-range index.
-    operator fun get(index: Int): Byte {
+    operator fun get(index: Int): Int {
         val y = index shr 8
         val section = sections[y shr 4] ?: return Blocks.AIR
         return section[((y and 15) shl 8) or (index and 255)]
+            .toInt() and 0xFF
     }
 
-    operator fun set(index: Int, block: Byte) {
+    operator fun set(index: Int, block: Int) {
         val y = index shr 8
         setCell(
             y shr 4, ((y and 15) shl 8) or (index and 255),
@@ -934,15 +947,17 @@ class ChunkColumn {
 
     /** Shared cell write behind [set] and [setLocal]. */
     private fun setCell(
-        sectionIndex: Int, local: Int, y: Int, col: Int, block: Byte
+        sectionIndex: Int, local: Int, y: Int, col: Int, block: Int
     ) {
+        // One-byte storage (v1.46.0): never truncate an id.
+        if (block !in 0..Blocks.MAX_ID) return
         val existing = sections[sectionIndex]
         if (existing == null) {
             // Writing air into empty space must not allocate a 4KB
             // section (v1.14.0 audit: cave carving / edits did).
             if (block == Blocks.AIR) return
             val section = ByteArray(World.SECTION * 16 * 16)
-            section[local] = block
+            section[local] = block.toByte()
             sections[sectionIndex] = section
             sectionCounts[sectionIndex] = 1
             if (sectionIndex > highestSection) {
@@ -951,9 +966,9 @@ class ChunkColumn {
             if (y > columnTops[col]) columnTops[col] = y
             return
         }
-        val old = existing[local]
+        val old = existing[local].toInt() and 0xFF
         if (old == block) return
-        existing[local] = block
+        existing[local] = block.toByte()
         val count = sectionCounts[sectionIndex] +
             (if (block != Blocks.AIR) 1 else 0) -
             (if (old != Blocks.AIR) 1 else 0)
@@ -979,9 +994,10 @@ class ChunkColumn {
 
     /** Local-coordinate read (v1.39.0): same cell as the index
      *  operator without the index division/modulo per call. */
-    fun getLocal(lx: Int, y: Int, lz: Int): Byte {
+    fun getLocal(lx: Int, y: Int, lz: Int): Int {
         val section = sections[y shr 4] ?: return Blocks.AIR
         return section[((y and 15) shl 8) or (lz shl 4) or lx]
+            .toInt() and 0xFF
     }
 
     /**
@@ -989,7 +1005,7 @@ class ChunkColumn {
      * (v1.41.0: straight into setCell — the old form rebuilt
      * the flat index and let set() divide it back apart).
      */
-    fun setLocal(lx: Int, y: Int, lz: Int, block: Byte) {
+    fun setLocal(lx: Int, y: Int, lz: Int, block: Int) {
         setCell(
             y shr 4, ((y and 15) shl 8) or (lz shl 4) or lx,
             y, (lz shl 4) or lx, block
@@ -1007,7 +1023,8 @@ class ChunkColumn {
      * freeing a section filled with air). Range is clamped to
      * the world height; empty ranges do nothing.
      */
-    fun fillColumn(lx: Int, lz: Int, fromY: Int, toY: Int, block: Byte) {
+    fun fillColumn(lx: Int, lz: Int, fromY: Int, toY: Int, block: Int) {
+        if (block !in 0..Blocks.MAX_ID) return
         val lo = maxOf(0, fromY)
         val hi = minOf(World.HEIGHT - 1, toY)
         if (lo > hi) return
@@ -1034,9 +1051,9 @@ class ChunkColumn {
             var yy = y
             while (yy <= sectionEnd) {
                 val local = ((yy % World.SECTION) * 16 + lz) * 16 + lx
-                val old = section[local]
+                val old = section[local].toInt() and 0xFF
                 if (old != block) {
-                    section[local] = block
+                    section[local] = block.toByte()
                     count += (if (block != Blocks.AIR) 1 else 0) -
                         (if (old != Blocks.AIR) 1 else 0)
                 }
@@ -1109,7 +1126,7 @@ class ChunkSnapshot(
 ) {
     val topY: Int get() = centre.topY()
 
-    fun get(x: Int, y: Int, z: Int): Byte {
+    fun get(x: Int, y: Int, z: Int): Int {
         if (y !in 0 until World.HEIGHT) return Blocks.AIR
         // CHUNK is 16: shifts/masks are floorDiv/floorMod
         // exactly, negatives included (v1.41.0).
@@ -1140,7 +1157,7 @@ class ChunkSnapshot(
         for (y in -1..top + 1) {
             for (lz in -1..World.CHUNK) {
                 for (lx in -1..World.CHUNK) {
-                    out[at++] = get(x0 + lx, y, z0 + lz)
+                    out[at++] = get(x0 + lx, y, z0 + lz).toByte()
                 }
             }
         }
@@ -1165,9 +1182,10 @@ class FlatChunkSnapshot(
     val blocks: ByteArray
 ) {
     /** Block at chunk-local [lx]/[lz] (-1..16) and world [y]. */
-    fun getLocal(lx: Int, y: Int, lz: Int): Byte {
+    fun getLocal(lx: Int, y: Int, lz: Int): Int {
         if (y < -1 || y > topY + 1) return Blocks.AIR
         return blocks[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)]
+            .toInt() and 0xFF
     }
 }
 
@@ -1426,7 +1444,7 @@ class World(
     /** chunkKey -> (local index -> block). Survives chunk unloading.
      *  Guarded by [editsLock]: the GL thread edits while the main
      *  thread encodes the save; iterating unsynchronized crashed. */
-    val editsByChunk = HashMap<Long, HashMap<Int, Byte>>()
+    val editsByChunk = HashMap<Long, HashMap<Int, Int>>()
     val editsLock = Any()
 
     fun chunkKey(cx: Int, cz: Int): Long =
@@ -1564,7 +1582,7 @@ class World(
         return FlatChunkSnapshot(cx, cz, topY, out)
     }
 
-    fun get(x: Int, y: Int, z: Int): Byte {
+    fun get(x: Int, y: Int, z: Int): Int {
         if (y !in 0 until HEIGHT) return Blocks.AIR
         val data = columnAt(x shr 4, z shr 4)
             ?: return Blocks.AIR
@@ -1585,7 +1603,7 @@ class World(
      * columns and the old per-cell get() did a hash lookup per y,
      * which spiked frame time every resample.
      */
-    fun topBlockAt(x: Int, z: Int): Byte {
+    fun topBlockAt(x: Int, z: Int): Int {
         val column = columnAt(chunkXOf(x), chunkZOf(z))
             ?: return Blocks.AIR
         val lx = x and 15
@@ -1615,9 +1633,8 @@ class World(
         val column = columnAt(chunkXOf(x), chunkZOf(z))
             ?: return -1
         val y = column.columnTopY(x and 15, z and 15)
-        if (y < 0) return Blocks.AIR.toInt() and 0xFF
+        if (y < 0) return Blocks.AIR
         return column.getLocal(x and 15, y, z and 15)
-            .toInt() and 0xFF
     }
 
     /**
@@ -1629,7 +1646,7 @@ class World(
      */
     fun surfaceEstimate(x: Int, z: Int): IntArray {
         val h = terrainHeight(x, z)
-        return intArrayOf(h, surfaceBlockAt(x, z, h).toInt())
+        return intArrayOf(h, surfaceBlockAt(x, z, h))
     }
 
     /**
@@ -1638,7 +1655,7 @@ class World(
      * estimate returned was allocated per far cell and thrown
      * away. Same decision as [surfaceEstimate], value for value.
      */
-    fun surfaceBlockAt(x: Int, z: Int, h: Int): Byte {
+    fun surfaceBlockAt(x: Int, z: Int, h: Int): Int {
         if (isDimension) {
             return when {
                 h < SEA -> Blocks.LAVA
@@ -1672,8 +1689,11 @@ class World(
     }
 
     /** Player edit: recorded per chunk for the save file. */
-    fun set(x: Int, y: Int, z: Int, b: Byte) {
+    fun set(x: Int, y: Int, z: Int, b: Int) {
         if (y !in 0 until HEIGHT) return
+        // One-byte storage (v1.46.0): out-of-range ids are
+        // dropped, never truncated into another block.
+        if (b !in 0..Blocks.MAX_ID) return
         val cx = chunkXOf(x)
         val cz = chunkZOf(z)
         val data = ensureChunk(cx, cz)
@@ -1710,7 +1730,7 @@ class World(
             if (section != null) {
                 val b = section[
                     ((y and 15) shl 8) or (lz shl 4) or lx
-                ]
+                ].toInt() and 0xFF
                 if (Blocks.isSolid(b)) return y
             }
             y--
@@ -2497,7 +2517,7 @@ class World(
                     abs(starHeight(x, z + 1) - hi)
                 )
                 for (y in 0..hi) {
-                    val b: Byte = when {
+                    val b: Int = when {
                         y == 0 -> Blocks.BEDROCK
                         y == hi -> when {
                             hi <= SEA -> Blocks.EMBER_ROCK
@@ -2565,7 +2585,7 @@ class World(
         val sx = spawn[0]
         val sz = spawn[2]
         val platY = spawn[1]
-        fun put(x: Int, y: Int, z: Int, b: Byte) {
+        fun put(x: Int, y: Int, z: Int, b: Int) {
             val lx = x - baseX
             val lz = z - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
@@ -2946,7 +2966,7 @@ class World(
                     data.fillColumn(lx, lz, 1, hi - 4, Blocks.STONE)
                 }
                 for (y in maxOf(1, hi - 3)..hi) {
-                    val b: Byte = when {
+                    val b: Int = when {
                         y == hi -> when {
                             // River bed and banks (v5): sand/gravel
                             // bed, dry sandstone bed in desert climate,
@@ -3506,7 +3526,7 @@ class World(
         sampler: GridSampler,
         spawn: IntArray
     ) {
-        fun put(px: Int, py: Int, pz: Int, b: Byte) {
+        fun put(px: Int, py: Int, pz: Int, b: Int) {
             val lx = px - baseX
             val lz = pz - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
@@ -3801,9 +3821,9 @@ class World(
      * house position, stamped per chunk like the old houses.
      */
     private fun stampHouseV2(
-        put: (Int, Int, Int, Byte) -> Unit,
+        put: (Int, Int, Int, Int) -> Unit,
         center: IntArray, house: IntArray,
-        wall: Byte, roof: Byte, floor: Byte,
+        wall: Int, roof: Int, floor: Int,
         biome: Survival.Biome
     ) {
         val hx = house[0]
@@ -4109,7 +4129,7 @@ class World(
 
     private fun stampWaterfalls(data: ChunkColumn, baseX: Int, baseZ: Int) {
         if (generatorVersion < 7) return
-        fun put(px: Int, py: Int, pz: Int, b: Byte) {
+        fun put(px: Int, py: Int, pz: Int, b: Int) {
             val lx = px - baseX
             val lz = pz - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
@@ -4224,7 +4244,7 @@ class World(
      * always win, so digging a piece away is permanent.
      */
     private fun stampVillageSquare(
-        put: (Int, Int, Int, Byte) -> Unit,
+        put: (Int, Int, Int, Int) -> Unit,
         center: IntArray, biome: Survival.Biome
     ) {
         val cx = center[0]
@@ -4377,7 +4397,7 @@ class World(
     }
 
     private fun stampVillages(data: ChunkColumn, baseX: Int, baseZ: Int) {
-        fun put(px: Int, py: Int, pz: Int, b: Byte) {
+        fun put(px: Int, py: Int, pz: Int, b: Int) {
             val lx = px - baseX
             val lz = pz - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
@@ -4603,7 +4623,7 @@ class World(
         data: ChunkColumn, baseX: Int, baseZ: Int,
         x: Int, baseY: Int, z: Int
     ) {
-        fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
+        fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean) {
             val lx = px - baseX
             val lz = pz - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
@@ -4646,7 +4666,7 @@ class World(
         spawn: IntArray
     ) {
         if (generatorVersion < 9) return
-        fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean = true) {
+        fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean = true) {
             val lx = px - baseX
             val lz = pz - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
@@ -4778,7 +4798,7 @@ class World(
         data: ChunkColumn, baseX: Int, baseZ: Int,
         x: Int, baseY: Int, z: Int
     ) {
-        fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
+        fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean) {
             val lx = px - baseX
             val lz = pz - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
@@ -4832,7 +4852,7 @@ class World(
         data: ChunkColumn, baseX: Int, baseZ: Int,
         x: Int, baseY: Int, z: Int
     ) {
-        fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
+        fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean) {
             val lx = px - baseX
             val lz = pz - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
@@ -4883,9 +4903,9 @@ class World(
     private fun plantTree(
         data: ChunkColumn, baseX: Int, baseZ: Int,
         x: Int, baseY: Int, z: Int, pine: Boolean = false,
-        jungle: Boolean = false, leafOverride: Byte = Blocks.AIR
+        jungle: Boolean = false, leafOverride: Int = Blocks.AIR
     ) {
-        fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
+        fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean) {
             val lx = px - baseX
             val lz = pz - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
@@ -5007,7 +5027,7 @@ class World(
             p = writeInt(out, p, edits.size)
             for ((index, block) in edits) {
                 p = writeInt(out, p, index)
-                out[p++] = block
+                out[p++] = block.toByte()
             }
         }
         out
@@ -5051,7 +5071,7 @@ class World(
             }
             repeat(count) {
                 val index = readInt(bytes, p); p += 4
-                val block = bytes[p++]
+                val block = bytes[p++].toInt() and 0xFF
                 if (index in 0 until maxPerChunk) {
                     synchronized(editsLock) { edits[index] = block }
                 }
@@ -5074,7 +5094,7 @@ class World(
         }
         repeat(count) {
             val index = readInt(bytes, p); p += 4
-            val block = bytes[p++]
+            val block = bytes[p++].toInt() and 0xFF
             // Old island was 96x48x96; centre it on the origin.
             val ox = index % LEGACY_SX
             val oz = (index / LEGACY_SX) % LEGACY_SZ

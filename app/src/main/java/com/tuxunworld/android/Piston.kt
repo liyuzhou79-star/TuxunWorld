@@ -8,11 +8,11 @@ package com.tuxunworld.android
  *
  * Facing (6 directions), sticky flag, extended state and the head
  * are all encoded in the block id variant, so they ride along in
- * chunk edits, saves and LAN EDIT sync with no new format. Positive
- * byte ids were fully used (0..127), so piston variants live in the
- * unsigned 128..163 range, stored as negative bytes: chunk storage,
- * the save format (one byte per cell), the Kotlin 256-entry rule
- * tables and the native mesher (uint8_t) all carry them unchanged,
+ * chunk edits, saves and LAN EDIT sync with no new format. Plain
+ * block ids were fully used (0..127), so piston variants live in
+ * the 128..163 range: chunk storage, the save format (one byte
+ * per cell), the Kotlin 256-entry rule tables and the native
+ * mesher (uint8_t) all carry them unchanged,
  * and old saves simply contain none of these ids.
  *
  * Layout: group = (unsigned - 128) / 6, facing = (unsigned - 128) % 6.
@@ -46,21 +46,21 @@ object Piston {
     private const val BASE_UNSIGNED = 128
     private const val GROUP_COUNT = 6
 
-    fun id(sticky: Boolean, extended: Boolean, head: Boolean, facing: Int): Byte {
+    fun id(sticky: Boolean, extended: Boolean, head: Boolean, facing: Int): Int {
         val group = when {
             head -> if (sticky) 5 else 2
             extended -> if (sticky) 4 else 1
             else -> if (sticky) 3 else 0
         }
-        return (BASE_UNSIGNED + group * 6 + facing.coerceIn(0, 5)).toByte()
+        return (BASE_UNSIGNED + group * 6 + facing.coerceIn(0, 5))
     }
 
     /** Every piston variant id (for name/variant tables). */
-    fun allIds(): List<Byte> =
-        (0 until GROUP_COUNT * 6).map { (BASE_UNSIGNED + it).toByte() }
+    fun allIds(): List<Int> =
+        (0 until GROUP_COUNT * 6).map { (BASE_UNSIGNED + it) }
 
-    private fun groupOf(b: Byte): Int {
-        val unsigned = b.toInt() and 0xFF
+    private fun groupOf(b: Int): Int {
+        val unsigned = b
         if (unsigned !in BASE_UNSIGNED until BASE_UNSIGNED + GROUP_COUNT * 6) {
             return -1
         }
@@ -68,40 +68,40 @@ object Piston {
     }
 
     /** Any piston cell: base (either state) or head, either kind. */
-    fun isAny(b: Byte): Boolean = groupOf(b) >= 0
+    fun isAny(b: Int): Boolean = groupOf(b) >= 0
 
     /** Piston base cell (retracted or extended), not the head. */
-    fun isPiston(b: Byte): Boolean {
+    fun isPiston(b: Int): Boolean {
         val g = groupOf(b)
         return g == 0 || g == 1 || g == 3 || g == 4
     }
 
-    fun isHead(b: Byte): Boolean {
+    fun isHead(b: Int): Boolean {
         val g = groupOf(b)
         return g == 2 || g == 5
     }
 
-    fun isSticky(b: Byte): Boolean = groupOf(b) >= 3
+    fun isSticky(b: Int): Boolean = groupOf(b) >= 3
 
-    fun isExtended(b: Byte): Boolean {
+    fun isExtended(b: Int): Boolean {
         val g = groupOf(b)
         return g == 1 || g == 4
     }
 
     /** Facing 0..5 of a piston variant, 0 for anything else. */
-    fun facingOf(b: Byte): Int {
-        val unsigned = b.toInt() and 0xFF
+    fun facingOf(b: Int): Int {
+        val unsigned = b
         if (groupOf(b) < 0) return 0
         return (unsigned - BASE_UNSIGNED) % 6
     }
 
-    fun dirOf(b: Byte): IntArray = DIRS[facingOf(b)]
+    fun dirOf(b: Int): IntArray = DIRS[facingOf(b)]
 
     /** Bag item a piston variant drops as. */
-    fun itemOf(b: Byte): Int =
+    fun itemOf(b: Int): Int =
         if (isSticky(b)) Items.STICKY_PISTON else Items.PISTON
 
-    fun nameOf(b: Byte): String =
+    fun nameOf(b: Int): String =
         if (isSticky(b)) "黏性活塞" else "活塞"
 
     fun facingName(facing: Int): String = when (facing) {
@@ -125,13 +125,13 @@ object Piston {
     }
 
     /** Desired base id for a power state (head/foreign ids unchanged). */
-    fun desiredId(b: Byte, powered: Boolean): Byte {
+    fun desiredId(b: Int, powered: Boolean): Int {
         if (!isPiston(b)) return b
         return id(isSticky(b), powered, false, facingOf(b))
     }
 
     /** Cells the head/chain may overwrite: air and liquids. */
-    fun isReplaceable(b: Byte): Boolean =
+    fun isReplaceable(b: Int): Boolean =
         b == Blocks.AIR || b == Blocks.WATER ||
             b == Blocks.WATERFALL || b == Blocks.LAVA ||
             WaterFlow.isFlowing(b)
@@ -142,13 +142,13 @@ object Piston {
      * pistons (any state, head included) never move, and rails
      * (v1.27.0) stay put so a push cannot break a track.
      */
-    fun isPushable(b: Byte): Boolean =
+    fun isPushable(b: Int): Boolean =
         !isReplaceable(b) && b != Blocks.BEDROCK && !isAny(b) &&
             !Blocks.isStarGate(b) && !Blocks.isDoor(b) &&
             !Blocks.isBed(b) && !Rail.isRail(b)
 
     /** One block of a push chain, at its current cell. */
-    class Move(val x: Int, val y: Int, val z: Int, val block: Byte)
+    class Move(val x: Int, val y: Int, val z: Int, val block: Int)
 
     /**
      * Plan extending the retracted piston at ([x], [y], [z]).
@@ -159,7 +159,7 @@ object Piston {
      * Nothing is mutated here; a null plan means zero changes.
      */
     fun planPush(
-        get: (Int, Int, Int) -> Byte,
+        get: (Int, Int, Int) -> Int,
         x: Int, y: Int, z: Int
     ): List<Move>? {
         val base = get(x, y, z)
@@ -187,9 +187,9 @@ object Piston {
      * air/liquid, unpushable, or out of world height).
      */
     fun planPull(
-        get: (Int, Int, Int) -> Byte,
+        get: (Int, Int, Int) -> Int,
         x: Int, y: Int, z: Int
-    ): Byte? {
+    ): Int? {
         val base = get(x, y, z)
         if (!isPiston(base) || !isExtended(base) || !isSticky(base)) {
             return null

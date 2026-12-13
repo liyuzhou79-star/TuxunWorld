@@ -13,11 +13,11 @@ class V123Test {
 
     /** Tiny in-memory world for the pure propagation function. */
     private class Grid {
-        val map = HashMap<Triple<Int, Int, Int>, Byte>()
-        fun set(x: Int, y: Int, z: Int, b: Byte) {
+        val map = HashMap<Triple<Int, Int, Int>, Int>()
+        fun set(x: Int, y: Int, z: Int, b: Int) {
             map[Triple(x, y, z)] = b
         }
-        fun get(x: Int, y: Int, z: Int): Byte =
+        fun get(x: Int, y: Int, z: Int): Int =
             map[Triple(x, y, z)] ?: Blocks.AIR
         fun recompute(x: Int, y: Int, z: Int): Int =
             Signal.recomputeAround(::get, x, y, z) { cx, cy, cz, next ->
@@ -151,7 +151,7 @@ class V123Test {
         ).map { Textures.tileFor(it, 2) }
         assertEquals((56..63).toList(), tiles)
         // Labels appended for the native panels.
-        assertEquals(188, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(189, NativeUi.LABELS.size) // v1.42.0
         assertEquals("星辉线", NativeUi.LABELS[141])
         assertEquals("星辉灯", NativeUi.LABELS[144])
     }

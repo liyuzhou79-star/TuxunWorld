@@ -139,8 +139,8 @@ class V115Test {
         for (cz in -8..8) {
             for (cx in -8..8) {
                 val data = w.generateChunkData(cx, cz)
-                for (b in data.snapshot()) {
-                    when (b) {
+                for (raw in data.snapshot()) {
+                    when (raw.toInt() and 0xFF) {
                         Blocks.REED -> reeds++
                         Blocks.MUSHROOM_RED, Blocks.MUSHROOM_BROWN ->
                             mushrooms++

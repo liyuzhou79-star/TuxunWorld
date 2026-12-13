@@ -18,7 +18,7 @@ class V16Test {
 
     @Test
     fun stairsHighStepRotates() {
-        fun highBox(b: Byte) = Blocks.shapeBoxes(b).maxByOrNull { it[4] }!!
+        fun highBox(b: Int) = Blocks.shapeBoxes(b).maxByOrNull { it[4] }!!
         // South: high step at +z half
         assertEquals(0.5f, highBox(Blocks.STAIRS)[2], 0.001f)
         // East: high step at +x half

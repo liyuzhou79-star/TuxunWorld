@@ -15,9 +15,9 @@ import kotlin.math.abs
 class V116Test {
 
     private fun setBlock(
-        flat: ByteArray, lx: Int, y: Int, lz: Int, b: Byte
+        flat: ByteArray, lx: Int, y: Int, lz: Int, b: Int
     ) {
-        flat[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)] = b
+        flat[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)] = b.toByte()
     }
 
     private fun goldenFlat(): ByteArray {

@@ -61,7 +61,7 @@ class V113Test {
         // transition materials (gravel/sand patches), not only pure
         // biome sheets.
         val w = World(13579L, generatorVersion = 4, exaggerated = false)
-        val surfaces = HashSet<Byte>()
+        val surfaces = HashSet<Int>()
         for (cz in -6..6) {
             for (cx in -6..6) {
                 val data = w.generateChunkData(cx, cz)
@@ -91,8 +91,8 @@ class V113Test {
         for (cz in -4..4) {
             for (cx in -4..4) {
                 val data = w.generateChunkData(cx, cz)
-                for (b in data.snapshot()) {
-                    when (b) {
+                for (raw in data.snapshot()) {
+                    when (raw.toInt() and 0xFF) {
                         Blocks.LOG -> logs++
                         Blocks.LEAVES -> leaves++
                         Blocks.GRAVEL -> gravel++

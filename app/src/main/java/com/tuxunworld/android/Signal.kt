@@ -20,28 +20,28 @@ object Signal {
     /** Hard cap on one connected component scan. */
     const val MAX_COMPONENT = 1024
 
-    fun isWire(b: Byte): Boolean =
+    fun isWire(b: Int): Boolean =
         b == Blocks.SIGNAL_WIRE || b == Blocks.SIGNAL_WIRE_ON
 
-    fun isLever(b: Byte): Boolean =
+    fun isLever(b: Int): Boolean =
         b == Blocks.SIGNAL_LEVER || b == Blocks.SIGNAL_LEVER_ON
 
-    fun isPlate(b: Byte): Boolean =
+    fun isPlate(b: Int): Boolean =
         b == Blocks.SIGNAL_PLATE || b == Blocks.SIGNAL_PLATE_ON
 
-    fun isLamp(b: Byte): Boolean =
+    fun isLamp(b: Int): Boolean =
         b == Blocks.SIGNAL_LAMP || b == Blocks.SIGNAL_LAMP_ON
 
-    fun isSignalBlock(b: Byte): Boolean =
+    fun isSignalBlock(b: Int): Boolean =
         isWire(b) || isLever(b) || isPlate(b) || isLamp(b) ||
             Piston.isPiston(b) || Rail.isPoweredRail(b)
 
     /** A source currently supplying power. */
-    fun isSourceOn(b: Byte): Boolean =
+    fun isSourceOn(b: Int): Boolean =
         b == Blocks.SIGNAL_LEVER_ON || b == Blocks.SIGNAL_PLATE_ON
 
     /** Bag item a signal block drops as (state variants collapse). */
-    fun baseItem(b: Byte): Int = when {
+    fun baseItem(b: Int): Int = when {
         isWire(b) -> Blocks.SIGNAL_WIRE.toInt()
         isLever(b) -> Blocks.SIGNAL_LEVER.toInt()
         isPlate(b) -> Blocks.SIGNAL_PLATE.toInt()
@@ -79,13 +79,13 @@ object Signal {
      * block id. Returns the number of changed cells.
      */
     fun recomputeAround(
-        get: (Int, Int, Int) -> Byte,
+        get: (Int, Int, Int) -> Int,
         x: Int, y: Int, z: Int,
-        apply: (Int, Int, Int, Byte) -> Unit
+        apply: (Int, Int, Int, Int) -> Unit
     ): Int {
         // 1) Flood-fill the connected signal component from every
         //    seed cell that is a signal block.
-        val component = HashMap<Cell, Byte>()
+        val component = HashMap<Cell, Int>()
         val queue = ArrayDeque<Cell>()
         fun seed(cx: Int, cy: Int, cz: Int) {
             val cell = Cell(cx, cy, cz)
@@ -159,7 +159,7 @@ object Signal {
             if (Piston.isPiston(it.value)) 1 else 0
         }
         for ((cell, b) in ordered) {
-            val want: Byte = when {
+            val want: Int = when {
                 Rail.isPoweredRail(b) -> {
                     val powered = ALL_DIRS.any { d ->
                         val n = Cell(

@@ -98,28 +98,28 @@ class V140Test {
 
     @Test
     fun furnitureEncodingAndFacing() {
-        assertEquals(56, Building.COUNT) // v1.42.0
-        val ids = (229..235).map { it.toByte() }
+        assertEquals(57, Building.COUNT) // v1.42.0
+        val ids = (229..235).map { it }
         assertEquals(ids, Building.allIds().subList(35, 42))
         for (b in ids) {
             assertTrue(Building.isAny(b))
             assertTrue(b in Blocks.NAMES)
         }
-        assertEquals(229.toByte(), Building.placedId(Items.TABLE, 2))
+        assertEquals(229, Building.placedId(Items.TABLE, 2))
         for (f in 0..3) {
             val chair = Building.placedId(Items.CHAIR, f)
-            assertEquals((230 + f).toByte(), chair)
+            assertEquals((230 + f), chair)
             assertEquals(f, Building.chairFacing(chair))
             assertEquals(Items.CHAIR, Building.itemOf(chair))
             assertEquals(Items.CHAIR, Blocks.baseItem(chair))
         }
         // Bench seat runs along the look direction.
-        assertEquals(234.toByte(), Building.placedId(Items.BENCH, 0))
-        assertEquals(235.toByte(), Building.placedId(Items.BENCH, 1))
-        assertEquals(234.toByte(), Building.placedId(Items.BENCH, 2))
-        assertEquals(235.toByte(), Building.placedId(Items.BENCH, 3))
-        assertEquals(0, Building.axisOf(234.toByte()))
-        assertEquals(1, Building.axisOf(235.toByte()))
+        assertEquals(234, Building.placedId(Items.BENCH, 0))
+        assertEquals(235, Building.placedId(Items.BENCH, 1))
+        assertEquals(234, Building.placedId(Items.BENCH, 2))
+        assertEquals(235, Building.placedId(Items.BENCH, 3))
+        assertEquals(0, Building.axisOf(234))
+        assertEquals(1, Building.axisOf(235))
         for (item in Items.TABLE..Items.BENCH) {
             assertTrue(Building.isBuildingItem(item))
             assertTrue(item in Items.ALL)
@@ -129,7 +129,7 @@ class V140Test {
         }
         // LAN EDIT carries every new variant byte.
         for (b in ids) {
-            val msg = LanProtocol.Msg.Edit(0, 5, 30, -9, b.toInt())
+            val msg = LanProtocol.Msg.Edit(0, 5, 30, -9, b.toByte().toInt())
             assertEquals(msg, LanProtocol.decode(LanProtocol.encode(msg)))
         }
     }
@@ -174,7 +174,7 @@ class V140Test {
     fun chairBackRotatesByFacing() {
         // Backrest (tallest box) sits at -z at facing 0 and
         // rotates with the variant, four distinct sides.
-        fun backCenter(b: Byte): Pair<Float, Float> {
+        fun backCenter(b: Int): Pair<Float, Float> {
             val back = Blocks.shapeBoxes(b).maxByOrNull { it[4] }!!
             return (back[0] + back[3]) / 2f to (back[2] + back[5]) / 2f
         }
@@ -217,7 +217,7 @@ class V140Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(188, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(189, NativeUi.LABELS.size) // v1.42.0
         for (name in listOf("木桌", "木椅", "长凳")) {
             assertTrue(name in NativeUi.LABELS)
         }

@@ -91,7 +91,7 @@ class Experience {
         const val XP_TRADE = 3
         const val XP_CHEST = 6
 
-        fun xpForBlock(block: Byte): Int = when (block) {
+        fun xpForBlock(block: Int): Int = when (block) {
             Blocks.COAL -> XP_COAL
             Blocks.IRON_ORE -> XP_IRON
             Blocks.GOLD -> XP_GOLD
@@ -381,7 +381,7 @@ object Enchants {
      * normal drop: iron ore -> iron ingot from I, sand -> glass
      * from II. Blocks with no smelted form are untouched.
      */
-    fun smeltDrop(block: Byte, item: Int): Int? {
+    fun smeltDrop(block: Int, item: Int): Int? {
         if (!isVariant(item)) return null
         val level = levelOfType(item, SMELT)
         if (level == 0) return null

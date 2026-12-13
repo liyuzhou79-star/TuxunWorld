@@ -98,9 +98,9 @@ class V144Test {
 
     @Test
     fun carpetColoursEncodingAndRules() {
-        assertEquals(56, Building.COUNT)
-        val ids = (246..249).map { it.toByte() }
-        assertEquals(ids, Building.allIds().takeLast(4))
+        assertEquals(57, Building.COUNT) // v1.46.0
+        val ids = (246..249).map { it }
+        assertEquals(ids, Building.allIds().subList(52, 56)) // v1.46.0: 250 appended after
         val items = listOf(
             Items.CARPET_YELLOW, Items.CARPET_GREEN,
             Items.CARPET_PURPLE, Items.CARPET_WHITE
@@ -139,7 +139,7 @@ class V144Test {
             assertEquals(1, boxes.size)
             assertEquals(0.08f, boxes[0][4], 0.001f)
             // LAN EDIT carries every new variant byte.
-            val msg = LanProtocol.Msg.Edit(0, 5, 30, -9, b.toInt())
+            val msg = LanProtocol.Msg.Edit(0, 5, 30, -9, b.toByte().toInt())
             assertEquals(msg, LanProtocol.decode(LanProtocol.encode(msg)))
         }
         // Tiles 119..122, distinct per colour.
@@ -189,7 +189,7 @@ class V144Test {
     @Test
     fun tilesLabelsAndMesh() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(188, NativeUi.LABELS.size)
+        assertEquals(189, NativeUi.LABELS.size) // v1.46.0
         for (name in listOf("黄地毯", "绿地毯", "紫地毯", "白地毯")) {
             assertTrue(name in NativeUi.LABELS)
         }

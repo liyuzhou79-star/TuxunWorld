@@ -133,7 +133,7 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 
 // ---- label atlas -----------------------------------------------------------
 // Grid shared with NativeUi.kt: 6 columns, cell 256x96, 32 rows
-// (188 labels since v1.44.0) in a 1536x3072 atlas.
+// (189 labels since v1.46.0) in a 1536x3072 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
 constexpr float kLabelCellH = 96.0f / 3072.0f;
@@ -254,7 +254,9 @@ enum Label {
     // v1.42.0 building blocks V (180..)
     L_CABINET, L_MOSSY_WALL, L_BRICK_WALL, L_LOG_STAIRS,
     // v1.44.0 building blocks VI (184..)
-    L_CARPET_YELLOW, L_CARPET_GREEN, L_CARPET_PURPLE, L_CARPET_WHITE
+    L_CARPET_YELLOW, L_CARPET_GREEN, L_CARPET_PURPLE, L_CARPET_WHITE,
+    // v1.46.0 building blocks VII (188..)
+    L_MOSSY_STONE_BRICK
 };
 
 int itemLabel(int item) {
@@ -349,6 +351,7 @@ int itemLabel(int item) {
     if (item == 161) return L_CARPET_GREEN;
     if (item == 162) return L_CARPET_PURPLE;
     if (item == 163) return L_CARPET_WHITE;
+    if (item == 164) return L_MOSSY_STONE_BRICK;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -422,6 +425,7 @@ int tileTop(int block) {
         case 161: return 120; // green carpet
         case 162: return 121; // purple carpet
         case 163: return 122; // white carpet
+        case 164: return 123; // mossy stone brick
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -540,6 +544,7 @@ int tileSide(int block) {
         case 161: return 120; // green carpet
         case 162: return 121; // purple carpet
         case 163: return 122; // white carpet
+        case 164: return 123; // mossy stone brick
         default: return 3;
     }
 }

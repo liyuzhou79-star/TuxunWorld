@@ -333,7 +333,7 @@ object SnowCover {
      * above the surface when settling fresh, or the snow cell
      * itself when thickening (renderer passes both cases).
      */
-    fun settle(top: Byte, below: Byte): Byte? = when {
+    fun settle(top: Int, below: Int): Int? = when {
         top == Blocks.SNOW_LAYER -> Blocks.SNOW
         top == Blocks.AIR && below == Blocks.SNOW -> Blocks.SNOW_LAYER
         top == Blocks.AIR && (below == Blocks.GRASS ||
@@ -351,7 +351,7 @@ object SnowCover {
     }
 
     /** Melt step for a snow cell; null = stays. */
-    fun melt(top: Byte, below: Byte): Byte? = when {
+    fun melt(top: Int, below: Int): Int? = when {
         top == Blocks.SNOW_LAYER -> Blocks.AIR
         top == Blocks.SNOW && (below == Blocks.LEAVES ||
             below == Blocks.LEAVES_DARK ||
@@ -429,7 +429,7 @@ object Animals {
      * the fish cell and the cell below must both be water, so a
      * school never appears on a beach or inside coral rock.
      */
-    fun fishWaterOk(atFish: Byte, below: Byte): Boolean =
+    fun fishWaterOk(atFish: Int, below: Int): Boolean =
         (atFish == Blocks.WATER || WaterFlow.isFlowing(atFish)) &&
             (below == Blocks.WATER || WaterFlow.isFlowing(below))
 

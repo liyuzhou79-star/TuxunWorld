@@ -114,7 +114,7 @@ class V129Test {
     private fun scene(
         topY: Int,
         torches: List<FloatArray> = emptyList(),
-        fill: (Int, Int, Int) -> Byte
+        fill: (Int, Int, Int) -> Int
     ): Pair<ChunkMesher.MeshData, ChunkMesher.MeshData> {
         val get = { x: Int, y: Int, z: Int ->
             if (x in -1..16 && z in -1..16 && y in -1..topY + 1) {

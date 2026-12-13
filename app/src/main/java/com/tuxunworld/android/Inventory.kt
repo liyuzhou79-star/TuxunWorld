@@ -144,7 +144,7 @@ class Inventory {
 /** What a dug block drops into the world as a pickup. */
 object Drops {
     /** Item id dropped by [block], or null for no drop (bedrock, water, air). */
-    fun yieldFor(block: Byte): Int? = when (block) {
+    fun yieldFor(block: Int): Int? = when (block) {
         Blocks.AIR, Blocks.WATER, Blocks.WATERFALL, Blocks.LAVA,
         Blocks.BEDROCK -> null
         Blocks.EMBER_ORE -> Items.EMBER_CRYSTAL

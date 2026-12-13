@@ -13,8 +13,7 @@ import kotlin.math.sqrt
  * (straight / curve / slope), kind (plain / powered) and powered
  * state are encoded in the block id variant, so they ride along
  * in chunk edits, saves and LAN EDIT sync with no new format.
- * Piston variants occupy unsigned 128..163, so rails live in
- * unsigned 164..193, stored as negative bytes like pistons.
+ * Piston variants occupy 128..163, so rails live in 164..193.
  *
  * Layout: plain rail 164+shape, powered rail off 174+shape,
  * powered rail on 184+shape. Shapes: 0 straight north-south,
@@ -57,35 +56,35 @@ object Rail {
     private const val BASE_UNSIGNED = 164
     private const val SHAPE_COUNT = 10
 
-    fun id(powered: Boolean, on: Boolean, shape: Int): Byte {
+    fun id(powered: Boolean, on: Boolean, shape: Int): Int {
         val group = when {
             !powered -> 0
             on -> 2
             else -> 1
         }
         return (BASE_UNSIGNED + group * SHAPE_COUNT +
-            shape.coerceIn(0, SHAPE_COUNT - 1)).toByte()
+            shape.coerceIn(0, SHAPE_COUNT - 1))
     }
 
     /** Every rail variant id (for name/variant tables). */
-    fun allIds(): List<Byte> =
-        (0 until 3 * SHAPE_COUNT).map { (BASE_UNSIGNED + it).toByte() }
+    fun allIds(): List<Int> =
+        (0 until 3 * SHAPE_COUNT).map { (BASE_UNSIGNED + it) }
 
-    private fun unsigned(b: Byte): Int = b.toInt() and 0xFF
+    private fun unsigned(b: Int): Int = b
 
-    fun isRail(b: Byte): Boolean =
+    fun isRail(b: Int): Boolean =
         unsigned(b) in BASE_UNSIGNED until BASE_UNSIGNED + 3 * SHAPE_COUNT
 
-    fun isPoweredRail(b: Byte): Boolean =
+    fun isPoweredRail(b: Int): Boolean =
         unsigned(b) in BASE_UNSIGNED + SHAPE_COUNT until
             BASE_UNSIGNED + 3 * SHAPE_COUNT
 
-    fun isPoweredOn(b: Byte): Boolean =
+    fun isPoweredOn(b: Int): Boolean =
         unsigned(b) in BASE_UNSIGNED + 2 * SHAPE_COUNT until
             BASE_UNSIGNED + 3 * SHAPE_COUNT
 
     /** Shape 0..9 of a rail variant, 0 for anything else. */
-    fun shapeOf(b: Byte): Int =
+    fun shapeOf(b: Int): Int =
         if (isRail(b)) (unsigned(b) - BASE_UNSIGNED) % SHAPE_COUNT else 0
 
     fun isCurve(shape: Int): Boolean = shape in 2..5
@@ -119,22 +118,22 @@ object Rail {
     fun opposite(dir: Int): Int = (dir + 2) % 4
 
     /** Same rail with a new shape (kind/power preserved). */
-    fun withShape(b: Byte, shape: Int): Byte =
+    fun withShape(b: Int, shape: Int): Int =
         if (isRail(b)) id(isPoweredRail(b), isPoweredOn(b), shape) else b
 
     /** Same powered rail with a new power state. */
-    fun withPower(b: Byte, on: Boolean): Byte =
+    fun withPower(b: Int, on: Boolean): Int =
         if (isPoweredRail(b)) id(true, on, shapeOf(b)) else b
 
     /** Bag item a rail variant drops as. */
-    fun itemOf(b: Byte): Int =
+    fun itemOf(b: Int): Int =
         if (isPoweredRail(b)) Items.POWERED_RAIL else Items.RAIL
 
-    fun nameOf(b: Byte): String =
+    fun nameOf(b: Int): String =
         if (isPoweredRail(b)) "动力轨" else "轨道"
 
     /** A rail needs a solid block underneath (not another rail). */
-    fun canSupport(below: Byte): Boolean =
+    fun canSupport(below: Int): Boolean =
         Blocks.isSolid(below) && !isRail(below)
 
     private fun curveShape(a: Int, b: Int): Int {
@@ -228,7 +227,7 @@ object Rail {
      * steel rails. Curves step along the quarter arc and slopes
      * step up in three treads (axis-aligned approximation).
      */
-    fun shapeBoxes(b: Byte): List<FloatArray> {
+    fun shapeBoxes(b: Int): List<FloatArray> {
         val shape = shapeOf(b)
         val boxes = ArrayList<FloatArray>()
         when {
@@ -386,10 +385,10 @@ object Rail {
     }
 
     private fun railAt(
-        get: (Int, Int, Int) -> Byte,
+        get: (Int, Int, Int) -> Int,
         cx: Int, cz: Int, nearY: Float
-    ): Pair<Int, Byte>? {
-        var best: Pair<Int, Byte>? = null
+    ): Pair<Int, Int>? {
+        var best: Pair<Int, Int>? = null
         var bestDist = Float.MAX_VALUE
         val baseY = floor(nearY).toInt()
         for (y in baseY - 1..baseY + 1) {
@@ -411,7 +410,7 @@ object Rail {
      * next rail clamps it at the rail end with speed zero.
      */
     fun stepCart(
-        get: (Int, Int, Int) -> Byte,
+        get: (Int, Int, Int) -> Int,
         cart: Minecart,
         dt: Float,
         pushX: Float = 0f,
@@ -431,7 +430,7 @@ object Rail {
 
     /** One substep; false stops the whole step (end/off rail). */
     private fun stepOnce(
-        get: (Int, Int, Int) -> Byte,
+        get: (Int, Int, Int) -> Int,
         cart: Minecart,
         h: Float,
         pushX: Float,

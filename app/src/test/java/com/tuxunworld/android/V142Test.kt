@@ -97,8 +97,8 @@ class V142Test {
 
     @Test
     fun buildingFiveEncodingAndFacing() {
-        assertEquals(56, Building.COUNT)
-        val ids = (236..245).map { it.toByte() }
+        assertEquals(57, Building.COUNT)
+        val ids = (236..245).map { it }
         assertTrue(Building.allIds().containsAll(ids)) // v1.44.0
         for (b in ids) {
             assertTrue(Building.isAny(b))
@@ -106,26 +106,26 @@ class V142Test {
         }
         for (f in 0..3) {
             val cabinet = Building.placedId(Items.CABINET, f)
-            assertEquals((236 + f).toByte(), cabinet)
+            assertEquals((236 + f), cabinet)
             assertEquals(f, Building.cabinetFacing(cabinet))
             assertEquals(Items.CABINET, Building.itemOf(cabinet))
             assertEquals(Items.CABINET, Blocks.baseItem(cabinet))
             val stairs = Building.placedId(Items.LOG_STAIRS, f)
-            assertEquals((242 + f).toByte(), stairs)
+            assertEquals((242 + f), stairs)
             assertEquals(f, Building.stairsFacing(stairs))
             assertEquals(Items.LOG_STAIRS, Building.itemOf(stairs))
             assertEquals(Items.LOG_STAIRS, Blocks.baseItem(stairs))
         }
         // Walls are symmetric: facing does not change the variant.
         for (f in 0..3) {
-            assertEquals(240.toByte(), Building.placedId(Items.MOSSY_WALL, f))
-            assertEquals(241.toByte(), Building.placedId(Items.BRICK_WALL, f))
+            assertEquals(240, Building.placedId(Items.MOSSY_WALL, f))
+            assertEquals(241, Building.placedId(Items.BRICK_WALL, f))
         }
         assertEquals(
-            Items.MOSSY_WALL, Blocks.baseItem(240.toByte())
+            Items.MOSSY_WALL, Blocks.baseItem(240)
         )
         assertEquals(
-            Items.BRICK_WALL, Blocks.baseItem(241.toByte())
+            Items.BRICK_WALL, Blocks.baseItem(241)
         )
         for (item in Items.CABINET..Items.LOG_STAIRS) {
             assertTrue(Building.isBuildingItem(item))
@@ -136,7 +136,7 @@ class V142Test {
         }
         // LAN EDIT carries every new variant byte.
         for (b in ids) {
-            val msg = LanProtocol.Msg.Edit(0, 5, 30, -9, b.toInt())
+            val msg = LanProtocol.Msg.Edit(0, 5, 30, -9, b.toByte().toInt())
             assertEquals(msg, LanProtocol.decode(LanProtocol.encode(msg)))
         }
     }
@@ -196,7 +196,7 @@ class V142Test {
     fun logStairsRotateByFacing() {
         // High step sits toward +z at facing 0 and rotates with
         // the variant, matching the other building stairs.
-        fun highStepCenter(b: Byte): Pair<Float, Float> {
+        fun highStepCenter(b: Int): Pair<Float, Float> {
             val high = Blocks.shapeBoxes(b).maxByOrNull { it[4] }!!
             return (high[0] + high[3]) / 2f to (high[2] + high[5]) / 2f
         }
@@ -247,7 +247,7 @@ class V142Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(188, NativeUi.LABELS.size)
+        assertEquals(189, NativeUi.LABELS.size)
         for (name in listOf("柜子", "苔石墙", "砖墙", "原木台阶")) {
             assertTrue(name in NativeUi.LABELS)
         }

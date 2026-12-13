@@ -6,9 +6,9 @@ package com.tuxunworld.android
  * pillar, a wooden beam and a lantern. Kind and facing/axis are
  * encoded in the block id variant, so they ride along in chunk
  * edits, saves and LAN EDIT sync with no new format. Positive byte
- * ids were fully used (0..127) and pistons/rails took unsigned
- * 128..193, so these live in unsigned 194..208, stored as negative
- * bytes: chunk storage, the one-byte-per-cell save format, the
+ * ids were fully used (0..127) and pistons/rails took
+ * 128..193, so these live in 194..208: chunk storage, the
+ * one-byte-per-cell save format, the
  * 256-entry rule tables and the native mesher (uint8_t) all carry
  * them unchanged, and old saves simply contain none of these ids.
  *
@@ -40,11 +40,15 @@ package com.tuxunworld.android
  *
  * v1.44.0 adds 246..249: yellow/green/purple/white carpet
  * (thin shape, same profile as red/blue). Bag items
- * 160..163. Only unsigned 250..255 remain after this.
+ * 160..163.
+ *
+ * v1.46.0 adds 250: mossy stone brick (single-variant opaque
+ * full cube, the first block placed through the Int-id path).
+ * Bag item 164. Only 251..255 remain after this.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 56
+    const val COUNT = 57
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -83,6 +87,8 @@ object Building {
     const val CARPET_GREEN = 28
     const val CARPET_PURPLE = 29
     const val CARPET_WHITE = 30
+    // v1.46.0 kind.
+    const val MOSSY_STONE_BRICK = 31
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
@@ -91,17 +97,18 @@ object Building {
         "书架", "画框", "花盆", "砖楼梯",
         "木桌", "木椅", "长凳",
         "柜子", "苔石墙", "砖墙", "原木台阶",
-        "黄地毯", "绿地毯", "紫地毯", "白地毯"
+        "黄地毯", "绿地毯", "紫地毯", "白地毯",
+        "苔纹石砖"
     )
 
-    private fun id(unsigned: Int): Byte = unsigned.toByte()
+    private fun id(unsigned: Int): Int = unsigned
 
     /** Every building variant id (for name/variant tables). */
-    fun allIds(): List<Byte> =
+    fun allIds(): List<Int> =
         (0 until COUNT).map { id(BASE_UNSIGNED + it) }
 
-    fun isAny(b: Byte): Boolean {
-        val unsigned = b.toInt() and 0xFF
+    fun isAny(b: Int): Boolean {
+        val unsigned = b
         return unsigned in BASE_UNSIGNED until BASE_UNSIGNED + COUNT
     }
 
@@ -113,13 +120,13 @@ object Building {
      * collision and meshing paths. The table is built once
      * from the same decision below, value for value.
      */
-    private val KIND_TABLE = IntArray(256) { computeKind(it.toByte()) }
+    private val KIND_TABLE = IntArray(256) { computeKind(it) }
 
     /** Kind 0..30 of a variant, -1 for anything else. */
-    fun kindOf(b: Byte): Int = KIND_TABLE[b.toInt() and 0xFF]
+    fun kindOf(b: Int): Int = KIND_TABLE[b]
 
-    private fun computeKind(b: Byte): Int {
-        val unsigned = b.toInt() and 0xFF
+    private fun computeKind(b: Int): Int {
+        val unsigned = b
         return when (unsigned) {
             194 -> WOOL_RED
             195 -> WOOL_BLUE
@@ -152,44 +159,47 @@ object Building {
             247 -> CARPET_GREEN
             248 -> CARPET_PURPLE
             249 -> CARPET_WHITE
+            250 -> MOSSY_STONE_BRICK
             else -> -1
         }
     }
 
-    fun isWool(b: Byte): Boolean = kindOf(b) in WOOL_RED..WOOL_GREEN
-    fun isRoofStairs(b: Byte): Boolean = kindOf(b) == ROOF_STAIRS
-    fun isWindow(b: Byte): Boolean = kindOf(b) == WINDOW
-    fun isPillar(b: Byte): Boolean = kindOf(b) == PILLAR
-    fun isBeam(b: Byte): Boolean = kindOf(b) == BEAM
-    fun isLantern(b: Byte): Boolean = kindOf(b) == LANTERN
-    fun isCarpet(b: Byte): Boolean =
+    fun isWool(b: Int): Boolean = kindOf(b) in WOOL_RED..WOOL_GREEN
+    fun isRoofStairs(b: Int): Boolean = kindOf(b) == ROOF_STAIRS
+    fun isWindow(b: Int): Boolean = kindOf(b) == WINDOW
+    fun isPillar(b: Int): Boolean = kindOf(b) == PILLAR
+    fun isBeam(b: Int): Boolean = kindOf(b) == BEAM
+    fun isLantern(b: Int): Boolean = kindOf(b) == LANTERN
+    fun isCarpet(b: Int): Boolean =
         kindOf(b) == CARPET_RED || kindOf(b) == CARPET_BLUE ||
             kindOf(b) in CARPET_YELLOW..CARPET_WHITE
-    fun isFenceGate(b: Byte): Boolean = kindOf(b) == FENCE_GATE
-    fun isGateOpen(b: Byte): Boolean =
-        (b.toInt() and 0xFF) in 213..214
-    fun isChimneyBrick(b: Byte): Boolean = kindOf(b) == CHIMNEY_BRICK
-    fun isColoredGlass(b: Byte): Boolean =
+    fun isFenceGate(b: Int): Boolean = kindOf(b) == FENCE_GATE
+    fun isGateOpen(b: Int): Boolean =
+        b in 213..214
+    fun isChimneyBrick(b: Int): Boolean = kindOf(b) == CHIMNEY_BRICK
+    fun isColoredGlass(b: Int): Boolean =
         kindOf(b) == GLASS_CYAN || kindOf(b) == GLASS_PINK
-    fun isBookshelf(b: Byte): Boolean = kindOf(b) == BOOKSHELF
-    fun isFrame(b: Byte): Boolean = kindOf(b) == FRAME
-    fun isFlowerPot(b: Byte): Boolean = kindOf(b) == FLOWER_POT
-    fun isBrickStairs(b: Byte): Boolean = kindOf(b) == BRICK_STAIRS
-    fun isTable(b: Byte): Boolean = kindOf(b) == TABLE
-    fun isChair(b: Byte): Boolean = kindOf(b) == CHAIR
-    fun isBench(b: Byte): Boolean = kindOf(b) == BENCH
-    fun isCabinet(b: Byte): Boolean = kindOf(b) == CABINET
+    fun isBookshelf(b: Int): Boolean = kindOf(b) == BOOKSHELF
+    fun isFrame(b: Int): Boolean = kindOf(b) == FRAME
+    fun isFlowerPot(b: Int): Boolean = kindOf(b) == FLOWER_POT
+    fun isBrickStairs(b: Int): Boolean = kindOf(b) == BRICK_STAIRS
+    fun isTable(b: Int): Boolean = kindOf(b) == TABLE
+    fun isChair(b: Int): Boolean = kindOf(b) == CHAIR
+    fun isBench(b: Int): Boolean = kindOf(b) == BENCH
+    fun isCabinet(b: Int): Boolean = kindOf(b) == CABINET
     /** Wall variants (v1.42.0): fence-like profile, 1.5 tall. */
-    fun isWall(b: Byte): Boolean =
+    fun isWall(b: Int): Boolean =
         kindOf(b) == MOSSY_WALL || kindOf(b) == BRICK_WALL
-    fun isLogStairs(b: Byte): Boolean = kindOf(b) == LOG_STAIRS
+    fun isLogStairs(b: Int): Boolean = kindOf(b) == LOG_STAIRS
+    fun isMossyStoneBrick(b: Int): Boolean =
+        kindOf(b) == MOSSY_STONE_BRICK
     /** Stairs-profile building variants (roof + brick + log). */
-    fun isBuildingStairs(b: Byte): Boolean =
+    fun isBuildingStairs(b: Int): Boolean =
         isRoofStairs(b) || isBrickStairs(b) || isLogStairs(b)
 
     /** Same gate with open state flipped (axis kept). */
-    fun toggledGate(b: Byte): Byte {
-        val unsigned = b.toInt() and 0xFF
+    fun toggledGate(b: Int): Int {
+        val unsigned = b
         return if (unsigned in 211..214) {
             id(if (unsigned < 213) unsigned + 2 else unsigned - 2)
         } else {
@@ -202,12 +212,12 @@ object Building {
      * picture frame stands on the floor and the flower pot sits
      * on a surface too (v1.38.0).
      */
-    fun needsSupport(b: Byte): Boolean =
+    fun needsSupport(b: Int): Boolean =
         isCarpet(b) || isFenceGate(b) || isFrame(b) ||
             isFlowerPot(b) || isTable(b) || isChair(b) || isBench(b)
 
     /** Shape-box kinds (everything except the full cubes). */
-    fun isShape(b: Byte): Boolean = when (kindOf(b)) {
+    fun isShape(b: Int): Boolean = when (kindOf(b)) {
         ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN,
         CARPET_RED, CARPET_BLUE, FENCE_GATE,
         FRAME, FLOWER_POT, BRICK_STAIRS, TABLE, CHAIR, BENCH,
@@ -218,33 +228,33 @@ object Building {
     }
 
     /** Full opaque cubes: these eat the greedy face merge. */
-    fun isFullCube(b: Byte): Boolean =
+    fun isFullCube(b: Int): Boolean =
         isWool(b) || kindOf(b) == ROOF_TILE ||
             kindOf(b) == CHIMNEY_BRICK || kindOf(b) == BOOKSHELF ||
-            kindOf(b) == CABINET
+            kindOf(b) == CABINET || kindOf(b) == MOSSY_STONE_BRICK
 
     /** Facing 0..3 of a building-stairs variant, 0 otherwise. */
-    fun stairsFacing(b: Byte): Int = when {
-        isRoofStairs(b) -> (b.toInt() and 0xFF) - 199
-        isBrickStairs(b) -> (b.toInt() and 0xFF) - 225
-        isLogStairs(b) -> (b.toInt() and 0xFF) - 242
+    fun stairsFacing(b: Int): Int = when {
+        isRoofStairs(b) -> b - 199
+        isBrickStairs(b) -> b - 225
+        isLogStairs(b) -> b - 242
         else -> 0
     }
 
     /** Facing 0..3 of a bookshelf variant, 0 otherwise. */
-    fun bookshelfFacing(b: Byte): Int =
-        if (isBookshelf(b)) (b.toInt() and 0xFF) - 218 else 0
+    fun bookshelfFacing(b: Int): Int =
+        if (isBookshelf(b)) b - 218 else 0
 
     /** Facing 0..3 of a cabinet variant, 0 otherwise. */
-    fun cabinetFacing(b: Byte): Int =
-        if (isCabinet(b)) (b.toInt() and 0xFF) - 236 else 0
+    fun cabinetFacing(b: Int): Int =
+        if (isCabinet(b)) b - 236 else 0
 
     /** Facing 0..3 of a chair variant, 0 otherwise. */
-    fun chairFacing(b: Byte): Int =
-        if (isChair(b)) (b.toInt() and 0xFF) - 230 else 0
+    fun chairFacing(b: Int): Int =
+        if (isChair(b)) b - 230 else 0
 
     /** Axis of a window/beam/bench variant: 0 = z, 1 = x. */
-    fun axisOf(b: Byte): Int = when (b.toInt() and 0xFF) {
+    fun axisOf(b: Int): Int = when (b) {
         204, 206, 212, 214, 223, 235 -> 1
         else -> 0
     }
@@ -256,7 +266,7 @@ object Building {
      * (thin along it, like a door); beams run along the look
      * direction so a row of them forms a ridge or joist line.
      */
-    fun placedId(item: Int, facing: Int): Byte {
+    fun placedId(item: Int, facing: Int): Int {
         val f = facing.coerceIn(0, 3)
         return when (item) {
             Items.WOOL_RED -> id(194)
@@ -299,18 +309,19 @@ object Building {
             Items.CARPET_GREEN -> id(247)
             Items.CARPET_PURPLE -> id(248)
             Items.CARPET_WHITE -> id(249)
+            Items.MOSSY_STONE_BRICK -> id(250)
             else -> Blocks.AIR
         }
     }
 
     /** Representative variant of a bag item (icons, previews). */
-    fun iconBlock(item: Int): Byte = placedId(item, 0)
+    fun iconBlock(item: Int): Int = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.CARPET_WHITE
+        item in Items.WOOL_RED..Items.MOSSY_STONE_BRICK
 
     /** Bag item a variant drops as. */
-    fun itemOf(b: Byte): Int = when (kindOf(b)) {
+    fun itemOf(b: Int): Int = when (kindOf(b)) {
         WOOL_RED -> Items.WOOL_RED
         WOOL_BLUE -> Items.WOOL_BLUE
         WOOL_YELLOW -> Items.WOOL_YELLOW
@@ -342,21 +353,22 @@ object Building {
         CARPET_GREEN -> Items.CARPET_GREEN
         CARPET_PURPLE -> Items.CARPET_PURPLE
         CARPET_WHITE -> Items.CARPET_WHITE
-        else -> b.toInt()
+        MOSSY_STONE_BRICK -> Items.MOSSY_STONE_BRICK
+        else -> b
     }
 
-    fun nameOf(b: Byte): String =
+    fun nameOf(b: Int): String =
         KIND_NAMES.getOrElse(kindOf(b)) { "方块" }
 
     /** Bare-hand dig seconds, matching the material families. */
-    fun hardness(b: Byte): Float = when (kindOf(b)) {
+    fun hardness(b: Int): Float = when (kindOf(b)) {
         WOOL_RED, WOOL_BLUE, WOOL_YELLOW, WOOL_GREEN -> 0.25f
         ROOF_TILE, ROOF_STAIRS, PILLAR -> 2.6f
         WINDOW, BEAM, FENCE_GATE -> 1.6f
         LANTERN -> 0.8f
         CARPET_RED, CARPET_BLUE, CARPET_YELLOW,
         CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE -> 0.12f
-        CHIMNEY_BRICK, BRICK_STAIRS -> 2.6f
+        CHIMNEY_BRICK, BRICK_STAIRS, MOSSY_STONE_BRICK -> 2.6f
         GLASS_CYAN, GLASS_PINK -> 0.25f
         BOOKSHELF, FRAME, TABLE, CHAIR, BENCH, CABINET,
         LOG_STAIRS -> 1.6f
@@ -365,20 +377,21 @@ object Building {
         else -> 1.2f
     }
 
-    fun isStoneLike(b: Byte): Boolean = when (kindOf(b)) {
+    fun isStoneLike(b: Int): Boolean = when (kindOf(b)) {
         ROOF_TILE, ROOF_STAIRS, PILLAR, CHIMNEY_BRICK,
-        BRICK_STAIRS, MOSSY_WALL, BRICK_WALL -> true
+        BRICK_STAIRS, MOSSY_WALL, BRICK_WALL,
+        MOSSY_STONE_BRICK -> true
         else -> false
     }
 
-    fun isWoodLike(b: Byte): Boolean = when (kindOf(b)) {
+    fun isWoodLike(b: Int): Boolean = when (kindOf(b)) {
         WINDOW, BEAM, FENCE_GATE, BOOKSHELF, FRAME,
         TABLE, CHAIR, BENCH, CABINET, LOG_STAIRS -> true
         else -> false
     }
 
     /** Hotbar / particle / minimap colour, ARGB. */
-    fun color(b: Byte): Int = when (kindOf(b)) {
+    fun color(b: Int): Int = when (kindOf(b)) {
         WOOL_RED -> 0xFFC83A3A.toInt()
         WOOL_BLUE -> 0xFF3A5AC8.toInt()
         WOOL_YELLOW -> 0xFFF2C230.toInt()
@@ -409,6 +422,7 @@ object Building {
         CARPET_GREEN -> 0xFF4E9A3E.toInt()
         CARPET_PURPLE -> 0xFF7A4A9A.toInt()
         CARPET_WHITE -> 0xFFF2EEE4.toInt()
+        MOSSY_STONE_BRICK -> 0xFF75806A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -421,7 +435,7 @@ object Building {
      * Pillar: plinth, shaft, capital. Beam: one chunky bar along
      * its axis. Lantern: cap, glowing body, base, hanging loop.
      */
-    fun shapeBoxes(b: Byte): List<FloatArray> = when (kindOf(b)) {
+    fun shapeBoxes(b: Int): List<FloatArray> = when (kindOf(b)) {
         ROOF_STAIRS, BRICK_STAIRS, LOG_STAIRS -> listOf(
             floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f),
             floatArrayOf(0f, 0.5f, 0.5f, 1f, 1f, 1f)

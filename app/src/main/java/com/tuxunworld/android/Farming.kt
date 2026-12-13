@@ -16,28 +16,28 @@ object Farming {
     /** Horizontal distance water can moisten farmland. */
     const val MOISTURE_RADIUS = 4
 
-    fun canTill(block: Byte): Boolean =
+    fun canTill(block: Int): Boolean =
         block == Blocks.GRASS || block == Blocks.JUNGLE_GRASS ||
             block == Blocks.DIRT
 
-    fun isBerryCrop(block: Byte): Boolean =
+    fun isBerryCrop(block: Int): Boolean =
         block in Blocks.BERRY_CROP_1..Blocks.BERRY_CROP_3
 
-    fun isWheatCrop(block: Byte): Boolean =
+    fun isWheatCrop(block: Int): Boolean =
         block in Blocks.WHEAT_CROP_1..Blocks.WHEAT_CROP_3
 
     /** 1 = sprout, 2 = growing, 3 = mature; 0 = not a crop. */
-    fun stageOf(block: Byte): Int = when (block) {
+    fun stageOf(block: Int): Int = when (block) {
         Blocks.BERRY_CROP_1, Blocks.WHEAT_CROP_1 -> 1
         Blocks.BERRY_CROP_2, Blocks.WHEAT_CROP_2 -> 2
         Blocks.BERRY_CROP_3, Blocks.WHEAT_CROP_3 -> 3
         else -> 0
     }
 
-    fun isMature(block: Byte): Boolean = stageOf(block) == 3
+    fun isMature(block: Int): Boolean = stageOf(block) == 3
 
     /** Next growth stage, or the same block when already mature. */
-    fun nextStage(block: Byte): Byte = when (block) {
+    fun nextStage(block: Int): Int = when (block) {
         Blocks.BERRY_CROP_1 -> Blocks.BERRY_CROP_2
         Blocks.BERRY_CROP_2 -> Blocks.BERRY_CROP_3
         Blocks.WHEAT_CROP_1 -> Blocks.WHEAT_CROP_2
@@ -49,19 +49,19 @@ object Farming {
      * Stage left behind after a gentle harvest with the place button:
      * berry plants keep a grown bush, wheat is cut back to a sprout.
      */
-    fun afterHarvest(block: Byte): Byte = when (block) {
+    fun afterHarvest(block: Int): Int = when (block) {
         Blocks.BERRY_CROP_3 -> Blocks.BERRY_CROP_2
         Blocks.WHEAT_CROP_3 -> Blocks.WHEAT_CROP_1
         else -> block
     }
 
-    fun cropForSeed(seedItem: Int): Byte? = when (seedItem) {
+    fun cropForSeed(seedItem: Int): Int? = when (seedItem) {
         Items.BERRY_SEEDS -> Blocks.BERRY_CROP_1
         Items.WHEAT_SEEDS -> Blocks.WHEAT_CROP_1
         else -> null
     }
 
-    fun seedForCrop(block: Byte): Int? = when {
+    fun seedForCrop(block: Int): Int? = when {
         isBerryCrop(block) -> Items.BERRY_SEEDS
         isWheatCrop(block) -> Items.WHEAT_SEEDS
         else -> null
@@ -89,7 +89,7 @@ object Farming {
      * Extra seed drop when digging [block] with a [roll] in 0..1.
      * Grass hides wheat seeds; berry bushes sometimes drop berry seeds.
      */
-    fun seedDropFor(block: Byte, roll: Float): Int? = when (block) {
+    fun seedDropFor(block: Int, roll: Float): Int? = when (block) {
         Blocks.GRASS, Blocks.JUNGLE_GRASS ->
             if (roll < 0.35f) Items.WHEAT_SEEDS else null
         Blocks.BERRY_BUSH ->
@@ -101,7 +101,7 @@ object Farming {
      * Full yield of digging a crop up (main drop + extra drops combined
      * as item to count). Immature crops only give their seed back.
      */
-    fun digYield(block: Byte): Map<Int, Int> = when (block) {
+    fun digYield(block: Int): Map<Int, Int> = when (block) {
         Blocks.BERRY_CROP_3 -> mapOf(Items.BERRY to 2, Items.BERRY_SEEDS to 1)
         Blocks.WHEAT_CROP_3 -> mapOf(Items.WHEAT to 1, Items.WHEAT_SEEDS to 1)
         Blocks.BERRY_CROP_1, Blocks.BERRY_CROP_2 ->
@@ -112,7 +112,7 @@ object Farming {
     }
 
     /** Yield of a gentle mature harvest (place button, plant stays). */
-    fun harvestYield(block: Byte): Map<Int, Int> = when (block) {
+    fun harvestYield(block: Int): Map<Int, Int> = when (block) {
         Blocks.BERRY_CROP_3 -> mapOf(Items.BERRY to 2)
         Blocks.WHEAT_CROP_3 -> mapOf(Items.WHEAT to 1)
         else -> emptyMap()
