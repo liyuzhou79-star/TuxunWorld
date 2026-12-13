@@ -30,7 +30,9 @@ object Survival {
     /** Attack telegraph: arms raise + warning sound before damage. */
     const val MONSTER_WINDUP_SECONDS = 0.45f
     const val MONSTER_SPEED = 2.6f
-    const val MAX_MONSTERS = 6
+    const val MAX_MONSTERS = 10
+    const val MONSTER_SPAWN_INTERVAL = 2.2f
+    const val MONSTER_SPAWN_CANDIDATES = 4
 
     /**
      * Fall damage from landing speed (blocks/second downward).
@@ -71,7 +73,13 @@ object Survival {
     /** Morning time the player wakes up at after sleeping. */
     const val WAKE_TIME = 0.03f
 
-    enum class Biome { PLAINS, DESERT, SNOW, JUNGLE, RAINFOREST }
+    enum class Biome {
+        PLAINS, DESERT, SNOW, JUNGLE, RAINFOREST,
+        // Fifteen-ecosystem batch (v1.25.0, generator v9).
+        MANGROVE, CHERRY, BAMBOO, MUSHROOM_ISLE, GLACIER, VOLCANO,
+        CANYON, CAVE, REEF, OASIS, MAPLE, MEADOW, WETLAND,
+        STONE_FOREST, STALACTITE
+    }
 
     /**
      * Biome from a temperature value in 0..1 (low-frequency noise) and
@@ -118,6 +126,157 @@ object Survival {
             else -> Biome.PLAINS
         }
     }
+
+    /**
+     * Generator v9 ecosystem field (v1.25.0): fifteen new biomes
+     * layered over temperature/humidity/height by three patch
+     * noises (large ~220-block districts, medium ~90, rare ~420).
+     * Climate gates keep incompatible biomes apart (glacier never
+     * touches rainforest, volcano never in snow country); the
+     * per-column jitter in chunk generation dithers borders into
+     * transition bands. [exK] is the exaggeration factor: higher
+     * levels widen canyons and raise volcano/stone-forest share.
+     * CAVE and STALACTITE are underground overlays (see World
+     * cave carving), never surface results here.
+     */
+    fun biomeForV9(
+        temperature: Float, humidity: Float, height: Int,
+        seaLevel: Int, snowHeight: Int,
+        nEco: Float, nEco2: Float, nRare: Float, exK: Float
+    ): Biome {
+        val ex = exK.coerceIn(0f, 2f)
+        // Volcano cones first: warm rare districts, any height.
+        if (nRare > 0.905f - 0.018f * ex && temperature > 0.44f &&
+            humidity < 0.72f
+        ) {
+            return Biome.VOLCANO
+        }
+        if (height >= snowHeight) {
+            return when {
+                temperature < 0.34f && nEco > 0.55f -> Biome.GLACIER
+                temperature >= 0.46f && nEco > 0.45f -> Biome.MEADOW
+                else -> Biome.SNOW
+            }
+        }
+        if (height <= seaLevel + 1) {
+            return when {
+                nRare > 0.90f && humidity > 0.50f &&
+                    temperature > 0.42f -> Biome.MUSHROOM_ISLE
+                temperature > 0.56f && humidity > 0.52f &&
+                    nEco > 0.52f -> Biome.REEF
+                temperature > 0.58f && humidity > 0.62f &&
+                    nEco2 > 0.42f -> Biome.MANGROVE
+                humidity > 0.72f && temperature in 0.36f..0.68f ->
+                    Biome.WETLAND
+                temperature < 0.30f && nEco > 0.62f -> Biome.GLACIER
+                else -> Biome.PLAINS
+            }
+        }
+        // Canyon rift: a winding noise band, wider when exaggerated.
+        val canyonBand = 0.030f + 0.016f * ex
+        if (kotlin.math.abs(nEco2 - 0.5f) < canyonBand &&
+            temperature > 0.40f && height > seaLevel + 5
+        ) {
+            return Biome.CANYON
+        }
+        if (nEco > 0.865f - 0.028f * ex &&
+            temperature in 0.38f..0.74f && height > seaLevel + 3
+        ) {
+            return Biome.STONE_FOREST
+        }
+        if (temperature > 0.64f && humidity > 0.66f) {
+            return Biome.RAINFOREST
+        }
+        if (temperature > 0.68f) {
+            return if (nEco2 > 0.80f && humidity > 0.30f) {
+                Biome.OASIS
+            } else {
+                Biome.DESERT
+            }
+        }
+        if (temperature > 0.54f && humidity > 0.54f) {
+            return when {
+                humidity > 0.60f && nEco > 0.46f -> Biome.BAMBOO
+                humidity > 0.70f && height < seaLevel + 6 &&
+                    nEco2 > 0.52f -> Biome.MANGROVE
+                else -> Biome.JUNGLE
+            }
+        }
+        if (temperature < 0.29f) {
+            return if (nEco > 0.60f && height > seaLevel + 6) {
+                Biome.GLACIER
+            } else {
+                Biome.SNOW
+            }
+        }
+        if (nRare > 0.92f && humidity > 0.55f) {
+            return Biome.MUSHROOM_ISLE
+        }
+        if (height > seaLevel + 16 && temperature in 0.32f..0.62f &&
+            nEco > 0.48f
+        ) {
+            return Biome.MEADOW
+        }
+        if (humidity > 0.72f && height < seaLevel + 9) {
+            return Biome.WETLAND
+        }
+        if (humidity > 0.58f && temperature in 0.48f..0.72f &&
+            nEco > 0.52f
+        ) {
+            return Biome.BAMBOO
+        }
+        if (temperature in 0.40f..0.62f && humidity in 0.42f..0.78f &&
+            nEco < 0.40f
+        ) {
+            return Biome.CHERRY
+        }
+        if (temperature in 0.34f..0.58f && humidity in 0.38f..0.72f &&
+            nEco2 > 0.57f
+        ) {
+            return Biome.MAPLE
+        }
+        return Biome.PLAINS
+    }
+
+    /**
+     * Climate compatibility: pairs that may share a border often.
+     * Incompatible pairs (glacier/rainforest, desert/wetland...)
+     * are kept apart by the climate gates above; the matrix is
+     * asserted by sampling tests.
+     */
+    fun biomesCompatible(a: Biome, b: Biome): Boolean {
+        if (a == b) return true
+        val cold = setOf(Biome.SNOW, Biome.GLACIER)
+        val hotWet = setOf(
+            Biome.RAINFOREST, Biome.JUNGLE, Biome.MANGROVE, Biome.REEF
+        )
+        if ((a in cold && b in hotWet) || (b in cold && a in hotWet)) {
+            return false
+        }
+        if ((a == Biome.DESERT && b == Biome.WETLAND) ||
+            (b == Biome.DESERT && a == Biome.WETLAND)
+        ) {
+            return false
+        }
+        if ((a == Biome.GLACIER && b == Biome.VOLCANO) ||
+            (b == Biome.GLACIER && a == Biome.VOLCANO)
+        ) {
+            return false
+        }
+        return true
+    }
+
+    /** Planned land share percent per biome (sampling target). */
+    val BIOME_PLAN_SHARE: Map<Biome, Float> = mapOf(
+        Biome.PLAINS to 22f, Biome.DESERT to 8f, Biome.SNOW to 7f,
+        Biome.JUNGLE to 4f, Biome.RAINFOREST to 5f,
+        Biome.MANGROVE to 2.5f, Biome.CHERRY to 2f,
+        Biome.BAMBOO to 2.5f, Biome.MUSHROOM_ISLE to 0.8f,
+        Biome.GLACIER to 3f, Biome.VOLCANO to 1.2f,
+        Biome.CANYON to 2f, Biome.OASIS to 1f, Biome.MAPLE to 3.5f,
+        Biome.MEADOW to 3f, Biome.WETLAND to 2.5f,
+        Biome.STONE_FOREST to 1.5f
+    )
 
     // ---- ember beast (v1.20.0, star-sand dimension) ----
     const val EMBER_BEAST_MAX_HEALTH = 18

@@ -738,6 +738,9 @@ class MainActivity : Activity() {
             背包一屏看全：单击物品选中（下方显示名称说明），再点下方快捷栏格子就换进去；长按物品直接丢出一组。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
             新建世界能调夸张程度（0.1 到 10，默认 0.3 就是以前的程度）：程度越高山越高、谷越深；热带雨林也来了，高大乔木、多层树冠、垂着藤蔓，雨下得勤，还有鹦鹉和林蛙。
             设置里多了抗锯齿（关/2x/4x，重启生效）和光影（关/基础/精美）：基础档有角落阴影、水面反光和昼夜光色，精美档更浓郁但吃性能。
+            新建世界多了十五种生态：红树林沼泽、樱花林、竹林、蘑菇岛、冰川、火山、峡谷、地下溶洞、珊瑚礁、沙漠绿洲遗迹、枫叶林、高山草甸、湿地芦苇荡、石林和钟乳石洞（多在山林与峡谷之间）。夸张程度越高，火山、峡谷、石林越大越多，瀑布也更宽更多；山崖破面有碎石岩层过渡，不再光滑直切。
+            下雪时地面和树冠会慢慢积雪、越积越厚，雪停后保留，天晴慢慢融化。花草蘑菇都做了立体造型，不再是贴图方块。白天画面提亮了，设置里还有亮度（标准/明亮/更亮）。
+            生物变多了：羊群、山羊、兔子、螃蟹按生态出没，夜里怪物也更密。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -759,7 +762,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.24.0\n\n" +
+                "TuxunWorld（图寻世界）v1.25.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -2187,10 +2190,10 @@ class MainActivity : Activity() {
         exaggeratedLevel: Float = settingExaggeratedLevel
     ) {
         val seed = SeedParse.parse(seedText) { Random.nextLong() }
-        // Generator v8 (v1.24.0): rainforest + level scaling; old
+        // Generator v9 (v1.25.0): fifteen ecosystems; old
         // saves keep their own generator version and formula.
         val world = World(
-            seed, generatorVersion = 8, exaggerated = exaggerated,
+            seed, generatorVersion = 9, exaggerated = exaggerated,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel)
         )
         mainWorld = world
@@ -2712,6 +2715,9 @@ class MainActivity : Activity() {
             "lightingIndex", Perf.DEFAULT_LIGHTING_INDEX
         ).coerceIn(0, Perf.LIGHTING_LABELS.size - 1)
         ChunkMesher.aoStrength = Perf.lightingAo(state.lightingIndex)
+        state.brightnessIndex = prefs.getInt(
+            "brightnessIndex", Perf.DEFAULT_BRIGHTNESS_INDEX
+        ).coerceIn(0, Perf.BRIGHTNESS_LABELS.size - 1)
         settingExaggeratedLevel = TerrainScale.clampLevel(
             prefs.getFloat(
                 "exaggeratedLevel", TerrainScale.DEFAULT_LEVEL
@@ -2748,6 +2754,7 @@ class MainActivity : Activity() {
             .putInt("artStyle", settingStyle)
             .putInt("msaaIndex", settingMsaaIndex)
             .putInt("lightingIndex", state.lightingIndex)
+            .putInt("brightnessIndex", state.brightnessIndex)
             .putFloat("exaggeratedLevel", settingExaggeratedLevel)
             .putBoolean("showFps", state.showFps)
             .putBoolean("showMinimap", state.showMinimap)
@@ -2933,6 +2940,22 @@ class MainActivity : Activity() {
             SoundFx.playClick()
         }
         content.addView(lightingButton)
+        val brightnessButton = menuButton(
+            "亮度：" + Perf.BRIGHTNESS_LABELS[state.brightnessIndex]
+        )
+        brightnessButton.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(52)).apply {
+                topMargin = dp(10)
+            }
+        brightnessButton.setOnClickListener {
+            state.brightnessIndex =
+                Perf.nextBrightnessIndex(state.brightnessIndex)
+            brightnessButton.text =
+                "亮度：" + Perf.BRIGHTNESS_LABELS[state.brightnessIndex]
+            persistSettings()
+            SoundFx.playClick()
+        }
+        content.addView(brightnessButton)
         val fpsNote = TextView(this)
         fpsNote.text = "高帧更耗电、更发热；发热明显时把帧率上限调低一点。"
         fpsNote.textSize = fs(14f)
@@ -3525,6 +3548,15 @@ class MainActivity : Activity() {
                         dyn1 = dyn.add("光影"),
                         dyn2 = dyn.add(
                             Perf.LIGHTING_LABELS[state.lightingIndex]
+                        )
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_CYCLE,
+                        dyn1 = dyn.add("亮度"),
+                        dyn2 = dyn.add(
+                            Perf.BRIGHTNESS_LABELS[state.brightnessIndex]
                         )
                     )
                 )

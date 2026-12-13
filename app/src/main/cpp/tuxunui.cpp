@@ -235,7 +235,8 @@ enum Label {
     // v1.23.0 star-glow signal blocks (141..)
     L_SIGNAL_WIRE, L_SIGNAL_LEVER, L_SIGNAL_PLATE, L_SIGNAL_LAMP,
     // v1.24.0 rainforest blocks (145..)
-    L_VINE, L_RAIN_GRASS, L_BIG_LEAF, L_RAIN_FLOWER
+    L_VINE, L_RAIN_GRASS, L_BIG_LEAF, L_RAIN_FLOWER,
+    L_CHERRY_LEAVES, L_BAMBOO
 };
 
 int itemLabel(int item) {
@@ -292,6 +293,8 @@ int itemLabel(int item) {
     if (item == 123) return L_RAIN_GRASS;
     if (item == 124) return L_BIG_LEAF;
     if (item == 125) return L_RAIN_FLOWER;
+    if (item == 126) return L_CHERRY_LEAVES;
+    if (item == 127) return L_BAMBOO;
     // Enchanted variant ids (v1.19.0) label as their plain tool.
     if (item >= 1000) item = 100 + (item - 1000) / 100;
     switch (item) {

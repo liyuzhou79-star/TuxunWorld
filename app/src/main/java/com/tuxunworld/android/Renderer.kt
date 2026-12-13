@@ -73,6 +73,8 @@ class GameState(var world: World) {
     @Volatile var fontScaleIndex = Perf.DEFAULT_FONT_SCALE_INDEX
     /** Lighting quality index into Perf.LIGHTING_LABELS (v1.24.0). */
     @Volatile var lightingIndex = Perf.DEFAULT_LIGHTING_INDEX
+    /** Brightness/exposure index into Perf.BRIGHTNESS_LABELS. */
+    @Volatile var brightnessIndex = Perf.DEFAULT_BRIGHTNESS_INDEX
     /** Current display refresh rate (Hz), for the FPS readout. */
     @Volatile var refreshRate = 60f
     /** Survival state (v0.8.0): health 0..20, air 0..1, hurt flash 0..1. */
@@ -386,6 +388,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var prevVy = 0f
     private var wasOnGround = true
     private var monsterSpawnTimer = 3f
+    private var snowCoverTimer = 0f
     /** Star-gate re-trigger guard + lava burn tick (v1.20.0). */
     private var portalCooldown = 0f
     private var lavaTimer = 0f
@@ -971,11 +974,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val dawn = max(0f, 1f - abs(sunH) * 3.2f)
             val night = max(0f, -sunH)
             val k = if (state.lightingIndex >= 2) 1f else 0.55f
+            // Slight neutral warmth at noon (1.03/1.01/0.98),
+            // stronger only near dawn/dusk, cool at night.
+            val noon = max(0f, sunH)
             GLES30.glUniform3f(
                 uSunTint,
-                1f + dawn * 0.16f * k - night * 0.10f * k,
-                1f + dawn * 0.04f * k - night * 0.04f * k,
-                1f - dawn * 0.14f * k + night * 0.10f * k
+                1f + noon * 0.03f + dawn * 0.15f * k -
+                    night * 0.10f * k,
+                1f + noon * 0.01f + dawn * 0.04f * k -
+                    night * 0.04f * k,
+                1f - noon * 0.02f - dawn * 0.13f * k +
+                    night * 0.10f * k
             )
         }
 
@@ -1285,8 +1294,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // Star-sand dimension: permanent violet dusk (v1.20.0).
             0.66f
         } else {
-            (0.44f + 0.56f * daylight()) *
-                (0.72f + 0.28f * weather.skyDim())
+            // Exposure calibration (v1.25.0): midday lifted from
+            // 1.00 to ~1.12 at the default tier, night floor a
+            // touch higher, weather dimming softened.
+            (0.52f + 0.60f * daylight()) *
+                (0.78f + 0.22f * weather.skyDim()) *
+                Perf.brightnessFactor(state.brightnessIndex)
         }
 
     private fun skyColor(): FloatArray {
@@ -1299,9 +1312,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val d = daylight()
         val s = sin(state.timeOfDay * Math.PI.toFloat() * 2f)
         val dawn = max(0f, 1f - abs(s) * 3.2f) // warm band near sunrise/sunset
-        var r = 0.03f + d * 0.50f + dawn * 0.34f
-        var g = 0.05f + d * 0.66f + dawn * 0.13f
-        var b = 0.13f + d * 0.80f - dawn * 0.10f
+        // Neutral-warm noon sky (v1.25.0): less blue dominance,
+        // brighter horizon; dawn band unchanged in spirit.
+        var r = 0.04f + d * 0.54f + dawn * 0.32f
+        var g = 0.06f + d * 0.68f + dawn * 0.12f
+        var b = 0.13f + d * 0.77f - dawn * 0.10f
         // Weather greys and dims the sky (rain more than snow).
         val dim = weather.skyDim()
         val grey = (r + g + b) / 3f
@@ -1670,10 +1685,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             monsters.size < Survival.MAX_MONSTERS &&
             monsterSpawnTimer <= 0f
         ) {
-            monsterSpawnTimer = 4f
+            monsterSpawnTimer = Survival.MONSTER_SPAWN_INTERVAL
+            // Several candidate points per attempt (v1.25.0 density):
+            // first valid ground wins, so rough terrain no longer
+            // starves the night of monsters.
+            var spawned = false
+            for (attempt in 0 until Survival.MONSTER_SPAWN_CANDIDATES) {
+                if (spawned) break
             val spread = (rnd.nextFloat() - 0.5f) * 2.4f
             val angle = state.yaw + spread
-            val dist = 13f + rnd.nextFloat() * 8f
+            val dist = 12f + rnd.nextFloat() * 12f
             val mx = floor(state.px + sin(angle) * dist).toInt()
             val mz = floor(state.pz - cos(angle) * dist).toInt()
             if (w.isChunkLoaded(w.chunkXOf(mx), w.chunkZOf(mz))) {
@@ -1698,7 +1719,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     monsters.add(
                         Monster(mx + 0.5f, groundY + 1.01f, mz + 0.5f, kind)
                     )
+                    spawned = true
                 }
+            }
             }
         }
 
@@ -1710,7 +1733,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val dx = state.px - m.x
             val dz = state.pz - m.z
             val distSq = dx * dx + dz * dz
-            if (distSq > 48f * 48f) {
+            if (distSq > 56f * 56f) {
                 it.remove()
                 continue
             }
@@ -1949,12 +1972,67 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val biome = w.biomeAt(floor(state.px).toInt(), floor(state.pz).toInt())
         val kind = weather.tick(dt, biome, state.weatherEnabled)
         state.weatherKind = kind.ordinal
+        tickSnowCover(dt, kind)
         rainReportTimer -= dt
         if (rainReportTimer <= 0f) {
             rainReportTimer = 0.7f
             onRainLevel?.invoke(
                 if (kind == WeatherSystem.Kind.RAIN) weather.intensity else 0f
             )
+        }
+    }
+
+    /**
+     * Budgeted snow settle/melt around the player (v1.25.0):
+     * 24 sampled columns twice a second, only true changes edit
+     * (so saves/LAN stay in sync), canopies included via topBlock.
+     */
+    private fun tickSnowCover(dt: Float, kind: WeatherSystem.Kind) {
+        if (!state.playing || state.world.isDimension) return
+        snowCoverTimer -= dt
+        if (snowCoverTimer > 0f) return
+        snowCoverTimer = SnowCover.TICK_SECONDS
+        val w = state.world
+        val snowing = kind == WeatherSystem.Kind.SNOW &&
+            weather.intensity > 0.15f
+        val melting = kind == WeatherSystem.Kind.CLEAR &&
+            !Survival.isNight(state.timeOfDay)
+        if (!snowing && !melting) return
+        repeat(SnowCover.SAMPLES_PER_TICK) {
+            val x = floor(state.px).toInt() +
+                rnd.nextInt(SnowCover.RADIUS * 2 + 1) - SnowCover.RADIUS
+            val z = floor(state.pz).toInt() +
+                rnd.nextInt(SnowCover.RADIUS * 2 + 1) - SnowCover.RADIUS
+            if (!w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
+                return@repeat
+            }
+            if (snowing && !SnowCover.canSettle(w.biomeAt(x, z))) {
+                return@repeat
+            }
+            val topY = w.topYAt(x, z)
+            if (topY < 1) return@repeat
+            val top = w.get(x, topY, z)
+            val below = w.get(x, topY - 1, z)
+            if (snowing) {
+                // Thicken existing layer, or settle on the surface.
+                val thicken = SnowCover.settle(top, below)
+                if (thicken != null && top == Blocks.SNOW_LAYER) {
+                    editBlock(x, topY, z, thicken)
+                    markDirtyAt(x, z)
+                } else {
+                    val fresh = SnowCover.settle(Blocks.AIR, top)
+                    if (fresh != null && topY + 1 < World.HEIGHT) {
+                        editBlock(x, topY + 1, z, fresh)
+                        markDirtyAt(x, z)
+                    }
+                }
+            } else {
+                val melted = SnowCover.melt(top, below)
+                if (melted != null) {
+                    editBlock(x, topY, z, melted)
+                    markDirtyAt(x, z)
+                }
+            }
         }
     }
 
@@ -2064,32 +2142,55 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (Animals.spawnWindow(state.timeOfDay) &&
             animals.size < Animals.MAX_ANIMALS && animalSpawnTimer <= 0f
         ) {
-            animalSpawnTimer = 3.5f
-            val angle = rnd.nextFloat() * Math.PI.toFloat() * 2f
-            val dist = 12f + rnd.nextFloat() * 12f
-            val mx = floor(state.px + cos(angle) * dist).toInt()
-            val mz = floor(state.pz + sin(angle) * dist).toInt()
-            if (w.isChunkLoaded(w.chunkXOf(mx), w.chunkZOf(mz)) &&
-                Animals.canSpawnIn(w.biomeAt(mx, mz))
-            ) {
+            animalSpawnTimer = Animals.SPAWN_INTERVAL_SECONDS
+            // Ring candidates + small herds (v1.25.0 density):
+            // several tries around the player, first valid ground
+            // wins, then 1-3 of the biome's kind appear together.
+            var spawned = false
+            for (attempt in 0 until Animals.SPAWN_CANDIDATES) {
+                if (spawned) break
+                val angle = rnd.nextFloat() * Math.PI.toFloat() * 2f
+                val dist = Animals.SPAWN_RING_MIN + rnd.nextFloat() *
+                    (Animals.SPAWN_RING_MAX - Animals.SPAWN_RING_MIN)
+                val mx = floor(state.px + cos(angle) * dist).toInt()
+                val mz = floor(state.pz + sin(angle) * dist).toInt()
+                if (!w.isChunkLoaded(w.chunkXOf(mx), w.chunkZOf(mz))) {
+                    continue
+                }
+                val biome = w.biomeAt(mx, mz)
+                if (!Animals.canSpawnIn(biome)) continue
                 val groundY = w.heightAt(mx, mz)
                 val surface = w.get(mx, groundY, mz)
-                if (groundY > World.SEA &&
-                    (surface == Blocks.GRASS || surface == Blocks.JUNGLE_GRASS ||
-                        surface == Blocks.RAIN_GRASS)
-                ) {
-                    // Rainforest fauna (v1.24.0): parrots and frogs
-                    // replace sheep/chickens under the canopy.
-                    val kind = if (surface == Blocks.RAIN_GRASS) {
-                        if (rnd.nextFloat() < 0.5f) Animals.PARROT
-                        else Animals.FROG
-                    } else if (rnd.nextFloat() < 0.55f) {
-                        Animals.SHEEP
+                val groundOk = groundY >= World.SEA && (
+                    surface == Blocks.GRASS ||
+                        surface == Blocks.JUNGLE_GRASS ||
+                        surface == Blocks.RAIN_GRASS ||
+                        surface == Blocks.MYCELIUM ||
+                        surface == Blocks.SAND ||
+                        surface == Blocks.SNOW ||
+                        surface == Blocks.DIRT ||
+                        surface == Blocks.GRAVEL ||
+                        surface == Blocks.STONE ||
+                        surface == Blocks.MANGROVE_ROOT
+                    )
+                if (!groundOk) continue
+                val kind = Animals.kindFor(biome, rnd.nextFloat())
+                val herd = Animals.herdSize(kind, rnd.nextFloat())
+                for (n in 0 until herd) {
+                    if (animals.size >= Animals.MAX_ANIMALS) break
+                    val hx = mx + (n % 2) * 2 - 1
+                    val hz = mz + (n / 2) * 2 - 1
+                    val hy = if (n == 0) {
+                        groundY
                     } else {
-                        Animals.CHICKEN
+                        w.heightAt(hx, hz)
                     }
-                    animals.add(Animal(mx + 0.5f, groundY + 1.01f, mz + 0.5f, kind))
+                    if (hy < World.SEA) continue
+                    animals.add(
+                        Animal(hx + 0.5f, hy + 1.01f, hz + 0.5f, kind)
+                    )
                 }
+                spawned = true
             }
         }
         val it = animals.iterator()
@@ -2098,7 +2199,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             a.flash = max(0f, a.flash - dt * 5f)
             val dx = state.px - a.x
             val dz = state.pz - a.z
-            if (dx * dx + dz * dz > 52f * 52f) {
+            if (dx * dx + dz * dz > Animals.DESPAWN_RADIUS * Animals.DESPAWN_RADIUS) {
                 it.remove()
                 continue
             }
@@ -2126,13 +2227,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 if (a.grazeTimer > 0f) a.grazeTimer -= dt
                 // Frogs hop, parrots flutter up and settle (v1.24.0).
-                if ((a.kind == Animals.FROG || a.kind == Animals.PARROT) &&
-                    a.onGround
+                if ((a.kind == Animals.FROG || a.kind == Animals.PARROT ||
+                    a.kind == Animals.RABBIT) && a.onGround
                 ) {
                     a.hopTimer -= dt
                     if (a.hopTimer <= 0f) {
                         a.hopTimer = 0.9f + rnd.nextFloat() * 1.6f
-                        a.vy = if (a.kind == Animals.PARROT) 6.4f else 5.2f
+                        a.vy = when (a.kind) {
+                            Animals.PARROT -> 6.4f
+                            Animals.RABBIT -> 5.8f
+                            else -> 5.2f
+                        }
                     }
                 }
                 moveX = a.dirX * Animals.WANDER_SPEED * dt
@@ -2751,6 +2856,53 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     0.10f, 0.12f, 0.26f, mix(0.20f), mix(0.54f), mix(0.22f))
                 emitBox(data, a.x, a.y, a.z, a.facing, 0.34f, 0.12f, -0.18f,
                     0.10f, 0.12f, 0.26f, mix(0.20f), mix(0.54f), mix(0.22f))
+            } else if (a.kind == Animals.RABBIT) {
+                // Rabbit: tan body, long ears, white tail puff.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.26f, 0f,
+                    0.24f, 0.22f, 0.34f, mix(0.78f), mix(0.66f), mix(0.50f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.46f - graze, 0.34f,
+                    0.17f, 0.17f, 0.17f, mix(0.82f), mix(0.70f), mix(0.54f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.07f, 0.72f - graze, 0.30f,
+                    0.05f, 0.22f, 0.05f, mix(0.80f), mix(0.68f), mix(0.52f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.07f, 0.72f - graze, 0.30f,
+                    0.05f, 0.22f, 0.05f, mix(0.80f), mix(0.68f), mix(0.52f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.32f, -0.40f,
+                    0.12f, 0.12f, 0.10f, mix(0.96f), mix(0.94f), mix(0.90f))
+            } else if (a.kind == Animals.CRAB) {
+                // Crab: wide red shell, claws, side legs.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.20f, 0f,
+                    0.42f, 0.16f, 0.30f, mix(0.82f), mix(0.30f), mix(0.20f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.34f, 0.24f, 0.30f,
+                    0.14f, 0.12f, 0.16f, mix(0.88f), mix(0.36f), mix(0.24f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.34f, 0.24f, 0.30f,
+                    0.14f, 0.12f, 0.16f, mix(0.88f), mix(0.36f), mix(0.24f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.50f, 0.10f, -0.05f,
+                    0.16f, 0.06f, 0.08f, mix(0.74f), mix(0.26f), mix(0.18f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.50f, 0.10f, -0.05f,
+                    0.16f, 0.06f, 0.08f, mix(0.74f), mix(0.26f), mix(0.18f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.10f, 0.38f, 0.22f,
+                    0.05f, 0.10f, 0.05f, mix(0.15f), mix(0.12f), mix(0.12f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.10f, 0.38f, 0.22f,
+                    0.05f, 0.10f, 0.05f, mix(0.15f), mix(0.12f), mix(0.12f))
+            } else if (a.kind == Animals.GOAT) {
+                // Goat: grey body, beard, curved horns, thin legs.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.58f, 0f,
+                    0.32f, 0.30f, 0.46f, mix(0.78f), mix(0.76f), mix(0.72f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.74f - graze, 0.52f,
+                    0.18f, 0.22f, 0.20f, mix(0.72f), mix(0.69f), mix(0.64f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.50f - graze, 0.56f,
+                    0.08f, 0.16f, 0.06f, mix(0.60f), mix(0.57f), mix(0.52f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.14f, 0.92f - graze, 0.44f,
+                    0.06f, 0.16f, 0.14f, mix(0.52f), mix(0.46f), mix(0.38f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.14f, 0.92f - graze, 0.44f,
+                    0.06f, 0.16f, 0.14f, mix(0.52f), mix(0.46f), mix(0.38f))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.18f else 0.18f
+                    val lz = if (leg < 2) 0.30f else -0.30f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.17f, lz + ph,
+                        0.08f, 0.17f, 0.08f, mix(0.55f), mix(0.52f), mix(0.48f))
+                }
             } else {
                 // Chicken: white body, orange beak, red comb, tail up.
                 emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, 0f,
@@ -3185,6 +3337,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return when (w.biomeAt(x, z)) {
             Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
             Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
+            Survival.Biome.RAINFOREST -> Blocks.color(Blocks.RAIN_GRASS)
+            Survival.Biome.MUSHROOM_ISLE -> Blocks.color(Blocks.MYCELIUM)
+            Survival.Biome.VOLCANO -> Blocks.color(Blocks.BASALT)
+            Survival.Biome.GLACIER -> Blocks.color(Blocks.ICE)
+            Survival.Biome.CHERRY -> Blocks.color(Blocks.CHERRY_LEAVES)
+            Survival.Biome.MAPLE -> Blocks.color(Blocks.MAPLE_LEAVES)
+            Survival.Biome.CANYON -> Blocks.color(Blocks.SANDSTONE)
             else -> Blocks.color(Blocks.GRASS)
         }
     }

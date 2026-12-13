@@ -133,13 +133,30 @@ object Blocks {
     // them as water, drops yield a source water item.
     const val FLOW_WATER_1: Byte = 106
     const val FLOW_WATER_7: Byte = 112
+    // Fifteen-ecosystem batch (v1.25.0, generator v9). The last
+    // two bag-safe ids go to the most iconic placeable blocks;
+    // the rest are terrain-only ids in the item range (VARIANTS,
+    // drops mapped to existing items in baseItem).
+    const val CHERRY_LEAVES: Byte = 126
+    const val BAMBOO: Byte = 127
+    const val CORAL_PINK: Byte = 113
+    const val CORAL_ORANGE: Byte = 114
+    const val STALACTITE: Byte = 115
+    const val MAPLE_LEAVES: Byte = 116
+    const val MANGROVE_ROOT: Byte = 117
+    const val BASALT: Byte = 118
+    const val SNOW_LAYER: Byte = 119
+    const val MUSHROOM_CAP: Byte = 120
+    const val MYCELIUM: Byte = 121
 
     fun isStarGate(b: Byte): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
     /** Non-solid ground-cover decorations (flowers, mushrooms, reeds). */
     fun isGroundCover(b: Byte): Boolean =
         b == FLOWER || b == GRASS_TUFT || b in MUSHROOM_RED..REED ||
-            b == VINE || b == BIG_LEAF || b == RAIN_FLOWER
+            b == VINE || b == BIG_LEAF || b == RAIN_FLOWER ||
+            b == BAMBOO || b == CORAL_PINK || b == CORAL_ORANGE ||
+            b == STALACTITE || b == SNOW_LAYER
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -193,7 +210,13 @@ object Blocks {
         (FLOW_WATER_1 + 3).toByte() to "流动水",
         (FLOW_WATER_1 + 4).toByte() to "流动水",
         (FLOW_WATER_1 + 5).toByte() to "流动水",
-        FLOW_WATER_7 to "流动水"
+        FLOW_WATER_7 to "流动水",
+        CHERRY_LEAVES to "樱花叶", BAMBOO to "竹子",
+        CORAL_PINK to "粉珊瑚", CORAL_ORANGE to "橙珊瑚",
+        STALACTITE to "钟乳石", MAPLE_LEAVES to "枫叶",
+        MANGROVE_ROOT to "红树根", BASALT to "玄武岩",
+        SNOW_LAYER to "积雪", MUSHROOM_CAP to "菌盖",
+        MYCELIUM to "菌丝土"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -217,7 +240,9 @@ object Blocks {
         (FLOW_WATER_1 + 2).toByte(), (FLOW_WATER_1 + 3).toByte(),
         (FLOW_WATER_1 + 4).toByte(), (FLOW_WATER_1 + 5).toByte(),
         FLOW_WATER_7,
-        SIGNAL_WIRE_ON, SIGNAL_LEVER_ON, SIGNAL_PLATE_ON, SIGNAL_LAMP_ON
+        SIGNAL_WIRE_ON, SIGNAL_LEVER_ON, SIGNAL_PLATE_ON, SIGNAL_LAMP_ON,
+        CORAL_PINK, CORAL_ORANGE, STALACTITE, MAPLE_LEAVES,
+        MANGROVE_ROOT, BASALT, SNOW_LAYER, MUSHROOM_CAP, MYCELIUM
     )
 
     /** Blocks shown in the bag (open door is a state, not an item). */
@@ -328,6 +353,14 @@ object Blocks {
         b == CHEST_EMPTY -> CHEST.toInt()
         Signal.isSignalBlock(b) -> Signal.baseItem(b)
         WaterFlow.isFlowing(b) -> WATER.toInt()
+        b == CORAL_PINK -> FLOWER.toInt()
+        b == CORAL_ORANGE -> FLOWER_YELLOW.toInt()
+        b == STALACTITE || b == BASALT -> STONE.toInt()
+        b == MAPLE_LEAVES -> LEAVES.toInt()
+        b == MANGROVE_ROOT -> LOG.toInt()
+        b == SNOW_LAYER -> SNOW.toInt()
+        b == MUSHROOM_CAP -> MUSHROOM_RED.toInt()
+        b == MYCELIUM -> DIRT.toInt()
         isStarGate(b) -> STAR_GATE.toInt()
         b == CAMPFIRE -> LOG.toInt()
         isFarmland(b) -> DIRT.toInt()
@@ -348,13 +381,16 @@ object Blocks {
         LEAVES, LEAVES_DARK, LEAVES_LIGHT, GLASS, BERRY_BUSH,
         WOOL, FLOWER, GRASS_TUFT,
         MUSHROOM_RED, MUSHROOM_BROWN, FLOWER_YELLOW, FLOWER_BLUE,
-        DEAD_BUSH, REED, VINE, BIG_LEAF, RAIN_FLOWER -> 0.25f
+        DEAD_BUSH, REED, VINE, BIG_LEAF, RAIN_FLOWER,
+        CHERRY_LEAVES, MAPLE_LEAVES, BAMBOO,
+        CORAL_PINK, CORAL_ORANGE, SNOW_LAYER -> 0.25f
         BERRY_CROP_1, BERRY_CROP_2, BERRY_CROP_3,
         WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3 -> 0.08f
         // v1.24.0: per-block hardness roughly doubled so survival
         // digging has weight; soil fast, wood medium, stone slow,
         // ores slower, crystal slowest (bare-hand seconds).
         GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS, RAIN_GRASS,
+        MYCELIUM,
         FARMLAND_DRY, FARMLAND_WET -> 0.8f
         PLANKS, LOG, WORKBENCH, CACTUS, SLAB, FENCE -> 1.6f
         STAIRS, STAIRS_E, STAIRS_N, STAIRS_W,
@@ -376,7 +412,9 @@ object Blocks {
         EMBER_ORE -> 3.6f
         LAVA -> 0.3f
         WATERFALL -> 0.3f
-        STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 2.6f
+        STONE, BRICK, STONE_BRICK, SANDSTONE, ICE,
+        STALACTITE, BASALT -> 2.6f
+        MANGROVE_ROOT, MUSHROOM_CAP -> 1.6f
         COAL, GOLD, IRON_ORE -> 3.6f
         CRYSTAL -> 5.0f
         BEDROCK -> Float.MAX_VALUE
@@ -488,24 +526,53 @@ object Blocks {
                     )
                 )
             }
-            b == FLOWER -> listOf(
-                floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.4f, 0.54f),
-                floatArrayOf(0.32f, 0.4f, 0.32f, 0.68f, 0.66f, 0.68f)
-            )
+            // 3D plants (v1.25.0): crossed thin blades + stem +
+            // petal/cap boxes, transparent tiles, no black-edged
+            // cube look. Same boxes feed Kotlin and C++ meshers.
+            b == FLOWER || b == FLOWER_YELLOW || b == FLOWER_BLUE ->
+                listOf(
+                    floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.42f, 0.54f),
+                    floatArrayOf(0.14f, 0.02f, 0.47f, 0.86f, 0.34f, 0.53f),
+                    floatArrayOf(0.47f, 0.02f, 0.14f, 0.53f, 0.34f, 0.86f),
+                    floatArrayOf(0.30f, 0.42f, 0.44f, 0.70f, 0.58f, 0.56f),
+                    floatArrayOf(0.44f, 0.42f, 0.30f, 0.56f, 0.58f, 0.70f),
+                    floatArrayOf(0.40f, 0.54f, 0.40f, 0.60f, 0.70f, 0.60f)
+                )
             b == GRASS_TUFT -> listOf(
-                floatArrayOf(0.22f, 0f, 0.22f, 0.78f, 0.42f, 0.78f)
+                floatArrayOf(0.16f, 0f, 0.47f, 0.84f, 0.46f, 0.53f),
+                floatArrayOf(0.47f, 0f, 0.16f, 0.53f, 0.46f, 0.84f),
+                floatArrayOf(0.28f, 0f, 0.28f, 0.72f, 0.30f, 0.72f)
             )
             b == MUSHROOM_RED || b == MUSHROOM_BROWN -> listOf(
-                floatArrayOf(0.42f, 0f, 0.42f, 0.58f, 0.30f, 0.58f),
-                floatArrayOf(0.26f, 0.30f, 0.26f, 0.74f, 0.52f, 0.74f)
-            )
-            b == FLOWER_YELLOW || b == FLOWER_BLUE -> listOf(
-                floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.38f, 0.54f),
-                floatArrayOf(0.30f, 0.38f, 0.30f, 0.70f, 0.62f, 0.70f)
+                floatArrayOf(0.42f, 0f, 0.42f, 0.58f, 0.32f, 0.58f),
+                floatArrayOf(0.24f, 0.32f, 0.24f, 0.76f, 0.48f, 0.76f),
+                floatArrayOf(0.32f, 0.48f, 0.32f, 0.68f, 0.62f, 0.68f),
+                floatArrayOf(0.42f, 0.62f, 0.42f, 0.58f, 0.72f, 0.58f)
             )
             b == DEAD_BUSH -> listOf(
-                floatArrayOf(0.24f, 0f, 0.24f, 0.76f, 0.46f, 0.76f),
-                floatArrayOf(0.36f, 0.46f, 0.36f, 0.64f, 0.66f, 0.64f)
+                floatArrayOf(0.14f, 0f, 0.46f, 0.86f, 0.52f, 0.54f),
+                floatArrayOf(0.46f, 0f, 0.14f, 0.54f, 0.52f, 0.86f),
+                floatArrayOf(0.30f, 0.40f, 0.30f, 0.70f, 0.68f, 0.70f)
+            )
+            b == BAMBOO -> listOf(
+                floatArrayOf(0.40f, 0f, 0.40f, 0.52f, 1f, 0.52f),
+                floatArrayOf(0.56f, 0f, 0.54f, 0.66f, 0.82f, 0.64f),
+                floatArrayOf(0.24f, 0.62f, 0.44f, 0.78f, 0.74f, 0.50f),
+                floatArrayOf(0.44f, 0.80f, 0.24f, 0.50f, 0.92f, 0.78f)
+            )
+            b == CORAL_PINK || b == CORAL_ORANGE -> listOf(
+                floatArrayOf(0.42f, 0f, 0.42f, 0.58f, 0.34f, 0.58f),
+                floatArrayOf(0.20f, 0.30f, 0.44f, 0.80f, 0.46f, 0.56f),
+                floatArrayOf(0.44f, 0.30f, 0.20f, 0.56f, 0.46f, 0.80f),
+                floatArrayOf(0.30f, 0.46f, 0.30f, 0.70f, 0.66f, 0.70f)
+            )
+            b == STALACTITE -> listOf(
+                floatArrayOf(0.30f, 0.72f, 0.30f, 0.70f, 1f, 0.70f),
+                floatArrayOf(0.38f, 0.40f, 0.38f, 0.62f, 0.72f, 0.62f),
+                floatArrayOf(0.45f, 0.08f, 0.45f, 0.55f, 0.40f, 0.55f)
+            )
+            b == SNOW_LAYER -> listOf(
+                floatArrayOf(0f, 0f, 0f, 1f, 0.28f, 1f)
             )
             b == VINE -> listOf(
                 // Hanging strands, walk-through, no collision.
@@ -654,6 +721,17 @@ object Blocks {
         RAIN_GRASS -> 0xFF1E6E34.toInt()
         BIG_LEAF -> 0xFF2E8A3E.toInt()
         RAIN_FLOWER -> 0xFFE85A8A.toInt()
+        CHERRY_LEAVES -> 0xFFF2A8C8.toInt()
+        BAMBOO -> 0xFF5FA84A.toInt()
+        CORAL_PINK -> 0xFFF28AB8.toInt()
+        CORAL_ORANGE -> 0xFFF28A4A.toInt()
+        STALACTITE -> 0xFFB8AC98.toInt()
+        MAPLE_LEAVES -> 0xFFD86A2E.toInt()
+        MANGROVE_ROOT -> 0xFF5E4630.toInt()
+        BASALT -> 0xFF3E3E46.toInt()
+        SNOW_LAYER -> 0xFFF4F8FA.toInt()
+        MUSHROOM_CAP -> 0xFFC83A3A.toInt()
+        MYCELIUM -> 0xFF8A7A9A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -918,12 +996,28 @@ class World(
         else -> 1f
     }
 
+    /** Ecosystem patch noises (v9): district / medium / rare. */
+    fun ecoNoise(x: Int, z: Int): Float =
+        valueNoise(x * 0.0045f + 21000f, z * 0.0045f + 21000f)
+
+    fun ecoNoise2(x: Int, z: Int): Float =
+        valueNoise(x * 0.011f + 23000f, z * 0.011f + 23000f)
+
+    fun ecoRare(x: Int, z: Int): Float =
+        valueNoise(x * 0.0024f + 25000f, z * 0.0024f + 25000f)
+
     private fun biomeForGen(
+        x: Int, z: Int,
         temperature: Float, humidity: Float, height: Int
-    ): Survival.Biome = if (generatorVersion >= 8) {
-        Survival.biomeForV8(temperature, humidity, height, SEA, snowLine())
-    } else {
-        Survival.biomeFor(temperature, humidity, height, SEA, snowLine())
+    ): Survival.Biome = when {
+        generatorVersion >= 9 -> Survival.biomeForV9(
+            temperature, humidity, height, SEA, snowLine(),
+            ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z), exK()
+        )
+        generatorVersion >= 8 ->
+            Survival.biomeForV8(temperature, humidity, height, SEA, snowLine())
+        else ->
+            Survival.biomeFor(temperature, humidity, height, SEA, snowLine())
     }
     private val chunks = HashMap<Long, ChunkColumn>()
 
@@ -1095,6 +1189,29 @@ class World(
         return Blocks.AIR
     }
 
+    /** Y of the highest non-air block in a loaded column, -1 if none. */
+    fun topYAt(x: Int, z: Int): Int {
+        val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
+            ?: return -1
+        val lx = Math.floorMod(x, CHUNK)
+        val lz = Math.floorMod(z, CHUNK)
+        var sectionIndex = column.topY() / SECTION
+        while (sectionIndex >= 0) {
+            val section = column.sections[sectionIndex]
+            if (section != null) {
+                for (ly in SECTION - 1 downTo 0) {
+                    if (section[(ly * CHUNK + lz) * CHUNK + lx] !=
+                        Blocks.AIR
+                    ) {
+                        return sectionIndex * SECTION + ly
+                    }
+                }
+            }
+            sectionIndex--
+        }
+        return -1
+    }
+
     /**
      * Estimated surface for far terrain (v1.16.0): (height, block)
      * from the terrain formula alone, no chunk generation. Material
@@ -1113,7 +1230,7 @@ class World(
             return intArrayOf(h, block.toInt())
         }
         if (h < SEA) return intArrayOf(h, Blocks.WATER.toInt())
-        val biome = biomeForGen(temperatureAt(x, z), humidityAt(x, z), h)
+        val biome = biomeForGen(x, z, temperatureAt(x, z), humidityAt(x, z), h)
         val block = when {
             biome == Survival.Biome.DESERT -> Blocks.SAND
             h <= SEA + 1 -> Blocks.SAND
@@ -1121,6 +1238,10 @@ class World(
             h >= SEA + 26 -> Blocks.STONE
             biome == Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
             biome == Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
+            biome == Survival.Biome.MUSHROOM_ISLE -> Blocks.MYCELIUM
+            biome == Survival.Biome.VOLCANO -> Blocks.BASALT
+            biome == Survival.Biome.GLACIER -> Blocks.ICE
+            biome == Survival.Biome.CANYON -> Blocks.SANDSTONE
             else -> Blocks.GRASS
         }
         return intArrayOf(h, block.toInt())
@@ -1275,7 +1396,8 @@ class World(
         if (isDimension) {
             Survival.Biome.DESERT
         } else biomeForGen(
-            temperatureAt(x, z), humidityAt(x, z), terrainHeight(x, z)
+            x, z, temperatureAt(x, z), humidityAt(x, z),
+            terrainHeight(x, z)
         )
 
     /** Plateau mask 0..1: flat-topped highland regions. Generator v3
@@ -1411,7 +1533,7 @@ class World(
                 Survival.Biome.SNOW -> TerrainZone.SNOW
                 Survival.Biome.JUNGLE -> TerrainZone.JUNGLE
                 Survival.Biome.RAINFOREST -> TerrainZone.RAINFOREST
-                Survival.Biome.PLAINS -> TerrainZone.PLAINS
+                else -> TerrainZone.PLAINS
             }
         }
         if (isSnowPlateau(x, z)) return TerrainZone.SNOW_PLATEAU
@@ -1427,7 +1549,7 @@ class World(
             Survival.Biome.SNOW -> TerrainZone.SNOW
             Survival.Biome.JUNGLE -> TerrainZone.JUNGLE
             Survival.Biome.RAINFOREST -> TerrainZone.RAINFOREST
-            Survival.Biome.PLAINS ->
+            else ->
                 if (terrainHeight(x, z) > SEA + 7) {
                     TerrainZone.HILLS
                 } else {
@@ -1452,7 +1574,14 @@ class World(
             }
             return h.toInt().coerceIn(2, HEIGHT - 16)
         }
-        if (generatorVersion >= 3) return terrainHeightV3(x, z)
+        if (generatorVersion >= 3) {
+            val base = terrainHeightV3(x, z)
+            return if (generatorVersion >= 9) {
+                ecoHeightAdjust(x, z, base)
+            } else {
+                base
+            }
+        }
         // Generator v2: domain warp bends ranges and coasts, ridged noise
         // sharpens peaks, plateau mask flattens highlands, exaggerated
         // mode scales everything up and carves canyons. No height cap
@@ -1497,6 +1626,55 @@ class World(
             h = h * (0.3f + 0.7f * t) + (SEA + 4f) * (0.7f - 0.7f * t)
         }
         return h.toInt().coerceIn(2, HEIGHT - 16)
+    }
+
+    /**
+     * Ecosystem height shaping (v9): volcano cones rise from rare
+     * warm districts, canyon bands cut deeper, mushroom isles lift
+     * out of shallow sea, glacier fields flatten toward an ice
+     * shelf. All scale with the exaggeration factor; spawn country
+     * is faded out so new worlds start friendly.
+     */
+    private fun ecoHeightAdjust(x: Int, z: Int, base: Int): Int {
+        val d = sqrt((x * x + z * z).toFloat())
+        val fade = smoothstep(48f, 120f, d)
+        if (fade <= 0f) return base
+        val ex = exK().coerceIn(0f, 2f)
+        var h = base.toFloat()
+        val rare = ecoRare(x, z)
+        val temp = temperatureAt(x, z)
+        val hum = humidityAt(x, z)
+        // Volcano cone.
+        if (temp > 0.44f && hum < 0.72f) {
+            val cone = smoothstep(0.885f - 0.018f * ex, 0.985f, rare)
+            h += cone * cone * (30f + 34f * ex) * fade
+        }
+        // Canyon rift deepening along the eco band.
+        if (temp > 0.40f && base > SEA + 5) {
+            val band = 1f - abs(ecoNoise2(x, z) - 0.5f) * 2f
+            val cut = smoothstep(0.90f, 1f, band)
+            h -= cut * cut * (13f + 15f * ex) * fade
+        }
+        // Mushroom isle lift from shallow water.
+        if (rare > 0.935f && hum > 0.52f && temp > 0.42f &&
+            base <= SEA + 3
+        ) {
+            val lift = smoothstep(0.935f, 0.985f, rare)
+            h = max(h, SEA + 1f + lift * 3f)
+        }
+        return h.toInt().coerceIn(2, HEIGHT - 16)
+    }
+
+    /**
+     * Underground cave / stalactite presence (v9): big caverns
+     * favour mountain and canyon country (between ranges and
+     * rifts), where stalactite cones hang from cavern roofs.
+     */
+    fun caveDistrict(x: Int, z: Int): Float {
+        if (generatorVersion < 9) return 0f
+        val mountain = mountainMask(x, z)
+        val canyon = 1f - abs(ecoNoise2(x, z) - 0.5f) * 2f
+        return max(mountain, smoothstep(0.82f, 0.98f, canyon))
     }
 
     /**
@@ -1805,7 +1983,7 @@ class World(
         fun gridRiver(x: Int, z: Int): Float =
             riverGrid[(z - baseZ + margin) * gridSize + (x - baseX + margin)]
         fun gridBiome(x: Int, z: Int): Survival.Biome = biomeForGen(
-            gridTemp(x, z), gridHumidity(x, z), gridHeight(x, z)
+            x, z, gridTemp(x, z), gridHumidity(x, z), gridHeight(x, z)
         )
         val spawn = spawnBlock()
         val heights = IntArray(CHUNK * CHUNK)
@@ -1826,8 +2004,9 @@ class World(
                         (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) * 0.07f
                     else -> 0f
                 }
-                val biomeRaw = biomeForGen(gridTemp(x, z), gridHumidity(x, z), hi)
+                val biomeRaw = biomeForGen(x, z, gridTemp(x, z), gridHumidity(x, z), hi)
                 val biomeJittered = biomeForGen(
+                    x, z,
                     gridTemp(x, z) + jitter, gridHumidity(x, z) - jitter, hi
                 )
                 // Hard rule: desert columns never get grass, so the
@@ -1939,6 +2118,55 @@ class World(
                                 Survival.Biome.DESERT -> Blocks.SANDSTONE
                                 else -> Blocks.GRASS
                             }
+                            // Ecosystem surfaces (v9): material
+                            // strictly follows the biome.
+                            generatorVersion >= 9 &&
+                                biome == Survival.Biome.VOLCANO -> when {
+                                slope >= 4 -> Blocks.BASALT
+                                hash2(x * 43 + 7, z * 43 + 3) < 0.30f ->
+                                    Blocks.EMBER_ROCK
+                                else -> Blocks.BASALT
+                            }
+                            generatorVersion >= 9 &&
+                                biome == Survival.Biome.GLACIER ->
+                                if (hash2(x * 43 + 1, z * 43 + 9) < 0.55f) {
+                                    Blocks.ICE
+                                } else {
+                                    Blocks.SNOW
+                                }
+                            generatorVersion >= 9 &&
+                                biome == Survival.Biome.CANYON -> when {
+                                (hi / 4) % 3 == 0 -> Blocks.SANDSTONE
+                                (hi / 4) % 3 == 1 -> Blocks.GRAVEL
+                                else -> Blocks.STONE
+                            }
+                            generatorVersion >= 9 &&
+                                biome == Survival.Biome.MUSHROOM_ISLE ->
+                                Blocks.MYCELIUM
+                            generatorVersion >= 9 &&
+                                biome == Survival.Biome.MANGROVE ->
+                                if (hash2(x * 47 + 5, z * 47 + 11) < 0.35f) {
+                                    Blocks.MANGROVE_ROOT
+                                } else {
+                                    Blocks.DIRT
+                                }
+                            generatorVersion >= 9 &&
+                                biome == Survival.Biome.WETLAND ->
+                                if (hash2(x * 47 + 3, z * 47 + 7) < 0.45f) {
+                                    Blocks.DIRT
+                                } else {
+                                    Blocks.GRASS
+                                }
+                            generatorVersion >= 9 &&
+                                biome == Survival.Biome.STONE_FOREST ->
+                                if (hash2(x * 47 + 9, z * 47 + 1) < 0.6f) {
+                                    Blocks.STONE
+                                } else {
+                                    Blocks.GRAVEL
+                                }
+                            generatorVersion >= 9 &&
+                                biome == Survival.Biome.REEF ->
+                                Blocks.SAND
                             hi <= SEA + 1 &&
                                 !(generatorVersion >= 4 && hi == SEA + 1 &&
                                     hash2(x * 31 + 5, z * 31 + 9) >= 0.55f) ->
@@ -1950,13 +2178,25 @@ class World(
                                 biome != Survival.Biome.RAINFOREST &&
                                 hash2(x * 23 + 3, z * 23 + 17) < 0.45f ->
                                 Blocks.SAND
-                            steep -> if (biome == Survival.Biome.DESERT) {
-                                Blocks.SANDSTONE
-                            } else {
-                                Blocks.STONE
+                            steep -> when {
+                                biome == Survival.Biome.DESERT ->
+                                    Blocks.SANDSTONE
+                                // Slope bands (v9): rock strata by
+                                // height band + gravel scree, never
+                                // one smooth cut face.
+                                generatorVersion >= 9 &&
+                                    (hi / 5) % 3 == 0 -> Blocks.GRAVEL
+                                generatorVersion >= 9 &&
+                                    hash2(x * 51 + 7, z * 51 + 13) <
+                                    0.30f -> Blocks.GRAVEL
+                                else -> Blocks.STONE
                             }
                             // Slope transition: gravel/grass mix on
                             // moderate slopes before bare rock (v4).
+                            generatorVersion >= 9 && slope >= 2 &&
+                                biome != Survival.Biome.DESERT &&
+                                hash2(x * 29 + 13, z * 29 + 7) <
+                                (slope - 1) * 0.30f -> Blocks.GRAVEL
                             generatorVersion >= 4 && slope >= 3 &&
                                 biome != Survival.Biome.DESERT &&
                                 hash2(x * 29 + 13, z * 29 + 7) <
@@ -2042,6 +2282,42 @@ class World(
                         data[idx(lx, SEA, lz)] = Blocks.ICE
                     }
                 }
+                // Reef coral + mangrove roots in shallow water (v9).
+                if (generatorVersion >= 9 && hi < SEA &&
+                    hi >= SEA - 6
+                ) {
+                    val roll = hash2(x * 59 + 17, z * 59 + 23)
+                    when (biome) {
+                        Survival.Biome.REEF -> if (roll > 0.82f) {
+                            data[idx(lx, hi + 1, lz)] =
+                                if (roll > 0.91f) {
+                                    Blocks.CORAL_PINK
+                                } else {
+                                    Blocks.CORAL_ORANGE
+                                }
+                            if (roll > 0.96f && hi + 2 <= SEA) {
+                                data[idx(lx, hi + 2, lz)] =
+                                    Blocks.CORAL_PINK
+                            }
+                        }
+                        Survival.Biome.MANGROVE -> if (roll > 0.86f) {
+                            for (dy in 1..(SEA - hi + 1)) {
+                                if (hi + dy < HEIGHT) {
+                                    data[idx(lx, hi + dy, lz)] =
+                                        Blocks.MANGROVE_ROOT
+                                }
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+                // Volcano lava cap: crater pool on the cone top.
+                if (generatorVersion >= 9 &&
+                    biome == Survival.Biome.VOLCANO &&
+                    ecoRare(x, z) > 0.972f && hi > SEA + 12
+                ) {
+                    data[idx(lx, hi, lz)] = Blocks.LAVA
+                }
                 // Desert cacti: sparse, 2-3 blocks tall, away from spawn.
                 if (biome == Survival.Biome.DESERT && hi > SEA + 1) {
                     if ((abs(x - spawn[0]) >= 4 || abs(z - spawn[2]) >= 4) &&
@@ -2083,7 +2359,17 @@ class World(
                         r < 0.036f -> data[idx(lx, y, lz)] = Blocks.COAL
                     }
                     val cave = valueNoise(x * 0.11f + y * 0.37f, z * 0.11f - y * 0.23f)
+                    // Cave districts (v9): mountain/canyon country
+                    // carves bigger connected caverns.
+                    val district = if (generatorVersion >= 9) {
+                        caveDistrict(x, z)
+                    } else {
+                        0f
+                    }
                     val caveThreshold = when {
+                        generatorVersion >= 9 ->
+                            0.86f - 0.10f * district -
+                                if (exaggerated) 0.03f else 0f
                         exaggerated -> 0.8f
                         generatorVersion >= 2 -> 0.84f
                         else -> 0.86f
@@ -2096,7 +2382,39 @@ class World(
                         val cavern = valueNoise(
                             x * 0.045f + y * 0.16f, z * 0.045f - y * 0.11f
                         )
-                        if (cavern > 0.9f) data[idx(lx, y, lz)] = Blocks.AIR
+                        if (cavern > 0.9f - 0.05f * district) {
+                            data[idx(lx, y, lz)] = Blocks.AIR
+                        }
+                    }
+                }
+            }
+        }
+        // Stalactite cones (v9): hang from cavern roofs in cave
+        // districts (between ranges / in rifts), deterministic.
+        if (generatorVersion >= 9) {
+            for (lz in 0 until CHUNK) {
+                for (lx in 0 until CHUNK) {
+                    val x = baseX + lx
+                    val z = baseZ + lz
+                    if (caveDistrict(x, z) < 0.45f) continue
+                    val hi = heights[lz * CHUNK + lx]
+                    for (y in 6 until max(7, hi - 4)) {
+                        if (data[idx(lx, y, lz)] != Blocks.AIR) continue
+                        val ceiling = data[idx(lx, y + 1, lz)]
+                        if (ceiling != Blocks.STONE &&
+                            ceiling != Blocks.BASALT
+                        ) {
+                            continue
+                        }
+                        if (hash3(x * 3 + 1, y, z * 3 + 7) > 0.72f) {
+                            data[idx(lx, y, lz)] = Blocks.STALACTITE
+                            if (hash3(x, y * 3, z) > 0.6f &&
+                                data[idx(lx, y - 1, lz)] == Blocks.AIR
+                            ) {
+                                data[idx(lx, y - 1, lz)] =
+                                    Blocks.STALACTITE
+                            }
+                        }
                     }
                 }
             }
@@ -2114,20 +2432,45 @@ class World(
                 if (hi <= SEA + 1 || hi >= treeTop) continue
                 if (gridRiver(gx, gz) > 0.45f) continue
                 val biome = gridBiome(gx, gz)
-                if (biome == Survival.Biome.DESERT) continue
+                if (biome == Survival.Biome.DESERT ||
+                    biome == Survival.Biome.VOLCANO ||
+                    biome == Survival.Biome.GLACIER ||
+                    biome == Survival.Biome.CANYON ||
+                    biome == Survival.Biome.STONE_FOREST ||
+                    biome == Survival.Biome.REEF
+                ) {
+                    continue
+                }
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
                 val density = when {
                     generatorVersion >= 3 && isValley(gx, gz) -> 0.026f
                     generatorVersion >= 3 && isSnowPlateau(gx, gz) -> 0.004f
                     biome == Survival.Biome.RAINFOREST -> 0.042f
                     biome == Survival.Biome.JUNGLE -> 0.03f
+                    biome == Survival.Biome.CHERRY -> 0.030f
+                    biome == Survival.Biome.MAPLE -> 0.028f
+                    biome == Survival.Biome.MANGROVE -> 0.024f
+                    biome == Survival.Biome.BAMBOO -> 0.010f
+                    biome == Survival.Biome.MEADOW -> 0.004f
+                    biome == Survival.Biome.OASIS -> 0.05f
+                    biome == Survival.Biome.MUSHROOM_ISLE -> 0.006f
                     else -> 0.012f
                 }
                 if (hash2(gx * 13 + 5, gz * 13 + 9) > density) continue
-                if (biome == Survival.Biome.RAINFOREST) {
-                    plantRainTree(data, baseX, baseZ, gx, hi + 1, gz)
-                } else {
-                    plantTree(
+                when (biome) {
+                    Survival.Biome.RAINFOREST ->
+                        plantRainTree(data, baseX, baseZ, gx, hi + 1, gz)
+                    Survival.Biome.CHERRY -> plantTree(
+                        data, baseX, baseZ, gx, hi + 1, gz,
+                        leafOverride = Blocks.CHERRY_LEAVES
+                    )
+                    Survival.Biome.MAPLE -> plantTree(
+                        data, baseX, baseZ, gx, hi + 1, gz,
+                        leafOverride = Blocks.MAPLE_LEAVES
+                    )
+                    Survival.Biome.MUSHROOM_ISLE ->
+                        plantMushroom(data, baseX, baseZ, gx, hi + 1, gz)
+                    else -> plantTree(
                         data, baseX, baseZ, gx, hi + 1, gz,
                         pine = biome == Survival.Biome.SNOW,
                         jungle = biome == Survival.Biome.JUNGLE
@@ -2164,6 +2507,7 @@ class World(
                 ::gridRiver, spawn
             )
         }
+        stampEco(data, baseX, baseZ, ::gridHeight, ::gridBiome, spawn)
         stampWaterfalls(data, baseX, baseZ)
         stampVillages(data, baseX, baseZ)
         return data
@@ -2641,8 +2985,18 @@ class World(
     }
 
     private fun findWaterfallSite(rx: Int, rz: Int): IntArray? {
-        // About half the regions even look for a cliff: falls stay rare.
-        if (hash2(rx * 29 + 2713, rz * 29 - 1877) > 0.52f) return null
+        // Region look probability (v9 wider/more falls, scaling
+        // with exaggeration; older generators keep the old rarity).
+        // v9: ~70% of regions look (more falls), exaggerated
+        // worlds up to ~84%; older generators keep 48%.
+        val skipAbove = if (generatorVersion >= 9) {
+            0.70f + 0.07f * exK().coerceIn(0f, 2f)
+        } else {
+            0.52f
+        }
+        if (hash2(rx * 29 + 2713, rz * 29 - 1877) > skipAbove) {
+            return null
+        }
         val spawn = spawnBlock()
         var best: IntArray? = null
         var bestScore = -1e9f
@@ -2745,16 +3099,22 @@ class World(
             val bottom = site[5]
             val perpX = dirZ
             val perpZ = dirX
-            // Curtain columns: centre always, sides when the cliff
-            // edge continues at a similar height (1-3 wide sheet).
-            for (off in -1..1) {
+            // Curtain columns (v9: 3-7 wide sheet scaling with
+            // exaggeration; older generators 1-3): centre always,
+            // sides when the cliff edge continues at similar height.
+            val halfWidth = if (generatorVersion >= 9) {
+                1 + (exK().coerceIn(0f, 2f) * 1.2f).toInt()
+            } else {
+                1
+            }
+            for (off in -halfWidth..halfWidth) {
                 val edgeX = site[0] + perpX * off
                 val edgeZ = site[2] + perpZ * off
                 val edgeH = terrainHeight(edgeX, edgeZ)
                 val landX = edgeX + dirX
                 val landZ = edgeZ + dirZ
                 val landH = terrainHeight(landX, landZ)
-                if (off != 0 && (edgeH < top - 3 || edgeH - landH < 6)) {
+                if (off != 0 && (edgeH < top - 4 || edgeH - landH < 5)) {
                     continue
                 }
                 val sheetTop = min(top, edgeH)
@@ -2777,9 +3137,10 @@ class World(
             // Plunge pool: gravel floor + one water layer, unless the
             // fall already lands in the sea / a lake.
             if (bottom >= SEA) {
+                val poolHalf = halfWidth + 1
                 for (along in 2..5) {
-                    for (off in -2..2) {
-                        if (along == 5 && abs(off) == 2) continue
+                    for (off in -poolHalf..poolHalf) {
+                        if (along == 5 && abs(off) == poolHalf) continue
                         val px = site[0] + dirX * along + perpX * off
                         val pz = site[2] + dirZ * along + perpZ * off
                         val ph = terrainHeight(px, pz)
@@ -3019,6 +3380,169 @@ class World(
     }
 
     /** Giant tree: 2x2 trunk, layered wide canopy. Deterministic. */
+    /** Giant mushroom (v9 mushroom isle): pale stem, spotted cap. */
+    private fun plantMushroom(
+        data: ChunkColumn, baseX: Int, baseZ: Int,
+        x: Int, baseY: Int, z: Int
+    ) {
+        fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 0 until HEIGHT) return
+            val i = (py * CHUNK + lz) * CHUNK + lx
+            if (onlyAir && data[i] != Blocks.AIR) return
+            data[i] = b
+        }
+        val stem = 3 + (hash2(x * 7 + 3, z * 7 + 9) * 3f).toInt()
+        for (dy in 0 until stem) {
+            put(x, baseY + dy, z, Blocks.WOOL, onlyAir = false)
+        }
+        for (dy in stem - 1..stem + 1) {
+            val r = if (dy == stem + 1) 1 else 2
+            for (dx in -r..r) for (dz in -r..r) {
+                if (dx == 0 && dz == 0 && dy < stem) continue
+                if (abs(dx) == r && abs(dz) == r &&
+                    hash3(x + dx, baseY + dy, z + dz) < 0.5f
+                ) {
+                    continue
+                }
+                put(
+                    x + dx, baseY + dy, z + dz,
+                    Blocks.MUSHROOM_CAP, onlyAir = true
+                )
+            }
+        }
+    }
+
+    /**
+     * Ecosystem stamps (v9): bamboo groves, stone-forest pillars,
+     * oasis ruins, wetland reed beds, meadow flower drifts and
+     * glacier ice spikes. Deterministic hash placement with a
+     * margin so border pieces agree from both sides; pillar and
+     * ruin scale follows the exaggeration factor.
+     */
+    private fun stampEco(
+        data: ChunkColumn, baseX: Int, baseZ: Int,
+        gridHeight: (Int, Int) -> Int,
+        gridBiome: (Int, Int) -> Survival.Biome,
+        spawn: IntArray
+    ) {
+        if (generatorVersion < 9) return
+        fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean = true) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 0 until HEIGHT) return
+            val i = (py * CHUNK + lz) * CHUNK + lx
+            if (onlyAir && data[i] != Blocks.AIR) return
+            data[i] = b
+        }
+        val ex = exK().coerceIn(0f, 2f)
+        for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
+            for (gx in baseX - 3 until baseX + CHUNK + 3) {
+                val hi = gridHeight(gx, gz)
+                if (abs(gx - spawn[0]) < 4 && abs(gz - spawn[2]) < 4) {
+                    continue
+                }
+                val biome = gridBiome(gx, gz)
+                val roll = hash2(gx * 67 + 29, gz * 67 + 31)
+                when (biome) {
+                    Survival.Biome.BAMBOO -> if (hi > SEA && roll > 0.90f) {
+                        val tall = 3 + (roll * 40f).toInt() % 4
+                        for (dy in 1..tall) {
+                            put(gx, hi + dy, gz, Blocks.BAMBOO)
+                        }
+                    }
+                    Survival.Biome.STONE_FOREST -> if (hi > SEA &&
+                        roll > 0.965f - 0.012f * ex
+                    ) {
+                        val tall = (6 + roll * 90f % (10f + 12f * ex))
+                            .toInt()
+                        for (dy in 1..tall) {
+                            put(
+                                gx, hi + dy, gz,
+                                if (dy % 4 == 0) Blocks.GRAVEL
+                                else Blocks.STONE,
+                                onlyAir = false
+                            )
+                        }
+                        put(gx, hi + tall + 1, gz, Blocks.GRAVEL)
+                    }
+                    Survival.Biome.WETLAND -> if (hi >= SEA &&
+                        hi <= SEA + 3 && roll > 0.86f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.REED)
+                        if (roll > 0.95f) put(gx, hi + 2, gz, Blocks.REED)
+                    }
+                    Survival.Biome.MEADOW -> if (hi > SEA + 1 &&
+                        roll > 0.90f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            when {
+                                roll > 0.97f -> Blocks.FLOWER_YELLOW
+                                roll > 0.94f -> Blocks.FLOWER_BLUE
+                                roll > 0.92f -> Blocks.FLOWER
+                                else -> Blocks.GRASS_TUFT
+                            }
+                        )
+                    }
+                    Survival.Biome.CHERRY -> if (hi > SEA + 1 &&
+                        roll > 0.93f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.FLOWER)
+                    }
+                    Survival.Biome.MAPLE -> if (hi > SEA + 1 &&
+                        roll > 0.93f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
+                    }
+                    Survival.Biome.GLACIER -> if (hi > SEA &&
+                        roll > 0.955f
+                    ) {
+                        val tall = 2 + (roll * 60f).toInt() % 4
+                        for (dy in 1..tall) {
+                            put(gx, hi + dy, gz, Blocks.ICE)
+                        }
+                    }
+                    Survival.Biome.OASIS -> if (hi > SEA &&
+                        roll > 0.9985f
+                    ) {
+                        // Sandstone ruin: broken walls + chest.
+                        for (dx in -2..2) for (dz in -2..2) {
+                            if (abs(dx) != 2 && abs(dz) != 2) continue
+                            val wallH = 1 +
+                                (hash2(gx + dx * 3, gz + dz * 3) * 3f)
+                                    .toInt()
+                            for (dy in 1..wallH) {
+                                put(
+                                    gx + dx, hi + dy, gz + dz,
+                                    Blocks.SANDSTONE, onlyAir = false
+                                )
+                            }
+                        }
+                        put(gx, hi + 1, gz, Blocks.CHEST, onlyAir = false)
+                        put(
+                            gx + 1, hi + 1, gz, Blocks.TORCH,
+                            onlyAir = false
+                        )
+                    }
+                    Survival.Biome.MUSHROOM_ISLE -> if (hi > SEA &&
+                        roll > 0.90f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.95f) Blocks.MUSHROOM_RED
+                            else Blocks.MUSHROOM_BROWN
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
     private fun plantGiantTree(
         data: ChunkColumn, baseX: Int, baseZ: Int,
         x: Int, baseY: Int, z: Int
@@ -3123,7 +3647,7 @@ class World(
     private fun plantTree(
         data: ChunkColumn, baseX: Int, baseZ: Int,
         x: Int, baseY: Int, z: Int, pine: Boolean = false,
-        jungle: Boolean = false
+        jungle: Boolean = false, leafOverride: Byte = Blocks.AIR
     ) {
         fun put(px: Int, py: Int, pz: Int, b: Byte, onlyAir: Boolean) {
             val lx = px - baseX
@@ -3141,9 +3665,10 @@ class World(
         } else {
             0
         }
-        val leafBlock = when (species) {
-            3 -> Blocks.LEAVES_LIGHT
-            4 -> Blocks.LEAVES_DARK
+        val leafBlock = when {
+            leafOverride != Blocks.AIR -> leafOverride
+            species == 3 -> Blocks.LEAVES_LIGHT
+            species == 4 -> Blocks.LEAVES_DARK
             else -> Blocks.LEAVES
         }
         val trunk = (when {

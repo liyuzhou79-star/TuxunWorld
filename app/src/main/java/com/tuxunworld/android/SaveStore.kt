@@ -313,7 +313,7 @@ class SaveStore(private val dir: File) {
             meta.respawnZ = finite("respawnZ", 0f).coerceIn(-1e7f, 1e7f)
             meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
-                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 8)
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 9)
             meta.exaggerated = map["exaggerated"] == "true"
             meta.exaggeratedLevel = TerrainScale.clampLevel(
                 map["exaggeratedLevel"]?.toFloatOrNull()

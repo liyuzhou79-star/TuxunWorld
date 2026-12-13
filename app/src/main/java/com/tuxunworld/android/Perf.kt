@@ -64,6 +64,19 @@ object Perf {
     fun lightingAo(index: Int): Float =
         LIGHTING_AO[index.coerceIn(0, LIGHTING_AO.size - 1)]
 
+    // ---- brightness / exposure (v1.25.0 calibration) ------------
+    // Midday was reading dark and cold; default tier lifts
+    // exposure and warms neutrally (not a warm filter).
+    val BRIGHTNESS_LABELS = arrayOf("标准", "明亮（推荐）", "更亮")
+    const val DEFAULT_BRIGHTNESS_INDEX = 1
+    val BRIGHTNESS_FACTORS = floatArrayOf(1.0f, 1.12f, 1.24f)
+
+    fun brightnessFactor(index: Int): Float =
+        BRIGHTNESS_FACTORS[index.coerceIn(0, BRIGHTNESS_FACTORS.size - 1)]
+
+    fun nextBrightnessIndex(index: Int): Int =
+        (index + 1).mod(BRIGHTNESS_LABELS.size)
+
     fun nextLightingIndex(index: Int): Int =
         (index + 1).mod(LIGHTING_LABELS.size)
 

@@ -32,8 +32,9 @@ class WeatherSystem(seed: Long = 20261213L) {
 
     /** Precipitation form for a biome; desert never precipitates. */
     fun formFor(biome: Survival.Biome): Kind = when (biome) {
-        Survival.Biome.DESERT -> Kind.CLEAR
-        Survival.Biome.SNOW -> Kind.SNOW
+        Survival.Biome.DESERT, Survival.Biome.VOLCANO,
+        Survival.Biome.CANYON -> Kind.CLEAR
+        Survival.Biome.SNOW, Survival.Biome.GLACIER -> Kind.SNOW
         else -> Kind.RAIN
     }
 
@@ -54,7 +55,9 @@ class WeatherSystem(seed: Long = 20261213L) {
             precipitating = !precipitating
             // Rainforest (v1.24.0): rain comes far more often and
             // lasts longer; desert still never precipitates.
-            val rainforest = biome == Survival.Biome.RAINFOREST
+            val rainforest = biome == Survival.Biome.RAINFOREST ||
+                biome == Survival.Biome.MANGROVE ||
+                biome == Survival.Biome.WETLAND
             timer = if (precipitating) {
                 if (rainforest) 90f + rnd.nextFloat() * 90f
                 else 45f + rnd.nextFloat() * 55f
@@ -96,6 +99,65 @@ class WeatherSystem(seed: Long = 20261213L) {
 }
 
 /**
+ * Snow accumulation (v1.25.0): falling snow settles as a thin
+ * layer on ground and tree canopies, thickens to a full snow
+ * block, and can stack a second layer; clear daytime melts it
+ * back gradually (full -> layer -> gone). Pure transition logic,
+ * budgeted sampling in the renderer; desert/volcano never settle.
+ */
+object SnowCover {
+    const val SAMPLES_PER_TICK = 24
+    const val TICK_SECONDS = 0.5f
+    const val RADIUS = 24
+
+    fun canSettle(biome: Survival.Biome): Boolean =
+        biome != Survival.Biome.DESERT &&
+            biome != Survival.Biome.VOLCANO &&
+            biome != Survival.Biome.CANYON &&
+            biome != Survival.Biome.RAINFOREST &&
+            biome != Survival.Biome.JUNGLE &&
+            biome != Survival.Biome.MANGROVE &&
+            biome != Survival.Biome.REEF &&
+            biome != Survival.Biome.OASIS
+
+    /**
+     * Next block for a column top cell [top] with [below] under it
+     * while snowing; null = no change. [top] is the first air cell
+     * above the surface when settling fresh, or the snow cell
+     * itself when thickening (renderer passes both cases).
+     */
+    fun settle(top: Byte, below: Byte): Byte? = when {
+        top == Blocks.SNOW_LAYER -> Blocks.SNOW
+        top == Blocks.AIR && below == Blocks.SNOW -> Blocks.SNOW_LAYER
+        top == Blocks.AIR && (below == Blocks.GRASS ||
+            below == Blocks.DIRT || below == Blocks.LOG ||
+            below == Blocks.LEAVES || below == Blocks.LEAVES_DARK ||
+            below == Blocks.LEAVES_LIGHT ||
+            below == Blocks.CHERRY_LEAVES ||
+            below == Blocks.MAPLE_LEAVES ||
+            below == Blocks.JUNGLE_GRASS ||
+            below == Blocks.RAIN_GRASS ||
+            below == Blocks.MYCELIUM ||
+            below == Blocks.STONE || below == Blocks.GRAVEL) ->
+            Blocks.SNOW_LAYER
+        else -> null
+    }
+
+    /** Melt step for a snow cell; null = stays. */
+    fun melt(top: Byte, below: Byte): Byte? = when {
+        top == Blocks.SNOW_LAYER -> Blocks.AIR
+        top == Blocks.SNOW && (below == Blocks.LEAVES ||
+            below == Blocks.LEAVES_DARK ||
+            below == Blocks.LEAVES_LIGHT ||
+            below == Blocks.CHERRY_LEAVES ||
+            below == Blocks.MAPLE_LEAVES ||
+            below == Blocks.LOG || below == Blocks.GRASS ||
+            below == Blocks.DIRT) -> Blocks.SNOW_LAYER
+        else -> null
+    }
+}
+
+/**
  * Passive animals (v1.4.0): original blocky sheep and chickens that wander
  * grassland by day and flee when hit. Pure decision helpers, unit tested.
  */
@@ -104,17 +166,62 @@ object Animals {
     const val CHICKEN = 1
     const val PARROT = 2
     const val FROG = 3
-    const val MAX_ANIMALS = 6
+    const val RABBIT = 4
+    const val CRAB = 5
+    const val GOAT = 6
+    const val MAX_ANIMALS = 14
+    const val SPAWN_INTERVAL_SECONDS = 1.2f
+    const val SPAWN_CANDIDATES = 6
+    const val SPAWN_RING_MIN = 10f
+    const val SPAWN_RING_MAX = 28f
+    const val DESPAWN_RADIUS = 64f
     const val SHEEP_HEALTH = 8
     const val CHICKEN_HEALTH = 4
     const val WANDER_SPEED = 1.1f
     const val FLEE_SPEED = 3.6f
     const val FLEE_SECONDS = 2.5f
 
-    /** Animals only spawn on friendly biomes (not desert, not snow). */
+    /**
+     * Animals spawn almost everywhere now (v1.25.0 density pass):
+     * only volcano/cave/stalactite/reef-open-water stay empty.
+     */
     fun canSpawnIn(biome: Survival.Biome): Boolean =
-        biome == Survival.Biome.PLAINS || biome == Survival.Biome.JUNGLE ||
-            biome == Survival.Biome.RAINFOREST
+        biome != Survival.Biome.VOLCANO &&
+            biome != Survival.Biome.CAVE &&
+            biome != Survival.Biome.STALACTITE &&
+            biome != Survival.Biome.REEF
+
+    /** Biome fauna table: which kind a [roll] in 0..1 produces. */
+    fun kindFor(biome: Survival.Biome, roll: Float): Int = when (biome) {
+        Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE ->
+            if (roll < 0.5f) PARROT else FROG
+        Survival.Biome.MANGROVE, Survival.Biome.WETLAND ->
+            if (roll < 0.55f) CRAB else FROG
+        Survival.Biome.DESERT, Survival.Biome.OASIS ->
+            if (roll < 0.7f) RABBIT else CHICKEN
+        Survival.Biome.SNOW, Survival.Biome.GLACIER ->
+            if (roll < 0.6f) RABBIT else GOAT
+        Survival.Biome.MEADOW, Survival.Biome.STONE_FOREST,
+        Survival.Biome.CANYON ->
+            if (roll < 0.55f) GOAT else SHEEP
+        Survival.Biome.MUSHROOM_ISLE ->
+            if (roll < 0.6f) CHICKEN else FROG
+        Survival.Biome.BAMBOO ->
+            if (roll < 0.5f) CHICKEN else RABBIT
+        else -> if (roll < 0.55f) SHEEP else CHICKEN
+    }
+
+    /** Herd size for a spawn event (1-3, sheep/goats group more). */
+    fun herdSize(kind: Int, roll: Float): Int = when (kind) {
+        SHEEP, GOAT -> if (roll < 0.45f) 3 else if (roll < 0.8f) 2 else 1
+        CHICKEN, RABBIT -> if (roll < 0.4f) 2 else 1
+        else -> 1
+    }
+
+    /** Expected animal spawns per minute at full candidate success. */
+    fun spawnsPerMinute(successRate: Float): Float =
+        60f / SPAWN_INTERVAL_SECONDS * successRate *
+            herdSize(SHEEP, 0.5f)
 
     /** Daytime window for animal spawning (not the monster night). */
     fun spawnWindow(timeOfDay: Float): Boolean = !Survival.isNight(timeOfDay)
@@ -135,9 +242,10 @@ object Animals {
 
     /** Loot item id dropped by an animal kind. */
     fun lootFor(kind: Int): Int = when (kind) {
-        SHEEP -> Blocks.WOOL.toInt()
+        SHEEP, GOAT -> Blocks.WOOL.toInt()
         PARROT -> Blocks.RAIN_FLOWER.toInt()
-        FROG -> Items.BERRY
+        FROG, CRAB -> Items.BERRY
+        RABBIT -> Items.BERRY
         else -> Items.BERRY
     }
 }

@@ -104,6 +104,19 @@ object Textures {
     private const val T_RAIN_SIDE = 66
     private const val T_BIG_LEAF = 67
     private const val T_RAIN_FLOWER = 68
+    // Ecosystem tiles (v1.25.0); tiles 69..79, original drawing
+    // in both art styles (tools/paint_v125_tiles.py).
+    private const val T_CHERRY = 69
+    private const val T_BAMBOO = 70
+    private const val T_MAPLE = 71
+    private const val T_CORAL_PINK = 72
+    private const val T_CORAL_ORANGE = 73
+    private const val T_STALACTITE = 74
+    private const val T_BASALT = 75
+    private const val T_MANGROVE_ROOT = 76
+    private const val T_MUSHROOM_CAP = 77
+    private const val T_MYCELIUM = 78
+    private const val T_SNOW_LAYER = 79
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -196,6 +209,17 @@ object Textures {
             else if (dir == 3) T_DIRT else T_RAIN_SIDE
         Blocks.BIG_LEAF -> T_BIG_LEAF
         Blocks.RAIN_FLOWER -> T_RAIN_FLOWER
+        Blocks.CHERRY_LEAVES -> T_CHERRY
+        Blocks.BAMBOO -> T_BAMBOO
+        Blocks.MAPLE_LEAVES -> T_MAPLE
+        Blocks.CORAL_PINK -> T_CORAL_PINK
+        Blocks.CORAL_ORANGE -> T_CORAL_ORANGE
+        Blocks.STALACTITE -> T_STALACTITE
+        Blocks.BASALT -> T_BASALT
+        Blocks.MANGROVE_ROOT -> T_MANGROVE_ROOT
+        Blocks.MUSHROOM_CAP -> T_MUSHROOM_CAP
+        Blocks.MYCELIUM -> if (dir == 2) T_MYCELIUM else T_DIRT
+        Blocks.SNOW_LAYER -> T_SNOW_LAYER
         else -> T_STONE
     }
 
@@ -1462,6 +1486,81 @@ object Textures {
             for (dy in -2..2) for (dx in -2..2) {
                 c.set(16 + dx, 10 + dy, argb(255, 196, 64))
             }
+        }
+
+        // Ecosystem tiles (v1.25.0), procedural fallback.
+        tile(T_CHERRY) { c, r ->
+            c.noisy(238, 168, 198, 14, r)
+            c.speckle(r, 90, argb(255, 220, 234), 3)
+            c.speckle(r, 50, argb(226, 138, 178), 2)
+        }
+        tile(T_BAMBOO) { c, r ->
+            for (sx in intArrayOf(8, 16, 24)) {
+                for (y in 0 until PTILE) {
+                    c.set(sx - 1, y, argb(118, 196, 92))
+                    c.set(sx, y, argb(86, 160, 66))
+                    c.set(sx + 1, y, argb(86, 160, 66))
+                    if (y % 8 == 6) c.set(sx, y, argb(58, 122, 48))
+                }
+            }
+            c.speckle(r, 30, argb(64, 150, 58), 2)
+        }
+        tile(T_MAPLE) { c, r ->
+            c.noisy(206, 96, 40, 14, r)
+            c.speckle(r, 80, argb(244, 180, 60), 3)
+            c.speckle(r, 50, argb(188, 64, 34), 2)
+        }
+        tile(T_CORAL_PINK) { c, r ->
+            for (i in 0 until 22) {
+                c.set(15, PTILE - 1 - i, argb(240, 120, 172))
+                c.set(16, PTILE - 1 - i, argb(240, 120, 172))
+                if (i > 8) {
+                    c.set(15 - (i - 8) / 2, PTILE - 1 - i, argb(255, 178, 208))
+                    c.set(16 + (i - 8) / 2, PTILE - 1 - i, argb(255, 178, 208))
+                }
+            }
+        }
+        tile(T_CORAL_ORANGE) { c, r ->
+            for (i in 0 until 22) {
+                c.set(15, PTILE - 1 - i, argb(242, 128, 66))
+                c.set(16, PTILE - 1 - i, argb(242, 128, 66))
+                if (i > 8) {
+                    c.set(15 - (i - 8) / 2, PTILE - 1 - i, argb(255, 180, 104))
+                    c.set(16 + (i - 8) / 2, PTILE - 1 - i, argb(255, 180, 104))
+                }
+            }
+        }
+        tile(T_STALACTITE) { c, r ->
+            c.noisy(168, 154, 132, 12, r)
+            for (y in 0 until PTILE step 5) {
+                for (x in 0 until PTILE) c.set(x, y, argb(140, 126, 104))
+            }
+        }
+        tile(T_BASALT) { c, r ->
+            c.noisy(56, 56, 64, 8, r)
+            for (x in 4 until PTILE step 6) {
+                for (y in 0 until PTILE) c.set(x, y, argb(36, 36, 44))
+            }
+        }
+        tile(T_MANGROVE_ROOT) { c, r ->
+            c.noisy(70, 54, 40, 10, r)
+            for (sx in intArrayOf(6, 14, 22, 28)) {
+                for (y in 0 until PTILE) {
+                    c.set(sx, y, argb(88, 64, 44))
+                    c.set(sx + 1, y, argb(118, 90, 60))
+                }
+            }
+        }
+        tile(T_MUSHROOM_CAP) { c, r ->
+            c.noisy(186, 52, 48, 12, r)
+            c.speckle(r, 26, argb(244, 238, 224), 3)
+        }
+        tile(T_MYCELIUM) { c, r ->
+            c.noisy(122, 106, 138, 13, r)
+            c.speckle(r, 60, argb(168, 152, 186), 2)
+        }
+        tile(T_SNOW_LAYER) { c, r ->
+            c.noisy(240, 246, 250, 5, r)
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

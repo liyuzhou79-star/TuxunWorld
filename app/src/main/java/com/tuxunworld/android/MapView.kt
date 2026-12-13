@@ -108,6 +108,12 @@ class MapView(context: Context, private val state: GameState) :
             Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
             Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
             Survival.Biome.RAINFOREST -> Blocks.color(Blocks.RAIN_GRASS)
+            Survival.Biome.MUSHROOM_ISLE -> Blocks.color(Blocks.MYCELIUM)
+            Survival.Biome.VOLCANO -> Blocks.color(Blocks.BASALT)
+            Survival.Biome.GLACIER -> Blocks.color(Blocks.ICE)
+            Survival.Biome.CHERRY -> Blocks.color(Blocks.CHERRY_LEAVES)
+            Survival.Biome.MAPLE -> Blocks.color(Blocks.MAPLE_LEAVES)
+            Survival.Biome.CANYON -> Blocks.color(Blocks.SANDSTONE)
             else -> Blocks.color(Blocks.GRASS)
         }
     }
