@@ -934,8 +934,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniform1f(lineUAlpha, 1f)
         val aPos = lineAPos
         val aColor = lineAColor
-        val buf = directBuffer(count)
-        buf.put(data, 0, count).position(0)
+        val buf = directBuffer(data.size)
+        buf.put(data).position(0)
         GLES30.glEnableVertexAttribArray(aPos)
         GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 24, buf)
         buf.position(3)
