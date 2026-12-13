@@ -41,10 +41,12 @@ class V12Test {
         val encoded = world.encodeEdits()
         world.unloadChunk(world.chunkXOf(5), world.chunkZOf(-5))
         // Regenerated chunk reapplies edits at any height.
+        world.ensureChunk(world.chunkXOf(5), world.chunkZOf(-5))
         assertEquals(Blocks.BRICK, world.get(5, 260, -5))
         // Save round trip into a fresh world.
         val loaded = World(7L)
         assertTrue(loaded.applyEncoded(encoded))
+        loaded.ensureChunk(loaded.chunkXOf(5), loaded.chunkZOf(-5))
         assertEquals(Blocks.BRICK, loaded.get(5, 260, -5))
         assertEquals(Blocks.PLANKS, loaded.get(5, 40, -5))
     }
@@ -67,6 +69,7 @@ class V12Test {
         bytes.add(Blocks.BRICK)
         val world = World(seed)
         assertTrue(world.applyEncoded(bytes.toByteArray()))
+        world.ensureChunk(0, 0)
         assertEquals(Blocks.BRICK, world.get(4, 30, 3))
         // Terrain around it still generates normally.
         assertTrue(world.heightAt(4, 3) >= 30)
