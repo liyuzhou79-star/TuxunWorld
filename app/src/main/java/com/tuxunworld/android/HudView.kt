@@ -681,7 +681,7 @@ class HudView(
         }
         canvas.drawPath(path, paint)
         paint.style = Paint.Style.FILL
-        textPaint.textSize = dp((if (label.length > 1) * Perf.fontScale(state.fontScaleIndex)) 11f else 13f)
+        textPaint.textSize = dp((if (label.length > 1) 11f else 13f) * Perf.fontScale(state.fontScaleIndex))
         canvas.drawText(
             label, cx,
             rect.bottom - dp(9f) + if (pressed) dp(3f) else 0f,

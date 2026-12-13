@@ -94,6 +94,10 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    /** Font size with the player's font setting applied (v1.17.0). */
+    private fun fs(base: Float): Float =
+        base * Perf.fontScale(state.fontScaleIndex)
+
     private fun rounded(color: Int, radiusDp: Int = 14, strokeColor: Int = 0, strokeDp: Int = 0): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.RECTANGLE
