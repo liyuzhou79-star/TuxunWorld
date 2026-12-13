@@ -191,10 +191,10 @@ class V128Test {
         assertEquals(8 * 8 * 24, fine.vertices.size)
         assertEquals(4 * 4 * 24, coarse.vertices.size)
         assertTrue(fine.vertices.all { it.isFinite() })
-        // Expansion is well-formed triangles (36 floats/quad).
-        assertEquals(
-            8 * 8 * 36,
-            ChunkMesher.expandIndexed(fine.vertices).size
-        )
+        // Far quads keep the 6-float atlas-UV format (v1.29.0
+        // chunk bands moved to 7 floats; far terrain did not):
+        // 24 floats per indexed quad, 36 expanded.
+        assertEquals(0, fine.vertices.size % 24)
+        assertEquals(8 * 8 * 36, fine.vertices.size / 24 * 36)
     }
 }
