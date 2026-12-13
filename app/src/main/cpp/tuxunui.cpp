@@ -317,8 +317,10 @@ int itemLabel(int item) {
     if (item == 140) return L_PILLAR;
     if (item == 141) return L_BEAM;
     if (item == 142) return L_LANTERN;
-    // Enchanted variant ids (v1.19.0) label as their plain tool.
-    if (item >= 1000) item = 100 + (item - 1000) / 100;
+    // Enchanted variant ids label as their plain tool; dual
+    // two-enchantment ids live above 10000 (v1.34.0).
+    if (item >= 10000) item = 100 + (item - 10000) / 10000;
+    else if (item >= 1000) item = 100 + (item - 1000) / 100;
     switch (item) {
         case 101: return L_STICK;
         case 102: return L_WOOD_PICK;
@@ -480,10 +482,28 @@ void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
     v1 = (row + 1) / 13.0f - insetV;
 }
 
+// Gold diamond(s) marking enchanted variants: one per enchantment,
+// so dual two-enchantment tools (id >= 10000) show two (v1.34.0).
+void enchantDiamonds(float mx, float my, float r, int item,
+                     float alpha) {
+    int marks = item >= 10000 ? 2 : 1;
+    for (int i = 0; i < marks; i++) {
+        float x = mx + i * r * 2.4f;
+        pushTri(gAtlasBatch, x, my - r, -1, -1,
+                x + r, my, -1, -1, x, my + r, -1, -1,
+                argb(0xFFF2C230, alpha));
+        pushTri(gAtlasBatch, x, my - r, -1, -1,
+                x - r, my, -1, -1, x, my + r, -1, -1,
+                argb(0xFFE3B84A, alpha));
+    }
+}
+
 // Isometric cube: top face unshaded, left 0.72, right 0.88, dark outline.
 void drawCube(float cx, float cy, float s, int item, float alpha) {
-    // Enchanted variants draw their plain tool icon (v1.19.0).
-    if (item >= 1000) item = 100 + (item - 1000) / 100;
+    // Enchanted variants draw their plain tool icon; dual
+    // two-enchantment ids live above 10000 (v1.34.0).
+    if (item >= 10000) item = 100 + (item - 10000) / 10000;
+    else if (item >= 1000) item = 100 + (item - 1000) / 100;
     if (item == 110 || item == 111 || item == 112 || item == 113) {
         // Farming icons: seed pouch / wheat ear / bread loaf.
         if (item == 113) {
@@ -1579,13 +1599,8 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.46f, icon,
                      row.item, cellAlpha);
             if (row.item >= 1000) {
-                float mx = r.x + dp(10), my = r.y + dp(10);
-                pushTri(gAtlasBatch, mx, my - dp(6), -1, -1,
-                        mx + dp(6), my, -1, -1, mx, my + dp(6), -1, -1,
-                        argb(0xFFF2C230, cellAlpha));
-                pushTri(gAtlasBatch, mx, my - dp(6), -1, -1,
-                        mx - dp(6), my, -1, -1, mx, my + dp(6), -1, -1,
-                        argb(0xFFE3B84A, cellAlpha));
+                enchantDiamonds(r.x + dp(10), r.y + dp(10), dp(6),
+                                row.item, cellAlpha);
             }
             if (row.value >= 0.0f) {
                 durabilityBar(r.x + dp(5), r.y + r.h - dp(7),
@@ -1670,13 +1685,8 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                 drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.42f,
                          slot * 0.74f, row.item, alpha);
                 if (row.item >= 1000) {
-                    float mx = r.x + dp(9), my = r.y + dp(9);
-                    pushTri(gAtlasBatch, mx, my - dp(5), -1, -1,
-                            mx + dp(5), my, -1, -1, mx, my + dp(5), -1, -1,
-                            argb(0xFFF2C230, alpha));
-                    pushTri(gAtlasBatch, mx, my - dp(5), -1, -1,
-                            mx - dp(5), my, -1, -1, mx, my + dp(5), -1, -1,
-                            argb(0xFFE3B84A, alpha));
+                    enchantDiamonds(r.x + dp(9), r.y + dp(9), dp(5),
+                                    row.item, alpha);
                 }
                 if (row.dyn1 >= 0) {
                     dynTextCenter(row.dyn1, r.x + r.w * 0.5f,
@@ -1978,14 +1988,8 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         label(itemLabel(item), r.x + r.w * 0.5f, r.y + r.h * 0.88f,
               dp(11), argb(0xFFFFFFFF, alpha));
         if (item >= 1000) {
-            // Gold diamond: enchanted variant mark (v1.19.0).
-            float mx = r.x + dp(11), my = r.y + dp(11);
-            pushTri(gAtlasBatch, mx, my - dp(6), -1, -1,
-                    mx + dp(6), my, -1, -1, mx, my + dp(6), -1, -1,
-                    argb(0xFFF2C230, alpha));
-            pushTri(gAtlasBatch, mx, my - dp(6), -1, -1,
-                    mx - dp(6), my, -1, -1, mx, my + dp(6), -1, -1,
-                    argb(0xFFE3B84A, alpha));
+            enchantDiamonds(r.x + dp(11), r.y + dp(11), dp(6),
+                            item, alpha);
         }
         drawCount(cnt, creative, r.x + r.w - dp(2), r.y + dp(2), slot);
         if (!creative) {

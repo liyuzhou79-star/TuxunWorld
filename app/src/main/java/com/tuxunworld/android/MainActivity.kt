@@ -741,7 +741,7 @@ class MainActivity : Activity() {
             铁工具：地下深处有铁矿石（比煤深、比金浅），挖到后在合成面板用煤矿石×1+铁矿石×1 炼成铁锭；铁锭+木棍合成铁镐、铁斧、铁锄，挖得更快、耐久 320，是石工具的两倍多。
             河流与村庄（新建世界）：弯曲的河流穿过平原和丛林，连着湖泊与大海，河岸有沙滩和芦苇，林下有蘑菇、草原有黄花蓝花，沙漠的河段是干河床、雪原的河面结冰；夸张地形里河流更宽，还会切穿山体成峡谷河。野外村庄现在有人住了：农夫、樵夫、渔夫白天在村里走动，黄昏推门进屋、夜里在屋内、清晨出门；准星对准村民点「放」能聊天和交易，每人三档货（比如农夫 3 小麦换面包、2 浆果换浆果面包），自动选你付得起的最高档成交；常交易涨好感，好感高了解锁好货、价格还便宜，每档每天库存有限、清晨补货。
             瀑布（新建世界）：山崖、高原边和峡谷壁上偶尔有瀑布，水帘挂在崖面上、下面是水潭，走近能听见水声、看见水花。瀑布比较稀有，沙漠里没有；水帘能挖断，水源挖掉就不会再流，改动都会存档。
-            经验与附魔：生存模式挖煤、铁、金、水晶矿石，打怪，钓鱼，收获成熟作物都能得经验，快捷栏上方绿条是经验进度、数字是等级；升级有飘字和音效，死亡保留等级、进度减半。合成附魔台（水晶矿石×2+木板×4+石头×2）放在家里，准星对准点「放」打开附魔面板：花等级和水晶矿石给工具附魔——疾掘挖得更快、坚韧更耐用、锋芒打怪更疼、聚宝挖矿多掉，最高 III 级。附魔后的工具名字带附魔名、格子左上有金色菱形，和普通工具分开堆叠，丢出去捡回来附魔都在；创造模式附魔免费、也不显示经验条。
+            经验与附魔：生存模式挖煤、铁、金、水晶矿石，打怪，钓鱼，收获成熟作物，和村民交易、首次开宝箱都能得经验，快捷栏上方绿条是经验进度、数字是等级；升级有飘字和音效，死亡保留等级、进度减半。合成附魔台（水晶矿石×2+木板×4+石头×2）放在家里，准星对准点「放」打开附魔面板：花等级和水晶矿石给工具附魔——疾掘挖得更快、坚韧更耐用、锋芒打怪更疼、聚宝挖矿多掉、熔炼挖铁矿石直接掉铁锭（II 级沙子掉玻璃）、潜息手持时水下憋气更久，每种最高 III 级。一件工具能带两种不同附魔：给已有附魔的工具加另一种会进第二槽，原附魔不丢；两种都满了再加第三种，会覆盖等级较低的那个，面板上会写明覆盖谁。附魔后的工具名字带附魔名、格子左上有金色菱形（双附魔两颗），和普通工具分开堆叠，丢出去捡回来附魔都在；创造模式附魔免费、也不显示经验条。
             星门与星砂原野：合成星门（水晶矿石×2+石砖×4+金矿石×2）放在地上，走进去就传送到另一个世界「星砂原野」——紫色暮空、星砂平原、熔纹岩丘陵和熔岩池，熔晶矿石挖掉得熔晶，4 个熔晶合成会发光的熔晶块。那里全天有熔岩兽出没（血厚、打人疼，掉熔晶），踩进熔岩会持续烫伤；到达的平台是安全的，平台上有现成的星门走回去。两个世界的位置和方块改动分别保存，退出重进还在原地；在星砂原野里死亡会回到主世界出生点（或床边），下次再进从平台出发；那里的床睡不着、也不设重生点。
             局域网联机：暂停菜单里点「局域网联机」，一台开房（会显示 IP 和房间码），朋友连同一个 WiFi 后输入房主 IP 加入，就能进入同一个世界一起玩——能看见对方的方块小人和名字，挖/放方块实时同步，还能发一句聊天。客人进入的是房主的世界，改动会存进房主存档；客人自己的存档不受影响，断开或房主退出后自动回到自己的存档。背包、血量、怪物、作物生长和水流各算各的；去星砂原野最好一起走星门，在不同世界时对方的方块改动不会同步。最多房主加 4 名客人。\n            星辉机关：合成星辉线、星辉开关、星辉压力板和星辉灯（配方在合成页）。把星辉线铺在地上连成路，一头接开关或压力板，另一头接灯：准星对准开关点「放」拨动，或踩上压力板，整条线会亮起来、灯也跟着亮；关掉开关或离开压力板就熄灭。线和压力板可以直接踩过去，怪物踩上压力板也会通电。机关状态会存档，联机时拨开关对方也能看见灯亮。
             矿车轨道：合成轨道（铁锭×2+木棍×3+石头×1，一次 8 根）、动力轨（铁锭×2+水晶矿石×1+木棍×2，一次 4 根）和矿车（铁锭×3+木板×2）。轨道要铺在固体方块上，挨着铺会自动转弯：两段垂直相接成弯轨，接到高一格的轨道自动成上坡轨，支撑被挖掉轨道会掉下来。手持矿车对准轨道点「放」放车，点车乘坐、跳跃或再点「放」下车，摇杆前推加速、后拉刹车；走路撞车也能把车推着走，准星对准车按「挖」把车收回。动力轨接星辉线：通电时车经过会加速，断电时是刹车段、车会停住驻车，所以车站和发车都靠开关控制。轨道尽头车会停住不会飞出去，下坡会越滑越快、上坡会减速甚至溜回来。矿车位置会存档；联机时轨道同步、矿车各开各的（不同步）。
@@ -1450,23 +1450,27 @@ class MainActivity : Activity() {
     // Both list Enchants.optionsFor rows and share applyEnchantOption.
 
     private fun enchantRowTitle(option: Enchants.Option): String {
-        val name = Enchants.typeName(option.type) +
-            Enchants.roman(option.targetLevel)
-        return if (Enchants.isVariant(option.source) &&
-            Enchants.typeOf(option.source) == option.type
-        ) {
-            itemName(option.source) + " → " + name
-        } else if (option.overwrites) {
-            itemName(option.source) + " → " + name + "（覆盖原附魔）"
-        } else {
-            itemName(option.source) + " → " + name
+        // Full result name (v1.34.0): both enchantments visible,
+        // and a full-slot overwrite names what would be lost.
+        val suffix = when {
+            option.overwrites -> "（覆盖" +
+                Enchants.typeName(option.replacedType) +
+                Enchants.roman(option.replacedLevel) + "）"
+            option.addsSecond -> "（第二附魔）"
+            else -> ""
         }
+        return itemName(option.source) + " → " +
+            itemName(option.result) + suffix
     }
 
     private fun enchantRowCost(option: Enchants.Option): String {
         val effect = Enchants.effectText(option.type, option.targetLevel)
-        return if (state.inventory.creative) {
-            effect + " · 创造免费"
+        if (state.inventory.creative) return effect + " · 创造免费"
+        val missing = Enchants.missingText(
+            state.inventory, state.experience, option
+        )
+        return if (missing != null) {
+            effect + " · " + missing
         } else {
             effect + " · 消耗 " +
                 Enchants.costLevels(option.targetLevel) + " 级 + " +
@@ -1477,7 +1481,7 @@ class MainActivity : Activity() {
     private fun enchantSubtitle(): String =
         "当前 " + state.experience.level + " 级 · 水晶矿石 " +
             state.inventory.count(Blocks.CRYSTAL.toInt()) +
-            " 个 · 点一行附魔一件工具"
+            " 个 · 工具可带两种附魔，点一行附魔"
 
     /** Apply one enchant option; true when it went through. */
     private fun applyEnchantOption(option: Enchants.Option): Boolean {
@@ -1488,9 +1492,9 @@ class MainActivity : Activity() {
         if (result < 0) {
             SoundFx.playDenied()
             showPickupToast(
-                "等级或水晶不够：需要 " +
-                    Enchants.costLevels(option.targetLevel) + " 级 + " +
-                    Enchants.costCrystal(option.targetLevel) + " 水晶矿石"
+                Enchants.missingText(
+                    state.inventory, state.experience, option
+                ) ?: "等级或水晶不够"
             )
             return false
         }
@@ -1507,7 +1511,11 @@ class MainActivity : Activity() {
             rebuildHotbar()
         }
         SoundFx.playLevelUp()
-        showPickupToast("附魔成功：" + itemName(result))
+        showPickupToast(
+            "附魔成功：" + itemName(result) + "（" +
+                Enchants.effectText(option.type, option.targetLevel) +
+                "）"
+        )
         updateHotbar()
         scheduleSave()
         return true
@@ -2269,6 +2277,7 @@ class MainActivity : Activity() {
         state.experience.reset()
         state.wearCounter.reset()
         state.fortuneCounter.reset()
+        state.smeltCounter.reset()
         // New world: explored map starts blank (v1.27.0).
         setExplored(emptyList())
         currentSaveId = saveStore.newId()
@@ -2424,6 +2433,7 @@ class MainActivity : Activity() {
             state.experience.decode(meta.experience.ifEmpty { null })
             state.wearCounter.reset()
             state.fortuneCounter.reset()
+            state.smeltCounter.reset()
             if (!state.px.isFinite() || !state.py.isFinite() ||
                 !state.pz.isFinite() || state.py > World.HEIGHT + 32f
             ) {
@@ -3996,11 +4006,19 @@ class MainActivity : Activity() {
             NativeUi.PANEL_ENCHANT -> {
                 title = NativeUi.L_ENCHANT
                 footer0 = NativeUi.L_CLOSE
-                subtitle = dyn.add(enchantSubtitle())
                 // Cap rows so dynamic texts stay inside the
                 // 128-string atlas (2 texts per row + subtitle).
-                val options = Enchants.optionsFor(state.inventory)
-                    .take(60)
+                // optionsFor orders owned enchanted tools first, so
+                // the cap cuts creative unowned kinds (v1.34.0).
+                val allOptions = Enchants.optionsFor(state.inventory)
+                val options = allOptions.take(60)
+                subtitle = dyn.add(
+                    enchantSubtitle() + if (allOptions.size > 60) {
+                        "（只显示前60行）"
+                    } else {
+                        ""
+                    }
+                )
                 if (options.isEmpty()) {
                     rows.add(
                         NativeUi.PanelRow(
@@ -4720,18 +4738,21 @@ class BlockIconView(context: Context, private val item: Int) : View(context) {
             item, paint
         )
         if (Enchants.isVariant(item)) {
-            // Gold diamond: enchanted variant mark (v1.19.0).
-            val mx = width * 0.16f
-            val my = height * 0.16f
+            // Gold diamond(s): one per enchantment (v1.34.0 dual).
             val r = width * 0.10f
-            val path = android.graphics.Path()
-            path.moveTo(mx, my - r)
-            path.lineTo(mx + r, my)
-            path.lineTo(mx, my + r)
-            path.lineTo(mx - r, my)
-            path.close()
             paint.color = 0xFFF2C230.toInt()
-            canvas.drawPath(path, paint)
+            val marks = if (Enchants.isDual(item)) 2 else 1
+            for (i in 0 until marks) {
+                val mx = width * 0.16f + i * r * 2.4f
+                val my = height * 0.16f
+                val path = android.graphics.Path()
+                path.moveTo(mx, my - r)
+                path.lineTo(mx + r, my)
+                path.lineTo(mx, my + r)
+                path.lineTo(mx - r, my)
+                path.close()
+                canvas.drawPath(path, paint)
+            }
         }
     }
 }

@@ -960,17 +960,20 @@ class HudView(
             Textures.drawBlockIcon(canvas, iconRect, item, paint)
             paint.alpha = 255
             if (Enchants.isVariant(item)) {
-                // Gold diamond: enchanted variant mark (v1.19.0).
-                val mx = rect.left + dp(11f)
-                val my = rect.top + dp(11f)
-                val path = Path()
-                path.moveTo(mx, my - dp(6f))
-                path.lineTo(mx + dp(6f), my)
-                path.lineTo(mx, my + dp(6f))
-                path.lineTo(mx - dp(6f), my)
-                path.close()
+                // Gold diamond(s): one per enchantment (v1.34.0).
                 paint.color = 0xFFF2C230.toInt()
-                canvas.drawPath(path, paint)
+                val marks = if (Enchants.isDual(item)) 2 else 1
+                for (i in 0 until marks) {
+                    val mx = rect.left + dp(11f) + i * dp(14.4f)
+                    val my = rect.top + dp(11f)
+                    val path = Path()
+                    path.moveTo(mx, my - dp(6f))
+                    path.lineTo(mx + dp(6f), my)
+                    path.lineTo(mx, my + dp(6f))
+                    path.lineTo(mx - dp(6f), my)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                }
             }
             // Name under the icon.
             textPaint.textSize = dp((10f) * Perf.fontScale(state.fontScaleIndex))

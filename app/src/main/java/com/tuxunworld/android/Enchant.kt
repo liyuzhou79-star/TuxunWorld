@@ -5,9 +5,10 @@ package com.tuxunworld.android
  * tested on the JVM.
  *
  * An enchanted tool is its own item variant encoded into the item id
- * (1000 + (base-100)*100 + type*10 + level), so it stacks, saves,
- * drops and picks up separately from plain tools of the same kind and
- * the enchantment is never mixed into a plain stack.
+ * (single: 1000 + (base-100)*100 + type*10 + level; two slots since
+ * v1.34.0: 10000 + (base-100)*10000 + t1*1000 + l1*100 + t2*10 + l2),
+ * so it stacks, saves, drops and picks up separately from plain tools
+ * of the same kind and enchantments never mix into a plain stack.
  */
 class Experience {
     var level: Int = 0
@@ -86,6 +87,9 @@ class Experience {
         const val XP_HARVEST = 4
         const val XP_EMBER_ORE = 10
         const val XP_EMBER_BEAST = 8
+        // v1.34.0: villager trades and first chest opening.
+        const val XP_TRADE = 3
+        const val XP_CHEST = 6
 
         fun xpForBlock(block: Byte): Int = when (block) {
             Blocks.COAL -> XP_COAL
@@ -103,15 +107,21 @@ object Enchants {
     const val TOUGH = 2   // 坚韧: slower durability wear
     const val EDGE = 3    // 锋芒: monster damage
     const val FORTUNE = 4 // 聚宝: bonus drops
+    const val SMELT = 5   // 熔炼: smelted drops (v1.34.0)
+    const val BREATH = 6  // 潜息: longer underwater air (v1.34.0)
 
-    val TYPES = listOf(SWIFT, TOUGH, EDGE, FORTUNE)
+    val TYPES = listOf(SWIFT, TOUGH, EDGE, FORTUNE, SMELT, BREATH)
     const val MAX_LEVEL = 3
+    /** A tool carries at most two different enchantments (v1.34.0). */
+    const val MAX_SLOTS = 2
 
     fun typeName(type: Int): String = when (type) {
         SWIFT -> "疾掘"
         TOUGH -> "坚韧"
         EDGE -> "锋芒"
         FORTUNE -> "聚宝"
+        SMELT -> "熔炼"
+        BREATH -> "潜息"
         else -> ""
     }
 
@@ -122,11 +132,47 @@ object Enchants {
         else -> ""
     }
 
-    /** Item id of [base] tool carrying [type] at [level]. */
+    /**
+     * Item id of [base] tool carrying only [type] at [level]
+     * (v1.19.0 encoding, unchanged so old saves keep their tools).
+     */
     fun variantOf(base: Int, type: Int, level: Int): Int =
         1000 + (base - 100) * 100 + type * 10 + level
 
+    /**
+     * Item id of [base] tool carrying two enchantments (v1.34.0):
+     * 10000 + (base-100)*10000 + t1*1000 + l1*100 + t2*10 + l2 with
+     * t1 < t2, so the same pair always encodes to the same id no
+     * matter which was applied first, and never collides with the
+     * single-enchantment range below 10000.
+     */
+    fun dualVariantOf(
+        base: Int, type1: Int, level1: Int, type2: Int, level2: Int
+    ): Int {
+        return if (type1 < type2) {
+            10000 + (base - 100) * 10000 +
+                type1 * 1000 + level1 * 100 + type2 * 10 + level2
+        } else {
+            10000 + (base - 100) * 10000 +
+                type2 * 1000 + level2 * 100 + type1 * 10 + level1
+        }
+    }
+
+    fun isDual(item: Int): Boolean {
+        if (item < 10000) return false
+        val rest = (item - 10000) % 10000
+        val t1 = rest / 1000
+        val l1 = rest % 1000 / 100
+        val t2 = rest % 100 / 10
+        val l2 = rest % 10
+        return Items.isTool(baseItem(item)) && t1 in TYPES &&
+            t2 in TYPES && t1 < t2 &&
+            l1 in 1..MAX_LEVEL && l2 in 1..MAX_LEVEL &&
+            dualVariantOf(baseItem(item), t1, l1, t2, l2) == item
+    }
+
     fun isVariant(item: Int): Boolean {
+        if (item >= 10000) return isDual(item)
         if (item < 1000) return false
         val base = baseItem(item)
         val type = typeOf(item)
@@ -137,20 +183,59 @@ object Enchants {
     }
 
     /** Plain tool id behind a variant (identity for plain items). */
-    fun baseItem(item: Int): Int =
-        if (item >= 1000) 100 + (item - 1000) / 100 else item
+    fun baseItem(item: Int): Int = when {
+        item >= 10000 -> 100 + (item - 10000) / 10000
+        item >= 1000 -> 100 + (item - 1000) / 100
+        else -> item
+    }
 
-    fun typeOf(item: Int): Int =
-        if (item >= 1000) (item - 1000) % 100 / 10 else 0
+    /** First (lowest-numbered) enchantment type, 0 = none. */
+    fun typeOf(item: Int): Int = when {
+        item >= 10000 -> (item - 10000) % 10000 / 1000
+        item >= 1000 -> (item - 1000) % 100 / 10
+        else -> 0
+    }
 
-    fun levelOf(item: Int): Int =
-        if (item >= 1000) (item - 1000) % 10 else 0
+    /** Level of the first enchantment, 0 = none. */
+    fun levelOf(item: Int): Int = when {
+        item >= 10000 -> (item - 10000) % 1000 / 100
+        item >= 1000 -> (item - 1000) % 10
+        else -> 0
+    }
 
-    /** "石镐·疾掘II" for a variant, plain name otherwise. */
+    /**
+     * Level of [type] on [item], 0 when absent. Pure digit parsing,
+     * no allocation: effect checks run per dig/hit/frame.
+     */
+    fun levelOfType(item: Int, type: Int): Int {
+        if (item >= 10000) {
+            val rest = (item - 10000) % 10000
+            if (rest / 1000 == type) return rest % 1000 / 100
+            if (rest % 100 / 10 == type) return rest % 10
+            return 0
+        }
+        if (item >= 1000 && typeOf(item) == type) return levelOf(item)
+        return 0
+    }
+
+    /** (type, level) pairs on [item], lowest type first. */
+    fun enchantsOf(item: Int): List<Pair<Int, Int>> {
+        if (!isVariant(item)) return emptyList()
+        if (item < 10000) return listOf(typeOf(item) to levelOf(item))
+        val rest = (item - 10000) % 10000
+        return listOf(
+            rest / 1000 to rest % 1000 / 100,
+            rest % 100 / 10 to rest % 10
+        )
+    }
+
+    /** "石镐·疾掘II+聚宝I" for a variant, plain name otherwise. */
     fun displayName(item: Int): String {
         if (!isVariant(item)) return Items.name(item)
         return Items.name(baseItem(item)) + "·" +
-            typeName(typeOf(item)) + roman(levelOf(item))
+            enchantsOf(item).joinToString("+") {
+                typeName(it.first) + roman(it.second)
+            }
     }
 
     /** Level cost to reach [targetLevel] (1..3). */
@@ -164,14 +249,66 @@ object Enchants {
     fun costCrystal(targetLevel: Int): Int =
         if (targetLevel >= 3) 2 else 1
 
-    /** Target level when applying [type] to [source], 0 = not allowed. */
+    /**
+     * Target level when applying [type] to [source], 0 = not allowed
+     * (not a tool, or that type is already at max level). A type the
+     * tool does not carry yet always starts at I: into the second
+     * slot when free, replacing one slot when both are taken.
+     */
     fun targetLevel(source: Int, type: Int): Int {
         if (!Items.isTool(baseItem(source))) return 0
-        if (isVariant(source) && typeOf(source) == type) {
-            val next = levelOf(source) + 1
+        val current = levelOfType(source, type)
+        if (current > 0) {
+            val next = current + 1
             return if (next <= MAX_LEVEL) next else 0
         }
         return 1
+    }
+
+    /**
+     * Which existing enchantment applying [type] to [source] would
+     * replace, as (type, level); (0, 0) when nothing is lost (plain
+     * tool, free second slot, or upgrading a carried type). With
+     * both slots taken by other types the lower-level one goes;
+     * ties replace the higher-numbered type. Deterministic, and the
+     * panel names it before the player commits.
+     */
+    fun replacedBy(source: Int, type: Int): Pair<Int, Int> {
+        val current = enchantsOf(source)
+        if (current.size < MAX_SLOTS) return 0 to 0
+        if (current.any { it.first == type }) return 0 to 0
+        return current.minWithOrNull(
+            compareBy<Pair<Int, Int>> { it.second }
+                .thenByDescending { it.first }
+        ) ?: (0 to 0)
+    }
+
+    /**
+     * Result id of applying [type] to [source] (assumes
+     * [targetLevel] > 0): upgrade in place, fill the second slot,
+     * or replace per [replacedBy].
+     */
+    fun withEnchant(source: Int, type: Int): Int {
+        val base = baseItem(source)
+        val current = enchantsOf(source).toMutableList()
+        val index = current.indexOfFirst { it.first == type }
+        if (index >= 0) {
+            current[index] = type to current[index].second + 1
+        } else if (current.size < MAX_SLOTS) {
+            current.add(type to 1)
+        } else {
+            current.remove(replacedBy(source, type))
+            current.add(type to 1)
+        }
+        return if (current.size == 1) {
+            variantOf(base, current[0].first, current[0].second)
+        } else {
+            dualVariantOf(
+                base,
+                current[0].first, current[0].second,
+                current[1].first, current[1].second
+            )
+        }
     }
 
     fun effectText(type: Int, level: Int): String = when (type) {
@@ -180,13 +317,20 @@ object Enchants {
         EDGE -> "打怪伤害 +" + (2 * level)
         FORTUNE -> "挖矿石/成熟作物每第 " + (5 - level) +
             " 次多掉 1 个"
+        SMELT -> when (level) {
+            1 -> "挖铁矿石直接掉铁锭"
+            2 -> "铁矿石掉铁锭、沙子掉玻璃"
+            else -> "熔炼直掉，每第 3 次多掉 1 个"
+        }
+        BREATH -> "手持时水下憋气 " + breathSeconds(level) + " 秒"
         else -> ""
     }
 
     /** Dig-speed factor of 疾掘 (1f for other/no enchantment). */
     fun digFactor(item: Int, correctTool: Boolean): Float {
-        if (!isVariant(item) || typeOf(item) != SWIFT) return 1f
-        val level = levelOf(item)
+        if (!isVariant(item)) return 1f
+        val level = levelOfType(item, SWIFT)
+        if (level == 0) return 1f
         return if (correctTool) {
             1f + 0.35f * level
         } else {
@@ -195,69 +339,103 @@ object Enchants {
     }
 
     /** Uses per durability point for 坚韧 (1 = normal wear). */
-    fun wearInterval(item: Int): Int =
-        if (isVariant(item) && typeOf(item) == TOUGH) {
-            levelOf(item) + 1
-        } else {
-            1
-        }
+    fun wearInterval(item: Int): Int {
+        if (!isVariant(item)) return 1
+        val level = levelOfType(item, TOUGH)
+        return if (level > 0) level + 1 else 1
+    }
 
     /** Extra monster damage from 锋芒. */
     fun damageBonus(item: Int): Int =
-        if (isVariant(item) && typeOf(item) == EDGE) {
-            2 * levelOf(item)
-        } else {
-            0
-        }
+        if (isVariant(item)) 2 * levelOfType(item, EDGE) else 0
 
     /** Every Nth qualifying dig drops one extra (0 = no 聚宝). */
-    fun fortuneInterval(item: Int): Int =
-        if (isVariant(item) && typeOf(item) == FORTUNE) {
-            5 - levelOf(item)
-        } else {
-            0
+    fun fortuneInterval(item: Int): Int {
+        if (!isVariant(item)) return 0
+        val level = levelOfType(item, FORTUNE)
+        return if (level > 0) 5 - level else 0
+    }
+
+    /**
+     * Drop replacement from 熔炼 (v1.34.0), or null to keep the
+     * normal drop: iron ore -> iron ingot from I, sand -> glass
+     * from II. Blocks with no smelted form are untouched.
+     */
+    fun smeltDrop(block: Byte, item: Int): Int? {
+        if (!isVariant(item)) return null
+        val level = levelOfType(item, SMELT)
+        if (level == 0) return null
+        return when (block) {
+            Blocks.IRON_ORE -> Items.IRON_INGOT
+            Blocks.SAND -> if (level >= 2) Blocks.GLASS.toInt() else null
+            else -> null
         }
+    }
+
+    /** Every Nth smelted drop yields one extra (0 = below III). */
+    fun smeltBonusInterval(item: Int): Int =
+        if (isVariant(item) && levelOfType(item, SMELT) >= 3) 3 else 0
+
+    /** Underwater air seconds at 潜息 [level] (12 = unenchanted). */
+    fun breathSeconds(level: Int): Int = 12 + 8 * level.coerceAtLeast(0)
+
+    /**
+     * Air drain factor while holding [item]: 1f normally, slower
+     * with 潜息 so total air matches [breathSeconds]. Refill above
+     * water is unchanged.
+     */
+    fun breathDrainFactor(item: Int): Float {
+        if (!isVariant(item)) return 1f
+        val level = levelOfType(item, BREATH)
+        if (level == 0) return 1f
+        return 12f / breathSeconds(level)
+    }
 
     /** One enchant-panel row: apply [type] to one [source] tool. */
     class Option(
         val source: Int,
         val type: Int,
-        val targetLevel: Int,
-        /** True when this replaces a different existing enchantment. */
-        val overwrites: Boolean
+        val targetLevel: Int
     ) {
-        val result: Int get() =
-            variantOf(baseItem(source), type, targetLevel)
+        val result: Int = withEnchant(source, type)
+        /** Enchantment this would replace (0 = nothing is lost). */
+        val replacedType: Int = replacedBy(source, type).first
+        val replacedLevel: Int = replacedBy(source, type).second
+        /** True when this fills the free second slot. */
+        val addsSecond: Boolean =
+            enchantsOf(source).size == 1 &&
+                levelOfType(source, type) == 0
+        /** True when this replaces an existing enchantment. */
+        val overwrites: Boolean get() = replacedType != 0
     }
 
     /**
-     * Panel options for the tools in [inventory]: plain kinds owned
-     * (every kind in creative) plus owned variants, four types each,
-     * skipping same-type already at max level.
+     * Panel options for the tools in [inventory], six types each,
+     * skipping a type already at max level. Order: owned enchanted
+     * tools first, then owned plain tools, then (creative only)
+     * unowned plain kinds, so the native panel's 60-row cap cuts
+     * the least useful rows.
      */
     fun optionsFor(inventory: Inventory): List<Option> {
-        val sources = ArrayList<Int>()
-        for (tool in Items.ALL) {
-            if (!Items.isTool(tool)) continue
-            if (inventory.creative || inventory.count(tool) > 0) {
-                sources.add(tool)
-            }
+        val variants = inventory.snapshot()
+            .filter { it.value > 0 && isVariant(it.key) }
+            .keys.sorted()
+        val ownedPlain = Items.ALL.filter {
+            Items.isTool(it) && inventory.count(it) > 0
         }
-        for ((item, count) in inventory.snapshot()) {
-            if (count > 0 && isVariant(item)) sources.add(item)
+        val creativePlain = if (inventory.creative) {
+            Items.ALL.filter {
+                Items.isTool(it) && inventory.count(it) == 0
+            }
+        } else {
+            emptyList()
         }
         val options = ArrayList<Option>()
-        for (source in sources.sorted()) {
+        for (source in variants + ownedPlain + creativePlain) {
             for (type in TYPES) {
                 val target = targetLevel(source, type)
                 if (target == 0) continue
-                options.add(
-                    Option(
-                        source, type, target,
-                        overwrites = isVariant(source) &&
-                            typeOf(source) != type
-                    )
-                )
+                options.add(Option(source, type, target))
             }
         }
         return options
@@ -271,6 +449,28 @@ object Enchants {
         return experience.level >= costLevels(option.targetLevel) &&
             inventory.count(Blocks.CRYSTAL.toInt()) >=
             costCrystal(option.targetLevel)
+    }
+
+    /**
+     * Why [option] cannot be afforded as "还差 X 级、Y 水晶矿石",
+     * or null when it can (creative always can).
+     */
+    fun missingText(
+        inventory: Inventory, experience: Experience, option: Option
+    ): String? {
+        if (inventory.creative) return null
+        if (inventory.count(option.source) <= 0) {
+            return "背包里没有这件工具"
+        }
+        val parts = ArrayList<String>()
+        val levelShort = costLevels(option.targetLevel) - experience.level
+        if (levelShort > 0) parts.add("还差 " + levelShort + " 级")
+        val crystalShort = costCrystal(option.targetLevel) -
+            inventory.count(Blocks.CRYSTAL.toInt())
+        if (crystalShort > 0) {
+            parts.add("还差 " + crystalShort + " 水晶矿石")
+        }
+        return if (parts.isEmpty()) null else parts.joinToString("、")
     }
 
     /**

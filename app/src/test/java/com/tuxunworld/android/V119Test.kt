@@ -152,12 +152,14 @@ class V119Test {
         assertEquals(-1, Enchants.apply(inv, exp, poor))
         assertEquals(1, inv.count(result2))
         assertEquals(1, inv.count(Blocks.CRYSTAL.toInt()))
-        // Overwriting with a different type restarts at I.
+        // A different type starts at I in the second slot
+        // (v1.34.0; before that it overwrote the first).
         val overwrite = Enchants.optionsFor(inv).first {
             it.source == result2 && it.type == Enchants.EDGE
         }
         assertEquals(1, overwrite.targetLevel)
-        assertTrue(overwrite.overwrites)
+        assertFalse(overwrite.overwrites)
+        assertTrue(overwrite.addsSecond)
         // Creative enchants free.
         val creative = Inventory()
         creative.creative = true

@@ -118,6 +118,7 @@ class GameState(var world: World) {
     /** Deterministic 坚韧/聚宝 use counters (v1.19.0). */
     val wearCounter = UseCounter()
     val fortuneCounter = UseCounter()
+    val smeltCounter = UseCounter()
     /** HUD button size scale 0.7..1.3 (v1.1.0, default = new smaller base). */
     @Volatile var buttonScale = 1f
     /** Last HUD touch time (ms), for hotbar idle fade. */
@@ -2585,7 +2586,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
         )
         if (headInWater) {
-            airLeft -= dt
+            // 潜息 (v1.34.0): held tool slows air drain.
+            airLeft -= dt * Enchants.breathDrainFactor(heldItem())
             if (airLeft <= 0f) {
                 airLeft = 0f
                 drownTimer -= dt
@@ -3720,6 +3722,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (tier >= 0) {
             val trade = Villagers.tradesFor(v.profession)[tier]
             onPickup?.invoke(trade.getItem)
+            // Trading teaches (v1.34.0); before the toast so a
+            // level-up message does not hide the trade result.
+            gainXp(Experience.XP_TRADE)
             onToast?.invoke(
                 who + "：" + line + "\n交易 " +
                     trade.describe(
@@ -3727,7 +3732,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                             v.profession, tier, book.affection - 1
                         )
                     ) + "，成交了（好感 " + book.affection +
-                    "，这档今日还剩 " + book.stock[tier] + " 次）"
+                    "，这档今日还剩 " + book.stock[tier] + " 次" +
+                    (if (state.inventory.creative) {
+                        ""
+                    } else {
+                        "，经验 +" + Experience.XP_TRADE
+                    }) + "）"
             )
             onEdit?.invoke()
         } else {
@@ -4784,7 +4794,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // return immediately (seed scan only).
             recomputeSignal(hit.x, hit.y, hit.z)
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 26)
-            val dropItem = Drops.yieldFor(hit.block)
+            // 熔炼 (v1.34.0): iron ore / sand drop their smelted
+            // form directly; 聚宝 extras use the same item.
+            val smelted = Enchants.smeltDrop(hit.block, heldItem)
+            val dropItem = smelted ?: Drops.yieldFor(hit.block)
             if (dropItem != null) {
                 dropItemAt(dropItem, hit.x, hit.y, hit.z)
                 // 聚宝 (v1.19.0): every Nth ore/mature-crop dig
@@ -4794,6 +4807,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     Farming.isMature(hit.block)
                 if (fortuneEvery > 0 && qualifies &&
                     state.fortuneCounter.tick(heldItem, fortuneEvery)
+                ) {
+                    dropItemAt(dropItem, hit.x, hit.y, hit.z)
+                }
+                // 熔炼 III: every 3rd smelted drop yields one extra,
+                // counted separately from 聚宝.
+                val smeltEvery = Enchants.smeltBonusInterval(heldItem)
+                if (smelted != null && smeltEvery > 0 &&
+                    state.smeltCounter.tick(heldItem, smeltEvery)
                 ) {
                     dropItemAt(dropItem, hit.x, hit.y, hit.z)
                 }
@@ -5078,9 +5099,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     markDirtyAt(hit.x, hit.z)
                     spawnParticles(hit.x, hit.y, hit.z, Blocks.CHEST, 18)
                     onPickup?.invoke(loot.first().first)
+                    // First opening teaches (v1.34.0); empty chests
+                    // and creative mode give nothing.
+                    gainXp(Experience.XP_CHEST)
                     onToast?.invoke(
                         "开箱得到：" + loot.joinToString("、") {
                             "${Items.name(it.first)}×${it.second}"
+                        } + if (state.inventory.creative) {
+                            ""
+                        } else {
+                            "，经验 +" + Experience.XP_CHEST
                         }
                     )
                     onEdit?.invoke()

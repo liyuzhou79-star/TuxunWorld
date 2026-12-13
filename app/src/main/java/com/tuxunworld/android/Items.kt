@@ -254,6 +254,17 @@ object Items {
         val base = Enchants.baseItem(item)
         val food = foodValue(base)
         if (food > 0f) return "食物 · 吃了恢复 " + food.toInt() + " 点饥饿"
+        val plain = describePlain(base)
+        // Enchanted tools list each enchantment's effect (v1.34.0).
+        val enchants = Enchants.enchantsOf(item)
+        if (enchants.isEmpty()) return plain
+        return plain + " · " + enchants.joinToString("；") {
+            Enchants.typeName(it.first) + Enchants.roman(it.second) +
+                "：" + Enchants.effectText(it.first, it.second)
+        }
+    }
+
+    private fun describePlain(base: Int): String {
         return when {
             base == WOOD_PICK || base == STONE_PICK || base == IRON_PICK ->
                 "镐 · 挖石头和矿石更快"
