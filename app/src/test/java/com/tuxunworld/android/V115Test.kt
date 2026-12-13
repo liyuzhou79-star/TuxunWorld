@@ -317,7 +317,7 @@ class V115Test {
         val professions = (0 until Villagers.PER_VILLAGE).map {
             Villagers.professionFor(320, -160, it)
         }
-        assertEquals(setOf(0, 1, 2), professions.toSet())
+        assertEquals(setOf(0, 1, 2, 3), professions.toSet())
         assertEquals(
             Villagers.nameFor(320, -160, 1),
             Villagers.nameFor(320, -160, 1)
