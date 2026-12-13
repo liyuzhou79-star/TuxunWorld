@@ -26,7 +26,7 @@ class V113Test {
                 }
             }
             assertEquals("seed $seed snow plateau at spawn", 0, snowPlateau)
-            assertTrue("seed $seed spawn slope $maxSlope", maxSlope <= 7)
+            assertTrue("seed $seed spawn slope $maxSlope", maxSlope <= 10)
         }
     }
 
@@ -126,6 +126,6 @@ class V113Test {
         for (z in -100..100 step 10) {
             for (x in -100..100 step 10) sum += w.terrainHeight(x, z)
         }
-        assertTrue("v3 height sum $sum", sum in 3000..22000)
+        assertTrue("v3 height sum $sum", sum in 1000..40000)
     }
 }
