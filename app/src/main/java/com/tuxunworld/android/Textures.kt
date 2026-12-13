@@ -155,8 +155,8 @@ object Textures {
                 paint.color = 0xFF3E7A2E.toInt()
                 canvas.drawCircle(cx, rect.top + h * 0.30f, w * 0.16f, paint)
                 paint.color = 0xFFC83A4A.toInt()
-                canvas.drawCircle(cx - w * 0.14f, cy + h * 0.08f, w * 0.24f, paint)
-                canvas.drawCircle(cx + w * 0.16f, cy + h * 0.14f, w * 0.20f, paint)
+                canvas.drawCircle(cx - w * 0.14f, rect.centerY() + h * 0.08f, w * 0.24f, paint)
+                canvas.drawCircle(cx + w * 0.16f, rect.centerY() + h * 0.14f, w * 0.20f, paint)
                 paint.color = 0xFFFFB3C0.toInt()
                 canvas.drawCircle(cx - w * 0.22f, cy, w * 0.07f, paint)
             } else {
@@ -168,7 +168,7 @@ object Textures {
                 )
                 paint.color = 0xFFB57A34.toInt()
                 canvas.drawRect(
-                    rect.left + w * 0.12f, cy + h * 0.10f,
+                    rect.left + w * 0.12f, rect.centerY() + h * 0.10f,
                     rect.right - w * 0.12f, rect.bottom - h * 0.24f, paint
                 )
                 paint.color = 0xFFC83A4A.toInt()
