@@ -305,8 +305,12 @@ class MapView(context: Context, private val state: GameState) :
         val homeX = if (state.hasRespawn) state.respawnX else w.spawnX()
         val homeZ = if (state.hasRespawn) state.respawnZ else w.spawnZ()
         drawMarker(canvas, homeX, homeZ, 0xFF7AE08A.toInt(), "家")
+        drawMarkerInfo(canvas, w, homeX, homeZ, "家")
         if (state.hasMapMarker) {
             drawPin(canvas, state.mapMarkerX, state.mapMarkerZ)
+            drawMarkerInfo(
+                canvas, w, state.mapMarkerX, state.mapMarkerZ, "标点"
+            )
         }
         drawPlayerArrow(canvas)
         val d = density()
@@ -347,6 +351,14 @@ class MapView(context: Context, private val state: GameState) :
                         canvas, c[0].toFloat(), c[2].toFloat(),
                         0xFFFFC44A.toInt(), "村"
                     )
+                    // Village info only when zoomed in enough
+                    // that labels cannot pile up (v1.27.0).
+                    if (scale >= 0.25f) {
+                        drawMarkerInfo(
+                            canvas, w, c[0].toFloat(),
+                            c[2].toFloat(), "村庄"
+                        )
+                    }
                     drawn++
                 }
                 rx += stride
@@ -449,6 +461,40 @@ class MapView(context: Context, private val state: GameState) :
         drawPin(canvas, tx.toFloat(), tz.toFloat())
     }
 
+    /** Info line above a marker: name · terrain · distance. */
+    private fun drawMarkerInfo(
+        canvas: Canvas, w: World, worldX: Float, worldZ: Float,
+        markerName: String
+    ) {
+        val x = screenX(worldX)
+        val y = screenY(worldZ)
+        if (x < -80f || y < -40f || x > width + 80f ||
+            y > height + 40f
+        ) {
+            return
+        }
+        val d = density()
+        val bx = floor(worldX).toInt()
+        val bz = floor(worldZ).toInt()
+        val terrain = RegionLabel.name(
+            w.biomeAt(bx, bz), w.terrainHeight(bx, bz), World.SEA,
+            inDimension = w.isDimension
+        )
+        val dist = hypot(worldX - state.px, worldZ - state.pz).toInt()
+        val info = RegionLabel.markerInfo(markerName, terrain, dist)
+        textPaint.textSize =
+            13f * d * Perf.fontScale(state.fontScaleIndex)
+        val tw = textPaint.measureText(info)
+        val left = (x - tw / 2f - 7f * d)
+            .coerceIn(4f * d, maxOf(4f * d, width - tw - 18f * d))
+        paint.color = 0xB0101820.toInt()
+        canvas.drawRoundRect(
+            RectF(left, y - 46f * d, left + tw + 14f * d, y - 24f * d),
+            8f * d, 8f * d, paint
+        )
+        canvas.drawText(info, left + 7f * d, y - 30f * d, textPaint)
+    }
+
     private fun drawMarker(
         canvas: Canvas, worldX: Float, worldZ: Float,
         color: Int, label: String
@@ -501,33 +547,8 @@ class MapView(context: Context, private val state: GameState) :
         fun isFiniteSpan(widthPx: Int, scale: Float): Boolean =
             abs(spanBlocks(widthPx, scale)) > 0
 
-        /** Terrain/biome display name for the tap popup. */
+        /** Terrain/biome display name (shared RegionLabel). */
         fun biomeName(biome: Survival.Biome, height: Int): String =
-            when {
-                height < World.SEA - 4 -> "深海"
-                height < World.SEA -> "浅海"
-                else -> when (biome) {
-                    Survival.Biome.PLAINS -> "平原"
-                    Survival.Biome.DESERT -> "沙漠"
-                    Survival.Biome.SNOW -> "雪原"
-                    Survival.Biome.JUNGLE -> "丛林"
-                    Survival.Biome.RAINFOREST -> "热带雨林"
-                    Survival.Biome.MANGROVE -> "红树林沼泽"
-                    Survival.Biome.CHERRY -> "樱花林"
-                    Survival.Biome.BAMBOO -> "竹林"
-                    Survival.Biome.MUSHROOM_ISLE -> "蘑菇岛"
-                    Survival.Biome.GLACIER -> "冰川冰原"
-                    Survival.Biome.VOLCANO -> "火山"
-                    Survival.Biome.CANYON -> "峡谷裂谷"
-                    Survival.Biome.CAVE -> "地下溶洞"
-                    Survival.Biome.REEF -> "珊瑚礁海底"
-                    Survival.Biome.OASIS -> "沙漠绿洲"
-                    Survival.Biome.MAPLE -> "枫叶秋林"
-                    Survival.Biome.MEADOW -> "高山草甸"
-                    Survival.Biome.WETLAND -> "湿地芦苇荡"
-                    Survival.Biome.STONE_FOREST -> "石林"
-                    Survival.Biome.STALACTITE -> "钟乳石洞"
-                }
-            }
+            RegionLabel.name(biome, height, World.SEA)
     }
 }

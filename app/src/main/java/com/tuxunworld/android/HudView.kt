@@ -407,6 +407,7 @@ class HudView(
             // C++ draws the HUD in GL; the map-marker navigation
             // arrow is an Android overlay so both paths share it.
             drawMarkerNav(canvas)
+            drawRegionLabel(canvas)
             return
         }
         drawJoystick(canvas)
@@ -431,6 +432,81 @@ class HudView(
         drawSurvival(canvas)
         drawMinimap(canvas)
         drawMarkerNav(canvas)
+        drawRegionLabel(canvas)
+    }
+
+    // Region label cache (v1.27.0): recomputed twice a second,
+    // change toast fades over ~2.4s. Shared by C++ HUD and the
+    // Kotlin fallback (Android overlay, like the marker nav).
+    private var regionName = ""
+    private var regionToastName = ""
+    private var regionToastAtMs = 0L
+    private var regionCheckAtMs = 0L
+
+    private fun drawRegionLabel(canvas: Canvas) {
+        if (!state.showRegionLabel) return
+        postInvalidateDelayed(500)
+        val now = System.currentTimeMillis()
+        if (now - regionCheckAtMs >= 500L) {
+            regionCheckAtMs = now
+            val w = state.world
+            val bx = kotlin.math.floor(state.px).toInt()
+            val bz = kotlin.math.floor(state.pz).toInt()
+            val height = w.terrainHeight(bx, bz)
+            val underground = !w.isDimension &&
+                state.py < height - 6f && height > World.SEA
+            val name = RegionLabel.name(
+                w.biomeAt(bx, bz), height, World.SEA,
+                inDimension = w.isDimension,
+                underground = underground
+            )
+            if (name != regionName) {
+                if (regionName.isNotEmpty()) {
+                    regionToastName = name
+                    regionToastAtMs = now
+                }
+                regionName = name
+            }
+        }
+        if (regionName.isEmpty()) return
+        val fontScale = Perf.fontScale(state.fontScaleIndex)
+        // Resident small label, top-left under the status area.
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.textSize = dp(15f) * fontScale
+        textPaint.color = 0xE6FFFFFF.toInt()
+        val tw = textPaint.measureText(regionName)
+        paint.style = Paint.Style.FILL
+        paint.color = 0x66000000
+        canvas.drawRoundRect(
+            RectF(
+                dp(10f), dp(10f),
+                dp(10f) + tw + dp(18f), dp(10f) + dp(30f) * fontScale
+            ),
+            dp(9f), dp(9f), paint
+        )
+        canvas.drawText(
+            regionName, dp(19f),
+            dp(10f) + dp(21f) * fontScale, textPaint
+        )
+        // Region-change toast: bigger, centred top, fades out.
+        val age = now - regionToastAtMs
+        if (regionToastName.isNotEmpty() && age < 2400L) {
+            val alpha = when {
+                age < 300L -> age / 300f
+                age > 1800L -> 1f - (age - 1800L) / 600f
+                else -> 1f
+            }.coerceIn(0f, 1f)
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.textSize = dp(26f) * fontScale
+            textPaint.color = android.graphics.Color.argb(
+                (alpha * 255).toInt(), 255, 240, 200
+            )
+            canvas.drawText(
+                regionToastName, width / 2f, dp(64f), textPaint
+            )
+        }
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.color = Color.WHITE
     }
 
     /**

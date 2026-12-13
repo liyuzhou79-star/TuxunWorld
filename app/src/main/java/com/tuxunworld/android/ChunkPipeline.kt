@@ -166,6 +166,57 @@ object ChunkPipeline {
 }
 
 /**
+ * Render distance (v1.27.0): the full-detail chunk radius is now
+ * its own setting (1..32) instead of the old fixed 8-chunk cap,
+ * but it can never exceed the view distance — chunks beyond the
+ * visible range would be generated for nothing. The slider shows
+ * the whole 1..32 range; the part beyond the view distance is
+ * greyed out and dragging into it clamps with a hint. Raising
+ * the view distance unlocks more of the slider. Pure logic.
+ */
+object RenderDistance {
+    const val MIN_RENDER_CHUNKS = 1
+    const val MAX_RENDER_CHUNKS = 32
+
+    /** Default for players who never touched the setting: the
+     *  exact pre-v1.27 behaviour, so nothing regresses. */
+    fun defaultFor(viewRadius: Int): Int =
+        ChunkPipeline.fullDetailRadius(viewRadius)
+
+    /** Clamp a requested render distance to the view distance. */
+    fun clampRender(requested: Int, viewRadius: Int): Int =
+        requested.coerceIn(
+            MIN_RENDER_CHUNKS,
+            viewRadius.coerceIn(
+                ChunkPipeline.MIN_VIEW_CHUNKS,
+                ChunkPipeline.MAX_VIEW_CHUNKS
+            )
+        )
+
+    /** True when the player tried to go past the view distance
+     *  (the grey zone) and the hint should show. */
+    fun isBlocked(requested: Int, viewRadius: Int): Boolean =
+        requested > viewRadius.coerceIn(
+            ChunkPipeline.MIN_VIEW_CHUNKS,
+            ChunkPipeline.MAX_VIEW_CHUNKS
+        )
+
+    /** Grey zone start as a slider fraction 0..1 (1 = no grey). */
+    fun capFraction(viewRadius: Int): Float {
+        val view = viewRadius.coerceIn(
+            ChunkPipeline.MIN_VIEW_CHUNKS,
+            ChunkPipeline.MAX_VIEW_CHUNKS
+        )
+        return (view - MIN_RENDER_CHUNKS).toFloat() /
+            (MAX_RENDER_CHUNKS - MIN_RENDER_CHUNKS)
+    }
+
+    /** Full-detail base radius before altitude/fps protection. */
+    fun effectiveBase(viewRadius: Int, renderRadius: Int): Int =
+        clampRender(renderRadius, viewRadius)
+}
+
+/**
  * De-duplication gate for background chunk tasks: the same chunk can
  * never be generated or meshed twice at the same time, failures release
  * the slot and arm a retry delay instead of leaving a permanent hole.
@@ -295,8 +346,26 @@ object DetailScale {
         heightAbove: Float,
         fps: Float,
         autoSimplify: Boolean
+    ): Int = targetRadius(
+        viewRadius, RenderDistance.defaultFor(viewRadius),
+        heightAbove, fps, autoSimplify
+    )
+
+    /**
+     * With the player's render distance (v1.27.0): the base is
+     * min(render, view), altitude simplification caps it as
+     * before, and sustained low fps caps a big radius back to
+     * the classic 8 even on the ground. The setting itself is
+     * never changed — the cap lifts when conditions recover.
+     */
+    fun targetRadius(
+        viewRadius: Int,
+        renderRadius: Int,
+        heightAbove: Float,
+        fps: Float,
+        autoSimplify: Boolean
     ): Int {
-        val base = ChunkPipeline.fullDetailRadius(viewRadius)
+        val base = RenderDistance.effectiveBase(viewRadius, renderRadius)
         if (!autoSimplify) return base
         var cap = when {
             heightAbove <= START_HEIGHT -> base
@@ -304,10 +373,22 @@ object DetailScale {
             heightAbove <= HIGH_HEIGHT -> 2
             else -> 1
         }
-        // Sustained low fps while airborne squeezes one more
-        // ring; on the ground the classic radius stays, so
-        // close-up building never loses detail.
-        if (fps in 1f..25f && heightAbove > 16f) cap -= 1
+        if (fps in 1f..25f) {
+            // Low fps: a huge render radius falls back to the
+            // classic 8; airborne squeezes one more ring. On
+            // the ground at classic radius nothing changes, so
+            // close-up building never loses detail.
+            if (base > ChunkPipeline.FULL_DETAIL_RADIUS) {
+                // <=20fps (e.g. peak country at spawn) caps
+                // harder so the frame rate can recover.
+                cap = minOf(
+                    cap,
+                    if (fps <= 20f) 6
+                    else ChunkPipeline.FULL_DETAIL_RADIUS
+                )
+            }
+            if (heightAbove > 16f) cap -= 1
+        }
         return cap.coerceIn(1, base)
     }
 
@@ -332,9 +413,21 @@ class DetailRadiusController {
         fps: Float,
         autoSimplify: Boolean,
         nowMs: Long
+    ): Int = update(
+        viewRadius, RenderDistance.defaultFor(viewRadius),
+        heightAbove, fps, autoSimplify, nowMs
+    )
+
+    fun update(
+        viewRadius: Int,
+        renderRadius: Int,
+        heightAbove: Float,
+        fps: Float,
+        autoSimplify: Boolean,
+        nowMs: Long
     ): Int {
         val target = DetailScale.targetRadius(
-            viewRadius, heightAbove, fps, autoSimplify
+            viewRadius, renderRadius, heightAbove, fps, autoSimplify
         )
         when {
             target < radius -> {

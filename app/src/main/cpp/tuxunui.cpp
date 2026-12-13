@@ -1474,6 +1474,26 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             bevel(trackX, trackY, trackW, dp(12), argb(0xAA0A1620, alpha), false);
             rect(trackX + dp(2), trackY + dp(2), (trackW - dp(4)) * frac,
                  dp(8), argb(0xFF57B84A, alpha));
+            // Grey zone past the cap (flag 32, dyn2 = cap
+            // permille): render distance may not pass the view
+            // distance (v1.27.0). Drawn over the fill so dragging
+            // into it visibly enters dead territory.
+            if ((row.flags & 32) != 0 && row.dyn2 >= 0 &&
+                row.dyn2 < 1000) {
+                float capFrac = row.dyn2 / 1000.0f;
+                float capX = trackX + trackW * capFrac;
+                rect(capX, trackY + dp(1), trackX + trackW - capX,
+                     dp(10), argb(0xD9555555, alpha));
+                // Hatch marks so it reads as disabled, not empty.
+                for (float hx = capX + dp(10);
+                     hx < trackX + trackW - dp(4); hx += dp(18)) {
+                    seg(hx, trackY + dp(10), hx + dp(7),
+                        trackY + dp(2), dp(2.5f),
+                        argb(0xFF8A8A8A, alpha));
+                }
+                rect(capX - dp(2), trackY - dp(4), dp(4), dp(20),
+                     argb(0xFFC8C8C8, alpha));
+            }
             float knobX = trackX + trackW * frac;
             bevel(knobX - dp(13), trackY - dp(7), dp(26), dp(26),
                   argb(0xE62E5A3E, alpha), gPanelSliderRow == absRow);

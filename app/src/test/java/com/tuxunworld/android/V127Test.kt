@@ -416,6 +416,229 @@ class V127Test {
     }
 
     @Test
+    fun renderDistanceClampGreyAndHint() {
+        assertEquals(8, RenderDistance.clampRender(32, 8))
+        assertEquals(32, RenderDistance.clampRender(32, 32))
+        assertEquals(1, RenderDistance.clampRender(0, 8))
+        assertTrue(RenderDistance.isBlocked(9, 8))
+        assertFalse(RenderDistance.isBlocked(8, 8))
+        assertFalse(RenderDistance.isBlocked(32, 32))
+        assertEquals(1f, RenderDistance.capFraction(32), 0.001f)
+        assertTrue(
+            RenderDistance.capFraction(16) >
+                RenderDistance.capFraction(8)
+        )
+        assertEquals(4, RenderDistance.defaultFor(4))
+        assertEquals(8, RenderDistance.defaultFor(32))
+        assertEquals(20, RenderDistance.effectiveBase(32, 20))
+        assertEquals(6, RenderDistance.effectiveBase(6, 20))
+    }
+
+    @Test
+    fun renderDistanceAltitudeAndFpsProtection() {
+        assertEquals(
+            32, DetailScale.targetRadius(32, 32, 0f, 120f, true)
+        )
+        assertEquals(
+            3, DetailScale.targetRadius(32, 32, 40f, 120f, true)
+        )
+        assertEquals(
+            1, DetailScale.targetRadius(32, 32, 200f, 120f, true)
+        )
+        // <=20fps caps harder (peak country recovery).
+        assertEquals(
+            6, DetailScale.targetRadius(32, 32, 0f, 20f, true)
+        )
+        assertEquals(
+            8, DetailScale.targetRadius(32, 32, 0f, 24f, true)
+        )
+        assertEquals(
+            8, DetailScale.targetRadius(32, 8, 0f, 20f, true)
+        )
+        assertEquals(
+            32, DetailScale.targetRadius(32, 32, 200f, 10f, false)
+        )
+        val controller = DetailRadiusController()
+        assertEquals(1, controller.update(32, 32, 200f, 120f, true, 0L))
+        assertEquals(
+            1, controller.update(32, 32, 0f, 120f, true, 1000L)
+        )
+        assertEquals(
+            32, controller.update(32, 32, 0f, 120f, true, 5000L)
+        )
+    }
+
+    @Test
+    fun freshSeedsNeverRepeatExisting() {
+        val existing = HashSet<Long>()
+        var entropy = 123456789L
+        repeat(200) {
+            entropy = entropy * 6364136223846793005L + 1L
+            val seed = FreshSeed.next(existing) { entropy }
+            assertTrue(seed != 0L)
+            assertTrue(seed !in existing)
+            existing.add(seed)
+        }
+        // Even a broken entropy source cannot repeat a seed.
+        val stuck = FreshSeed.next(existing) { 42L }
+        assertTrue(stuck !in existing)
+        // Blank seed text uses the random source; text is stable.
+        assertEquals(7L, SeedParse.parse("") { 7L })
+        assertEquals(
+            SeedParse.parse("hello") { 1L },
+            SeedParse.parse("hello") { 2L }
+        )
+    }
+
+    @Test
+    fun exploredMapIsPerSave() {
+        val a = ExploredMap.decode("0,0;1,-2;-300,400")
+        assertEquals(3, a.size)
+        assertTrue(ExploredMap.key(1, -2) in a)
+        val roundTrip = ExploredMap.decode(ExploredMap.encode(a))
+        assertEquals(a, roundTrip)
+        // New world starts blank; bad data drops, never crashes.
+        assertTrue(ExploredMap.decode("").isEmpty())
+        assertTrue(ExploredMap.decode(null).isEmpty())
+        assertEquals(1, ExploredMap.decode("junk;5,5;99999999,0").size)
+        // Meta round trip keeps explored + actual seed.
+        val meta = SaveMeta(
+            name = "w", seed = -424242L,
+            explored = ExploredMap.encode(a)
+        )
+        val back = SaveStore.decodeMeta(SaveStore.encodeMeta(meta))
+        assertEquals(-424242L, back.seed)
+        assertEquals(a, ExploredMap.decode(back.explored))
+    }
+
+    @Test
+    fun regionLabelNamesAndMarkerInfo() {
+        assertEquals(
+            "樱花林",
+            RegionLabel.name(Survival.Biome.CHERRY, 20, World.SEA)
+        )
+        assertEquals(
+            "深海",
+            RegionLabel.name(Survival.Biome.PLAINS, 5, World.SEA)
+        )
+        assertEquals(
+            "雪峰",
+            RegionLabel.name(Survival.Biome.SNOW, 130, World.SEA)
+        )
+        assertEquals(
+            "星砂原野",
+            RegionLabel.name(
+                Survival.Biome.DESERT, 20, World.SEA,
+                inDimension = true
+            )
+        )
+        assertEquals(
+            "家 · 樱花林 · 128格",
+            RegionLabel.markerInfo("家", "樱花林", 128)
+        )
+        // Every biome has a short HUD-safe name.
+        for (b in Survival.Biome.values()) {
+            val n = RegionLabel.name(b, 20, World.SEA)
+            assertTrue(n.isNotEmpty() && n.length <= 6)
+        }
+    }
+
+    @Test
+    fun generatorV10EcosystemCoverageAndSpawn() {
+        // Sampled shares: cherry/maple/bamboo/mushroom cover
+        // more land in v10 than v9 (same seeds, exaggerated).
+        fun share(gen: Int, biome: Survival.Biome): Double {
+            var hit = 0
+            var total = 0
+            for (seed in listOf(12345L, 777L, 20261214L, 42L)) {
+                val w = World(
+                    seed, generatorVersion = gen,
+                    exaggerated = true, exaggeratedLevel = 0.3f
+                )
+                var z = -1600
+                while (z < 1600) {
+                    var x = -1600
+                    while (x < 1600) {
+                        if (w.biomeAt(x, z) == biome) hit++
+                        total++
+                        x += 32
+                    }
+                    z += 32
+                }
+            }
+            return hit * 100.0 / total
+        }
+        // Forest ecosystems together cover more land in v10
+        // (single-biome samples vary with the seed offset).
+        val forest10 = share(10, Survival.Biome.CHERRY) +
+            share(10, Survival.Biome.MAPLE) +
+            share(10, Survival.Biome.BAMBOO)
+        val forest9 = share(9, Survival.Biome.CHERRY) +
+            share(9, Survival.Biome.MAPLE) +
+            share(9, Survival.Biome.BAMBOO)
+        assertTrue("forest $forest10 vs $forest9", forest10 > forest9)
+        assertTrue(
+            share(10, Survival.Biome.MUSHROOM_ISLE) >
+                share(9, Survival.Biome.MUSHROOM_ISLE)
+        )
+        // Spawn: v9 frozen at origin; v10 dispersed by seed,
+        // gentle ring (no mountain wall at 64-128 blocks).
+        val spawns = HashSet<Pair<Int, Int>>()
+        for (seed in listOf(
+            1L, 2L, 42L, 777L, 12345L, -987654321L
+        )) {
+            val old = World(
+                seed, generatorVersion = 9,
+                exaggerated = true, exaggeratedLevel = 0.3f
+            )
+            assertEquals(0, old.spawnBlock()[0])
+            assertEquals(0, old.spawnBlock()[2])
+            val w = World(
+                seed, generatorVersion = 10,
+                exaggerated = true, exaggeratedLevel = 0.3f
+            )
+            val sp = w.spawnBlock()
+            spawns.add(sp[0] to sp[2])
+            assertTrue(sp[1] in World.SEA + 2..World.SEA + 30)
+            var ringSum = 0
+            var ringN = 0
+            for (dz in -128..128 step 16) {
+                for (dx in -128..128 step 16) {
+                    val d = kotlin.math.sqrt(
+                        (dx * dx + dz * dz).toDouble()
+                    )
+                    if (d in 56.0..144.0) {
+                        ringSum += w.terrainHeight(sp[0] + dx, sp[2] + dz)
+                        ringN++
+                    }
+                }
+            }
+            assertTrue(
+                "ring avg ${ringSum / ringN}",
+                ringSum / ringN < World.SEA + 35
+            )
+            val biome = w.biomeAt(sp[0], sp[2])
+            assertTrue(
+                biome != Survival.Biome.VOLCANO &&
+                    biome != Survival.Biome.CANYON &&
+                    biome != Survival.Biome.GLACIER
+            )
+        }
+        assertTrue(spawns.size >= 5)
+    }
+
+    @Test
+    fun animalDensityRaised() {
+        assertTrue(Animals.MAX_ANIMALS >= 24)
+        assertTrue(Animals.SPAWN_INTERVAL_SECONDS <= 0.8f)
+        assertTrue(Animals.SPAWN_CANDIDATES >= 8)
+        assertTrue(Animals.SPAWN_RING_MAX >= 36f)
+        assertTrue(Animals.herdSize(Animals.SHEEP, 0.1f) >= 4)
+        assertTrue(Animals.herdSize(Animals.CHICKEN, 0.1f) >= 3)
+        assertTrue(Animals.herdSize(Animals.FROG, 0.1f) >= 2)
+    }
+
+    @Test
     fun lanEditRoundTripNegativeRailIds() {
         for (shape in 0..9) {
             val block = Rail.id(true, true, shape)

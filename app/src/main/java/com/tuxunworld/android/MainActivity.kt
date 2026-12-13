@@ -2040,6 +2040,8 @@ class MainActivity : Activity() {
         state.vx = 0f; state.vy = 0f; state.vz = 0f
         lanGuestMode = true
         currentSaveName = "联机世界"
+        // Guest explored map starts blank in the host world.
+        setExplored(emptyList())
         // Minecarts are local-only (not synced); start with none.
         renderer.requestLoadCarts("")
         renderer.markAllDirty()
@@ -2194,6 +2196,29 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private var seedCounter = 0L
+    private val secureRandom = java.security.SecureRandom()
+
+    /** System-entropy seed, unique against all existing saves. */
+    private fun freshSeed(): Long {
+        val existing = HashSet<Long>()
+        for (entry in saveEntries) existing.add(entry.seed)
+        existing.add(DEFAULT_SEED)
+        mainWorld?.let { existing.add(it.seed) }
+        return FreshSeed.next(existing) {
+            secureRandom.nextLong() xor System.nanoTime() xor
+                (++seedCounter * -7046029254386353131L)
+        }
+    }
+
+    /** Replace the explored map (per-save isolation, v1.27.0). */
+    private fun setExplored(keys: Collection<Long>) {
+        synchronized(state.exploredChunks) {
+            state.exploredChunks.clear()
+            state.exploredChunks.addAll(keys)
+        }
+    }
+
     private fun newGame(
         name: String = "",
         seedText: String = "",
@@ -2201,11 +2226,14 @@ class MainActivity : Activity() {
         creative: Boolean = false,
         exaggeratedLevel: Float = settingExaggeratedLevel
     ) {
-        val seed = SeedParse.parse(seedText) { Random.nextLong() }
+        // Blank seed = truly fresh random (v1.27.0 root fix):
+        // system entropy, never equal to an existing save seed
+        // or the menu backdrop seed.
+        val seed = SeedParse.parse(seedText) { freshSeed() }
         // Generator v9 (v1.25.0): fifteen ecosystems; old
         // saves keep their own generator version and formula.
         val world = World(
-            seed, generatorVersion = 9, exaggerated = exaggerated,
+            seed, generatorVersion = 10, exaggerated = exaggerated,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel)
         )
         mainWorld = world
@@ -2235,6 +2263,8 @@ class MainActivity : Activity() {
         state.experience.reset()
         state.wearCounter.reset()
         state.fortuneCounter.reset()
+        // New world: explored map starts blank (v1.27.0).
+        setExplored(emptyList())
         currentSaveId = saveStore.newId()
         currentSaveName = SaveStore.sanitizeName(
             name.ifBlank { "世界" + (saveEntries.size + 1) }
@@ -2299,7 +2329,12 @@ class MainActivity : Activity() {
                 dimX = dimPos?.get(0) ?: 0f,
                 dimY = dimPos?.get(1) ?: 0f,
                 dimZ = dimPos?.get(2) ?: 0f,
-                carts = renderer.cartsSnapshot()
+                carts = renderer.cartsSnapshot(),
+                explored = ExploredMap.encode(
+                    synchronized(state.exploredChunks) {
+                        ArrayList(state.exploredChunks)
+                    }
+                )
             )
             saveStore.write(id, main.encodeEdits(), meta)
             saveStore.writeDim(id, dimWorld?.encodeEdits())
@@ -2390,6 +2425,8 @@ class MainActivity : Activity() {
                 state.pz = state.world.spawnZ()
                 state.py = state.world.spawnY()
             }
+            // This save's own explored map, nobody else's.
+            setExplored(ExploredMap.decode(meta.explored))
             renderer.requestLoadCarts(meta.carts)
             renderer.markAllDirty()
             true
@@ -2720,6 +2757,15 @@ class MainActivity : Activity() {
         ).coerceIn(
             ChunkPipeline.MIN_VIEW_CHUNKS, ChunkPipeline.MAX_VIEW_CHUNKS
         )
+        // Render distance (v1.27.0): absent on old installs ->
+        // the old fixed behaviour, so nothing regresses.
+        state.renderChunks = RenderDistance.clampRender(
+            prefs.getInt(
+                "renderChunks",
+                RenderDistance.defaultFor(state.viewChunks)
+            ),
+            state.viewChunks
+        )
         state.nativeMeshing = prefs.getBoolean("nativeMeshing", true)
         state.autoSimplify = prefs.getBoolean("autoSimplify", true)
         state.fontScaleIndex = prefs.getInt(
@@ -2752,6 +2798,8 @@ class MainActivity : Activity() {
         Textures.setStyle(settingStyle)
         state.showFps = prefs.getBoolean("showFps", true)
         state.showMinimap = prefs.getBoolean("showMinimap", true)
+        state.showRegionLabel =
+            prefs.getBoolean("showRegionLabel", true)
         state.weatherEnabled = prefs.getBoolean("weatherEnabled", true)
         state.buttonScale = HudLayout.clampButtonScale(
             prefs.getFloat("buttonScale", 1f)
@@ -2771,6 +2819,7 @@ class MainActivity : Activity() {
     private fun persistSettings() {
         getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
             .putInt("viewChunks", state.viewChunks)
+            .putInt("renderChunks", state.renderChunks)
             .putBoolean("nativeMeshing", state.nativeMeshing)
             .putBoolean("autoSimplify", state.autoSimplify)
             .putInt("fontScaleIndex", state.fontScaleIndex)
@@ -2786,6 +2835,7 @@ class MainActivity : Activity() {
             .putFloat("exaggeratedLevel", settingExaggeratedLevel)
             .putBoolean("showFps", state.showFps)
             .putBoolean("showMinimap", state.showMinimap)
+            .putBoolean("showRegionLabel", state.showRegionLabel)
             .putBoolean("weatherEnabled", state.weatherEnabled)
             .putFloat("buttonScale", state.buttonScale)
             .putString("hudLayout", HudLayout.encodeLayout(state.hudLayout))
@@ -2809,8 +2859,10 @@ class MainActivity : Activity() {
     private fun settingRow(
         parent: LinearLayout, title: String,
         valueText: () -> String, max: Int, progress: Int,
+        capFraction: () -> Float = { -1f },
+        progressNow: (() -> Int)? = null,
         onChange: (Int) -> Unit
-    ) {
+    ): GuardedSeekBar {
         val label = TextView(this)
         label.textSize = fs(17f)
         label.setTextColor(Color.WHITE)
@@ -2822,10 +2874,14 @@ class MainActivity : Activity() {
         val seek = GuardedSeekBar(this)
         seek.max = max
         seek.progress = progress
+        seek.capFraction = capFraction()
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 onChange(value)
+                // Snap back when the change was clamped (grey zone).
+                progressNow?.let { seek.progress = it() }
+                seek.capFraction = capFraction()
                 label.text = title + "：" + valueText()
                 persistSettings()
             }
@@ -2835,6 +2891,7 @@ class MainActivity : Activity() {
             }
         })
         parent.addView(seek, LinearLayout.LayoutParams(-1, dp(44)))
+        return seek
     }
 
     private fun buildSettings(): FrameLayout {
@@ -2866,14 +2923,47 @@ class MainActivity : Activity() {
             content.addView(header)
         }
         groupHeader("画面")
+        var renderSeek: GuardedSeekBar? = null
         settingRow(
             content, "视距（区块）", { state.viewChunks.toString() },
             ChunkPipeline.MAX_VIEW_CHUNKS - ChunkPipeline.MIN_VIEW_CHUNKS,
             state.viewChunks - ChunkPipeline.MIN_VIEW_CHUNKS
-        ) { state.viewChunks = it + ChunkPipeline.MIN_VIEW_CHUNKS }
+        ) {
+            state.viewChunks = it + ChunkPipeline.MIN_VIEW_CHUNKS
+            state.renderChunks = RenderDistance.clampRender(
+                state.renderChunks, state.viewChunks
+            )
+            renderSeek?.let { seek ->
+                seek.progress =
+                    state.renderChunks - RenderDistance.MIN_RENDER_CHUNKS
+                seek.capFraction =
+                    RenderDistance.capFraction(state.viewChunks)
+                seek.invalidate()
+            }
+        }
+        renderSeek = settingRow(
+            content, "渲染距离（区块）",
+            { state.renderChunks.toString() },
+            RenderDistance.MAX_RENDER_CHUNKS -
+                RenderDistance.MIN_RENDER_CHUNKS,
+            state.renderChunks - RenderDistance.MIN_RENDER_CHUNKS,
+            capFraction = {
+                RenderDistance.capFraction(state.viewChunks)
+            },
+            progressNow = {
+                state.renderChunks - RenderDistance.MIN_RENDER_CHUNKS
+            }
+        ) {
+            val requested = it + RenderDistance.MIN_RENDER_CHUNKS
+            if (RenderDistance.isBlocked(requested, state.viewChunks)) {
+                showRenderCapHint()
+            }
+            state.renderChunks = RenderDistance.clampRender(
+                requested, state.viewChunks
+            )
+        }
         val viewNote = TextView(this)
-        viewNote.text = "视距越大看得越远，也越吃性能、越发热；" +
-            "8 区块以外是简化远景地形。"
+        viewNote.text = renderDistanceNote()
         viewNote.textSize = fs(14f)
         viewNote.setTextColor(0xFFBFE3F2.toInt())
         content.addView(viewNote)
@@ -3061,6 +3151,17 @@ class MainActivity : Activity() {
         }
         minimapSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(minimapSwitch)
+        val regionSwitch = Switch(this)
+        regionSwitch.text = "区域名称（左上角）"
+        regionSwitch.textSize = fs(17f)
+        regionSwitch.setTextColor(Color.WHITE)
+        regionSwitch.isChecked = state.showRegionLabel
+        regionSwitch.setOnCheckedChangeListener { _, checked ->
+            state.showRegionLabel = checked
+            persistSettings()
+        }
+        regionSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(regionSwitch)
         val weatherSwitch = Switch(this)
         weatherSwitch.text = "天气（雨雪）"
         weatherSwitch.textSize = fs(17f)
@@ -3577,18 +3678,28 @@ class MainActivity : Activity() {
                 )
                 fun slider(
                     labelText: String, min: Float, max: Float,
-                    value: Float, flags: Int
+                    value: Float, flags: Int,
+                    capFraction: Float = -1f
                 ) {
+                    // capFraction >= 0: grey zone past the cap
+                    // (render distance vs view distance, v1.27.0);
+                    // flag 32 + dyn2 = cap permille for C++.
                     rows.add(
                         NativeUi.PanelRow(
                             type = NativeUi.ROW_SLIDER,
                             item = (min * 10).toInt(),
                             count = (max * 10).toInt(),
                             dyn1 = dyn.add(labelText),
+                            dyn2 = if (capFraction >= 0f) {
+                                (capFraction * 1000f).toInt()
+                            } else {
+                                -1
+                            },
                             value = PanelLogic.valueToSlider(
                                 value, min, max
                             ),
-                            flags = NativeUi.FLAG_ENABLED or flags
+                            flags = NativeUi.FLAG_ENABLED or flags or
+                                if (capFraction >= 0f) 32 else 0
                         )
                     )
                 }
@@ -3632,6 +3743,15 @@ class MainActivity : Activity() {
                             ChunkPipeline.MAX_VIEW_CHUNKS.toFloat(),
                             state.viewChunks.toFloat(), 0
                         )
+                        slider(
+                            "渲染距离（区块）",
+                            RenderDistance.MIN_RENDER_CHUNKS.toFloat(),
+                            RenderDistance.MAX_RENDER_CHUNKS.toFloat(),
+                            state.renderChunks.toFloat(), 0,
+                            capFraction = RenderDistance.capFraction(
+                                state.viewChunks
+                            )
+                        )
                         cycle("帧率上限", Perf.fpsCapLabel(state.fpsCap))
                         cycle(
                             "渲染分辨率",
@@ -3655,15 +3775,13 @@ class MainActivity : Activity() {
                         )
                         toggle("显示帧率", state.showFps)
                         toggle("小地图", state.showMinimap)
+                        toggle("区域名称", state.showRegionLabel)
                         toggle("原生网格构建（C++）", state.nativeMeshing)
                         toggle("高空自动简化", state.autoSimplify)
                         rows.add(
                             NativeUi.PanelRow(
                                 type = NativeUi.ROW_TEXT,
-                                dyn1 = dyn.add(
-                                    "视距越大越吃性能越发热，" +
-                                        "8 区块外是简化远景；高帧也更耗电"
-                                )
+                                dyn1 = dyn.add(renderDistanceNote())
                             )
                         )
                     }
@@ -4035,6 +4153,36 @@ class MainActivity : Activity() {
         }
     }
 
+    private var renderCapHintAtMs = 0L
+
+    /** Throttled hint when the render slider hits the grey zone. */
+    private fun showRenderCapHint() {
+        val now = System.currentTimeMillis()
+        if (now - renderCapHintAtMs < 1500L) return
+        renderCapHintAtMs = now
+        SoundFx.playDenied()
+        showPickupToast("渲染距离不能超过可见距离，先调高视距")
+    }
+
+    /** Honest settings note: setting vs actual radius right now. */
+    private fun renderDistanceNote(): String {
+        val base = RenderDistance.effectiveBase(
+            state.viewChunks, state.renderChunks
+        )
+        val actual = if (::renderer.isInitialized) {
+            renderer.detailRadiusNow
+        } else {
+            base
+        }
+        return if (actual < base) {
+            "简化保护中：当前实际渲染 $actual 区块" +
+                "（设置 $base 保留，回地面恢复）"
+        } else {
+            "渲染距离是全细节范围，不能超过视距（灰区）；" +
+                "越大越吃性能越发热"
+        }
+    }
+
     private fun applyNativeSlider(row: Int, persist: Boolean) {
         if (state.panelKind != NativeUi.PANEL_SETTINGS) return
         val fraction = try {
@@ -4044,16 +4192,52 @@ class MainActivity : Activity() {
             return
         }
         when (settingsPage to row) {
-            1 to 0 -> state.viewChunks = (
-                PanelLogic.sliderToValue(
-                    fraction,
-                    ChunkPipeline.MIN_VIEW_CHUNKS.toFloat(),
-                    ChunkPipeline.MAX_VIEW_CHUNKS.toFloat()
-                ) + 0.5f
-                ).toInt().coerceIn(
-                    ChunkPipeline.MIN_VIEW_CHUNKS,
-                    ChunkPipeline.MAX_VIEW_CHUNKS
+            1 to 0 -> {
+                state.viewChunks = (
+                    PanelLogic.sliderToValue(
+                        fraction,
+                        ChunkPipeline.MIN_VIEW_CHUNKS.toFloat(),
+                        ChunkPipeline.MAX_VIEW_CHUNKS.toFloat()
+                    ) + 0.5f
+                    ).toInt().coerceIn(
+                        ChunkPipeline.MIN_VIEW_CHUNKS,
+                        ChunkPipeline.MAX_VIEW_CHUNKS
+                    )
+                // Render distance may not pass the view distance.
+                state.renderChunks = RenderDistance.clampRender(
+                    state.renderChunks, state.viewChunks
                 )
+                if (persist) {
+                    queueNativePanel(
+                        NativeUi.PANEL_SETTINGS,
+                        restoreScroll = panelScroll()
+                    )
+                }
+            }
+            1 to 1 -> {
+                val requested = (
+                    PanelLogic.sliderToValue(
+                        fraction,
+                        RenderDistance.MIN_RENDER_CHUNKS.toFloat(),
+                        RenderDistance.MAX_RENDER_CHUNKS.toFloat()
+                    ) + 0.5f
+                    ).toInt()
+                if (RenderDistance.isBlocked(
+                        requested, state.viewChunks
+                    )
+                ) {
+                    showRenderCapHint()
+                }
+                state.renderChunks = RenderDistance.clampRender(
+                    requested, state.viewChunks
+                )
+                if (persist) {
+                    queueNativePanel(
+                        NativeUi.PANEL_SETTINGS,
+                        restoreScroll = panelScroll()
+                    )
+                }
+            }
             2 to 0 -> state.sensitivity =
                 PanelLogic.snapStepped(
                     PanelLogic.sliderToValue(fraction, 0.4f, 2.2f),
@@ -4147,57 +4331,62 @@ class MainActivity : Activity() {
                         queueNativePanel(kind)
                     }
                     1 -> when (row) {
-                        1 -> {
+                        2 -> {
                             state.fpsCap = Perf.nextFpsCap(state.fpsCap)
                             persistSettings(); applyDisplayMode(); refresh()
                         }
-                        2 -> {
+                        3 -> {
                             state.renderScaleIndex =
                                 Perf.nextRenderScaleIndex(
                                     state.renderScaleIndex
                                 )
                             persistSettings(); applyRenderScale(); refresh()
                         }
-                        3 -> {
+                        4 -> {
                             settingMsaaIndex =
                                 Perf.nextMsaaIndex(settingMsaaIndex)
                             persistSettings()
                             showPickupToast("抗锯齿重启游戏后生效，吃性能")
                             refresh()
                         }
-                        4 -> {
+                        5 -> {
                             state.lightingIndex =
                                 Perf.nextLightingIndex(state.lightingIndex)
                             applyLighting(); persistSettings(); refresh()
                         }
-                        5 -> {
+                        6 -> {
                             state.brightnessIndex =
                                 Perf.nextBrightnessIndex(
                                     state.brightnessIndex
                                 )
                             persistSettings(); refresh()
                         }
-                        6 -> {
+                        7 -> {
                             settingStyle = if (settingStyle == 1) 0 else 1
                             Textures.setStyle(settingStyle)
                             rebuildHotbar(); persistSettings(); refresh()
                         }
-                        7 -> {
+                        8 -> {
                             state.showFps = !state.showFps
                             persistSettings(); refresh()
                         }
-                        8 -> {
+                        9 -> {
                             state.showMinimap = !state.showMinimap
                             persistSettings(); refresh()
                         }
-                        9 -> {
+                        10 -> {
+                            state.showRegionLabel =
+                                !state.showRegionLabel
+                            persistSettings(); refresh()
+                        }
+                        11 -> {
                             state.nativeMeshing = !state.nativeMeshing
                             if (state.nativeMeshing) {
                                 ChunkMesher.resetNativeFailure()
                             }
                             persistSettings(); refresh()
                         }
-                        10 -> {
+                        12 -> {
                             state.autoSimplify = !state.autoSimplify
                             persistSettings(); refresh()
                             showPickupToast(
@@ -4551,10 +4740,31 @@ class BlockIconView(context: Context, private val item: Int) : View(context) {
  * still sets the value. Same rule as the native panel.
  */
 private class GuardedSeekBar(context: Context) : SeekBar(context) {
+    /** Grey zone start fraction (render cap); -1 = none. */
+    var capFraction: Float = -1f
     private var downEvent: MotionEvent? = null
     private var decided = false
     private val slopPx =
         android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        val cap = capFraction
+        if (cap in 0f..0.999f) {
+            // Grey out the part of the track past the cap.
+            val left = paddingLeft.toFloat()
+            val right = (width - paddingRight).toFloat()
+            val capX = left + (right - left) * cap
+            val paint = android.graphics.Paint().apply {
+                color = 0xB0555555.toInt()
+            }
+            canvas.drawRect(
+                capX, height * 0.32f, right, height * 0.68f, paint
+            )
+            paint.color = 0xFFAAAAAA.toInt()
+            canvas.drawRect(capX - 2f, height * 0.22f, capX + 2f, height * 0.78f, paint)
+        }
+    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {

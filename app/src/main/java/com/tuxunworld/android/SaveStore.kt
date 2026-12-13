@@ -76,7 +76,9 @@ data class SaveMeta(
     /** Exaggerated level 0.1..10 (v1.24.0); old saves default 0.3. */
     var exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL,
     /** Minecarts "dim,x,y,z,vx,vz;..." (v1.27.0); old saves empty. */
-    var carts: String = ""
+    var carts: String = "",
+    /** Explored chunks "cx,cz;..." per save (v1.27.0). */
+    var explored: String = ""
 )
 
 /**
@@ -282,6 +284,7 @@ class SaveStore(private val dir: File) {
             appendLine("dimY=${meta.dimY}")
             appendLine("dimZ=${meta.dimZ}")
             appendLine("carts=${meta.carts}")
+            appendLine("explored=${meta.explored}")
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -330,7 +333,7 @@ class SaveStore(private val dir: File) {
                 .coerceIn(-1e7f, 1e7f)
             meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
-                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 9)
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 10)
             meta.exaggerated = map["exaggerated"] == "true"
             meta.exaggeratedLevel = TerrainScale.clampLevel(
                 map["exaggeratedLevel"]?.toFloatOrNull()
@@ -351,6 +354,10 @@ class SaveStore(private val dir: File) {
             // Cap a corrupt carts field; Rail.decodeCarts validates
             // every entry and drops the bad ones (v1.27.0).
             meta.carts = (map["carts"] ?: "").take(4096)
+            // Explored map per save (v1.27.0); old saves start
+            // unexplored. Cap corrupt data; ExploredMap drops
+            // bad entries.
+            meta.explored = (map["explored"] ?: "").take(120000)
             return meta
         }
     }

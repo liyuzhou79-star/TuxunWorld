@@ -1033,20 +1033,41 @@ class World(
         else -> 1f
     }
 
-    /** Ecosystem patch noises (v9): district / medium / rare. */
+    /**
+     * Ecosystem patch noises: district / medium / rare.
+     * v10 (v1.27.0) uses lower frequencies so patches are
+     * roughly twice as wide (cherry forests, not slivers);
+     * v9 worlds keep the exact old scales.
+     */
     fun ecoNoise(x: Int, z: Int): Float =
-        valueNoise(x * 0.0045f + 21000f, z * 0.0045f + 21000f)
+        if (generatorVersion >= 10) {
+            valueNoise(x * 0.0026f + 21000f, z * 0.0026f + 21000f)
+        } else {
+            valueNoise(x * 0.0045f + 21000f, z * 0.0045f + 21000f)
+        }
 
     fun ecoNoise2(x: Int, z: Int): Float =
-        valueNoise(x * 0.011f + 23000f, z * 0.011f + 23000f)
+        if (generatorVersion >= 10) {
+            valueNoise(x * 0.006f + 23000f, z * 0.006f + 23000f)
+        } else {
+            valueNoise(x * 0.011f + 23000f, z * 0.011f + 23000f)
+        }
 
     fun ecoRare(x: Int, z: Int): Float =
-        valueNoise(x * 0.0024f + 25000f, z * 0.0024f + 25000f)
+        if (generatorVersion >= 10) {
+            valueNoise(x * 0.0016f + 25000f, z * 0.0016f + 25000f)
+        } else {
+            valueNoise(x * 0.0024f + 25000f, z * 0.0024f + 25000f)
+        }
 
     private fun biomeForGen(
         x: Int, z: Int,
         temperature: Float, humidity: Float, height: Int
     ): Survival.Biome = when {
+        generatorVersion >= 10 -> Survival.biomeForV10(
+            temperature, humidity, height, SEA, snowLine(),
+            ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z), exK()
+        )
         generatorVersion >= 9 -> Survival.biomeForV9(
             temperature, humidity, height, SEA, snowLine(),
             ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z), exK()
@@ -1319,36 +1340,111 @@ class World(
         return terrainHeight(x, z)
     }
 
-    // Spawn: deterministic search near the origin for gentle dry land.
+    // Spawn: deterministic search for gentle dry land. Older
+    // generators search around the origin (frozen); v10
+    // (v1.27.0) centres the search on a seed-derived point up
+    // to +-6000 blocks out, so every seed truly starts in a
+    // different place instead of the same few origin spots.
     private var spawnCache: IntArray? = null
+
+    private val spawnCenterCache: IntArray by lazy {
+        if (generatorVersion < 10) {
+            intArrayOf(0, 0)
+        } else {
+            val hx = strongMix(seed xor 0x535041574E58L)
+            val hz = strongMix(seed xor 0x535041574E5AL)
+            intArrayOf(
+                ((hx ushr 16) % 12001L).toInt() - 6000,
+                ((hz ushr 16) % 12001L).toInt() - 6000
+            )
+        }
+    }
+
+    private fun spawnCenter(): IntArray = spawnCenterCache
+
+    /** Distance from the spawn centre (origin pre-v10). */
+    private fun spawnDist(x: Int, z: Int): Float {
+        val c = spawnCenterCache
+        val dx = (x - c[0]).toFloat()
+        val dz = (z - c[1]).toFloat()
+        return sqrt(dx * dx + dz * dz)
+    }
 
     @Synchronized
     fun spawnBlock(): IntArray {
         spawnCache?.let { return it }
+        val center = spawnCenter()
         var best: IntArray? = null
         var bestScore = Int.MAX_VALUE
         var radius = 0
-        while (radius <= 96 && best == null) {
+        val maxRadius = if (generatorVersion >= 10) 512 else 96
+        while (radius <= maxRadius &&
+            (best == null ||
+                (generatorVersion >= 10 && bestScore >= 40))
+        ) {
             for (dz in -radius..radius step 4) {
                 for (dx in -radius..radius step 4) {
                     if (max(abs(dx), abs(dz)) != radius && radius > 0) continue
-                    val h = terrainHeight(dx, dz)
+                    val x = center[0] + dx
+                    val z = center[1] + dz
+                    val h = terrainHeight(x, z)
                     if (h <= SEA + 1) continue
                     // Never spawn in a river channel (v1.15.0).
-                    if (riverMask(dx, dz) > 0.30f) continue
-                    val slope = abs(terrainHeight(dx + 3, dz) - h) +
-                        abs(terrainHeight(dx, dz + 3) - h)
-                    val score = slope * 10 + radius
+                    if (riverMask(x, z) > 0.30f) continue
+                    val slope = abs(terrainHeight(x + 3, z) - h) +
+                        abs(terrainHeight(x, z + 3) - h)
+                    // v10 also prefers lowland spawns so a
+                    // seed centre in high mountains still walks
+                    // down to gentle ground nearby.
+                    var score = slope * 10 + radius +
+                        if (generatorVersion >= 10 &&
+                            h > SEA + 25
+                        ) {
+                            (h - SEA - 25) * 2
+                        } else {
+                            0
+                        }
+                    if (generatorVersion >= 10) {
+                        // Biome diversity (v1.27.0): each seed
+                        // prefers a different gentle biome, and
+                        // harsh spawns (rainforest depths,
+                        // volcano, canyon, glacier) are avoided.
+                        val biome = biomeAt(x, z)
+                        val preferred = SPAWN_BIOMES[
+                            ((strongMix(seed xor 0x42494F4D45L)
+                                ushr 16) % SPAWN_BIOMES.size).toInt()
+                        ]
+                        score += when {
+                            biome == preferred -> -60
+                            biome == Survival.Biome.PLAINS ||
+                                biome == Survival.Biome.CHERRY ||
+                                biome == Survival.Biome.MAPLE ||
+                                biome == Survival.Biome.MEADOW ||
+                                biome == Survival.Biome.BAMBOO -> -20
+                            biome == Survival.Biome.RAINFOREST ||
+                                biome == Survival.Biome.VOLCANO ||
+                                biome == Survival.Biome.CANYON ||
+                                biome == Survival.Biome.GLACIER ||
+                                biome == Survival.Biome.DESERT ||
+                                biome == Survival.Biome.MANGROVE ||
+                                biome == Survival.Biome.SNOW -> 120
+                            else -> 0
+                        }
+                    }
                     if (score < bestScore) {
                         bestScore = score
-                        best = intArrayOf(dx, h, dz)
+                        best = intArrayOf(x, h, z)
                     }
                 }
             }
             if (best != null && bestScore < 40) break
             radius += 8
         }
-        val result = best ?: intArrayOf(0, max(SEA + 2, terrainHeight(0, 0)), 0)
+        val result = best ?: intArrayOf(
+            center[0],
+            max(SEA + 2, terrainHeight(center[0], center[1])),
+            center[1]
+        )
         spawnCache = result
         return result
     }
@@ -1362,7 +1458,40 @@ class World(
 
     // ---- deterministic hash noise (global coordinates) -------------------
 
+    /** splitmix64 finalizer: full avalanche (v10 seed mixing). */
+    private fun strongMix(v: Long): Long {
+        var h = v + -7046029254386353131L
+        h = (h xor (h ushr 30)) * -4658895280553007687L
+        h = (h xor (h ushr 27)) * -7723592293110705685L
+        return h xor (h ushr 31)
+    }
+
+    private val seedMix: Long by lazy { strongMix(seed) }
+
+    /** Seed-derived domain offset for v10 noise fields. */
+    private val noiseOffsetX: Float by lazy {
+        ((strongMix(seed xor 0x4E4F49534558L) ushr 20) % 20000L)
+            .toFloat() - 10000f
+    }
+    private val noiseOffsetZ: Float by lazy {
+        ((strongMix(seed xor 0x4E4F4953455AL) ushr 20) % 20000L)
+            .toFloat() - 10000f
+    }
+
     private fun hash2(x: Int, z: Int): Float {
+        if (generatorVersion >= 10) {
+            // Strong per-seed mixing (v1.27.0): the seed is
+            // avalanched first, coordinates multiply large
+            // odd constants and xor in, then two more
+            // multiply-xorshift rounds. Changing the seed
+            // re-rolls every lattice point, not just details.
+            var h = seedMix xor
+                (x.toLong() * -7046029254386353131L) xor
+                (z.toLong() * -4658895280553007687L)
+            h = (h xor (h ushr 29)) * -7723592293110705685L
+            h = h xor (h ushr 32)
+            return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
+        }
         var h = seed + x.toLong() * 374761393L + z.toLong() * 668265263L
         h = (h xor (h shr 13)) * 1274126177L
         h = h xor (h shr 16)
@@ -1370,6 +1499,15 @@ class World(
     }
 
     private fun hash3(x: Int, y: Int, z: Int): Float {
+        if (generatorVersion >= 10) {
+            var h = seedMix xor
+                (x.toLong() * -7046029254386353131L) xor
+                (y.toLong() * -7723592293110705685L) xor
+                (z.toLong() * -4658895280553007687L)
+            h = (h xor (h ushr 29)) * -4265267296055464877L
+            h = h xor (h ushr 32)
+            return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
+        }
         var h = seed * 31L + x.toLong() * 374761393L +
             y.toLong() * 2246822519L + z.toLong() * 668265263L
         h = (h xor (h shr 13)) * 1274126177L
@@ -1379,7 +1517,13 @@ class World(
 
     private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
 
-    private fun valueNoise(x: Float, z: Float): Float {
+    private fun valueNoise(xIn: Float, zIn: Float): Float {
+        // v10: every noise field is domain-shifted by a
+        // seed-derived offset, so continents, temperature,
+        // humidity and ecosystem districts all move with the
+        // seed instead of keeping one skeleton.
+        val x = if (generatorVersion >= 10) xIn + noiseOffsetX else xIn
+        val z = if (generatorVersion >= 10) zIn + noiseOffsetZ else zIn
         val xi = floor(x).toInt()
         val zi = floor(z).toInt()
         val xf = smooth(x - xi)
@@ -1445,6 +1589,13 @@ class World(
      *  snow-plateau disc with a circular rim. */
     private fun spawnFade(x: Int, z: Int): Float {
         if (generatorVersion < 4) return 1f
+        if (generatorVersion >= 10) {
+            // Wide, slow feather around the seed spawn centre
+            // (v1.27.0): mountain/plateau/valley masks return
+            // over 60..280 blocks, so no ring wall forms at
+            // the edge of the suppressed disc.
+            return smoothstep(60f, 280f, spawnDist(x, z))
+        }
         val d = sqrt((x * x + z * z).toFloat())
         return smoothstep(36f, 116f - 20f * exK().coerceAtMost(1.5f), d)
     }
@@ -1673,8 +1824,12 @@ class World(
      * is faded out so new worlds start friendly.
      */
     private fun ecoHeightAdjust(x: Int, z: Int, base: Int): Int {
-        val d = sqrt((x * x + z * z).toFloat())
-        val fade = smoothstep(48f, 120f, d)
+        val fade = if (generatorVersion >= 10) {
+            smoothstep(80f, 280f, spawnDist(x, z))
+        } else {
+            val d = sqrt((x * x + z * z).toFloat())
+            smoothstep(48f, 120f, d)
+        }
         if (fade <= 0f) return base
         val ex = exK().coerceIn(0f, 3.5f)
         var h = base.toFloat()
@@ -1807,7 +1962,16 @@ class World(
             ) * (1f - plateau)
         }
         val d = sqrt((x * x + z * z).toFloat())
-        if (generatorVersion >= 4) {
+        if (generatorVersion >= 10) {
+            // Spawn-country flattening around the seed centre
+            // with a very wide feather (24..180 blocks): open
+            // gentle country at spawn, mountains return so
+            // gradually that no circular ring wall forms
+            // (v1.27.0 screenshot fix).
+            val t = smoothstep(24f, 180f, spawnDist(x, z))
+            val gentle = SEA + 3.5f + hills * 2f
+            h = gentle * (1f - t) + h * t
+        } else if (generatorVersion >= 4) {
             // Feathered spawn flattening: smoothstep over a wide ring
             // so no circular cut edge is visible (v1.13.0).
             val t = smoothstep(16f, 68f, d)
@@ -2483,19 +2647,41 @@ class World(
                     continue
                 }
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
-                val density = when {
-                    generatorVersion >= 3 && isValley(gx, gz) -> 0.026f
-                    generatorVersion >= 3 && isSnowPlateau(gx, gz) -> 0.004f
-                    biome == Survival.Biome.RAINFOREST -> 0.042f
-                    biome == Survival.Biome.JUNGLE -> 0.03f
-                    biome == Survival.Biome.CHERRY -> 0.030f
-                    biome == Survival.Biome.MAPLE -> 0.028f
-                    biome == Survival.Biome.MANGROVE -> 0.024f
-                    biome == Survival.Biome.BAMBOO -> 0.010f
-                    biome == Survival.Biome.MEADOW -> 0.004f
-                    biome == Survival.Biome.OASIS -> 0.05f
-                    biome == Survival.Biome.MUSHROOM_ISLE -> 0.006f
-                    else -> 0.012f
+                // v10 (v1.27.0): forest biomes plant dense enough
+                // to read as a forest (cherry ~19 trees/chunk);
+                // older generators keep their exact densities.
+                val density = if (generatorVersion >= 10) {
+                    when {
+                        isValley(gx, gz) -> 0.04f
+                        isSnowPlateau(gx, gz) -> 0.006f
+                        biome == Survival.Biome.RAINFOREST -> 0.065f
+                        biome == Survival.Biome.JUNGLE -> 0.05f
+                        biome == Survival.Biome.CHERRY -> 0.075f
+                        biome == Survival.Biome.MAPLE -> 0.065f
+                        biome == Survival.Biome.MANGROVE -> 0.05f
+                        biome == Survival.Biome.BAMBOO -> 0.03f
+                        biome == Survival.Biome.MEADOW -> 0.008f
+                        biome == Survival.Biome.OASIS -> 0.07f
+                        biome == Survival.Biome.MUSHROOM_ISLE -> 0.03f
+                        biome == Survival.Biome.WETLAND -> 0.03f
+                        else -> 0.02f
+                    }
+                } else {
+                    when {
+                        generatorVersion >= 3 && isValley(gx, gz) -> 0.026f
+                        generatorVersion >= 3 &&
+                            isSnowPlateau(gx, gz) -> 0.004f
+                        biome == Survival.Biome.RAINFOREST -> 0.042f
+                        biome == Survival.Biome.JUNGLE -> 0.03f
+                        biome == Survival.Biome.CHERRY -> 0.030f
+                        biome == Survival.Biome.MAPLE -> 0.028f
+                        biome == Survival.Biome.MANGROVE -> 0.024f
+                        biome == Survival.Biome.BAMBOO -> 0.010f
+                        biome == Survival.Biome.MEADOW -> 0.004f
+                        biome == Survival.Biome.OASIS -> 0.05f
+                        biome == Survival.Biome.MUSHROOM_ISLE -> 0.006f
+                        else -> 0.012f
+                    }
                 }
                 if (hash2(gx * 13 + 5, gz * 13 + 9) > density) continue
                 when (biome) {
@@ -3480,6 +3666,14 @@ class World(
             data[i] = b
         }
         val ex = exK().coerceIn(0f, 3.5f)
+        // v10 (v1.27.0): denser ground cover so each ecosystem
+        // reads at a glance; v9 thresholds unchanged.
+        val v10 = generatorVersion >= 10
+        val bambooAt = if (v10) 0.78f else 0.90f
+        val reedAt = if (v10) 0.76f else 0.86f
+        val meadowAt = if (v10) 0.82f else 0.90f
+        val groveAt = if (v10) 0.86f else 0.93f
+        val shroomAt = if (v10) 0.80f else 0.90f
         for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
             for (gx in baseX - 3 until baseX + CHUNK + 3) {
                 val hi = gridHeight(gx, gz)
@@ -3489,7 +3683,7 @@ class World(
                 val biome = gridBiome(gx, gz)
                 val roll = hash2(gx * 67 + 29, gz * 67 + 31)
                 when (biome) {
-                    Survival.Biome.BAMBOO -> if (hi > SEA && roll > 0.90f) {
+                    Survival.Biome.BAMBOO -> if (hi > SEA && roll > bambooAt) {
                         val tall = 3 + (roll * 40f).toInt() % 4
                         for (dy in 1..tall) {
                             put(gx, hi + dy, gz, Blocks.BAMBOO)
@@ -3511,13 +3705,13 @@ class World(
                         put(gx, hi + tall + 1, gz, Blocks.GRAVEL)
                     }
                     Survival.Biome.WETLAND -> if (hi >= SEA &&
-                        hi <= SEA + 3 && roll > 0.86f
+                        hi <= SEA + 3 && roll > reedAt
                     ) {
                         put(gx, hi + 1, gz, Blocks.REED)
                         if (roll > 0.95f) put(gx, hi + 2, gz, Blocks.REED)
                     }
                     Survival.Biome.MEADOW -> if (hi > SEA + 1 &&
-                        roll > 0.90f
+                        roll > meadowAt
                     ) {
                         put(
                             gx, hi + 1, gz,
@@ -3530,12 +3724,12 @@ class World(
                         )
                     }
                     Survival.Biome.CHERRY -> if (hi > SEA + 1 &&
-                        roll > 0.93f
+                        roll > groveAt
                     ) {
                         put(gx, hi + 1, gz, Blocks.FLOWER)
                     }
                     Survival.Biome.MAPLE -> if (hi > SEA + 1 &&
-                        roll > 0.93f
+                        roll > groveAt
                     ) {
                         put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
                     }
@@ -3570,7 +3764,7 @@ class World(
                         )
                     }
                     Survival.Biome.MUSHROOM_ISLE -> if (hi > SEA &&
-                        roll > 0.90f
+                        roll > shroomAt
                     ) {
                         put(
                             gx, hi + 1, gz,
@@ -3925,6 +4119,13 @@ class World(
         /** Legacy alias kept for older call sites. */
         const val SY = HEIGHT
         const val SEA = 15
+        /** Gentle spawn biomes rotated by seed (v10). */
+        val SPAWN_BIOMES = listOf(
+            Survival.Biome.PLAINS, Survival.Biome.CHERRY,
+            Survival.Biome.MAPLE, Survival.Biome.BAMBOO,
+            Survival.Biome.MEADOW, Survival.Biome.JUNGLE,
+            Survival.Biome.PLAINS, Survival.Biome.CHERRY
+        )
         const val CHUNK = 16
         private const val LEGACY_SX = 96
         private const val LEGACY_SZ = 96

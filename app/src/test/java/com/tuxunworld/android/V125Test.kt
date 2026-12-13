@@ -370,7 +370,7 @@ class V125Test {
         assertFalse(Animals.canSpawnIn(Survival.Biome.VOLCANO))
         assertTrue(Animals.canSpawnIn(Survival.Biome.DESERT))
         assertTrue(Animals.canSpawnIn(Survival.Biome.SNOW))
-        assertTrue(Animals.herdSize(Animals.SHEEP, 0.1f) == 3)
+        assertTrue(Animals.herdSize(Animals.SHEEP, 0.1f) >= 3)
         assertTrue(Animals.spawnsPerMinute(0.5f) > 20f)
     }
 }

@@ -238,6 +238,114 @@ object Survival {
         return Biome.PLAINS
     }
 
+
+    /**
+     * Generator v10 ecosystem field (v1.27.0): same fifteen
+     * biomes and climate gates as v9, but every patch threshold
+     * is relaxed so each ecosystem covers more land, and World
+     * feeds it lower-frequency patch noises so districts are
+     * roughly twice as wide. Cherry/maple/bamboo/mushroom were
+     * slivers in v9 (a cherry patch held under ten trees);
+     * v10 patches are forests. v9 saves keep [biomeForV9]
+     * exactly — this function is only for new worlds.
+     */
+    fun biomeForV10(
+        temperature: Float, humidity: Float, height: Int,
+        seaLevel: Int, snowHeight: Int,
+        nEco: Float, nEco2: Float, nRare: Float, exK: Float
+    ): Biome {
+        val ex = exK.coerceIn(0f, 3.5f)
+        if (nRare > 0.898f - 0.018f * ex && temperature > 0.42f &&
+            humidity < 0.74f
+        ) {
+            return Biome.VOLCANO
+        }
+        if (height >= snowHeight) {
+            return when {
+                temperature < 0.36f && nEco > 0.46f -> Biome.GLACIER
+                temperature >= 0.44f && nEco > 0.44f -> Biome.MEADOW
+                else -> Biome.SNOW
+            }
+        }
+        if (height <= seaLevel + 1) {
+            return when {
+                nRare > 0.86f && humidity > 0.46f &&
+                    temperature > 0.40f -> Biome.MUSHROOM_ISLE
+                temperature > 0.54f && humidity > 0.50f &&
+                    nEco > 0.44f -> Biome.REEF
+                temperature > 0.55f && humidity > 0.58f &&
+                    nEco2 > 0.34f -> Biome.MANGROVE
+                humidity > 0.66f && temperature in 0.34f..0.70f ->
+                    Biome.WETLAND
+                temperature < 0.32f && nEco > 0.54f -> Biome.GLACIER
+                else -> Biome.PLAINS
+            }
+        }
+        val canyonBand = 0.042f + 0.018f * ex
+        if (kotlin.math.abs(nEco2 - 0.5f) < canyonBand &&
+            temperature > 0.38f && height > seaLevel + 5
+        ) {
+            return Biome.CANYON
+        }
+        if (nEco > 0.815f - 0.028f * ex &&
+            temperature in 0.36f..0.76f && height > seaLevel + 3
+        ) {
+            return Biome.STONE_FOREST
+        }
+        if (temperature > 0.64f && humidity > 0.66f) {
+            return Biome.RAINFOREST
+        }
+        if (temperature > 0.68f) {
+            return if (nEco2 > 0.70f && humidity > 0.28f) {
+                Biome.OASIS
+            } else {
+                Biome.DESERT
+            }
+        }
+        if (temperature > 0.54f && humidity > 0.54f) {
+            return when {
+                humidity > 0.58f && nEco > 0.36f -> Biome.BAMBOO
+                humidity > 0.66f && height < seaLevel + 7 &&
+                    nEco2 > 0.42f -> Biome.MANGROVE
+                else -> Biome.JUNGLE
+            }
+        }
+        if (temperature < 0.29f) {
+            return if (nEco > 0.50f && height > seaLevel + 6) {
+                Biome.GLACIER
+            } else {
+                Biome.SNOW
+            }
+        }
+        if (nRare > 0.875f && humidity > 0.50f) {
+            return Biome.MUSHROOM_ISLE
+        }
+        if (height > seaLevel + 16 && temperature in 0.30f..0.64f &&
+            nEco > 0.46f
+        ) {
+            return Biome.MEADOW
+        }
+        if (humidity > 0.66f && height < seaLevel + 10) {
+            return Biome.WETLAND
+        }
+        if (humidity > 0.52f && temperature in 0.45f..0.74f &&
+            nEco > 0.42f
+        ) {
+            return Biome.BAMBOO
+        }
+        if (temperature in 0.37f..0.66f && humidity in 0.36f..0.84f &&
+            nEco < 0.48f
+        ) {
+            return Biome.CHERRY
+        }
+        if (temperature in 0.31f..0.62f && humidity in 0.32f..0.78f &&
+            nEco2 > 0.48f
+        ) {
+            return Biome.MAPLE
+        }
+        return Biome.PLAINS
+    }
+
     /**
      * Climate compatibility: pairs that may share a border often.
      * Incompatible pairs (glacier/rainforest, desert/wetland...)
@@ -405,4 +513,69 @@ object Swim {
             headInWater -> DRIFT_UP_SPEED
             else -> FLOAT_SPEED
         }
+}
+
+/**
+ * Region / biome display names (v1.27.0): HUD top-left label,
+ * region-change toast and map marker info share one naming
+ * table. Height refines the name (deep sea, snow peak...).
+ * Pure logic, unit tested; names stay short so HUD text at
+ * any font scale never overflows.
+ */
+object RegionLabel {
+    fun name(
+        biome: Survival.Biome, height: Int, seaLevel: Int,
+        inDimension: Boolean = false, underground: Boolean = false
+    ): String {
+        if (inDimension) return "星砂原野"
+        if (underground) {
+            return if (biome == Survival.Biome.STALACTITE) {
+                "钟乳石洞"
+            } else {
+                "地下溶洞"
+            }
+        }
+        if (height < seaLevel - 4) return "深海"
+        if (height < seaLevel) return "浅海"
+        if (height >= seaLevel + 90 &&
+            (biome == Survival.Biome.SNOW ||
+                biome == Survival.Biome.GLACIER ||
+                biome == Survival.Biome.MEADOW)
+        ) {
+            return "雪峰"
+        }
+        if (height >= seaLevel + 55 &&
+            biome == Survival.Biome.PLAINS
+        ) {
+            return "高原"
+        }
+        return when (biome) {
+            Survival.Biome.PLAINS -> "平原"
+            Survival.Biome.DESERT -> "沙漠"
+            Survival.Biome.SNOW -> "雪原"
+            Survival.Biome.JUNGLE -> "丛林"
+            Survival.Biome.RAINFOREST -> "热带雨林"
+            Survival.Biome.MANGROVE -> "红树林沼泽"
+            Survival.Biome.CHERRY -> "樱花林"
+            Survival.Biome.BAMBOO -> "竹林"
+            Survival.Biome.MUSHROOM_ISLE -> "蘑菇岛"
+            Survival.Biome.GLACIER -> "冰川冰原"
+            Survival.Biome.VOLCANO -> "火山"
+            Survival.Biome.CANYON -> "峡谷裂谷"
+            Survival.Biome.CAVE -> "地下溶洞"
+            Survival.Biome.REEF -> "珊瑚礁海底"
+            Survival.Biome.OASIS -> "沙漠绿洲"
+            Survival.Biome.MAPLE -> "枫叶秋林"
+            Survival.Biome.MEADOW -> "高山草甸"
+            Survival.Biome.WETLAND -> "湿地芦苇荡"
+            Survival.Biome.STONE_FOREST -> "石林"
+            Survival.Biome.STALACTITE -> "钟乳石洞"
+        }
+    }
+
+    /** Map marker info line: name · terrain · distance. */
+    fun markerInfo(
+        markerName: String, terrainName: String, distance: Int
+    ): String = markerName + " · " + terrainName +
+        " · " + distance.coerceAtLeast(0) + "格"
 }

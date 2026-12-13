@@ -55,6 +55,8 @@ class GameState(var world: World) {
     @Volatile var onGround = false
     /** Settings (persisted by the activity). */
     @Volatile var viewChunks = 4
+    /** Full-detail render radius (v1.27.0), never above view. */
+    @Volatile var renderChunks = 4
     @Volatile var sensitivity = 1f
     @Volatile var showFps = true
     @Volatile var joyScale = 1f
@@ -99,6 +101,8 @@ class GameState(var world: World) {
     @Volatile var respawnZ = 0f
     /** Minimap: setting on/off + size mode (1 small, 2 large). */
     @Volatile var showMinimap = true
+    /** Region name HUD top-left (v1.27.0). */
+    @Volatile var showRegionLabel = true
     @Volatile var minimapMode = 1
     /** Explored chunk keys for the fullscreen map (v1.24.0). */
     val exploredChunks: MutableSet<Long> =
@@ -1033,6 +1037,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private val animals = ArrayList<Animal>()
+    private var animalTickFlip = false
     private var animalSpawnTimer = 2f
 
     /** Village villager: wanders by day, walks in the door at night. */
@@ -1144,6 +1149,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val detailController = DetailRadiusController()
     @Volatile private var detailRadius =
         ChunkPipeline.DEFAULT_VIEW_CHUNKS
+    /** Actual full-detail radius right now (settings display). */
+    @Volatile var detailRadiusNow =
+        ChunkPipeline.DEFAULT_VIEW_CHUNKS
+        private set
     private var heightAboveCache = 0f
     private var heightAboveAtMs = 0L
     private val dropCubeData = FloatList(4096)
@@ -1290,6 +1299,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         farResults.clear()
         farGate.clear()
         farCenterX = Int.MIN_VALUE
+        // Minimap colours are per-world too (v1.27.0): without
+        // this the old world's map showed until the player
+        // moved, making a new world look like the old map.
+        minimapSampleX = Int.MIN_VALUE
+        minimapSampleZ = Int.MIN_VALUE
+        minimapTimer = 0f
+        minimapColors.fill(0)
         structureLightCache.clear()
         portalCooldown = 3f
         pendingMeshUploads.clear()
@@ -2868,27 +2884,40 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 spawned = true
             }
         }
+        animalTickFlip = !animalTickFlip
         val it = animals.iterator()
+        var animalIndex = 0
         while (it.hasNext()) {
             val a = it.next()
+            animalIndex++
             a.flash = max(0f, a.flash - dt * 5f)
             val dx = state.px - a.x
             val dz = state.pz - a.z
-            if (dx * dx + dz * dz > Animals.DESPAWN_RADIUS * Animals.DESPAWN_RADIUS) {
+            val distSq = dx * dx + dz * dz
+            if (distSq > Animals.DESPAWN_RADIUS * Animals.DESPAWN_RADIUS) {
                 it.remove()
                 continue
             }
+            // Frame budget (v1.27.0): far animals think and
+            // collide on alternate frames (double dt keeps
+            // speed), near animals every frame.
+            val far = distSq >
+                Animals.FAR_TICK_RADIUS * Animals.FAR_TICK_RADIUS
+            if (far && (animalIndex % 2 == 0) != animalTickFlip) {
+                continue
+            }
+            val adt = if (far) dt * 2f else dt
             var moveX = 0f
             var moveZ = 0f
             if (a.fleeTimer > 0f) {
-                a.fleeTimer -= dt
-                moveX = a.fleeX * Animals.FLEE_SPEED * dt
-                moveZ = a.fleeZ * Animals.FLEE_SPEED * dt
+                a.fleeTimer -= adt
+                moveX = a.fleeX * Animals.FLEE_SPEED * adt
+                moveZ = a.fleeZ * Animals.FLEE_SPEED * adt
                 a.facing = kotlin.math.atan2(a.fleeX, a.fleeZ)
-                a.walkPhase += dt * 13f
+                a.walkPhase += adt * 13f
                 a.grazeTimer = 0f
             } else {
-                a.wanderTimer -= dt
+                a.wanderTimer -= adt
                 if (a.wanderTimer <= 0f) {
                     a.wanderTimer = 2f + rnd.nextFloat() * 3.5f
                     if (rnd.nextFloat() < 0.35f) {
@@ -2900,12 +2929,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         a.grazeTimer = 0f
                     }
                 }
-                if (a.grazeTimer > 0f) a.grazeTimer -= dt
+                if (a.grazeTimer > 0f) a.grazeTimer -= adt
                 // Frogs hop, parrots flutter up and settle (v1.24.0).
                 if ((a.kind == Animals.FROG || a.kind == Animals.PARROT ||
                     a.kind == Animals.RABBIT) && a.onGround
                 ) {
-                    a.hopTimer -= dt
+                    a.hopTimer -= adt
                     if (a.hopTimer <= 0f) {
                         a.hopTimer = 0.9f + rnd.nextFloat() * 1.6f
                         a.vy = when (a.kind) {
@@ -2915,14 +2944,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         }
                     }
                 }
-                moveX = a.dirX * Animals.WANDER_SPEED * dt
-                moveZ = a.dirZ * Animals.WANDER_SPEED * dt
+                moveX = a.dirX * Animals.WANDER_SPEED * adt
+                moveZ = a.dirZ * Animals.WANDER_SPEED * adt
                 if (a.dirX != 0f || a.dirZ != 0f) {
                     a.facing = kotlin.math.atan2(a.dirX, a.dirZ)
-                    a.walkPhase += dt * 7f
+                    a.walkPhase += adt * 7f
                 }
             }
-            a.vy -= 26f * dt
+            a.vy -= 26f * adt
             if (a.vy < -40f) a.vy = -40f
             val oldX = a.x
             val oldZ = a.z
@@ -2937,7 +2966,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (a.onGround) a.vy = 8.2f
             }
             val oldY = a.y
-            a.y += a.vy * dt
+            a.y += a.vy * adt
             a.onGround = false
             if (animalCollides(a)) {
                 a.y = oldY
@@ -3479,6 +3508,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         dropData.clear()
         val data = dropData
         for (a in animals) {
+            val adx = state.px - a.x
+            val adz = state.pz - a.z
+            if (adx * adx + adz * adz >
+                Animals.DRAW_RADIUS * Animals.DRAW_RADIUS
+            ) {
+                continue
+            }
             val flash = a.flash
             fun mix(base: Float): Float = base + (1f - base) * flash
             val swing = sin(a.walkPhase) * 0.12f
@@ -5725,9 +5761,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         detailRadius = detailController.update(
-            viewRadius, heightAboveCache, state.fps,
-            state.autoSimplify, nowMs
+            viewRadius, state.renderChunks, heightAboveCache,
+            state.fps, state.autoSimplify, nowMs
         )
+        detailRadiusNow = detailRadius
         val radius = detailRadius + 1
         var submits = 0
         // Time-sliced budget (v1.16.0): counts are ceilings, the hard
@@ -5972,7 +6009,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Far quads merge coarser while altitude simplification
         // is active (v1.26.0): 4-block quads, quarter the faces.
         val farStep = DetailScale.farStep(
-            detail < ChunkPipeline.fullDetailRadius(viewRadius)
+            detail < RenderDistance.effectiveBase(
+                viewRadius, state.renderChunks
+            )
         )
         if (viewRadius <= detail) {
             if (farChunks.isNotEmpty()) {

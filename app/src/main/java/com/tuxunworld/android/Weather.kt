@@ -169,12 +169,19 @@ object Animals {
     const val RABBIT = 4
     const val CRAB = 5
     const val GOAT = 6
-    const val MAX_ANIMALS = 14
-    const val SPAWN_INTERVAL_SECONDS = 1.2f
-    const val SPAWN_CANDIDATES = 6
-    const val SPAWN_RING_MIN = 10f
-    const val SPAWN_RING_MAX = 28f
-    const val DESPAWN_RADIUS = 64f
+    // Density pass (v1.27.0): more animals, wider coverage.
+    // The cap bounds per-frame cost; far animals think on
+    // alternate frames and drawing culls by distance.
+    const val MAX_ANIMALS = 28
+    const val SPAWN_INTERVAL_SECONDS = 0.7f
+    const val SPAWN_CANDIDATES = 10
+    const val SPAWN_RING_MIN = 8f
+    const val SPAWN_RING_MAX = 40f
+    const val DESPAWN_RADIUS = 80f
+    /** Beyond this, animals update on alternate frames. */
+    const val FAR_TICK_RADIUS = 48f
+    /** Beyond this, animals are not drawn. */
+    const val DRAW_RADIUS = 72f
     const val SHEEP_HEALTH = 8
     const val CHICKEN_HEALTH = 4
     const val WANDER_SPEED = 1.1f
@@ -211,11 +218,21 @@ object Animals {
         else -> if (roll < 0.55f) SHEEP else CHICKEN
     }
 
-    /** Herd size for a spawn event (1-3, sheep/goats group more). */
+    /** Herd size for a spawn event (v1.27.0: bigger groups). */
     fun herdSize(kind: Int, roll: Float): Int = when (kind) {
-        SHEEP, GOAT -> if (roll < 0.45f) 3 else if (roll < 0.8f) 2 else 1
-        CHICKEN, RABBIT -> if (roll < 0.4f) 2 else 1
-        else -> 1
+        SHEEP, GOAT -> when {
+            roll < 0.30f -> 5
+            roll < 0.60f -> 4
+            roll < 0.85f -> 3
+            else -> 2
+        }
+        CHICKEN, RABBIT -> when {
+            roll < 0.25f -> 4
+            roll < 0.55f -> 3
+            roll < 0.85f -> 2
+            else -> 1
+        }
+        else -> if (roll < 0.45f) 2 else 1
     }
 
     /** Expected animal spawns per minute at full candidate success. */

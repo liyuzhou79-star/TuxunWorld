@@ -211,3 +211,85 @@ object SeedParse {
         return hash
     }
 }
+
+/**
+ * Fresh random seed for a blank seed field (v1.27.0 root fix):
+ * entropy is mixed and the result is guaranteed to differ from
+ * every existing save seed (and the menu backdrop seed), so
+ * consecutive new worlds can never repeat a map by collision.
+ * Pure logic; the activity supplies system entropy.
+ */
+object FreshSeed {
+    fun next(existing: Set<Long>, entropy: () -> Long): Long {
+        var candidate = mix(entropy())
+        var guard = 0
+        while ((candidate in existing || candidate == 0L) &&
+            guard < 64
+        ) {
+            candidate = mix(candidate xor entropy() xor
+                (guard + 1).toLong() * -7046029254386353131L)
+            guard++
+        }
+        if (candidate in existing || candidate == 0L) {
+            candidate = mix(candidate + 1L)
+            while (candidate in existing || candidate == 0L) {
+                candidate++
+            }
+        }
+        return candidate
+    }
+
+    private fun mix(v: Long): Long {
+        var h = v
+        h = h xor (h ushr 33)
+        h *= -49064778989728563L
+        h = h xor (h ushr 29)
+        h *= -4265267296055464877L
+        h = h xor (h ushr 32)
+        return h
+    }
+}
+
+/**
+ * Explored-chunk set per save (v1.27.0): encoded into the save
+ * meta so each world keeps its own explored map and a new
+ * world starts fully unexplored. Capped; bad data is dropped.
+ */
+object ExploredMap {
+    const val MAX_ENTRIES = 6000
+
+    fun key(cx: Int, cz: Int): Long =
+        (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
+
+    fun encode(keys: Collection<Long>): String {
+        val sb = StringBuilder()
+        var count = 0
+        for (k in keys) {
+            if (count >= MAX_ENTRIES) break
+            if (count > 0) sb.append(';')
+            sb.append((k shr 32).toInt()).append(',')
+                .append(k.toInt())
+            count++
+        }
+        return sb.toString()
+    }
+
+    fun decode(text: String?): HashSet<Long> {
+        val out = HashSet<Long>()
+        if (text.isNullOrEmpty()) return out
+        for (part in text.split(';')) {
+            if (out.size >= MAX_ENTRIES) break
+            val comma = part.indexOf(',')
+            if (comma <= 0) continue
+            val cx = part.substring(0, comma).toIntOrNull() ?: continue
+            val cz = part.substring(comma + 1).toIntOrNull() ?: continue
+            if (cx !in -1000000..1000000 ||
+                cz !in -1000000..1000000
+            ) {
+                continue
+            }
+            out.add(key(cx, cz))
+        }
+        return out
+    }
+}
