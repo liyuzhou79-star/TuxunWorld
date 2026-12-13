@@ -20,6 +20,11 @@ import kotlin.random.Random
 /** Mutable game state shared between the UI thread (input) and GL thread. */
 class GameState(var world: World) {
     @Volatile var playing = false
+    /** Frozen = paused / inventory open: world stops, camera stays in first person. */
+    @Volatile var frozen = false
+    val inventory = Inventory().apply { resetStarter() }
+    /** Hotbar item ids (block ids for now); the player can swap entries from the bag. */
+    @Volatile var hotbar: List<Int> = Blocks.HOTBAR.map { it.toInt() }
     @Volatile var px = world.spawnX()
     @Volatile var py = world.spawnY()
     @Volatile var pz = world.spawnZ()
@@ -74,6 +79,12 @@ private class ChunkMesh {
     var transCount = 0
 }
 
+private class DropItem(
+    var x: Float, var y: Float, var z: Float,
+    var vx: Float, var vy: Float, var vz: Float,
+    val item: Int, var age: Float = 0f
+)
+
 private class Particle(
     var x: Float, var y: Float, var z: Float,
     var vx: Float, var vy: Float, var vz: Float,
@@ -84,6 +95,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onEdit: (() -> Unit)? = null
     var onBreak: ((Byte) -> Unit)? = null
     var onPlace: (() -> Unit)? = null
+    var onPickup: ((Int) -> Unit)? = null
+    var onPlaceDenied: ((Int) -> Unit)? = null
 
     private var program = 0
     private var lineProgram = 0
@@ -91,6 +104,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val chunks = HashMap<Long, ChunkMesh>()
     private val dirty = HashSet<Long>()
     private val particles = ArrayList<Particle>()
+    private val drops = ArrayList<DropItem>()
     private val rnd = Random(42)
     private var lastNs = 0L
     private var menuAngle = 0f
@@ -152,14 +166,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             state.fps = if (state.fps == 0f) instant else state.fps * 0.92f + instant * 0.08f
         }
 
-        if (state.playing) {
+        if (state.playing && !state.frozen) {
             tick(dt)
-        } else {
+        } else if (!state.playing) {
             menuAngle += dt * 0.05f
             state.timeOfDay = 0.12f
         }
         processDirty(3)
-        updateParticles(dt)
+        if (!state.frozen) {
+            updateParticles(dt)
+            if (state.playing) tickDrops(dt)
+        }
 
         val sky = skyColor()
         GLES30.glClearColor(sky[0], sky[1], sky[2], 1f)
@@ -204,6 +221,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
         if (state.playing) state.hit?.let { drawHighlight(it) }
         drawParticles()
+        drawDrops()
     }
 
     private fun drawMesh(vbo: Int, count: Int, aPos: Int, aUv: Int, aShade: Int) {
@@ -353,6 +371,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             state.world.set(hit.x, hit.y, hit.z, Blocks.AIR)
             markDirtyAt(hit.x, hit.z)
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 26)
+            Drops.yieldFor(hit.block)?.let { item ->
+                drops.add(
+                    DropItem(
+                        hit.x + 0.5f, hit.y + 0.55f, hit.z + 0.5f,
+                        (rnd.nextFloat() - 0.5f) * 1.6f, 3.2f,
+                        (rnd.nextFloat() - 0.5f) * 1.6f, item
+                    )
+                )
+            }
             state.digProgress = 0f
             digKey = Long.MIN_VALUE
             onBreak?.invoke(hit.block)
@@ -372,13 +399,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val z = hit.z + hit.nz
         val existing = state.world.get(x, y, z)
         if (existing != Blocks.AIR && existing != Blocks.WATER) return
-        val block = Blocks.HOTBAR[state.selected.coerceIn(0, Blocks.HOTBAR.size - 1)]
+        val item = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
+        if (item > 100) return // tools/sticks are not placeable blocks
+        val block = item.toByte()
+        if (!state.inventory.canPlace(item)) {
+            placeCooldown = 0.35f
+            onPlaceDenied?.invoke(item)
+            return
+        }
         // Do not place a solid block inside the player.
         if (Blocks.isSolid(block)) {
             val overlapX = x + 1 > state.px - 0.3f && x < state.px + 0.3f
             val overlapY = y + 1 > state.py && y < state.py + 1.8f
             val overlapZ = z + 1 > state.pz - 0.3f && z < state.pz + 0.3f
             if (overlapX && overlapY && overlapZ) return
+        }
+        if (!state.inventory.consumeForPlace(item)) {
+            placeCooldown = 0.35f
+            onPlaceDenied?.invoke(item)
+            return
         }
         state.world.set(x, y, z, block)
         markDirtyAt(x, z)
@@ -430,6 +469,79 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         state.px = state.px.coerceIn(1f, World.SX - 1f)
         state.pz = state.pz.coerceIn(1f, World.SZ - 1f)
         state.py = state.py.coerceIn(1f, World.SY + 24f)
+    }
+
+    // ---- dropped items -----------------------------------------------------
+
+    private fun tickDrops(dt: Float) {
+        val it = drops.iterator()
+        while (it.hasNext()) {
+            val d = it.next()
+            d.age += dt
+            if (d.age > 240f) { it.remove(); continue }
+            val dx = state.px - d.x
+            val dy = (state.py + 0.9f) - d.y
+            val dz = state.pz - d.z
+            val dist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+            if (d.age > 0.35f && dist < 3.4f) {
+                // Magnet: accelerate toward the player, faster as it nears.
+                val pull = 14f + (3.4f - dist) * 16f
+                if (dist > 0.001f) {
+                    d.vx += dx / dist * pull * dt
+                    d.vy += dy / dist * pull * dt
+                    d.vz += dz / dist * pull * dt
+                }
+                d.vx *= 0.86f; d.vy *= 0.86f; d.vz *= 0.86f
+            } else {
+                d.vy -= 18f * dt
+                d.vx *= 0.98f; d.vz *= 0.98f
+            }
+            d.x += d.vx * dt
+            d.y += d.vy * dt
+            d.z += d.vz * dt
+            // Rest on top of solid blocks with a little bounce.
+            val below = state.world.get(
+                floor(d.x).toInt(), floor(d.y - 0.22f).toInt(), floor(d.z).toInt()
+            )
+            if (Blocks.isSolid(below) && d.vy < 0f) {
+                d.y = floor(d.y - 0.22f) + 1.22f
+                d.vy = if (d.vy < -2.5f) -d.vy * 0.32f else 0f
+                d.vx *= 0.7f; d.vz *= 0.7f
+            }
+            if (d.age > 0.3f && dist < 0.95f) {
+                state.inventory.add(d.item, 1)
+                onPickup?.invoke(d.item)
+                it.remove()
+            }
+        }
+    }
+
+    private fun drawDrops() {
+        if (drops.isEmpty()) return
+        val rx = cos(state.yaw)
+        val rz = sin(state.yaw)
+        val data = FloatList(drops.size * 36)
+        for (d in drops) {
+            val bob = sin(d.age * 4.2f) * 0.05f
+            val size = 0.17f + sin(d.age * 6f) * 0.015f
+            val c = Blocks.color(d.item.toByte())
+            val r = ((c shr 16) and 0xFF) / 255f
+            val g = ((c shr 8) and 0xFF) / 255f
+            val b = (c and 0xFF) / 255f
+            val corners = arrayOf(
+                floatArrayOf(-1f, -1f), floatArrayOf(1f, -1f),
+                floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f)
+            )
+            for (idx in intArrayOf(0, 1, 2, 0, 2, 3)) {
+                val corner = corners[idx]
+                data.add(d.x + rx * corner[0] * size)
+                data.add(d.y + bob + corner[1] * size)
+                data.add(d.z + rz * corner[0] * size)
+                data.add(r); data.add(g); data.add(b)
+            }
+        }
+        GLES30.glUseProgram(lineProgram)
+        drawColored(data.arr.copyOf(data.size), GLES30.GL_TRIANGLES, 1f)
     }
 
     // ---- particles -------------------------------------------------------

@@ -34,6 +34,14 @@ class MainActivity : Activity() {
     private lateinit var menuOverlay: FrameLayout
     private lateinit var hudOverlay: FrameLayout
     private lateinit var pauseOverlay: FrameLayout
+    private lateinit var inventoryOverlay: FrameLayout
+    private lateinit var inventoryGrid: LinearLayout
+    private lateinit var modeButton: Button
+    private lateinit var pickupToast: TextView
+    private lateinit var hotbarContainer: LinearLayout
+    private val hotbarSwatches = ArrayList<View>()
+    private val hotbarLabels = ArrayList<TextView>()
+    private val hotbarCounts = ArrayList<TextView>()
     private lateinit var infoText: TextView
     private lateinit var targetText: TextView
     private lateinit var digBar: ProgressBar
@@ -80,7 +88,26 @@ class MainActivity : Activity() {
         renderer = Renderer(state)
         renderer.onEdit = { scheduleSave() }
         renderer.onBreak = { SoundFx.playBreak(); runOnUiThread { glView.performHapticFeedback(1) } }
-        renderer.onPlace = { SoundFx.playPlace(); runOnUiThread { glView.performHapticFeedback(1) } }
+        renderer.onPlace = {
+            SoundFx.playPlace()
+            runOnUiThread { glView.performHapticFeedback(1); updateHotbar() }
+        }
+        renderer.onPickup = { item ->
+            SoundFx.playPickup()
+            runOnUiThread {
+                updateHotbar()
+                bounceSlotFor(item)
+                showPickupToast("+1 " + itemName(item))
+                scheduleSave()
+            }
+        }
+        renderer.onPlaceDenied = { item ->
+            SoundFx.playDenied()
+            runOnUiThread {
+                shakeSelectedSlot()
+                showPickupToast("没有" + itemName(item) + "了，挖一点或开创造模式")
+            }
+        }
 
         glView = GLSurfaceView(this)
         glView.setEGLContextClientVersion(3)
@@ -97,6 +124,8 @@ class MainActivity : Activity() {
         root.addView(menuOverlay, FrameLayout.LayoutParams(-1, -1))
         pauseOverlay = buildPause()
         root.addView(pauseOverlay, FrameLayout.LayoutParams(-1, -1))
+        inventoryOverlay = buildInventory()
+        root.addView(inventoryOverlay, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
         hasSave = saveFile().exists()
@@ -104,6 +133,7 @@ class MainActivity : Activity() {
         continueButton.alpha = if (hasSave) 1f else 0.45f
         hudOverlay.visibility = View.GONE
         pauseOverlay.visibility = View.GONE
+        inventoryOverlay.visibility = View.GONE
         handler.post(infoTicker)
     }
 
@@ -121,6 +151,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            inventoryOverlay.visibility == View.VISIBLE -> closeInventory()
             pauseOverlay.visibility == View.VISIBLE -> resumeGame()
             state.playing -> pauseGame()
             else -> super.onBackPressed()
@@ -230,7 +261,7 @@ class MainActivity : Activity() {
         panel.addView(aboutButton)
 
         val version = TextView(this)
-        version.text = "v0.2.0 · 免费开源"
+        version.text = "v0.3.0 · 免费开源"
         version.textSize = 13f
         version.setTextColor(0x99FFFFFF.toInt())
         version.gravity = Gravity.CENTER
@@ -279,6 +310,7 @@ class MainActivity : Activity() {
         home.setOnClickListener {
             saveGame()
             state.playing = false
+            state.frozen = false
             pauseOverlay.visibility = View.GONE
             hudOverlay.visibility = View.GONE
             menuOverlay.visibility = View.VISIBLE
@@ -300,7 +332,9 @@ class MainActivity : Activity() {
             「跳」跳跃，在水里按住可以往上游；开飞行后「跳」是上升、「降」是下降。
             准星对准方块，按住「挖」把它挖掉（石头类要按久一点，看准星下面的进度条）。
             点「放」在准星对准的面上放一个方块，按住可以连放。
-            底部一排是方块栏，点一下换要放的方块；按住「跑」可以疾跑，飞行时按住跑得更快。
+            底部一排是方块栏，点一下换要放的方块，格子右上角是背包里的数量；按住「跑」可以疾跑，飞行时按住跑得更快。
+            挖掉的方块会掉在地上，走过去自动捡进背包；放方块会消耗数量，数量用完就放不了。
+            右上角「背包」里能看全部方块数量，点一个方块把它换进当前选中的格子；背包里还能切换生存/创造模式，创造模式放方块不消耗。
             右上角「飞行」开关飞行模式，「暂停」里可以保存回主菜单。
             世界会自动保存：挖掉和放上的方块、你的位置都会留着，退出重进还在。
             地下有煤、金和水晶矿石，往下挖的时候记得留条路回来；夜里很暗，可以开飞行找方向。
@@ -324,7 +358,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v0.2.0\n\n" +
+                "TuxunWorld（图寻世界）v0.3.0\n\n" +
                     "一款方块沙盒游戏：程序生成的海岛世界，挖矿、盖房子、看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -412,12 +446,19 @@ class MainActivity : Activity() {
         // Top-right: fly + pause.
         val topRight = LinearLayout(this)
         topRight.orientation = LinearLayout.HORIZONTAL
+        val bag = holdButton("背包", 56, 0xAA8A5A33.toInt()) { pressed ->
+            if (pressed) openInventory()
+        }
+        topRight.addView(bag)
         flyButton = holdButton("飞行", 56, 0x993E8E41.toInt()) { pressed ->
             if (pressed) {
                 state.fly = !state.fly
                 updateFlyButton()
             }
         }
+        val flyLp = FrameLayout.LayoutParams(dp(56), dp(56))
+        flyLp.leftMargin = dp(10)
+        flyButton.layoutParams = flyLp
         topRight.addView(flyButton)
         val pause = holdButton("暂停", 56, 0x991E3A4A.toInt()) { pressed ->
             if (pressed) pauseGame()
@@ -472,24 +513,65 @@ class MainActivity : Activity() {
         sprintLp.bottomMargin = dp(84)
         hud.addView(sprint, sprintLp)
 
+        // Pickup toast, floats up above the hotbar.
+        pickupToast = TextView(this)
+        pickupToast.textSize = 17f
+        pickupToast.setTextColor(Color.WHITE)
+        pickupToast.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        pickupToast.gravity = Gravity.CENTER
+        pickupToast.setShadowLayer(4f, 0f, 0f, Color.BLACK)
+        pickupToast.background = rounded(0xAA1E3A4A.toInt(), 12)
+        pickupToast.setPadding(dp(14), dp(7), dp(14), dp(7))
+        pickupToast.alpha = 0f
+        val toastLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        toastLp.bottomMargin = dp(84)
+        hud.addView(pickupToast, toastLp)
+
         // Hotbar bottom-center.
-        val hotbar = LinearLayout(this)
-        hotbar.orientation = LinearLayout.HORIZONTAL
-        hotbar.background = rounded(0x80000000.toInt(), 14)
-        hotbar.setPadding(dp(6), dp(6), dp(6), dp(6))
-        for ((index, block) in Blocks.HOTBAR.withIndex()) {
+        hotbarContainer = LinearLayout(this)
+        hotbarContainer.orientation = LinearLayout.HORIZONTAL
+        hotbarContainer.background = rounded(0x80000000.toInt(), 14)
+        hotbarContainer.setPadding(dp(6), dp(6), dp(6), dp(6))
+        val hbLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        hbLp.bottomMargin = dp(10)
+        hud.addView(hotbarContainer, hbLp)
+        rebuildHotbar()
+        updateHotbar()
+        updateFlyButton()
+        return hud
+    }
+
+    private fun itemName(item: Int): String =
+        Blocks.NAMES[item.toByte()] ?: "物品"
+
+    private fun rebuildHotbar() {
+        hotbarContainer.removeAllViews()
+        hotbarSlots.clear()
+        hotbarSwatches.clear()
+        hotbarLabels.clear()
+        hotbarCounts.clear()
+        for ((index, item) in state.hotbar.withIndex()) {
             val slot = FrameLayout(this)
             val swatch = View(this)
-            swatch.background = rounded(Blocks.color(block), 8)
+            swatch.background = rounded(Blocks.color(item.toByte()), 8)
             val swLp = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER)
             swLp.bottomMargin = dp(12)
             slot.addView(swatch, swLp)
             val label = TextView(this)
-            label.text = Blocks.NAMES[block] ?: ""
+            label.text = itemName(item)
             label.textSize = 10f
             label.setTextColor(Color.WHITE)
             label.gravity = Gravity.CENTER
             slot.addView(label, FrameLayout.LayoutParams(-1, dp(16), Gravity.BOTTOM))
+            val count = TextView(this)
+            count.textSize = 12f
+            count.setTextColor(Color.WHITE)
+            count.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            count.gravity = Gravity.CENTER
+            count.setShadowLayer(3f, 0f, 0f, Color.BLACK)
+            count.background = rounded(0x99000000.toInt(), 8)
+            count.setPadding(dp(4), 0, dp(4), 0)
+            slot.addView(count, FrameLayout.LayoutParams(-2, dp(18), Gravity.TOP or Gravity.END))
             slot.setOnClickListener {
                 state.selected = index
                 updateHotbar()
@@ -498,25 +580,213 @@ class MainActivity : Activity() {
             val slotLp = LinearLayout.LayoutParams(dp(46), dp(56))
             if (index > 0) slotLp.leftMargin = dp(4)
             slot.layoutParams = slotLp
-            hotbar.addView(slot)
+            hotbarContainer.addView(slot)
             hotbarSlots.add(slot)
+            hotbarSwatches.add(swatch)
+            hotbarLabels.add(label)
+            hotbarCounts.add(count)
         }
-        val hbLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        hbLp.bottomMargin = dp(10)
-        hud.addView(hotbar, hbLp)
         updateHotbar()
-        updateFlyButton()
-        return hud
     }
 
     private fun updateHotbar() {
+        if (hotbarSlots.size != state.hotbar.size) return
         for ((index, slot) in hotbarSlots.withIndex()) {
+            val item = state.hotbar[index]
+            hotbarSwatches[index].background = rounded(Blocks.color(item.toByte()), 8)
+            hotbarLabels[index].text = itemName(item)
+            val have = state.inventory.count(item)
+            hotbarCounts[index].text = if (state.inventory.creative) "∞" else have.toString()
+            slot.alpha = if (!state.inventory.creative && have == 0) 0.45f else 1f
             slot.background = if (index == state.selected) {
                 rounded(0x33FFFFFF, 10, Color.WHITE, 2)
             } else {
                 rounded(0x00000000, 10)
             }
         }
+    }
+
+    private fun bounceSlotFor(item: Int) {
+        val index = state.hotbar.indexOf(item)
+        if (index < 0 || index >= hotbarSlots.size) return
+        val slot = hotbarSlots[index]
+        slot.animate().cancel()
+        slot.scaleX = 1f
+        slot.scaleY = 1f
+        slot.animate().scaleX(1.22f).scaleY(1.22f).setDuration(110)
+            .withEndAction {
+                slot.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+            }.start()
+    }
+
+    private fun shakeSelectedSlot() {
+        val slot = hotbarSlots.getOrNull(state.selected) ?: return
+        slot.animate().cancel()
+        slot.translationX = 0f
+        slot.animate().translationX(dp(7).toFloat()).setDuration(55)
+            .withEndAction {
+                slot.animate().translationX(-dp(7).toFloat()).setDuration(55)
+                    .withEndAction {
+                        slot.animate().translationX(0f).setDuration(55).start()
+                    }.start()
+            }.start()
+    }
+
+    private fun showPickupToast(text: String) {
+        pickupToast.animate().cancel()
+        pickupToast.text = text
+        pickupToast.alpha = 1f
+        pickupToast.scaleX = 0.82f
+        pickupToast.scaleY = 0.82f
+        pickupToast.translationY = 0f
+        pickupToast.animate().scaleX(1f).scaleY(1f).setDuration(130)
+            .withEndAction {
+                pickupToast.animate().alpha(0f)
+                    .translationY(-dp(34).toFloat()).setDuration(750).start()
+            }.start()
+    }
+
+    // ---- inventory panel ------------------------------------------------------
+
+    private fun buildInventory(): FrameLayout {
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(0x99000000.toInt())
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(22), dp(18), dp(22), dp(18))
+        panel.background = rounded(0xE6122433.toInt(), 24, 0x44FFFFFF, 1)
+
+        val title = TextView(this)
+        title.text = "背包"
+        title.textSize = 28f
+        title.setTextColor(Color.WHITE)
+        title.gravity = Gravity.CENTER
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        panel.addView(title)
+
+        val hint = TextView(this)
+        hint.text = "点一个方块，把它换进当前选中的快捷栏格子"
+        hint.textSize = 14f
+        hint.setTextColor(0xFFBFE3F2.toInt())
+        hint.gravity = Gravity.CENTER
+        panel.addView(hint)
+
+        modeButton = menuButton("模式：生存（放方块消耗数量）")
+        modeButton.setOnClickListener {
+            state.inventory.creative = !state.inventory.creative
+            SoundFx.playClick()
+            refreshInventory()
+            updateHotbar()
+            scheduleSave()
+        }
+        val modeLp = LinearLayout.LayoutParams(dp(420), dp(52))
+        modeLp.topMargin = dp(12)
+        modeLp.gravity = Gravity.CENTER_HORIZONTAL
+        modeButton.layoutParams = modeLp
+        panel.addView(modeButton)
+
+        inventoryGrid = LinearLayout(this)
+        inventoryGrid.orientation = LinearLayout.VERTICAL
+        val gridScroll = ScrollView(this)
+        gridScroll.addView(inventoryGrid)
+        val gridLp = LinearLayout.LayoutParams(dp(560), dp(300))
+        gridLp.topMargin = dp(14)
+        panel.addView(gridScroll, gridLp)
+
+        val close = menuButton("关闭", primary = true)
+        close.setOnClickListener { closeInventory() }
+        val closeLp = LinearLayout.LayoutParams(dp(300), dp(54))
+        closeLp.topMargin = dp(14)
+        closeLp.gravity = Gravity.CENTER_HORIZONTAL
+        close.layoutParams = closeLp
+        panel.addView(close)
+
+        val scroll = ScrollView(this)
+        scroll.addView(panel)
+        val lp = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
+        lp.leftMargin = dp(14)
+        lp.rightMargin = dp(14)
+        lp.topMargin = dp(10)
+        lp.bottomMargin = dp(10)
+        overlay.addView(scroll, lp)
+        return overlay
+    }
+
+    private fun refreshInventory() {
+        modeButton.text = if (state.inventory.creative) {
+            "模式：创造（放方块不消耗）"
+        } else {
+            "模式：生存（放方块消耗数量）"
+        }
+        inventoryGrid.removeAllViews()
+        val items = Blocks.NAMES.keys.map { it.toInt() }.sorted()
+        var row: LinearLayout? = null
+        for ((index, item) in items.withIndex()) {
+            if (index % 4 == 0) {
+                row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                inventoryGrid.addView(row)
+            }
+            val cell = FrameLayout(this)
+            cell.background = rounded(0x33FFFFFF, 12)
+            val swatch = View(this)
+            swatch.background = rounded(Blocks.color(item.toByte()), 8)
+            val swLp = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            swLp.topMargin = dp(10)
+            cell.addView(swatch, swLp)
+            val name = TextView(this)
+            name.text = itemName(item)
+            name.textSize = 14f
+            name.setTextColor(Color.WHITE)
+            name.gravity = Gravity.CENTER
+            val nameLp = FrameLayout.LayoutParams(-1, dp(22), Gravity.BOTTOM)
+            nameLp.bottomMargin = dp(24)
+            cell.addView(name, nameLp)
+            val count = TextView(this)
+            val have = state.inventory.count(item)
+            count.text = if (state.inventory.creative) "∞" else "× $have"
+            count.textSize = 15f
+            count.setTextColor(0xFFFFD98A.toInt())
+            count.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            count.gravity = Gravity.CENTER
+            cell.addView(count, FrameLayout.LayoutParams(-1, dp(24), Gravity.BOTTOM))
+            cell.alpha = if (!state.inventory.creative && have == 0) 0.5f else 1f
+            cell.setOnClickListener {
+                val hotbar = state.hotbar.toMutableList()
+                hotbar[state.selected.coerceIn(0, hotbar.size - 1)] = item
+                state.hotbar = hotbar
+                rebuildHotbar()
+                SoundFx.playClick()
+                it.performHapticFeedback(1)
+                showPickupToast(itemName(item) + " 已放入快捷栏")
+                scheduleSave()
+            }
+            val cellLp = LinearLayout.LayoutParams(dp(128), dp(112))
+            cellLp.leftMargin = dp(5)
+            cellLp.rightMargin = dp(5)
+            cellLp.topMargin = dp(5)
+            cellLp.bottomMargin = dp(5)
+            cell.layoutParams = cellLp
+            row?.addView(cell)
+        }
+    }
+
+    private fun openInventory() {
+        if (!state.playing) return
+        state.frozen = true
+        state.digHeld = false
+        state.placeHeld = false
+        refreshInventory()
+        inventoryOverlay.visibility = View.VISIBLE
+        inventoryOverlay.alpha = 0f
+        inventoryOverlay.animate().alpha(1f).setDuration(160).start()
+    }
+
+    private fun closeInventory() {
+        inventoryOverlay.visibility = View.GONE
+        if (pauseOverlay.visibility != View.VISIBLE) state.frozen = false
+        updateHotbar()
+        saveGame()
     }
 
     private fun updateFlyButton() {
@@ -557,16 +827,18 @@ class MainActivity : Activity() {
     private fun startPlaying() {
         menuOverlay.visibility = View.GONE
         pauseOverlay.visibility = View.GONE
+        inventoryOverlay.visibility = View.GONE
         hudOverlay.visibility = View.VISIBLE
-        updateHotbar()
+        rebuildHotbar()
         updateFlyButton()
+        state.frozen = false
         state.playing = true
     }
 
     private fun pauseGame() {
         if (!state.playing) return
         saveGame()
-        state.playing = false
+        state.frozen = true
         state.joyX = 0f
         state.joyForward = 0f
         state.digHeld = false
@@ -578,6 +850,7 @@ class MainActivity : Activity() {
 
     private fun resumeGame() {
         pauseOverlay.visibility = View.GONE
+        state.frozen = false
         state.playing = true
     }
 
@@ -588,6 +861,9 @@ class MainActivity : Activity() {
         state.resetPlayerToSpawn()
         state.fly = false
         state.selected = 0
+        state.inventory.resetStarter()
+        state.inventory.creative = false
+        state.hotbar = Blocks.HOTBAR.map { it.toInt() }
         state.timeOfDay = 0.08f
         renderer.markAllDirty()
         saveGame()
@@ -619,6 +895,9 @@ class MainActivity : Activity() {
                 .putFloat("time", state.timeOfDay)
                 .putBoolean("fly", state.fly)
                 .putInt("selected", state.selected)
+                .putString("inventory", state.inventory.encode())
+                .putBoolean("creative", state.inventory.creative)
+                .putString("hotbar", Inventory.encodeHotbar(state.hotbar))
                 .apply()
             hasSave = true
         } catch (e: Exception) {
@@ -642,6 +921,14 @@ class MainActivity : Activity() {
             state.timeOfDay = prefs.getFloat("time", 0.08f)
             state.fly = prefs.getBoolean("fly", false)
             state.selected = prefs.getInt("selected", 0).coerceIn(0, Blocks.HOTBAR.size - 1)
+            // Saves from before v0.3.0 have no inventory fields: starter kit.
+            state.inventory.resetStarter()
+            state.inventory.decode(prefs.getString("inventory", null))
+            state.inventory.creative = prefs.getBoolean("creative", false)
+            state.hotbar = Inventory.decodeHotbar(
+                prefs.getString("hotbar", null),
+                Blocks.HOTBAR.map { it.toInt() }
+            )
             state.vx = 0f; state.vy = 0f; state.vz = 0f
             renderer.markAllDirty()
             true

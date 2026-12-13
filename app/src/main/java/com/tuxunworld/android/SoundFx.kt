@@ -18,6 +18,9 @@ object SoundFx {
     fun playBreak() = play(noiseBurst(0.14f, 900f, 0.5f))
     fun playPlace() = play(tone(180f, 0.07f, 0.35f))
     fun playClick() = play(tone(660f, 0.045f, 0.22f))
+    fun playPickup() = play(tone(920f, 0.08f, 0.26f))
+    fun playDenied() = play(tone(150f, 0.11f, 0.3f))
+    fun playCraft() = play(tone(540f, 0.12f, 0.3f))
 
     private fun noiseBurst(seconds: Float, cutoff: Float, volume: Float): ShortArray {
         val rate = 22050
