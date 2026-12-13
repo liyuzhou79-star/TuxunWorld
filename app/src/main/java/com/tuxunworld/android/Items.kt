@@ -13,8 +13,18 @@ object Items {
     const val STONE_AXE = 105
     const val BERRY = 106
     const val BERRY_BREAD = 107
+    // Farming (v1.8.0).
+    const val WOOD_HOE = 108
+    const val STONE_HOE = 109
+    const val BERRY_SEEDS = 110
+    const val WHEAT_SEEDS = 111
+    const val WHEAT = 112
+    const val BREAD = 113
 
-    val ALL = listOf(STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD)
+    val ALL = listOf(
+        STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
+        WOOD_HOE, STONE_HOE, BERRY_SEEDS, WHEAT_SEEDS, WHEAT, BREAD
+    )
 
     val NAMES = mapOf(
         STICK to "木棍",
@@ -23,7 +33,13 @@ object Items {
         WOOD_AXE to "木斧",
         STONE_AXE to "石斧",
         BERRY to "浆果",
-        BERRY_BREAD to "浆果面包"
+        BERRY_BREAD to "浆果面包",
+        WOOD_HOE to "木锄",
+        STONE_HOE to "石锄",
+        BERRY_SEEDS to "浆果种子",
+        WHEAT_SEEDS to "小麦种子",
+        WHEAT to "小麦",
+        BREAD to "面包"
     )
 
     fun name(item: Int): String =
@@ -36,16 +52,26 @@ object Items {
         STONE_PICK, STONE_AXE -> 0xFF8B8B92.toInt()
         BERRY -> 0xFFC83A4A.toInt()
         BERRY_BREAD -> 0xFFD89A4A.toInt()
+        WOOD_HOE -> 0xFFC49A5C.toInt()
+        STONE_HOE -> 0xFF8B8B92.toInt()
+        BERRY_SEEDS -> 0xFF8A4A6A.toInt()
+        WHEAT_SEEDS -> 0xFFB8A84A.toInt()
+        WHEAT -> 0xFFE3B84A.toInt()
+        BREAD -> 0xFFC98A4A.toInt()
         else -> Blocks.color(item.toByte())
     }
 
     fun isTool(item: Int): Boolean =
-        item == WOOD_PICK || item == STONE_PICK || item == WOOD_AXE || item == STONE_AXE
+        item == WOOD_PICK || item == STONE_PICK || item == WOOD_AXE ||
+            item == STONE_AXE || item == WOOD_HOE || item == STONE_HOE
+
+    fun isHoe(item: Int): Boolean = item == WOOD_HOE || item == STONE_HOE
 
     /** Hunger restored by eating this item (0 = not food). */
     fun foodValue(item: Int): Float = when (item) {
         BERRY -> 4f
         BERRY_BREAD -> 10f
+        BREAD -> 12f
         else -> 0f
     }
 
@@ -53,8 +79,8 @@ object Items {
 
     /** Max durability of a tool kind (0 = not a tool). */
     fun maxDurability(item: Int): Int = when (item) {
-        WOOD_PICK, WOOD_AXE -> 60
-        STONE_PICK, STONE_AXE -> 140
+        WOOD_PICK, WOOD_AXE, WOOD_HOE -> 60
+        STONE_PICK, STONE_AXE, STONE_HOE -> 140
         else -> 0
     }
 
@@ -73,6 +99,13 @@ object Items {
             Blocks.isDoor(block)
     }
 
+    private fun isSoilLike(block: Byte): Boolean = when (block) {
+        Blocks.GRASS, Blocks.JUNGLE_GRASS, Blocks.DIRT, Blocks.SAND,
+        Blocks.GRAVEL, Blocks.SNOW, Blocks.FARMLAND_DRY,
+        Blocks.FARMLAND_WET -> true
+        else -> false
+    }
+
     /**
      * Dig speed multiplier when the selected hotbar item is [item] and the
      * target is [block]. 1f = bare hands / wrong tool.
@@ -82,6 +115,8 @@ object Items {
         item == STONE_PICK && isStoneLike(block) -> 3.5f
         item == WOOD_AXE && isWoodLike(block) -> 2.2f
         item == STONE_AXE && isWoodLike(block) -> 3.5f
+        item == WOOD_HOE && isSoilLike(block) -> 1.8f
+        item == STONE_HOE && isSoilLike(block) -> 2.6f
         else -> 1f
     }
 }
@@ -146,7 +181,19 @@ object Crafting {
         Recipe(
             Blocks.STONE_WALL.toInt(), 6,
             mapOf(Blocks.STONE.toInt() to 6)
-        )
+        ),
+        // Farming (v1.8.0), original ratios.
+        Recipe(
+            Items.WOOD_HOE, 1,
+            mapOf(Blocks.PLANKS.toInt() to 2, Items.STICK to 2)
+        ),
+        Recipe(
+            Items.STONE_HOE, 1,
+            mapOf(Blocks.STONE.toInt() to 2, Items.STICK to 2)
+        ),
+        Recipe(Items.BERRY_SEEDS, 2, mapOf(Items.BERRY to 1)),
+        Recipe(Items.WHEAT_SEEDS, 2, mapOf(Items.WHEAT to 1)),
+        Recipe(Items.BREAD, 1, mapOf(Items.WHEAT to 3))
     )
 
     fun canCraft(inventory: Inventory, recipe: Recipe): Boolean =

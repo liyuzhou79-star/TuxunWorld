@@ -189,6 +189,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var monsterSpawnTimer = 3f
     private var starveTimer = 0f
     private var hungryToastTimer = 0f
+    // Farming timers: moisture is checked once a second, growth in
+    // longer steps; both only scan player edits in loaded chunks.
+    private var farmScanTimer = 0f
+    private var farmGrowthTimer = 0f
 
     /** Original night monster: blocky body, glowing eyes, simple AI. */
     private class Monster(
@@ -737,6 +741,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         tickWeather(dt)
         tickAnimals(dt)
         tickWaterFlow(dt)
+        tickFarming(dt)
 
         val dir = state.lookDir()
         val hit = w.raycast(state.px, state.eyeY(), state.pz, dir[0], dir[1], dir[2], 7f)
@@ -1569,6 +1574,117 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         onEdit?.invoke()
     }
 
+    /** Is this farmland wet right now (nearby water or rain)? */
+    private fun farmlandMoist(x: Int, y: Int, z: Int): Boolean {
+        val w = state.world
+        var hasWater = false
+        outer@ for (dz in -Farming.MOISTURE_RADIUS..Farming.MOISTURE_RADIUS) {
+            for (dx in -Farming.MOISTURE_RADIUS..Farming.MOISTURE_RADIUS) {
+                for (dy in -1..1) {
+                    if (w.get(x + dx, y + dy, z + dz) == Blocks.WATER) {
+                        hasWater = true
+                        break@outer
+                    }
+                }
+            }
+        }
+        var exposed = true
+        for (yy in y + 1..min(World.HEIGHT - 1, y + 10)) {
+            if (Blocks.isSolid(w.get(x, yy, z))) {
+                exposed = false
+                break
+            }
+        }
+        return Farming.isMoist(
+            hasWater, state.weatherKind == 1, exposed
+        )
+    }
+
+    private fun dropItemAt(item: Int, x: Int, y: Int, z: Int, count: Int = 1) {
+        repeat(count) {
+            drops.add(
+                DropItem(
+                    x + 0.5f, y + 0.55f, z + 0.5f,
+                    (rnd.nextFloat() - 0.5f) * 1.8f, 3.4f,
+                    (rnd.nextFloat() - 0.5f) * 1.8f, item
+                )
+            )
+        }
+    }
+
+    /**
+     * Crop growth + farmland moisture. Scans only player edits in loaded
+     * chunks (crops/farmland only exist as edits), once a second for
+     * moisture and every [Farming.GROWTH_INTERVAL] for growth rolls.
+     */
+    private fun tickFarming(dt: Float) {
+        farmScanTimer += dt
+        farmGrowthTimer += dt
+        if (farmScanTimer < 1f) return
+        farmScanTimer = 0f
+        val growNow = farmGrowthTimer >= Farming.GROWTH_INTERVAL
+        if (growNow) farmGrowthTimer = 0f
+        val w = state.world
+        val raining = state.weatherKind == 1
+        var changed = false
+        // Snapshot positions first: world.set below mutates edit maps.
+        val targets = ArrayList<IntArray>()
+        for ((key, edits) in w.editsByChunk) {
+            val cx = (key shr 32).toInt()
+            val cz = key.toInt()
+            if (!w.isChunkLoaded(cx, cz)) continue
+            for ((index, block) in edits) {
+                if (!Blocks.isFarmland(block) && !Blocks.isCrop(block)) continue
+                val y = index / (World.CHUNK * World.CHUNK)
+                val rem = index % (World.CHUNK * World.CHUNK)
+                targets.add(
+                    intArrayOf(
+                        cx * World.CHUNK + rem % World.CHUNK,
+                        y,
+                        cz * World.CHUNK + rem / World.CHUNK
+                    )
+                )
+            }
+        }
+        for (pos in targets) {
+            val x = pos[0]; val y = pos[1]; val z = pos[2]
+            val block = w.get(x, y, z)
+            if (Blocks.isFarmland(block)) {
+                val want = if (farmlandMoist(x, y, z)) {
+                    Blocks.FARMLAND_WET
+                } else {
+                    Blocks.FARMLAND_DRY
+                }
+                if (want != block) {
+                    w.set(x, y, z, want)
+                    markDirtyAt(x, z)
+                    changed = true
+                }
+            } else if (Blocks.isCrop(block)) {
+                val below = w.get(x, y - 1, z)
+                if (!Blocks.isFarmland(below)) {
+                    // Support gone: the crop pops off as its seed.
+                    w.set(x, y, z, Blocks.AIR)
+                    markDirtyAt(x, z)
+                    Farming.seedForCrop(block)?.let { dropItemAt(it, x, y, z) }
+                    changed = true
+                    continue
+                }
+                if (!growNow || Farming.isMature(block)) continue
+                val moist = below == Blocks.FARMLAND_WET ||
+                    farmlandMoist(x, y - 1, z)
+                if (Farming.shouldGrow(rnd.nextFloat(), moist, raining)) {
+                    val next = Farming.nextStage(block)
+                    w.set(x, y, z, next)
+                    markDirtyAt(x, z)
+                    spawnParticles(x, y, z, next, 8)
+                    changed = true
+                }
+            }
+        }
+        if (changed) onEdit?.invoke()
+    }
+
     private fun tickDig(dt: Float, hit: Hit?) {
         if (!state.digHeld || hit == null || hit.block == Blocks.BEDROCK) {
             state.digProgress = 0f
@@ -1607,13 +1723,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 26)
             Drops.yieldFor(hit.block)?.let { item ->
-                drops.add(
-                    DropItem(
-                        hit.x + 0.5f, hit.y + 0.55f, hit.z + 0.5f,
-                        (rnd.nextFloat() - 0.5f) * 1.6f, 3.2f,
-                        (rnd.nextFloat() - 0.5f) * 1.6f, item
-                    )
-                )
+                dropItemAt(item, hit.x, hit.y, hit.z)
+            }
+            // Farming extras: seeds hidden in grass/berry bushes, and
+            // the seed back from a mature crop dug up whole.
+            Farming.seedDropFor(hit.block, rnd.nextFloat())?.let { item ->
+                dropItemAt(item, hit.x, hit.y, hit.z)
+            }
+            if (Farming.isMature(hit.block)) {
+                Farming.seedForCrop(hit.block)?.let { item ->
+                    dropItemAt(item, hit.x, hit.y, hit.z)
+                }
+                if (hit.block == Blocks.BERRY_CROP_3) {
+                    dropItemAt(Items.BERRY, hit.x, hit.y, hit.z)
+                }
+            }
+            if (Blocks.isFarmland(hit.block)) {
+                val above = state.world.get(hit.x, hit.y + 1, hit.z)
+                if (Blocks.isCrop(above)) {
+                    state.world.set(hit.x, hit.y + 1, hit.z, Blocks.AIR)
+                    Farming.seedForCrop(above)?.let { item ->
+                        dropItemAt(item, hit.x, hit.y + 1, hit.z)
+                    }
+                }
             }
             state.digProgress = 0f
             digKey = Long.MIN_VALUE
@@ -1714,6 +1846,80 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (hit.block == Blocks.BED) {
             placeCooldown = 0.5f
             useBed(hit)
+            return
+        }
+        // Gentle harvest: mature crop + place button, plant stays.
+        if (Farming.isMature(hit.block)) {
+            placeCooldown = 0.45f
+            val yield = Farming.harvestYield(hit.block)
+            if (!state.inventory.creative) {
+                for ((item, count) in yield) state.inventory.add(item, count)
+            }
+            state.world.set(
+                hit.x, hit.y, hit.z, Farming.afterHarvest(hit.block)
+            )
+            markDirtyAt(hit.x, hit.z)
+            spawnParticles(hit.x, hit.y, hit.z, hit.block, 16)
+            onPlace?.invoke()
+            onToast?.invoke(
+                "收获：" + yield.entries.joinToString("、") {
+                    "${Items.name(it.key)}×${it.value}"
+                }
+            )
+            onEdit?.invoke()
+            return
+        }
+        // Hoe: till grass/dirt into farmland.
+        if (Items.isHoe(held)) {
+            placeCooldown = 0.35f
+            if (Blocks.isFarmland(hit.block)) {
+                onToast?.invoke("这块地已经耕好了")
+                return
+            }
+            if (!Farming.canTill(hit.block) ||
+                state.world.get(hit.x, hit.y + 1, hit.z) != Blocks.AIR
+            ) {
+                onToast?.invoke("锄头只能耕草方块和泥土，上面还要空着")
+                return
+            }
+            val moist = farmlandMoist(hit.x, hit.y, hit.z)
+            state.world.set(
+                hit.x, hit.y, hit.z,
+                if (moist) Blocks.FARMLAND_WET else Blocks.FARMLAND_DRY
+            )
+            markDirtyAt(hit.x, hit.z)
+            spawnParticles(hit.x, hit.y, hit.z, Blocks.FARMLAND_DRY, 14)
+            wearHeldTool()
+            onPlace?.invoke()
+            onToast?.invoke(
+                if (moist) "耕好地了，土是湿的，长得快" else "耕好地了，靠近水会更湿润"
+            )
+            onEdit?.invoke()
+            return
+        }
+        // Seeds: plant on top of farmland.
+        if (Farming.isSeed(held)) {
+            placeCooldown = 0.35f
+            if (!Blocks.isFarmland(hit.block) || hit.ny != 1 ||
+                state.world.get(hit.x, hit.y + 1, hit.z) != Blocks.AIR
+            ) {
+                onToast?.invoke("种子要种在耕地上面，先用锄头耕地")
+                return
+            }
+            if (!state.inventory.creative &&
+                state.inventory.count(held) <= 0
+            ) {
+                onPlaceDenied?.invoke(held)
+                return
+            }
+            val crop = Farming.cropForSeed(held) ?: return
+            if (!state.inventory.creative) state.inventory.remove(held, 1)
+            state.world.set(hit.x, hit.y + 1, hit.z, crop)
+            markDirtyAt(hit.x, hit.z)
+            spawnParticles(hit.x, hit.y + 1, hit.z, crop, 10)
+            onPlace?.invoke()
+            onToast?.invoke("种下" + Items.name(held) + "，等它长大")
+            onEdit?.invoke()
             return
         }
         val x = hit.x + hit.nx

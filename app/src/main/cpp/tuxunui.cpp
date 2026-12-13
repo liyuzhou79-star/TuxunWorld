@@ -129,10 +129,10 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96 in a 1536x1536 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96 in a 1536x1920 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 1536.0f;
+constexpr float kLabelCellH = 96.0f / 1920.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     int col = index % kLabelCols;
@@ -203,7 +203,13 @@ enum Label {
     L_CACTUS = 80, L_SANDSTONE, L_ICE,
     // v0.9.0 (83..)
     L_BED = 83, L_NORTH,
-    L_JUNGLE_GRASS = 85, L_BERRY_BUSH, L_BERRY, L_BERRY_BREAD
+    L_JUNGLE_GRASS = 85, L_BERRY_BUSH, L_BERRY, L_BERRY_BREAD,
+    // v1.5.0-v1.8.0 (89..)
+    L_WOOL = 89, L_STAIRS, L_SLAB, L_FENCE, L_DOOR, L_TORCH,
+    L_STONE_STAIRS, L_STONE_SLAB, L_STONE_WALL, L_CHEST,
+    L_FARMLAND_DRY, L_FARMLAND_WET, L_BERRY_CROP_1, L_BERRY_CROP_2,
+    L_BERRY_CROP_3, L_WHEAT_CROP_1, L_WHEAT_CROP_2, L_WHEAT_CROP_3,
+    L_WOOD_HOE, L_STONE_HOE, L_BERRY_SEEDS, L_WHEAT_SEEDS, L_WHEAT, L_BREAD
 };
 
 int itemLabel(int item) {
@@ -214,6 +220,25 @@ int itemLabel(int item) {
     if (item == 22) return L_BED;
     if (item == 23) return L_JUNGLE_GRASS;
     if (item == 24) return L_BERRY_BUSH;
+    if (item == 25) return L_WOOL;
+    if (item == 26 || item == 32 || item == 33 || item == 34) return L_STAIRS;
+    if (item == 27) return L_SLAB;
+    if (item == 28) return L_FENCE;
+    if (item >= 29 && item <= 54 && item != 31 &&
+        !(item >= 35 && item <= 40)) return L_DOOR;
+    if (item == 31) return L_TORCH;
+    if (item >= 35 && item <= 38) return L_STONE_STAIRS;
+    if (item == 39) return L_STONE_SLAB;
+    if (item == 40) return L_STONE_WALL;
+    if (item == 55 || item == 56) return L_CHEST;
+    if (item == 58) return L_FARMLAND_DRY;
+    if (item == 59) return L_FARMLAND_WET;
+    if (item == 60) return L_BERRY_CROP_1;
+    if (item == 61) return L_BERRY_CROP_2;
+    if (item == 62) return L_BERRY_CROP_3;
+    if (item == 63) return L_WHEAT_CROP_1;
+    if (item == 64) return L_WHEAT_CROP_2;
+    if (item == 65) return L_WHEAT_CROP_3;
     switch (item) {
         case 101: return L_STICK;
         case 102: return L_WOOD_PICK;
@@ -222,6 +247,12 @@ int itemLabel(int item) {
         case 105: return L_STONE_AXE;
         case 106: return L_BERRY;
         case 107: return L_BERRY_BREAD;
+        case 108: return L_WOOD_HOE;
+        case 109: return L_STONE_HOE;
+        case 110: return L_BERRY_SEEDS;
+        case 111: return L_WHEAT_SEEDS;
+        case 112: return L_WHEAT;
+        case 113: return L_BREAD;
         default: return L_STICK;
     }
 }
@@ -234,6 +265,8 @@ int tileTop(int block) {
         case 5: return 6;   // log rings
         case 22: return 23; // bed top (blanket + pillow)
         case 23: return 25; // jungle grass top
+        case 58: return 33; // dry farmland top
+        case 59: return 34; // wet farmland top
         default: break;
     }
     return -1;
@@ -277,6 +310,11 @@ int tileSide(int block) {
         case 31: return 30;  // torch
         case 55: case 56: return 31;  // chest
         case 57: return 32;  // campfire
+        case 58: case 59: return 2;   // farmland side is dirt
+        case 60: case 63: return 35;  // sprout
+        case 61: case 62: return 36;  // berry crop
+        case 64: return 37;           // young wheat
+        case 65: return 38;           // mature wheat
         default: return 3;
     }
 }
@@ -292,6 +330,46 @@ void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
 
 // Isometric cube: top face unshaded, left 0.72, right 0.88, dark outline.
 void drawCube(float cx, float cy, float s, int item, float alpha) {
+    if (item == 110 || item == 111 || item == 112 || item == 113) {
+        // Farming icons: seed pouch / wheat ear / bread loaf.
+        if (item == 113) {
+            bevel(cx - s * 0.40f, cy - s * 0.22f, s * 0.80f, s * 0.50f,
+                  argb(0xFFC98A4A, alpha), false);
+            rect(cx - s * 0.40f, cy + s * 0.12f, s * 0.80f, s * 0.16f,
+                 argb(0xFF9A642E, alpha));
+            seg(cx - s * 0.18f, cy - s * 0.12f, cx - s * 0.08f,
+                cy + s * 0.02f, dp(3), argb(0xFFFFE0B0, alpha));
+            seg(cx + s * 0.02f, cy - s * 0.12f, cx + s * 0.12f,
+                cy + s * 0.02f, dp(3), argb(0xFFFFE0B0, alpha));
+        } else if (item == 112) {
+            seg(cx, cy + s * 0.38f, cx, cy - s * 0.30f, dp(4),
+                argb(0xFFB8862E, alpha));
+            for (int i = 0; i < 5; i++) {
+                float y = cy - s * 0.34f + i * s * 0.13f;
+                circle(cx - s * 0.14f, y, s * 0.10f,
+                       argb(0xFFE3B84A, alpha), 12);
+                circle(cx + s * 0.14f, y + s * 0.05f, s * 0.10f,
+                       argb(0xFFF0C85E, alpha), 12);
+            }
+            circle(cx, cy - s * 0.42f, s * 0.11f,
+                   argb(0xFFF6D878, alpha), 12);
+        } else {
+            uint32_t pouch = (item == 110) ? 0xFF8A4A6A : 0xFFB8A84A;
+            bevel(cx - s * 0.30f, cy - s * 0.16f, s * 0.60f, s * 0.54f,
+                  argb(pouch, alpha), false);
+            seg(cx, cy - s * 0.16f, cx, cy - s * 0.36f, dp(4),
+                argb(0xFF4E9A3E, alpha));
+            circle(cx - s * 0.15f, cy - s * 0.34f, s * 0.12f,
+                   argb(0xFF5FA83C, alpha), 12);
+            circle(cx + s * 0.15f, cy - s * 0.40f, s * 0.12f,
+                   argb(0xFF6FB84A, alpha), 12);
+            circle(cx - s * 0.10f, cy + s * 0.08f, s * 0.05f,
+                   argb(0xFFFFFFFF, alpha), 10);
+            circle(cx + s * 0.09f, cy + s * 0.18f, s * 0.05f,
+                   argb(0xFFFFFFFF, alpha), 10);
+        }
+        return;
+    }
     if (item == 106 || item == 107) {
         // Food icons: berry cluster / berry bread loaf.
         if (item == 106) {
@@ -317,8 +395,9 @@ void drawCube(float cx, float cy, float s, int item, float alpha) {
     if (item > 100) {
         // Tool / stick: bevelled square with handle and head strokes.
         uint32_t base = (item == 101) ? 0xFFB07F45
-                        : (item == 102 || item == 104) ? 0xFFC49A5C
-                                                       : 0xFF8B8B92;
+                        : (item == 102 || item == 104 || item == 108)
+                              ? 0xFFC49A5C
+                              : 0xFF8B8B92;
         float half = s * 0.36f;
         bevel(cx - half, cy - half, half * 2, half * 2, argb(base, alpha), false);
         Color dark = argb(0xFF4A3220, alpha);
@@ -330,6 +409,11 @@ void drawCube(float cx, float cy, float s, int item, float alpha) {
         } else if (item == 104 || item == 105) {
             seg(cx + half * 0.1f, cy - half * 0.65f, cx + half * 0.65f,
                 cy - half * 0.1f, dp(6), argb(0xFFE8E8EC, alpha));
+        } else if (item == 108 || item == 109) {
+            // Hoe: bent blade hanging from the handle top.
+            seg(cx + half * 0.35f, cy - half * 0.35f, cx + half * 0.62f,
+                cy - half * 0.05f, dp(6),
+                argb(item == 108 ? 0xFF8A5A33 : 0xFFE8E8EC, alpha));
         }
         return;
     }

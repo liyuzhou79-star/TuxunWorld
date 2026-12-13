@@ -55,6 +55,9 @@ class Inventory {
     fun resetStarter() {
         counts.clear()
         for (block in Blocks.HOTBAR) counts[block.toInt()] = STARTER_COUNT
+        // A few seeds so a new world can start farming right away.
+        counts[Items.BERRY_SEEDS] = 4
+        counts[Items.WHEAT_SEEDS] = 8
     }
 
     fun snapshot(): Map<Int, Int> = HashMap(counts)
@@ -108,6 +111,11 @@ object Drops {
         Blocks.GRASS -> Blocks.DIRT.toInt()
         Blocks.JUNGLE_GRASS -> Blocks.DIRT.toInt()
         Blocks.BERRY_BUSH -> Items.BERRY
+        Blocks.FARMLAND_DRY, Blocks.FARMLAND_WET -> Blocks.DIRT.toInt()
+        Blocks.BERRY_CROP_1, Blocks.BERRY_CROP_2 -> Items.BERRY_SEEDS
+        Blocks.BERRY_CROP_3 -> Items.BERRY
+        Blocks.WHEAT_CROP_1, Blocks.WHEAT_CROP_2 -> Items.WHEAT_SEEDS
+        Blocks.WHEAT_CROP_3 -> Items.WHEAT
         else -> Blocks.baseItem(block)
     }
 }

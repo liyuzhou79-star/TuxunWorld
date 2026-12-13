@@ -183,6 +183,8 @@ class MainActivity : Activity() {
                 showPickupToast(
                     when {
                         Items.isFood(item) -> "没有" + itemName(item) + "了，去采浆果吧"
+                        Farming.isSeed(item) ->
+                            "没有" + itemName(item) + "了，挖草或合成种子吧"
                         item > 100 -> itemName(item) + "不能当方块放，选中它挖方块更快"
                         else -> "没有" + itemName(item) + "了，挖一点或开创造模式"
                     }
@@ -600,6 +602,7 @@ class MainActivity : Activity() {
             白天草原和丛林有小羊和小鸡游荡，准星对准按住「挖」能打，受惊会逃跑；小羊掉羊毛，小鸡掉浆果。
             天气会变：平原和丛林下雨、雪原下雪、沙漠不下雨，雨天有雨声、雾变浓看得更近；设置里「天气（雨雪）」能关掉。
             盖房子多了新材料：木楼梯、木半砖、木栅栏、木门和火把，合成面板里都有配方。楼梯和半砖能直接走上去，栅栏跳不过去适合围院子，准星对准木门点「放」开门关门，火把插在家里夜里周围会亮起来。
+            种田：合成锄头（木板×2+木棍×2），选中锄头对准草方块或泥土点「放」耕地；挖草有机会掉小麦种子，浆果能合成浆果种子。选中种子对准耕地顶面点「放」播种，作物分幼苗、成长、成熟三阶段；成熟后点「放」收获、植株留下继续长，按住「挖」整株收获。耕地靠近水（4 格内）或淋雨会变湿润深色，湿润时长得约快一倍；小麦×3 合成面包。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -621,7 +624,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.7.0\n\n" +
+                "TuxunWorld（图寻世界）v1.8.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"

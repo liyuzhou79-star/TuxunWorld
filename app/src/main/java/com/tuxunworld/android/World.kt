@@ -70,6 +70,16 @@ object Blocks {
     const val CHEST: Byte = 55
     const val CHEST_EMPTY: Byte = 56
     const val CAMPFIRE: Byte = 57
+    // Farming (v1.8.0): growth stage is encoded in the block id so crops
+    // ride along in chunk edits and old saves need no migration.
+    const val FARMLAND_DRY: Byte = 58
+    const val FARMLAND_WET: Byte = 59
+    const val BERRY_CROP_1: Byte = 60
+    const val BERRY_CROP_2: Byte = 61
+    const val BERRY_CROP_3: Byte = 62
+    const val WHEAT_CROP_1: Byte = 63
+    const val WHEAT_CROP_2: Byte = 64
+    const val WHEAT_CROP_3: Byte = 65
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -92,7 +102,12 @@ object Blocks {
         DOOR_TOP_CLOSED_N to "木门", DOOR_TOP_CLOSED_W to "木门",
         DOOR_TOP_OPEN to "木门", DOOR_TOP_OPEN_E to "木门",
         DOOR_TOP_OPEN_N to "木门", DOOR_TOP_OPEN_W to "木门",
-        CHEST to "宝箱", CHEST_EMPTY to "宝箱", CAMPFIRE to "篝火"
+        CHEST to "宝箱", CHEST_EMPTY to "宝箱", CAMPFIRE to "篝火",
+        FARMLAND_DRY to "耕地", FARMLAND_WET to "湿润耕地",
+        BERRY_CROP_1 to "浆果幼苗", BERRY_CROP_2 to "浆果苗",
+        BERRY_CROP_3 to "成熟浆果",
+        WHEAT_CROP_1 to "小麦幼苗", WHEAT_CROP_2 to "小麦苗",
+        WHEAT_CROP_3 to "成熟小麦"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -104,7 +119,10 @@ object Blocks {
         DOOR_TOP_CLOSED, DOOR_TOP_CLOSED_E, DOOR_TOP_CLOSED_N,
         DOOR_TOP_CLOSED_W, DOOR_TOP_OPEN, DOOR_TOP_OPEN_E,
         DOOR_TOP_OPEN_N, DOOR_TOP_OPEN_W,
-        CHEST_EMPTY, CAMPFIRE
+        CHEST_EMPTY, CAMPFIRE,
+        FARMLAND_DRY, FARMLAND_WET,
+        BERRY_CROP_1, BERRY_CROP_2, BERRY_CROP_3,
+        WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3
     )
 
     /** Blocks shown in the bag (open door is a state, not an item). */
@@ -121,6 +139,11 @@ object Blocks {
         b in DOOR_OPEN_E..DOOR_OPEN_W || b in DOOR_TOP_OPEN..DOOR_TOP_OPEN_W
 
     fun isDoorTop(b: Byte): Boolean = b in DOOR_TOP_CLOSED..DOOR_TOP_OPEN_W
+
+    fun isFarmland(b: Byte): Boolean = b == FARMLAND_DRY || b == FARMLAND_WET
+
+    fun isCrop(b: Byte): Boolean =
+        b in BERRY_CROP_1..BERRY_CROP_3 || b in WHEAT_CROP_1..WHEAT_CROP_3
 
     /** Facing turn 0..3 encoded in a stairs/door variant id. */
     fun facingOf(b: Byte): Int = when (b) {
@@ -172,13 +195,21 @@ object Blocks {
         isDoor(b) -> DOOR_CLOSED.toInt()
         b == CHEST_EMPTY -> CHEST.toInt()
         b == CAMPFIRE -> LOG.toInt()
+        isFarmland(b) -> DIRT.toInt()
+        b in BERRY_CROP_1..BERRY_CROP_2 -> Items.BERRY_SEEDS
+        b == BERRY_CROP_3 -> Items.BERRY
+        b in WHEAT_CROP_1..WHEAT_CROP_2 -> Items.WHEAT_SEEDS
+        b == WHEAT_CROP_3 -> Items.WHEAT
         else -> b.toInt()
     }
 
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when (b) {
         LEAVES, GLASS, BERRY_BUSH, WOOL -> 0.12f
-        GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS -> 0.35f
+        BERRY_CROP_1, BERRY_CROP_2, BERRY_CROP_3,
+        WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3 -> 0.08f
+        GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS,
+        FARMLAND_DRY, FARMLAND_WET -> 0.35f
         PLANKS, LOG, WORKBENCH, CACTUS, BED, SLAB, FENCE -> 0.7f
         STAIRS, STAIRS_E, STAIRS_N, STAIRS_W,
         DOOR_CLOSED, DOOR_OPEN, DOOR_CLOSED_E, DOOR_CLOSED_N, DOOR_CLOSED_W,
@@ -198,17 +229,19 @@ object Blocks {
     }
 
     fun isSolid(b: Byte): Boolean =
-        b != AIR && b != WATER && b != TORCH && !isDoorOpen(b)
+        b != AIR && b != WATER && b != TORCH && !isDoorOpen(b) && !isCrop(b)
 
     fun isTransparent(b: Byte): Boolean =
         b == AIR || b == WATER || b == GLASS || b == ICE ||
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
-            b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE || b == CAMPFIRE
+            b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
+            isFarmland(b) || isCrop(b)
 
     /** True for non-cube building blocks rendered from shape boxes. */
     fun isShape(b: Byte): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
-            b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE || b == CAMPFIRE
+            b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
+            isFarmland(b) || isCrop(b)
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -256,6 +289,28 @@ object Blocks {
                 floatArrayOf(0.38f, 0f, 0.08f, 0.62f, 0.22f, 0.92f),
                 floatArrayOf(0.30f, 0.22f, 0.30f, 0.70f, 0.78f, 0.70f)
             )
+            isFarmland(b) ->
+                listOf(floatArrayOf(0f, 0f, 0f, 1f, 0.94f, 1f))
+            isCrop(b) -> {
+                val stage = Farming.stageOf(b)
+                val top = when (stage) {
+                    1 -> 0.38f
+                    2 -> 0.66f
+                    else -> 0.88f
+                }
+                val half = when (stage) {
+                    1 -> 0.16f
+                    2 -> 0.26f
+                    else -> 0.34f
+                }
+                listOf(
+                    floatArrayOf(0.46f, 0f, 0.46f, 0.54f, top, 0.54f),
+                    floatArrayOf(
+                        0.5f - half, top * 0.45f, 0.5f - half,
+                        0.5f + half, top, 0.5f + half
+                    )
+                )
+            }
             else -> listOf(floatArrayOf(0f, 0f, 0f, 1f, 1f, 1f))
         }
         val turns = if (isStairs(b) || isDoor(b)) facingOf(b) else 0
@@ -267,7 +322,9 @@ object Blocks {
         b == SLAB || b == STONE_SLAB -> 0.5f
         b == FENCE || b == STONE_WALL -> 1.5f
         b == CAMPFIRE -> 0.5f
-        b == TORCH || b == AIR || b == WATER || isDoorOpen(b) -> 0f
+        b == TORCH || b == AIR || b == WATER || isDoorOpen(b) ||
+            isCrop(b) -> 0f
+        isFarmland(b) -> 0.94f
         else -> 1f
     }
 
@@ -314,6 +371,12 @@ object Blocks {
         TORCH -> 0xFFFFB84A.toInt()
         CHEST, CHEST_EMPTY -> 0xFF9A6A34.toInt()
         CAMPFIRE -> 0xFFFF8A3A.toInt()
+        FARMLAND_DRY -> 0xFF7A4A28.toInt()
+        FARMLAND_WET -> 0xFF4E2E1A.toInt()
+        BERRY_CROP_1, BERRY_CROP_2 -> 0xFF4E9A3E.toInt()
+        BERRY_CROP_3 -> 0xFF7A4A8A.toInt()
+        WHEAT_CROP_1, WHEAT_CROP_2 -> 0xFF7AB84A.toInt()
+        WHEAT_CROP_3 -> 0xFFE3B84A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 

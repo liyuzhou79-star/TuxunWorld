@@ -51,6 +51,13 @@ object Textures {
     private const val T_TORCH = 30
     private const val T_CHEST = 31
     private const val T_CAMPFIRE = 32
+    // Farming (v1.8.0); atlas has 40 slots, these use 33..38.
+    private const val T_FARMLAND_DRY = 33
+    private const val T_FARMLAND_WET = 34
+    private const val T_SPROUT = 35
+    private const val T_BERRY_CROP = 36
+    private const val T_WHEAT_YOUNG = 37
+    private const val T_WHEAT_MATURE = 38
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -94,6 +101,13 @@ object Textures {
         Blocks.TORCH -> T_TORCH
         Blocks.CHEST, Blocks.CHEST_EMPTY -> T_CHEST
         Blocks.CAMPFIRE -> T_CAMPFIRE
+        Blocks.FARMLAND_DRY -> if (dir == 2) T_FARMLAND_DRY else T_DIRT
+        Blocks.FARMLAND_WET -> if (dir == 2) T_FARMLAND_WET else T_DIRT
+        Blocks.BERRY_CROP_1 -> T_SPROUT
+        Blocks.BERRY_CROP_2, Blocks.BERRY_CROP_3 -> T_BERRY_CROP
+        Blocks.WHEAT_CROP_1 -> T_SPROUT
+        Blocks.WHEAT_CROP_2 -> T_WHEAT_YOUNG
+        Blocks.WHEAT_CROP_3 -> T_WHEAT_MATURE
         else -> T_STONE
     }
 
@@ -198,6 +212,80 @@ object Textures {
             }
             return
         }
+        if (item == Items.BERRY_SEEDS || item == Items.WHEAT_SEEDS ||
+            item == Items.WHEAT || item == Items.BREAD
+        ) {
+            paint.style = Paint.Style.FILL
+            when (item) {
+                Items.BREAD -> {
+                    paint.color = 0xFFC98A4A.toInt()
+                    canvas.drawRoundRect(
+                        RectF(rect.left + w * 0.10f, rect.top + h * 0.30f,
+                            rect.right - w * 0.10f, rect.bottom - h * 0.24f),
+                        w * 0.28f, w * 0.28f, paint
+                    )
+                    paint.color = 0xFF9A642E.toInt()
+                    canvas.drawRect(
+                        rect.left + w * 0.10f, rect.centerY() + h * 0.12f,
+                        rect.right - w * 0.10f, rect.bottom - h * 0.24f, paint
+                    )
+                    paint.color = 0xFFFFE0B0.toInt()
+                    paint.strokeWidth = w * 0.06f
+                    paint.style = Paint.Style.STROKE
+                    for (i in 0..2) {
+                        val x = rect.left + w * (0.32f + i * 0.18f)
+                        canvas.drawLine(x, rect.top + h * 0.40f,
+                            x + w * 0.08f, rect.top + h * 0.52f, paint)
+                    }
+                }
+                Items.WHEAT -> {
+                    paint.color = 0xFFB8862E.toInt()
+                    paint.strokeWidth = w * 0.07f
+                    paint.style = Paint.Style.STROKE
+                    canvas.drawLine(cx, rect.bottom - h * 0.14f,
+                        cx, rect.top + h * 0.22f, paint)
+                    paint.style = Paint.Style.FILL
+                    paint.color = 0xFFE3B84A.toInt()
+                    for (i in 0..4) {
+                        val y = rect.top + h * (0.18f + i * 0.11f)
+                        canvas.drawCircle(cx - w * 0.13f, y, w * 0.10f, paint)
+                        canvas.drawCircle(cx + w * 0.13f, y + h * 0.04f,
+                            w * 0.10f, paint)
+                    }
+                    canvas.drawCircle(cx, rect.top + h * 0.14f, w * 0.11f, paint)
+                }
+                else -> {
+                    // Seed pouch with a sprout.
+                    paint.color = if (item == Items.BERRY_SEEDS) {
+                        0xFF8A4A6A.toInt()
+                    } else {
+                        0xFFB8A84A.toInt()
+                    }
+                    canvas.drawRoundRect(
+                        RectF(rect.left + w * 0.20f, rect.top + h * 0.34f,
+                            rect.right - w * 0.20f, rect.bottom - h * 0.14f),
+                        w * 0.18f, w * 0.18f, paint
+                    )
+                    paint.color = 0xFF4E9A3E.toInt()
+                    paint.strokeWidth = w * 0.07f
+                    paint.style = Paint.Style.STROKE
+                    canvas.drawLine(cx, rect.top + h * 0.36f,
+                        cx, rect.top + h * 0.18f, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(cx - w * 0.14f, rect.top + h * 0.20f,
+                        w * 0.12f, paint)
+                    canvas.drawCircle(cx + w * 0.14f, rect.top + h * 0.16f,
+                        w * 0.12f, paint)
+                    paint.color = 0xFFFFFFFF.toInt()
+                    canvas.drawCircle(cx - w * 0.10f, rect.centerY() + h * 0.08f,
+                        w * 0.05f, paint)
+                    canvas.drawCircle(cx + w * 0.08f, rect.centerY() + h * 0.16f,
+                        w * 0.05f, paint)
+                }
+            }
+            paint.style = Paint.Style.FILL
+            return
+        }
         if (item > 100) {
             // Tool/stick: bevelled square in the item colour with a handle stripe.
             paint.style = Paint.Style.FILL
@@ -212,6 +300,18 @@ object Textures {
                 rect.left + w * 0.28f, rect.bottom - h * 0.22f,
                 rect.right - w * 0.28f, rect.top + h * 0.22f, paint
             )
+            if (Items.isHoe(item)) {
+                paint.color = if (item == Items.WOOD_HOE) {
+                    0xFF8A5A33.toInt()
+                } else {
+                    0xFFE8E8EC.toInt()
+                }
+                paint.strokeWidth = w * 0.16f
+                canvas.drawLine(
+                    rect.right - w * 0.30f, rect.top + h * 0.20f,
+                    rect.right - w * 0.14f, rect.top + h * 0.42f, paint
+                )
+            }
             paint.style = Paint.Style.FILL
             return
         }
@@ -621,6 +721,96 @@ object Textures {
                 }
             }
             c.speckle(r, 40, argb(255, 210, 110), 2)
+        }
+
+        tile(T_FARMLAND_DRY) { c, r ->
+            // Dry tilled rows: light ridges, dark furrows.
+            c.noisy(122, 80, 46, 12, r)
+            for (y in 0 until TILE) {
+                if (y % 8 in 5..7) {
+                    for (x in 0 until TILE) {
+                        val d = r.nextInt(-10, 11)
+                        c.set(x, y, argb(82 + d, 52 + d, 30 + d))
+                    }
+                }
+            }
+            c.speckle(r, 36, argb(150, 104, 62))
+        }
+        tile(T_FARMLAND_WET) { c, r ->
+            // Wet tilled rows: dark soaked soil with a slight sheen.
+            c.noisy(76, 48, 28, 9, r)
+            for (y in 0 until TILE) {
+                if (y % 8 in 5..7) {
+                    for (x in 0 until TILE) {
+                        val d = r.nextInt(-7, 8)
+                        c.set(x, y, argb(48 + d, 30 + d, 18 + d))
+                    }
+                }
+            }
+            c.speckle(r, 26, argb(112, 78, 48))
+        }
+        tile(T_SPROUT) { c, r ->
+            // Transparent background; two young leaves on a thin stem.
+            for (y in 14 until TILE) {
+                c.set(15, y, argb(62, 128, 44))
+                c.set(16, y, argb(52, 112, 38))
+            }
+            for (i in 0..7) {
+                c.set(15 - i, 16 - i / 2, argb(84, 168, 58))
+                c.set(14 - i, 17 - i / 2, argb(70, 148, 48))
+                c.set(16 + i, 14 - i / 2, argb(96, 184, 64))
+                c.set(17 + i, 15 - i / 2, argb(78, 160, 52))
+            }
+            c.speckle(r, 12, argb(116, 200, 80))
+        }
+        tile(T_BERRY_CROP) { c, r ->
+            // Leafy berry plant; fruit dots read at mature size too.
+            for (y in 12 until TILE) {
+                c.set(15, y, argb(54, 104, 38))
+                c.set(16, y, argb(46, 92, 32))
+            }
+            repeat(34) {
+                val x = 3 + r.nextInt(TILE - 7)
+                val y = 2 + r.nextInt(22)
+                for (dy in 0 until 3) for (dx in 0 until 3) {
+                    c.set(x + dx, y + dy, argb(58 + r.nextInt(30),
+                        128 + r.nextInt(42), 44))
+                }
+            }
+            repeat(12) {
+                val x = 3 + r.nextInt(TILE - 6)
+                val y = 4 + r.nextInt(20)
+                for (dy in 0 until 3) for (dx in 0 until 3) {
+                    c.set(x + dx, y + dy, argb(196, 44, 82))
+                }
+                c.set(x, y, argb(248, 160, 180))
+            }
+        }
+        tile(T_WHEAT_YOUNG) { c, r ->
+            // Green wheat shoots.
+            for (x in listOf(7, 12, 17, 22)) {
+                for (y in 8 until TILE) c.set(x, y, argb(92, 156, 58))
+                for (i in 0..5) {
+                    c.set(x - i / 2, 12 - i, argb(112, 180, 68))
+                    c.set(x + i / 2, 10 - i, argb(126, 194, 76))
+                }
+            }
+            c.speckle(r, 18, argb(142, 206, 88))
+        }
+        tile(T_WHEAT_MATURE) { c, r ->
+            // Golden wheat ears on straw stems.
+            for (x in listOf(6, 11, 16, 21, 26)) {
+                for (y in 12 until TILE) c.set(x, y, argb(178, 138, 54))
+                for (i in 0..5) {
+                    val y = 3 + i * 2
+                    c.set(x - 2, y, argb(232, 184, 74))
+                    c.set(x - 1, y, argb(244, 200, 88))
+                    c.set(x + 1, y + 1, argb(232, 184, 74))
+                    c.set(x + 2, y + 1, argb(244, 200, 88))
+                }
+                c.set(x, 2, argb(250, 216, 110))
+            }
+            c.speckle(r, 16, argb(255, 224, 130))
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
