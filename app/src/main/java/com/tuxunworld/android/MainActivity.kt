@@ -79,8 +79,8 @@ class MainActivity : Activity() {
         state = GameState(world)
         renderer = Renderer(state)
         renderer.onEdit = { scheduleSave() }
-        renderer.onBreak = { runOnUiThread { glView.performHapticFeedback(1) } }
-        renderer.onPlace = { runOnUiThread { glView.performHapticFeedback(1) } }
+        renderer.onBreak = { SoundFx.playBreak(); runOnUiThread { glView.performHapticFeedback(1) } }
+        renderer.onPlace = { SoundFx.playPlace(); runOnUiThread { glView.performHapticFeedback(1) } }
 
         glView = GLSurfaceView(this)
         glView.setEGLContextClientVersion(3)
@@ -230,7 +230,7 @@ class MainActivity : Activity() {
         panel.addView(aboutButton)
 
         val version = TextView(this)
-        version.text = "v0.1.0 · 免费开源"
+        version.text = "v0.2.0 · 免费开源"
         version.textSize = 13f
         version.setTextColor(0x99FFFFFF.toInt())
         version.gravity = Gravity.CENTER
@@ -300,7 +300,7 @@ class MainActivity : Activity() {
             「跳」跳跃，在水里按住可以往上游；开飞行后「跳」是上升、「降」是下降。
             准星对准方块，按住「挖」把它挖掉（石头类要按久一点，看准星下面的进度条）。
             点「放」在准星对准的面上放一个方块，按住可以连放。
-            底部一排是方块栏，点一下换要放的方块。
+            底部一排是方块栏，点一下换要放的方块；按住「跑」可以疾跑，飞行时按住跑得更快。
             右上角「飞行」开关飞行模式，「暂停」里可以保存回主菜单。
             世界会自动保存：挖掉和放上的方块、你的位置都会留着，退出重进还在。
             地下有煤、金和水晶矿石，往下挖的时候记得留条路回来；夜里很暗，可以开飞行找方向。
@@ -324,7 +324,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v0.1.0\n\n" +
+                "TuxunWorld（图寻世界）v0.2.0\n\n" +
                     "一款方块沙盒游戏：程序生成的海岛世界，挖矿、盖房子、看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -466,6 +466,12 @@ class MainActivity : Activity() {
         downLp.bottomMargin = dp(158)
         hud.addView(down, downLp)
 
+        val sprint = holdButton("跑", 56, 0xAAE08A2E.toInt()) { state.sprintHeld = it }
+        val sprintLp = FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.START)
+        sprintLp.leftMargin = dp(178)
+        sprintLp.bottomMargin = dp(84)
+        hud.addView(sprint, sprintLp)
+
         // Hotbar bottom-center.
         val hotbar = LinearLayout(this)
         hotbar.orientation = LinearLayout.HORIZONTAL
@@ -489,7 +495,7 @@ class MainActivity : Activity() {
                 updateHotbar()
                 it.performHapticFeedback(1)
             }
-            val slotLp = LinearLayout.LayoutParams(dp(52), dp(56))
+            val slotLp = LinearLayout.LayoutParams(dp(46), dp(56))
             if (index > 0) slotLp.leftMargin = dp(4)
             slot.layoutParams = slotLp
             hotbar.addView(slot)
@@ -566,6 +572,7 @@ class MainActivity : Activity() {
         state.digHeld = false
         state.placeHeld = false
         state.jumpHeld = false
+        state.sprintHeld = false
         pauseOverlay.visibility = View.VISIBLE
     }
 

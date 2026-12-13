@@ -72,7 +72,10 @@ object Blocks {
         else -> 0xFFFFFFFF.toInt()
     }
 
-    val HOTBAR = byteArrayOf(GRASS, DIRT, STONE, PLANKS, LOG, SAND, GLASS, BRICK, LEAVES)
+    val HOTBAR = byteArrayOf(
+        GRASS, DIRT, STONE, PLANKS, LOG, SAND,
+        GLASS, BRICK, LEAVES, STONE_BRICK, SNOW, GRAVEL
+    )
 }
 
 class Hit(

@@ -35,6 +35,7 @@ class GameState(var world: World) {
     @Volatile var joyForward = 0f
     @Volatile var jumpHeld = false
     @Volatile var downHeld = false
+    @Volatile var sprintHeld = false
     @Volatile var digHeld = false
     @Volatile var placeHeld = false
     @Volatile var hit: Hit? = null
@@ -166,6 +167,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
         setupCamera()
         Matrix.multiplyMM(mvp, 0, proj, 0, view, 0)
+        drawSkyObjects(dt)
 
         GLES30.glUseProgram(program)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -278,8 +280,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         ) == Blocks.WATER
 
         val speed = when {
-            state.fly -> 11f
+            state.fly -> if (state.sprintHeld) 17f else 11f
             inWater -> 3.4f
+            state.sprintHeld -> 8.4f
             else -> 5.4f
         }
         val fx = sin(state.yaw)
@@ -471,6 +474,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniformMatrix4fv(
             GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, mvp, 0
         )
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(lineProgram, "uAlpha"), 1f)
         val aPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
         val aColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
         val data = FloatArray(particles.size * 6)
@@ -522,6 +526,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniformMatrix4fv(
             GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, mvp, 0
         )
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(lineProgram, "uAlpha"), 1f)
         val aPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
         val aColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
         val buf = ByteBuffer.allocateDirect(data.size * 4)
@@ -536,6 +541,168 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glDrawArrays(GLES30.GL_LINES, 0, edges.size)
         GLES30.glDisableVertexAttribArray(aPos)
         GLES30.glDisableVertexAttribArray(aColor)
+    }
+
+    // ---- sky: sun, moon, stars, clouds ----------------------------------
+
+    private var cloudOffset = 0f
+    private var cloudData: FloatArray? = null
+    private var starData: FloatArray? = null
+
+    private fun drawSkyObjects(dt: Float) {
+        cloudOffset = (cloudOffset + dt * 0.55f) % 128f
+        val eye = cameraPos()
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glDepthMask(false)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // Sun and moon: square billboards far away, opposite each other.
+        val angle = state.timeOfDay * Math.PI.toFloat() * 2f
+        val sunDir = floatArrayOf(cos(angle) * 0.55f, sin(angle), -0.62f)
+        drawBillboard(eye, sunDir, 13f, 1f, 0.86f, 0.42f, 0.95f)
+        val moonDir = floatArrayOf(-sunDir[0], -sunDir[1], sunDir[2])
+        drawBillboard(eye, moonDir, 9f, 0.88f, 0.92f, 1f, 0.9f)
+
+        // Stars fade in at night.
+        val night = (1f - daylight() * 1.6f).coerceIn(0f, 1f)
+        if (night > 0.03f) {
+            val stars = starData ?: buildStars().also { starData = it }
+            val placed = FloatArray(stars.size)
+            var i = 0
+            while (i < stars.size) {
+                placed[i] = eye[0] + stars[i]
+                placed[i + 1] = eye[1] + stars[i + 1]
+                placed[i + 2] = eye[2] + stars[i + 2]
+                placed[i + 3] = stars[i + 3] * night
+                placed[i + 4] = stars[i + 4] * night
+                placed[i + 5] = stars[i + 5] * night
+                i += 6
+            }
+            drawColored(placed, GLES30.GL_POINTS, night)
+        }
+
+        // Blocky clouds drifting overhead.
+        val clouds = cloudData ?: buildClouds().also { cloudData = it }
+        val cloudMvp = FloatArray(16)
+        val model = FloatArray(16)
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, cloudOffset - 64f, 0f, 0f)
+        val vm = FloatArray(16)
+        Matrix.multiplyMM(vm, 0, view, 0, model, 0)
+        Matrix.multiplyMM(cloudMvp, 0, proj, 0, vm, 0)
+        GLES30.glUniformMatrix4fv(
+            GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, cloudMvp, 0
+        )
+        drawColored(clouds, GLES30.GL_TRIANGLES, 0.5f, keepMvp = true)
+
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDepthMask(true)
+    }
+
+    private fun drawBillboard(
+        eye: FloatArray, dir: FloatArray, size: Float,
+        r: Float, g: Float, b: Float, alpha: Float
+    ) {
+        val dist = 170f
+        val cx = eye[0] + dir[0] * dist
+        val cy = eye[1] + dir[1] * dist
+        val cz = eye[2] + dir[2] * dist
+        // Billboard basis facing the camera.
+        var rx = dir[2]
+        var rz = -dir[0]
+        val rl = kotlin.math.sqrt(rx * rx + rz * rz).coerceAtLeast(0.001f)
+        rx /= rl; rz /= rl
+        val ux = dir[1] * rz
+        val uy = dir[2] * rx - dir[0] * rz
+        val uz = -dir[1] * rx
+        val corners = arrayOf(
+            floatArrayOf(-1f, -1f), floatArrayOf(1f, -1f),
+            floatArrayOf(1f, 1f), floatArrayOf(-1f, 1f)
+        )
+        val order = intArrayOf(0, 1, 2, 0, 2, 3)
+        val data = FloatArray(36)
+        var i = 0
+        for (idx in order) {
+            val c = corners[idx]
+            data[i++] = cx + (rx * c[0] + ux * c[1]) * size
+            data[i++] = cy + uy * c[1] * size
+            data[i++] = cz + (rz * c[0] + uz * c[1]) * size
+            data[i++] = r; data[i++] = g; data[i++] = b
+        }
+        GLES30.glUniformMatrix4fv(
+            GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, mvp, 0
+        )
+        drawColored(data, GLES30.GL_TRIANGLES, alpha, keepMvp = true)
+    }
+
+    private fun drawColored(
+        data: FloatArray, mode: Int, alpha: Float, keepMvp: Boolean = false
+    ) {
+        if (!keepMvp) {
+            GLES30.glUniformMatrix4fv(
+                GLES30.glGetUniformLocation(lineProgram, "uMvp"), 1, false, mvp, 0
+            )
+        }
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(lineProgram, "uAlpha"), alpha)
+        val aPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
+        val aColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
+        val buf = ByteBuffer.allocateDirect(data.size * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        buf.put(data).position(0)
+        GLES30.glEnableVertexAttribArray(aPos)
+        GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 24, buf)
+        buf.position(3)
+        GLES30.glEnableVertexAttribArray(aColor)
+        GLES30.glVertexAttribPointer(aColor, 3, GLES30.GL_FLOAT, false, 24, buf)
+        GLES30.glDrawArrays(mode, 0, data.size / 6)
+        GLES30.glDisableVertexAttribArray(aPos)
+        GLES30.glDisableVertexAttribArray(aColor)
+    }
+
+    private fun buildStars(): FloatArray {
+        val r = Random(2026)
+        val out = FloatList(4096)
+        repeat(420) {
+            val theta = r.nextFloat() * Math.PI.toFloat() * 2f
+            val y = r.nextFloat() * 0.95f + 0.04f
+            val ring = kotlin.math.sqrt(1f - y * y)
+            out.add(cos(theta) * ring * 175f)
+            out.add(y * 175f)
+            out.add(sin(theta) * ring * 175f)
+            val b = 0.55f + r.nextFloat() * 0.45f
+            out.add(b); out.add(b); out.add(min(1f, b + 0.08f))
+        }
+        return out.arr.copyOf(out.size)
+    }
+
+    private fun buildClouds(): FloatArray {
+        val out = FloatList(16384)
+        val cell = 6f
+        val y = World.SY + 9f
+        for (gz in -4 until 24) {
+            for (gx in -4 until 36) {
+                val h = ((gx * 374761393L + gz * 668265263L) xor
+                    ((gx * 374761393L + gz * 668265263L) shr 13)) and 0xFF
+                // Smooth-ish blobs: only cells whose neighbours also pass.
+                val h2 = ((gx + 1) * 374761393L + gz * 668265263L) and 0xFF
+                if (h > 92 || h2 > 150) continue
+                val x0 = gx * cell
+                val z0 = gz * cell
+                val shade = 0.96f
+                val corners = arrayOf(
+                    floatArrayOf(x0, y, z0), floatArrayOf(x0 + cell, y, z0),
+                    floatArrayOf(x0 + cell, y, z0 + cell), floatArrayOf(x0, y, z0 + cell)
+                )
+                val order = intArrayOf(0, 1, 2, 0, 2, 3)
+                for (idx in order) {
+                    val c = corners[idx]
+                    out.add(c[0]); out.add(c[1]); out.add(c[2])
+                    out.add(shade); out.add(shade); out.add(1f)
+                }
+            }
+        }
+        return out.arr.copyOf(out.size)
     }
 
     // ---- chunk meshing ---------------------------------------------------
@@ -746,10 +913,11 @@ void main() {
 """
         private const val LINE_FRAG = """#version 300 es
 precision mediump float;
+uniform float uAlpha;
 in vec3 vColor;
 out vec4 fragColor;
 void main() {
-    fragColor = vec4(vColor, 1.0);
+    fragColor = vec4(vColor, uAlpha);
 }
 """
     }

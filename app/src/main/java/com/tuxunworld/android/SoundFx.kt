@@ -1,0 +1,87 @@
+package com.tuxunworld.android
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import java.util.concurrent.Executors
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Tiny synthesized sound effects: every sample is generated here in code,
+ * no audio files are shipped.
+ */
+object SoundFx {
+    private val executor = Executors.newSingleThreadExecutor()
+    private val rnd = Random(7)
+
+    fun playBreak() = play(noiseBurst(0.14f, 900f, 0.5f))
+    fun playPlace() = play(tone(180f, 0.07f, 0.35f))
+    fun playClick() = play(tone(660f, 0.045f, 0.22f))
+
+    private fun noiseBurst(seconds: Float, cutoff: Float, volume: Float): ShortArray {
+        val rate = 22050
+        val count = (rate * seconds).toInt()
+        val out = ShortArray(count)
+        var last = 0f
+        val alpha = (cutoff / rate).coerceIn(0.02f, 0.9f)
+        for (i in 0 until count) {
+            val white = rnd.nextFloat() * 2f - 1f
+            last += alpha * (white - last)
+            val envelope = 1f - i.toFloat() / count
+            out[i] = (last * envelope * volume * 32767f).toInt()
+                .coerceIn(-32768, 32767).toShort()
+        }
+        return out
+    }
+
+    private fun tone(freq: Float, seconds: Float, volume: Float): ShortArray {
+        val rate = 22050
+        val count = (rate * seconds).toInt()
+        val out = ShortArray(count)
+        for (i in 0 until count) {
+            val t = i.toFloat() / rate
+            val envelope = 1f - i.toFloat() / count
+            val sample = sin(2.0 * Math.PI * freq * t).toFloat() * envelope * volume
+            out[i] = (sample * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+        }
+        return out
+    }
+
+    private fun play(samples: ShortArray) {
+        executor.execute {
+            var track: AudioTrack? = null
+            try {
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(22050)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(samples.size * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                track.write(samples, 0, samples.size)
+                track.play()
+                Thread.sleep((samples.size * 1000L / 22050) + 60)
+            } catch (e: Exception) {
+                // Sound must never crash the game.
+            } finally {
+                try {
+                    track?.stop()
+                    track?.release()
+                } catch (e: Exception) {
+                    // ignore
+                }
+            }
+        }
+    }
+}
