@@ -79,6 +79,14 @@ object Textures {
     private const val T_WATERFALL = 48
     // Enchanting table (v1.19.0), tile 49, both art styles original.
     private const val T_ENCHANT_TABLE = 49
+    // Star-sand dimension (v1.20.0), tiles 50..55, both art styles
+    // original (tools/paint_v120_tiles.py, see CREDITS.md).
+    private const val T_STAR_GATE = 50
+    private const val T_STAR_SAND = 51
+    private const val T_EMBER_ROCK = 52
+    private const val T_EMBER_ORE = 53
+    private const val T_LAVA = 54
+    private const val T_EMBER_BLOCK = 55
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -146,6 +154,12 @@ object Textures {
         Blocks.REED -> T_REED
         Blocks.WATERFALL -> T_WATERFALL
         Blocks.ENCHANT_TABLE -> T_ENCHANT_TABLE
+        Blocks.STAR_GATE, Blocks.STAR_GATE_TOP -> T_STAR_GATE
+        Blocks.STAR_SAND -> T_STAR_SAND
+        Blocks.EMBER_ROCK -> T_EMBER_ROCK
+        Blocks.EMBER_ORE -> T_EMBER_ORE
+        Blocks.LAVA -> T_LAVA
+        Blocks.EMBER_BLOCK -> T_EMBER_BLOCK
         else -> T_STONE
     }
 
@@ -311,6 +325,21 @@ object Textures {
                 canvas.drawCircle(cx - w * 0.16f, rect.top + h * 0.42f, w * 0.07f, paint)
                 canvas.drawCircle(cx + w * 0.14f, rect.top + h * 0.48f, w * 0.07f, paint)
             }
+            return
+        }
+        if (item == Items.EMBER_CRYSTAL) {
+            // Glowing orange diamond shard (v1.20.0).
+            paint.style = Paint.Style.FILL
+            val path = Path()
+            path.moveTo(cx, rect.top + h * 0.08f)
+            path.lineTo(cx + w * 0.24f, rect.centerY())
+            path.lineTo(cx, rect.bottom - h * 0.08f)
+            path.lineTo(cx - w * 0.24f, rect.centerY())
+            path.close()
+            paint.color = 0xFFFF7A2E.toInt()
+            canvas.drawPath(path, paint)
+            paint.color = 0xFFFFE2B0.toInt()
+            canvas.drawCircle(cx - w * 0.05f, rect.top + h * 0.34f, w * 0.07f, paint)
             return
         }
         if (item == Items.BERRY_SEEDS || item == Items.WHEAT_SEEDS ||
@@ -1197,6 +1226,62 @@ object Textures {
                 c.set(px, py, argb(242, 194, 48))
                 c.set(px + 1, py, argb(242, 194, 48))
                 c.set(px, py + 1, argb(242, 194, 48))
+            }
+        }
+
+        tile(T_STAR_GATE) { c, r ->
+            // Violet portal sheet with a bright rim and star flecks.
+            c.fill(argb(58, 36, 110))
+            c.speckle(r, 70, argb(122, 90, 232))
+            c.speckle(r, 40, argb(230, 220, 255))
+            for (i in 0 until PTILE) {
+                c.set(i, 0, argb(196, 156, 255))
+                c.set(i, PTILE - 1, argb(196, 156, 255))
+                c.set(0, i, argb(196, 156, 255))
+                c.set(PTILE - 1, i, argb(196, 156, 255))
+            }
+        }
+        tile(T_STAR_SAND) { c, r ->
+            c.fill(argb(196, 178, 226))
+            c.speckle(r, 160, argb(170, 148, 206))
+            c.speckle(r, 60, argb(240, 232, 255))
+            c.speckle(r, 26, argb(150, 120, 196))
+        }
+        tile(T_EMBER_ROCK) { c, r ->
+            c.fill(argb(66, 46, 50))
+            c.speckle(r, 140, argb(88, 58, 58))
+            c.speckle(r, 50, argb(44, 30, 34))
+            c.speckle(r, 22, argb(255, 110, 40))
+        }
+        tile(T_EMBER_ORE) { c, r ->
+            c.fill(argb(66, 46, 50))
+            c.speckle(r, 120, argb(88, 58, 58))
+            repeat(9) {
+                val x = 3 + r.nextInt(PTILE - 8)
+                val y = 3 + r.nextInt(PTILE - 8)
+                for (dy in 0..2) for (dx in 0..2) {
+                    c.set(x + dx, y + dy, argb(255, 122, 46))
+                }
+                c.set(x + 1, y + 1, argb(255, 214, 140))
+            }
+        }
+        tile(T_LAVA) { c, r ->
+            c.fill(argb(232, 84, 24))
+            c.speckle(r, 150, argb(255, 140, 40))
+            c.speckle(r, 70, argb(255, 196, 80))
+            c.speckle(r, 40, argb(180, 52, 20))
+        }
+        tile(T_EMBER_BLOCK) { c, r ->
+            c.fill(argb(150, 62, 30))
+            c.speckle(r, 90, argb(196, 88, 36))
+            repeat(7) {
+                val x = 3 + r.nextInt(PTILE - 8)
+                val y = 3 + r.nextInt(PTILE - 8)
+                for (dy in 0..3) for (dx in 0..3) {
+                    c.set(x + dx, y + dy, argb(255, 150, 52))
+                }
+                c.set(x + 1, y + 1, argb(255, 226, 160))
+                c.set(x + 2, y + 2, argb(255, 226, 160))
             }
         }
 

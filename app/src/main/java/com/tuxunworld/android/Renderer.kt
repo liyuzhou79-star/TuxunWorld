@@ -200,6 +200,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onWaterfallLevel: ((Float) -> Unit)? = null
     var onOpenEnchant: (() -> Unit)? = null
     var onLevelUp: ((Int) -> Unit)? = null
+    /** Player walked into a star gate (v1.20.0); activity swaps worlds. */
+    var onPortal: (() -> Unit)? = null
     /** Frame-loop failure report (v1.19.0 hotfix): logged, degraded. */
     var onFrameError: ((Throwable) -> Unit)? = null
 
@@ -235,6 +237,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var prevVy = 0f
     private var wasOnGround = true
     private var monsterSpawnTimer = 3f
+    /** Star-gate re-trigger guard + lava burn tick (v1.20.0). */
+    private var portalCooldown = 0f
+    private var lavaTimer = 0f
     private var starveTimer = 0f
     private var hungryToastTimer = 0f
     // Farming timers: moisture is checked once a second, growth in
@@ -248,17 +253,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Original night monster: blocky body, glowing eyes, simple AI. */
     private class Monster(
         var x: Float, var y: Float, var z: Float,
-        /** 0 = night shade, 1 = jumper (v1.0.0). */
+        /** 0 = night shade, 1 = jumper, 2 = ember beast (v1.20.0). */
         val kind: Int = 0
     ) {
         var vy = 0f
         var vx = 0f
         var vz = 0f
         var hopCd = 0.4f
-        var health = if (kind == 1) {
-            Survival.JUMPER_MAX_HEALTH
-        } else {
-            Survival.MONSTER_MAX_HEALTH
+        var health = when (kind) {
+            1 -> Survival.JUMPER_MAX_HEALTH
+            2 -> Survival.EMBER_BEAST_MAX_HEALTH
+            else -> Survival.MONSTER_MAX_HEALTH
         }
         var attackCd = 0f
         /** Attack wind-up remaining; damage only lands after it (v1.9.0). */
@@ -529,6 +534,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         onRainLevel?.invoke(0f)
         genResults.clear()
         meshResults.clear()
+        // Far terrain + structure lights are per-world: clearing them
+        // here stops the old world's horizon/lights showing through
+        // after a world or dimension switch.
+        for ((_, far) in farChunks) {
+            if (far.vbo != 0) {
+                GLES30.glDeleteBuffers(1, intArrayOf(far.vbo), 0)
+            }
+        }
+        farChunks.clear()
+        farResults.clear()
+        farGate.clear()
+        farCenterX = Int.MIN_VALUE
+        structureLightCache.clear()
+        portalCooldown = 3f
         pendingMeshUploads.clear()
         genGate.clear()
         meshGate.clear()
@@ -733,7 +752,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             ChunkPipeline.MIN_VIEW_CHUNKS, ChunkPipeline.MAX_VIEW_CHUNKS
         )
         val fogDensity = (0.030f / (viewRadius + 4f))
-            .coerceIn(0.0008f, 0.006f) + weather.fogBonus()
+            .coerceIn(0.0008f, 0.006f) + weather.fogBonus() +
+            if (state.world.isDimension) 0.0016f else 0f
         GLES30.glUniform1f(uFogDensity, fogDensity)
         // Fog window synced to view distance (v1.16.0) hides the
         // ungenerated ring beyond the loaded edge at any setting.
@@ -1053,9 +1073,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private fun brightness(): Float =
-        (0.44f + 0.56f * daylight()) * (0.72f + 0.28f * weather.skyDim())
+        if (state.world.isDimension) {
+            // Star-sand dimension: permanent violet dusk (v1.20.0).
+            0.66f
+        } else {
+            (0.44f + 0.56f * daylight()) *
+                (0.72f + 0.28f * weather.skyDim())
+        }
 
     private fun skyColor(): FloatArray {
+        if (state.world.isDimension) {
+            skyScratch[0] = 0.30f
+            skyScratch[1] = 0.14f
+            skyScratch[2] = 0.34f
+            return skyScratch
+        }
         val d = daylight()
         val s = sin(state.timeOfDay * Math.PI.toFloat() * 2f)
         val dawn = max(0f, 1f - abs(s) * 3.2f) // warm band near sunrise/sunset
@@ -1116,8 +1148,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             floor(state.px).toInt(), floor(state.py + 0.4f).toInt(),
             floor(state.pz).toInt()
         )
+        val inLava = feetBlock == Blocks.LAVA
         val inWater = feetBlock == Blocks.WATER ||
-            feetBlock == Blocks.WATERFALL
+            feetBlock == Blocks.WATERFALL || inLava
+        if (portalCooldown > 0f) portalCooldown -= dt
+        // Lava burns (v1.20.0): steady ticks while standing in it,
+        // creative immune; buoyancy above still lets you climb out.
+        if (inLava && !state.inventory.creative) {
+            lavaTimer -= dt
+            if (lavaTimer <= 0f) {
+                lavaTimer = Survival.LAVA_TICK_SECONDS
+                hurtCooldown = 0f
+                hurtPlayer(
+                    Survival.LAVA_DAMAGE, state.px, state.pz + 0.1f
+                )
+                onToast?.invoke("熔岩烫伤！快上岸")
+            }
+        } else {
+            lavaTimer = 0f
+        }
 
         val canSprint = Hunger.canSprint(
             state.hunger, state.inventory.creative
@@ -1201,10 +1250,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         tickSurvival(dt, inWater)
-        tickWeather(dt)
-        tickAnimals(dt)
-        tickVillagers(dt)
-        tickWaterfall(dt)
+        if (!w.isDimension) {
+            tickWeather(dt)
+            tickAnimals(dt)
+            tickVillagers(dt)
+            tickWaterfall(dt)
+        } else if (state.weatherKind != 0) {
+            state.weatherKind = 0
+            onRainLevel?.invoke(0f)
+        }
         tickWaterFlow(dt)
         tickFarming(dt)
         tickFishing(dt)
@@ -1215,6 +1269,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         tickAttack(dt, hit)
         tickDig(dt, hit)
         tickPlace(dt, hit)
+        // Star gate (v1.20.0): walking into the portal sheet asks the
+        // activity to swap worlds. Cooldown stops bounce-back; the
+        // swap itself runs on the UI thread like a save load.
+        if (portalCooldown <= 0f) {
+            val bodyBlock = w.get(
+                floor(state.px).toInt(), floor(state.py + 0.9f).toInt(),
+                floor(state.pz).toInt()
+            )
+            if (Blocks.isStarGate(bodyBlock)) {
+                portalCooldown = 3f
+                state.sleepFade = 1f
+                spawnParticles(
+                    floor(state.px).toInt(), floor(state.py + 1f).toInt(),
+                    floor(state.pz).toInt(), Blocks.STAR_GATE, 30
+                )
+                onPortal?.invoke()
+            }
+        }
     }
 
     // ---- survival: health, drowning, monsters ---------------------------
@@ -1376,7 +1448,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Spawn at night on the surface, in the player's front half so
         // a monster is seen coming instead of hitting from behind.
         monsterSpawnTimer -= dt
-        if (Survival.isNight(state.timeOfDay) &&
+        val spawnWindow = if (w.isDimension) {
+            true // ember beasts roam the dusk all day (v1.20.0)
+        } else {
+            Survival.isNight(state.timeOfDay)
+        }
+        if (spawnWindow &&
             monsters.size < Survival.MAX_MONSTERS &&
             monsterSpawnTimer <= 0f
         ) {
@@ -1389,11 +1466,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (w.isChunkLoaded(w.chunkXOf(mx), w.chunkZOf(mz))) {
                 val groundY = w.heightAt(mx, mz)
                 val surface = w.get(mx, groundY, mz)
+                // Arrival platform stays safe: no ember beasts near it.
+                val spawn = if (w.isDimension) w.spawnBlock() else null
+                val nearPlatform = spawn != null &&
+                    (mx - spawn[0]) * (mx - spawn[0]) +
+                    (mz - spawn[2]) * (mz - spawn[2]) <
+                    Survival.EMBER_BEAST_SAFE_RADIUS *
+                    Survival.EMBER_BEAST_SAFE_RADIUS
                 if (groundY > World.SEA && Blocks.isSolid(surface) &&
-                    surface != Blocks.WATER &&
+                    surface != Blocks.WATER && !nearPlatform &&
                     abs(groundY - state.py) < 7f
                 ) {
-                    val kind = if (rnd.nextFloat() < 0.35f) 1 else 0
+                    val kind = when {
+                        w.isDimension -> 2
+                        rnd.nextFloat() < 0.35f -> 1
+                        else -> 0
+                    }
                     monsters.add(
                         Monster(mx + 0.5f, groundY + 1.01f, mz + 0.5f, kind)
                     )
@@ -1413,7 +1501,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 it.remove()
                 continue
             }
-            if (Survival.isDaytime(state.timeOfDay)) {
+            if (!w.isDimension && Survival.isDaytime(state.timeOfDay)) {
                 // Daylight burns night monsters away.
                 m.health -= (dt * 6f).toInt().coerceAtLeast(0)
                 if (rnd.nextFloat() < dt * 8f) {
@@ -1454,9 +1542,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 moveX = m.vx * dt
                 moveZ = m.vz * dt
             } else if (dist > 1.1f) {
-                // Night shade: chase the player; hop when blocked.
-                moveX = dx / dist * Survival.MONSTER_SPEED * dt
-                moveZ = dz / dist * Survival.MONSTER_SPEED * dt
+                // Night shade / ember beast: chase; hop when blocked.
+                val speed = if (m.kind == 2) {
+                    Survival.EMBER_BEAST_SPEED
+                } else {
+                    Survival.MONSTER_SPEED
+                }
+                moveX = dx / dist * speed * dt
+                moveZ = dz / dist * speed * dt
                 m.walkPhase += dt * 9f
             }
             m.vy -= 26f * dt
@@ -1495,10 +1588,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     m.attackCd = Survival.MONSTER_ATTACK_COOLDOWN
                     if (dist < 2.1f && abs(dy) < 1.9f) {
                         hurtPlayer(
-                            if (m.kind == 1) {
-                                Survival.JUMPER_DAMAGE
-                            } else {
-                                Survival.MONSTER_DAMAGE
+                            when (m.kind) {
+                                1 -> Survival.JUMPER_DAMAGE
+                                2 -> Survival.EMBER_BEAST_DAMAGE
+                                else -> Survival.MONSTER_DAMAGE
                             },
                             m.x, m.z
                         )
@@ -1591,7 +1684,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 floor(m.x).toInt(), floor(m.y + 1f).toInt(),
                 floor(m.z).toInt(), Blocks.CRYSTAL, 26
             )
-            val loot = if (m.kind == 1) {
+            val loot = if (m.kind == 2) {
+                if (rnd.nextFloat() < 0.7f) {
+                    Items.EMBER_CRYSTAL
+                } else {
+                    Blocks.STAR_SAND.toInt()
+                }
+            } else if (m.kind == 1) {
                 if (rnd.nextBoolean()) Items.BERRY else Items.STICK
             } else {
                 when (rnd.nextInt(3)) {
@@ -1605,8 +1704,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
             onMonsterDie?.invoke()
             gainXp(
-                if (m.kind == 1) Experience.XP_JUMPER
-                else Experience.XP_MONSTER
+                when (m.kind) {
+                    1 -> Experience.XP_JUMPER
+                    2 -> Experience.XP_EMBER_BEAST
+                    else -> Experience.XP_MONSTER
+                }
             )
         }
     }
@@ -2466,6 +2568,46 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val swing = sin(m.walkPhase) * 0.16f
             val winding = m.windup > 0f
             val armLift = if (winding) 0.55f else 0f
+            if (m.kind == 2) {
+                // Ember beast: dark red body, glowing cracks and eyes,
+                // horned head; eyes flare during the wind-up.
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.58f, 0f,
+                    0.42f, 0.48f, 0.28f,
+                    mix(0.42f), mix(0.16f), mix(0.14f))
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.62f, 0.29f,
+                    0.30f, 0.06f, 0.02f, 1f, 0.45f, 0.12f)
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.40f, 0.29f,
+                    0.20f, 0.05f, 0.02f, 1f, 0.55f, 0.16f)
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 1.36f, 0f,
+                    0.40f, 0.38f, 0.38f,
+                    mix(0.48f), mix(0.20f), mix(0.16f))
+                emitBox(data, m.x, m.y, m.z, m.facing, -0.34f, 1.72f, 0f,
+                    0.08f, 0.16f, 0.08f,
+                    mix(0.30f), mix(0.24f), mix(0.22f))
+                emitBox(data, m.x, m.y, m.z, m.facing, 0.34f, 1.72f, 0f,
+                    0.08f, 0.16f, 0.08f,
+                    mix(0.30f), mix(0.24f), mix(0.22f))
+                val eyeG = if (winding) 0.20f else 0.55f
+                emitBox(data, m.x, m.y, m.z, m.facing, -0.17f, 1.44f, 0.39f,
+                    0.11f, 0.11f, 0.04f, 1f, eyeG, 0.10f)
+                emitBox(data, m.x, m.y, m.z, m.facing, 0.17f, 1.44f, 0.39f,
+                    0.11f, 0.11f, 0.04f, 1f, eyeG, 0.10f)
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 1.14f, 0.35f,
+                    0.18f, 0.05f, 0.03f, 1f, 0.40f, 0.10f)
+                emitBox(data, m.x, m.y, m.z, m.facing, -0.54f,
+                    0.66f + armLift, swing, 0.13f, 0.46f, 0.15f,
+                    mix(0.36f), mix(0.14f), mix(0.12f))
+                emitBox(data, m.x, m.y, m.z, m.facing, 0.54f,
+                    0.66f + armLift, -swing, 0.13f, 0.46f, 0.15f,
+                    mix(0.36f), mix(0.14f), mix(0.12f))
+                emitBox(data, m.x, m.y, m.z, m.facing, -0.20f, 0.16f,
+                    -swing * 0.7f, 0.16f, 0.18f, 0.18f,
+                    mix(0.28f), mix(0.11f), mix(0.10f))
+                emitBox(data, m.x, m.y, m.z, m.facing, 0.20f, 0.16f,
+                    swing * 0.7f, 0.16f, 0.18f, 0.18f,
+                    mix(0.28f), mix(0.11f), mix(0.10f))
+                continue
+            }
             // Body (bright teal, readable at night), head, glowing
             // eyes, arms, legs. Eyes flare during the attack wind-up.
             emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.58f, 0f, 0.38f, 0.46f, 0.25f,
@@ -2633,6 +2775,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     /** Bed interaction from the place button aimed at a bed. */
     private fun useBed(hit: Hit) {
+        if (state.world.isDimension) {
+            // Death in the dimension returns to the main world, so a
+            // bed here sets no respawn and cannot skip the night.
+            onToast?.invoke("星砂原野里睡不着，死亡会回到主世界")
+            return
+        }
         state.hasRespawn = true
         // Respawn beside the pillow (head half) for two-block beds.
         var rx = hit.x
@@ -2810,6 +2958,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     hit.y + 1
                 }
                 if (Blocks.isDoor(state.world.get(hit.x, otherY, hit.z))) {
+                    state.world.set(hit.x, otherY, hit.z, Blocks.AIR)
+                }
+            }
+            if (Blocks.isStarGate(hit.block)) {
+                val otherY = if (hit.block == Blocks.STAR_GATE_TOP) {
+                    hit.y - 1
+                } else {
+                    hit.y + 1
+                }
+                if (Blocks.isStarGate(
+                        state.world.get(hit.x, otherY, hit.z)
+                    )
+                ) {
                     state.world.set(hit.x, otherY, hit.z, Blocks.AIR)
                 }
             }
@@ -3229,6 +3390,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 return
             }
         }
+        if (block == Blocks.STAR_GATE) {
+            val above = state.world.get(x, y + 1, z)
+            if (above != Blocks.AIR && above != Blocks.WATER) {
+                placeCooldown = 0.35f
+                onToast?.invoke("星门要两格高，上面被挡住了")
+                return
+            }
+        }
         if (!state.inventory.canPlace(item)) {
             placeCooldown = 0.35f
             onPlaceDenied?.invoke(item)
@@ -3259,6 +3428,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 x, y + 1, z,
                 Blocks.doorId(false, true, Blocks.facingOf(block))
             )
+        }
+        if (block == Blocks.STAR_GATE) {
+            state.world.set(x, y + 1, z, Blocks.STAR_GATE_TOP)
+            onToast?.invoke("星门已开启，走进去试试")
         }
         if (block == Blocks.TORCH) markDirtyAround(x, z) else markDirtyAt(x, z)
         queueWaterAround(x, y, z)
@@ -3791,14 +3964,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
 
         // Sun and moon: square billboards far away, opposite each other.
-        val angle = state.timeOfDay * Math.PI.toFloat() * 2f
-        val sunDir = floatArrayOf(cos(angle) * 0.55f, sin(angle), -0.62f)
-        drawBillboard(eye, sunDir, 13f, 1f, 0.86f, 0.42f, 0.95f)
-        val moonDir = floatArrayOf(-sunDir[0], -sunDir[1], sunDir[2])
-        drawBillboard(eye, moonDir, 9f, 0.88f, 0.92f, 1f, 0.9f)
+        // The dimension keeps a fixed violet moon and permanent stars.
+        val inDimension = state.world.isDimension
+        if (inDimension) {
+            drawBillboard(
+                eye, floatArrayOf(0.35f, 0.42f, -0.62f), 17f,
+                0.86f, 0.66f, 1f, 0.95f
+            )
+        } else {
+            val angle = state.timeOfDay * Math.PI.toFloat() * 2f
+            val sunDir = floatArrayOf(cos(angle) * 0.55f, sin(angle), -0.62f)
+            drawBillboard(eye, sunDir, 13f, 1f, 0.86f, 0.42f, 0.95f)
+            val moonDir = floatArrayOf(-sunDir[0], -sunDir[1], sunDir[2])
+            drawBillboard(eye, moonDir, 9f, 0.88f, 0.92f, 1f, 0.9f)
+        }
 
-        // Stars fade in at night.
-        val night = (1f - daylight() * 1.6f).coerceIn(0f, 1f)
+        // Stars fade in at night (always on in the dimension).
+        val night = if (inDimension) {
+            1f
+        } else {
+            (1f - daylight() * 1.6f).coerceIn(0f, 1f)
+        }
         if (night > 0.03f) {
             val stars = starData ?: buildStars().also { starData = it }
             val placed = starPlaced?.takeIf { it.size == stars.size }
@@ -3816,7 +4002,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             drawColored(placed, GLES30.GL_POINTS, night)
         }
 
-        // Blocky clouds drifting overhead.
+        // Blocky clouds drifting overhead (none in the dimension).
+        if (inDimension) {
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(true)
+            return
+        }
         val clouds = cloudData ?: buildClouds().also { cloudData = it }
         val model = cloudModel
         Matrix.setIdentityM(model, 0)
@@ -4408,7 +4599,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 } else {
                     val found = ArrayList<Int>()
                     for ((index, block) in edits) {
-                        if (block == Blocks.TORCH) found.add(index)
+                        if (block == Blocks.TORCH ||
+                            block == Blocks.EMBER_BLOCK
+                        ) {
+                            found.add(index)
+                        }
                     }
                     found
                 }
@@ -4442,7 +4637,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val lz = floor(light[2]).toInt()
             if (w.isChunkLoaded(w.chunkXOf(lx), w.chunkZOf(lz))) {
                 val b = w.get(lx, ly, lz)
-                if (b != Blocks.TORCH && b != Blocks.CAMPFIRE) continue
+                if (b != Blocks.TORCH && b != Blocks.CAMPFIRE &&
+                    b != Blocks.EMBER_BLOCK
+                ) continue
             }
             torches.add(light)
         }

@@ -84,6 +84,13 @@ class MainActivity : Activity() {
     private var filteredSaves: List<SaveEntry> = emptyList()
     private var currentSaveId: String? = null
     private var currentSaveName: String = "世界1"
+    // Star-sand dimension (v1.20.0): both worlds stay alive so the
+    // portal swap is instant; state.world points at the current one.
+    private var mainWorld: World? = null
+    private var dimWorld: World? = null
+    private var dimension = 0
+    private var mainPos: FloatArray? = null
+    private var dimPos: FloatArray? = null
     // Settings values (persisted).
     private var settingVolume = 0.9f
     private var settingMuted = false
@@ -162,9 +169,45 @@ class MainActivity : Activity() {
         renderer.onDeath = {
             SoundFx.playDeath()
             runOnUiThread {
-                showPickupToast("你倒下了，已回到重生点")
+                if (dimension == 1) {
+                    // Death in the dimension returns to the main
+                    // world; next portal trip starts at the platform.
+                    Breadcrumbs.add("维度死亡回主世界")
+                    dimPos = null
+                    dimension = 0
+                    val main = mainWorld
+                    if (main != null) {
+                        state.world = main
+                        val bedOk = state.hasRespawn &&
+                            Blocks.isBed(
+                                main.get(
+                                    kotlin.math.floor(state.respawnX).toInt(),
+                                    kotlin.math.floor(state.respawnY - 1f)
+                                        .toInt(),
+                                    kotlin.math.floor(state.respawnZ).toInt()
+                                )
+                            )
+                        if (bedOk) {
+                            state.px = state.respawnX
+                            state.py = state.respawnY
+                            state.pz = state.respawnZ
+                        } else {
+                            state.px = main.spawnX()
+                            state.py = main.spawnY()
+                            state.pz = main.spawnZ()
+                        }
+                        state.vx = 0f; state.vy = 0f; state.vz = 0f
+                        renderer.markAllDirty()
+                    }
+                    showPickupToast("你倒下了，已回到主世界")
+                } else {
+                    showPickupToast("你倒下了，已回到重生点")
+                }
                 saveGame()
             }
+        }
+        renderer.onPortal = {
+            runOnUiThread { switchDimension() }
         }
         renderer.onMonsterWarn = { SoundFx.playMonsterWarn() }
         renderer.onMonsterHit = { SoundFx.playMonsterHit() }
@@ -644,6 +687,7 @@ class MainActivity : Activity() {
             河流与村庄（新建世界）：弯曲的河流穿过平原和丛林，连着湖泊与大海，河岸有沙滩和芦苇，林下有蘑菇、草原有黄花蓝花，沙漠的河段是干河床、雪原的河面结冰；夸张地形里河流更宽，还会切穿山体成峡谷河。野外村庄现在有人住了：农夫、樵夫、渔夫白天在村里走动，黄昏推门进屋、夜里在屋内、清晨出门；准星对准村民点「放」能聊天和交易，每人三档货（比如农夫 3 小麦换面包、2 浆果换浆果面包），自动选你付得起的最高档成交；常交易涨好感，好感高了解锁好货、价格还便宜，每档每天库存有限、清晨补货。
             瀑布（新建世界）：山崖、高原边和峡谷壁上偶尔有瀑布，水帘挂在崖面上、下面是水潭，走近能听见水声、看见水花。瀑布比较稀有，沙漠里没有；水帘能挖断，水源挖掉就不会再流，改动都会存档。
             经验与附魔：生存模式挖煤、铁、金、水晶矿石，打怪，钓鱼，收获成熟作物都能得经验，快捷栏上方绿条是经验进度、数字是等级；升级有飘字和音效，死亡保留等级、进度减半。合成附魔台（水晶矿石×2+木板×4+石头×2）放在家里，准星对准点「放」打开附魔面板：花等级和水晶矿石给工具附魔——疾掘挖得更快、坚韧更耐用、锋芒打怪更疼、聚宝挖矿多掉，最高 III 级。附魔后的工具名字带附魔名、格子左上有金色菱形，和普通工具分开堆叠，丢出去捡回来附魔都在；创造模式附魔免费、也不显示经验条。
+            星门与星砂原野：合成星门（水晶矿石×2+石砖×4+金矿石×2）放在地上，走进去就传送到另一个世界「星砂原野」——紫色暮空、星砂平原、熔纹岩丘陵和熔岩池，熔晶矿石挖掉得熔晶，4 个熔晶合成会发光的熔晶块。那里全天有熔岩兽出没（血厚、打人疼，掉熔晶），踩进熔岩会持续烫伤；到达的平台是安全的，平台上有现成的星门走回去。两个世界的位置和方块改动分别保存，退出重进还在原地；在星砂原野里死亡会回到主世界出生点（或床边），下次再进从平台出发；那里的床睡不着、也不设重生点。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -665,7 +709,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.19.0\n\n" +
+                "TuxunWorld（图寻世界）v1.20.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -1442,7 +1486,9 @@ class MainActivity : Activity() {
         private fun tickInfo() {
             if (state.playing) {
                 val t = state.timeOfDay
-                val phase = when {
+                val phase = if (dimension == 1) {
+                    "星砂原野"
+                } else when {
                     t < 0.04f || t >= 0.96f -> "清晨"
                     t < 0.20f -> "上午"
                     t < 0.30f -> "中午"
@@ -1458,7 +1504,7 @@ class MainActivity : Activity() {
                         ""
                     }) +
                     " · $phase" +
-                    (if (state.weatherEnabled) {
+                    (if (state.weatherEnabled && dimension == 0) {
                         " · " + when (state.weatherKind) {
                             1 -> "雨天"
                             2 -> "雪天"
@@ -1482,6 +1528,84 @@ class MainActivity : Activity() {
     }
 
     // ---- game flow ----------------------------------------------------------
+
+    /** Lazily build the dimension world, loading its saved edits. */
+    private fun ensureDimWorld(): World? {
+        dimWorld?.let { return it }
+        val main = mainWorld ?: return null
+        val dim = World(
+            World.StarDimension.seedFor(main.seed),
+            generatorVersion = 1, exaggerated = false, dimension = 1
+        )
+        val id = currentSaveId
+        if (id != null) {
+            val bytes = saveStore.readDimBytes(id)
+            if (bytes != null && bytes.isNotEmpty()) {
+                // A damaged dimension file must not block the main
+                // world: fall back to a fresh dimension.
+                try {
+                    dim.applyEncoded(bytes)
+                } catch (e: Throwable) {
+                    Breadcrumbs.add("维度存档损坏已重置")
+                }
+            }
+        }
+        dimWorld = dim
+        return dim
+    }
+
+    /** Star-gate travel (v1.20.0), UI thread like a save load. */
+    private fun switchDimension() {
+        if (!state.playing) return
+        try {
+            val fx = kotlin.math.sin(state.yaw)
+            val fz = -kotlin.math.cos(state.yaw)
+            if (dimension == 0) {
+                val dim = ensureDimWorld() ?: return
+                Breadcrumbs.add("星门前往星砂原野")
+                mainPos = floatArrayOf(
+                    state.px + fx * 1.6f, state.py, state.pz + fz * 1.6f
+                )
+                dimension = 1
+                state.world = dim
+                val pos = dimPos
+                if (pos != null) {
+                    state.px = pos[0]; state.py = pos[1]; state.pz = pos[2]
+                } else {
+                    // First arrival: safe platform, gate behind you.
+                    state.px = dim.spawnX()
+                    state.py = dim.spawnY()
+                    state.pz = dim.spawnZ() + 1.5f
+                }
+                showPickupToast("星砂原野：小心熔岩和熔岩兽")
+            } else {
+                val main = mainWorld ?: return
+                Breadcrumbs.add("星门返回主世界")
+                dimPos = floatArrayOf(
+                    state.px + fx * 1.6f, state.py, state.pz + fz * 1.6f
+                )
+                dimension = 0
+                state.world = main
+                val pos = mainPos
+                if (pos != null) {
+                    state.px = pos[0]; state.py = pos[1]; state.pz = pos[2]
+                } else {
+                    state.px = main.spawnX()
+                    state.py = main.spawnY()
+                    state.pz = main.spawnZ()
+                }
+                showPickupToast("已回到主世界")
+            }
+            state.vx = 0f; state.vy = 0f; state.vz = 0f
+            state.sleepFade = 1f
+            SoundFx.playSleep()
+            renderer.markAllDirty()
+            saveGame()
+        } catch (e: Throwable) {
+            Breadcrumbs.add("星门传送异常已兜底")
+            writeCrashEntry(Thread.currentThread(), e)
+        }
+    }
 
     private fun startPlaying() {
         Breadcrumbs.add("进入游戏")
@@ -1579,6 +1703,11 @@ class MainActivity : Activity() {
     ) {
         val seed = SeedParse.parse(seedText) { Random.nextLong() }
         val world = World(seed, generatorVersion = 7, exaggerated = exaggerated)
+        mainWorld = world
+        dimWorld = null
+        dimension = 0
+        mainPos = null
+        dimPos = null
         state.world = world
         state.resetPlayerToSpawn()
         state.fly = false
@@ -1622,9 +1751,10 @@ class MainActivity : Activity() {
     private fun saveGame() {
         try {
             val id = currentSaveId ?: saveStore.newId().also { currentSaveId = it }
+            val main = mainWorld ?: state.world
             val meta = SaveMeta(
                 name = currentSaveName,
-                seed = state.world.seed,
+                seed = main.seed,
                 updatedAt = System.currentTimeMillis(),
                 px = state.px, py = state.py, pz = state.pz,
                 yaw = state.yaw, pitch = state.pitch,
@@ -1642,12 +1772,22 @@ class MainActivity : Activity() {
                 respawnY = state.respawnY,
                 respawnZ = state.respawnZ,
                 hunger = state.hunger,
-                generatorVersion = state.world.generatorVersion,
-                exaggerated = state.world.exaggerated,
+                generatorVersion = main.generatorVersion,
+                exaggerated = main.exaggerated,
                 villagers = state.villagerBook.encode(),
-                experience = state.experience.encode()
+                experience = state.experience.encode(),
+                dimension = dimension,
+                hasMainPos = mainPos != null,
+                mainX = mainPos?.get(0) ?: 0f,
+                mainY = mainPos?.get(1) ?: 0f,
+                mainZ = mainPos?.get(2) ?: 0f,
+                hasDimPos = dimPos != null,
+                dimX = dimPos?.get(0) ?: 0f,
+                dimY = dimPos?.get(1) ?: 0f,
+                dimZ = dimPos?.get(2) ?: 0f
             )
-            saveStore.write(id, state.world.encodeEdits(), meta)
+            saveStore.write(id, main.encodeEdits(), meta)
+            saveStore.writeDim(id, dimWorld?.encodeEdits())
         } catch (e: Exception) {
             // Saving must never crash the game.
         }
@@ -1662,8 +1802,25 @@ class MainActivity : Activity() {
                 seed, meta.generatorVersion, meta.exaggerated
             )
             if (!world.applyEncoded(bytes)) return false
-            state.world = world
+            mainWorld = world
+            dimWorld = null
+            dimension = meta.dimension
+            mainPos = if (meta.hasMainPos) {
+                floatArrayOf(meta.mainX, meta.mainY, meta.mainZ)
+            } else {
+                null
+            }
+            dimPos = if (meta.hasDimPos) {
+                floatArrayOf(meta.dimX, meta.dimY, meta.dimZ)
+            } else {
+                null
+            }
             currentSaveId = entry.id
+            state.world = if (dimension == 1) {
+                ensureDimWorld() ?: world.also { dimension = 0 }
+            } else {
+                world
+            }
             currentSaveName = entry.name
             if (meta.legacyPos) {
                 // Pre-infinite island coordinates: centre on the origin.
@@ -1676,9 +1833,9 @@ class MainActivity : Activity() {
                 state.pz = meta.pz
             }
             if (state.py <= 1f) {
-                state.px = world.spawnX()
-                state.pz = world.spawnZ()
-                state.py = world.spawnY()
+                state.px = state.world.spawnX()
+                state.pz = state.world.spawnZ()
+                state.py = state.world.spawnY()
             }
             state.yaw = meta.yaw
             state.pitch = meta.pitch
@@ -1710,9 +1867,9 @@ class MainActivity : Activity() {
             if (!state.px.isFinite() || !state.py.isFinite() ||
                 !state.pz.isFinite() || state.py > World.HEIGHT + 32f
             ) {
-                state.px = world.spawnX()
-                state.pz = world.spawnZ()
-                state.py = world.spawnY()
+                state.px = state.world.spawnX()
+                state.pz = state.world.spawnZ()
+                state.py = state.world.spawnY()
             }
             renderer.markAllDirty()
             true

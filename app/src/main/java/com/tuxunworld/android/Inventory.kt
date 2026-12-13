@@ -134,7 +134,9 @@ class Inventory {
 object Drops {
     /** Item id dropped by [block], or null for no drop (bedrock, water, air). */
     fun yieldFor(block: Byte): Int? = when (block) {
-        Blocks.AIR, Blocks.WATER, Blocks.WATERFALL, Blocks.BEDROCK -> null
+        Blocks.AIR, Blocks.WATER, Blocks.WATERFALL, Blocks.LAVA,
+        Blocks.BEDROCK -> null
+        Blocks.EMBER_ORE -> Items.EMBER_CRYSTAL
         Blocks.GRASS -> Blocks.DIRT.toInt()
         Blocks.JUNGLE_GRASS -> Blocks.DIRT.toInt()
         Blocks.BERRY_BUSH -> Items.BERRY

@@ -132,11 +132,11 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 23 rows
-// (134 labels since v1.19.0) in a 1536x2208 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 24 rows
+// (141 labels since v1.20.0) in a 1536x2304 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 2208.0f;
+constexpr float kLabelCellH = 96.0f / 2304.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -228,7 +228,10 @@ enum Label {
     // v1.18.0 waterfall (131..)
     L_WATERFALL,
     // v1.19.0 enchanting (132..)
-    L_ENCHANT_TABLE, L_ENCHANT
+    L_ENCHANT_TABLE, L_ENCHANT,
+    // v1.20.0 star-sand dimension (134..)
+    L_STAR_GATE, L_STAR_SAND, L_EMBER_ROCK, L_EMBER_ORE, L_LAVA,
+    L_EMBER_BLOCK, L_EMBER_CRYSTAL
 };
 
 int itemLabel(int item) {
@@ -271,6 +274,12 @@ int itemLabel(int item) {
     if (item == 76) return L_REED;
     if (item == 85) return L_WATERFALL;
     if (item == 86) return L_ENCHANT_TABLE;
+    if (item == 87 || item == 88) return L_STAR_GATE;
+    if (item == 89) return L_STAR_SAND;
+    if (item == 90) return L_EMBER_ROCK;
+    if (item == 91) return L_EMBER_ORE;
+    if (item == 92) return L_LAVA;
+    if (item == 93) return L_EMBER_BLOCK;
     // Enchanted variant ids (v1.19.0) label as their plain tool.
     if (item >= 1000) item = 100 + (item - 1000) / 100;
     switch (item) {
@@ -294,6 +303,7 @@ int itemLabel(int item) {
         case 118: return L_IRON_PICK;
         case 119: return L_IRON_AXE;
         case 120: return L_IRON_HOE;
+        case 121: return L_EMBER_CRYSTAL;
         default: return L_STICK;
     }
 }
@@ -368,6 +378,12 @@ int tileSide(int block) {
         case 76: return 45;           // reed
         case 85: return 48;           // waterfall curtain
         case 86: return 49;           // enchanting table
+        case 87: case 88: return 50;  // star gate
+        case 89: return 51;           // star sand
+        case 90: return 52;           // ember rock
+        case 91: return 53;           // ember ore
+        case 92: return 54;           // lava
+        case 93: return 55;           // ember block
         default: return 3;
     }
 }
@@ -477,6 +493,16 @@ void drawCube(float cx, float cy, float s, int item, float alpha) {
             circle(cx - s * 0.26f, cy - s * 0.06f, s * 0.055f,
                    argb(0xFF18242E, alpha), 10);
         }
+        return;
+    }
+    if (item == 121) {
+        // Ember crystal: glowing orange diamond shard.
+        bevel(cx - s * 0.20f, cy - s * 0.40f, s * 0.40f, s * 0.80f,
+              argb(0xFFFF7A2E, alpha), false);
+        rect(cx - s * 0.20f, cy - s * 0.40f, s * 0.18f, s * 0.80f,
+             argb(0xFFFFA64A, alpha));
+        circle(cx - s * 0.06f, cy - s * 0.22f, s * 0.07f,
+               argb(0xFFFFE2B0, alpha), 10);
         return;
     }
     if (item > 100) {

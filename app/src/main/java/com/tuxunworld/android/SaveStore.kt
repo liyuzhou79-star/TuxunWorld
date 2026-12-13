@@ -51,7 +51,19 @@ data class SaveMeta(
     /** Villager affection/stock encoding (v1.18.0); old saves empty. */
     var villagers: String = "",
     /** Experience "level:points" (v1.19.0); old saves default 0. */
-    var experience: String = ""
+    var experience: String = "",
+    /** Current dimension 0=main 1=star-sand (v1.20.0); old saves 0. */
+    var dimension: Int = 0,
+    /** Saved position in the main world while in the dimension. */
+    var mainX: Float = 0f,
+    var mainY: Float = 0f,
+    var mainZ: Float = 0f,
+    var hasMainPos: Boolean = false,
+    /** Saved position in the dimension while in the main world. */
+    var dimX: Float = 0f,
+    var dimY: Float = 0f,
+    var dimZ: Float = 0f,
+    var hasDimPos: Boolean = false
 )
 
 /**
@@ -68,6 +80,8 @@ class SaveStore(private val dir: File) {
 
     private fun binFile(id: String) = File(dir, "$id.bin")
     private fun metaFile(id: String) = File(dir, "$id.meta")
+    /** Star-sand dimension edits (v1.20.0), same format as .bin. */
+    private fun dimFile(id: String) = File(dir, "$id.dim")
 
     fun entrySize(id: String): Long {
         var total = 0L
@@ -75,6 +89,8 @@ class SaveStore(private val dir: File) {
         val meta = metaFile(id)
         if (bin.exists()) total += bin.length()
         if (meta.exists()) total += meta.length()
+        val dim = dimFile(id)
+        if (dim.exists()) total += dim.length()
         return total
     }
 
@@ -123,6 +139,20 @@ class SaveStore(private val dir: File) {
         metaFile(id).writeText(encodeMeta(meta))
     }
 
+    /** Dimension edits; null bytes removes nothing (keeps old file). */
+    fun writeDim(id: String, dimBytes: ByteArray?) {
+        if (dimBytes == null) return
+        dir.mkdirs()
+        dimFile(id).writeBytes(dimBytes)
+    }
+
+    fun readDimBytes(id: String): ByteArray? = try {
+        val f = dimFile(id)
+        if (f.exists()) f.readBytes() else null
+    } catch (e: Exception) {
+        null
+    }
+
     fun rename(id: String, newName: String): Boolean {
         val meta = readMeta(id) ?: return false
         meta.name = sanitizeName(newName)
@@ -137,7 +167,8 @@ class SaveStore(private val dir: File) {
     fun delete(id: String): Boolean {
         val a = binFile(id).delete()
         val b = metaFile(id).delete()
-        return a || b
+        val c = dimFile(id).delete()
+        return a || b || c
     }
 
     fun newId(): String =
@@ -189,6 +220,15 @@ class SaveStore(private val dir: File) {
             appendLine("exaggerated=${meta.exaggerated}")
             appendLine("villagers=${meta.villagers}")
             appendLine("experience=${meta.experience}")
+            appendLine("dimension=${meta.dimension}")
+            appendLine("hasMainPos=${meta.hasMainPos}")
+            appendLine("mainX=${meta.mainX}")
+            appendLine("mainY=${meta.mainY}")
+            appendLine("mainZ=${meta.mainZ}")
+            appendLine("hasDimPos=${meta.hasDimPos}")
+            appendLine("dimX=${meta.dimX}")
+            appendLine("dimY=${meta.dimY}")
+            appendLine("dimZ=${meta.dimZ}")
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -231,6 +271,16 @@ class SaveStore(private val dir: File) {
             meta.exaggerated = map["exaggerated"] == "true"
             meta.villagers = map["villagers"] ?: ""
             meta.experience = map["experience"] ?: ""
+            meta.dimension =
+                (map["dimension"]?.toIntOrNull() ?: 0).coerceIn(0, 1)
+            meta.hasMainPos = map["hasMainPos"] == "true"
+            meta.mainX = finite("mainX", 0f)
+            meta.mainY = finite("mainY", 0f)
+            meta.mainZ = finite("mainZ", 0f)
+            meta.hasDimPos = map["hasDimPos"] == "true"
+            meta.dimX = finite("dimX", 0f)
+            meta.dimY = finite("dimY", 0f)
+            meta.dimZ = finite("dimZ", 0f)
             return meta
         }
     }

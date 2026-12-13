@@ -28,12 +28,14 @@ object Items {
     const val IRON_PICK = 118
     const val IRON_AXE = 119
     const val IRON_HOE = 120
+    // Star-sand dimension (v1.20.0): ember crystal from ember ore.
+    const val EMBER_CRYSTAL = 121
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
         WOOD_HOE, STONE_HOE, BERRY_SEEDS, WHEAT_SEEDS, WHEAT, BREAD,
         FISHING_ROD, RAW_FISH, COOKED_FISH, IRON_INGOT,
-        IRON_PICK, IRON_AXE, IRON_HOE
+        IRON_PICK, IRON_AXE, IRON_HOE, EMBER_CRYSTAL
     )
 
     val NAMES = mapOf(
@@ -56,7 +58,8 @@ object Items {
         IRON_INGOT to "铁锭",
         IRON_PICK to "铁镐",
         IRON_AXE to "铁斧",
-        IRON_HOE to "铁锄"
+        IRON_HOE to "铁锄",
+        EMBER_CRYSTAL to "熔晶"
     )
 
     fun name(item: Int): String = when {
@@ -84,6 +87,7 @@ object Items {
         COOKED_FISH -> 0xFFD89A5A.toInt()
         IRON_INGOT -> 0xFFD8D8DE.toInt()
         IRON_PICK, IRON_AXE, IRON_HOE -> 0xFFC8CCD4.toInt()
+        EMBER_CRYSTAL -> 0xFFFF7A2E.toInt()
         else -> Blocks.color(item.toByte())
     }
 
@@ -143,7 +147,8 @@ object Items {
         Blocks.STONE_STAIRS, Blocks.STONE_STAIRS_E, Blocks.STONE_STAIRS_N,
         Blocks.STONE_STAIRS_W, Blocks.STONE_SLAB, Blocks.STONE_WALL,
         Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL, Blocks.GRAVEL,
-        Blocks.IRON_ORE -> true
+        Blocks.IRON_ORE, Blocks.EMBER_ROCK, Blocks.EMBER_ORE,
+        Blocks.EMBER_BLOCK -> true
         else -> false
     }
 
@@ -282,6 +287,20 @@ object Crafting {
         Recipe(
             Items.COOKED_FISH, 1,
             mapOf(Items.RAW_FISH to 1, Blocks.COAL.toInt() to 1)
+        ),
+        // Star gate (v1.20.0), original ratio.
+        Recipe(
+            Blocks.STAR_GATE.toInt(), 1,
+            mapOf(
+                Blocks.CRYSTAL.toInt() to 2,
+                Blocks.STONE_BRICK.toInt() to 4,
+                Blocks.GOLD.toInt() to 2
+            )
+        ),
+        // Ember block (v1.20.0): four ember crystals fused.
+        Recipe(
+            Blocks.EMBER_BLOCK.toInt(), 1,
+            mapOf(Items.EMBER_CRYSTAL to 4)
         ),
         // Enchanting table (v1.19.0), original ratio.
         Recipe(

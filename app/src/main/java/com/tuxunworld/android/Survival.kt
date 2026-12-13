@@ -99,6 +99,16 @@ object Survival {
         }
     }
 
+    // ---- ember beast (v1.20.0, star-sand dimension) ----
+    const val EMBER_BEAST_MAX_HEALTH = 18
+    const val EMBER_BEAST_DAMAGE = 4
+    const val EMBER_BEAST_SPEED = 2.2f
+    /** No ember beasts spawn within this radius of the platform. */
+    const val EMBER_BEAST_SAFE_RADIUS = 20f
+    /** Lava burn: damage per tick while standing in lava. */
+    const val LAVA_DAMAGE = 3
+    const val LAVA_TICK_SECONDS = 0.7f
+
     // ---- jumper monster (v1.0.0) ----
     const val JUMPER_MAX_HEALTH = 8
     const val JUMPER_DAMAGE = 2

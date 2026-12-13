@@ -258,7 +258,8 @@ inline bool build(int cx, int cz, int topY,
                                           lz + kDirs[dir][2]);
                     if (!faceVisible(b, nb, tables)) continue;
                     const float shade =
-                        std::min(2.0f, kShades[dir] + light) * tint;
+                        std::min(2.0f, kShades[dir] + light) * tint +
+                        ((flags & kFlagEmissive) != 0 ? 0.9f : 0.0f);
                     emitFace(target, x, y, z, dir,
                              tables.tiles[b * 6 + dir], shade);
                 }

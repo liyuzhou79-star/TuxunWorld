@@ -104,6 +104,17 @@ object Blocks {
     const val WATERFALL: Byte = 85
     // Enchanting table (v1.19.0): placeable, opens the enchant panel.
     const val ENCHANT_TABLE: Byte = 86
+    // Star-sand dimension (v1.20.0): two-block portal gate plus the
+    // dimension's own terrain blocks. The gate top is a variant.
+    const val STAR_GATE: Byte = 87
+    const val STAR_GATE_TOP: Byte = 88
+    const val STAR_SAND: Byte = 89
+    const val EMBER_ROCK: Byte = 90
+    const val EMBER_ORE: Byte = 91
+    const val LAVA: Byte = 92
+    const val EMBER_BLOCK: Byte = 93
+
+    fun isStarGate(b: Byte): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
     /** Non-solid ground-cover decorations (flowers, mushrooms, reeds). */
     fun isGroundCover(b: Byte): Boolean =
@@ -146,7 +157,10 @@ object Blocks {
         (BED_FOOT + 2).toByte() to "床", (BED_FOOT + 3).toByte() to "床",
         BED_HEAD to "床", (BED_HEAD + 1).toByte() to "床",
         (BED_HEAD + 2).toByte() to "床", (BED_HEAD + 3).toByte() to "床",
-        WATERFALL to "瀑布水帘", ENCHANT_TABLE to "附魔台"
+        WATERFALL to "瀑布水帘", ENCHANT_TABLE to "附魔台",
+        STAR_GATE to "星门", STAR_GATE_TOP to "星门",
+        STAR_SAND to "星砂", EMBER_ROCK to "熔纹岩",
+        EMBER_ORE to "熔晶矿石", LAVA to "熔岩", EMBER_BLOCK to "熔晶块"
     )
 
     /** Orientation/state variants that are not separate bag items. */
@@ -165,7 +179,7 @@ object Blocks {
         BED_FOOT, (BED_FOOT + 1).toByte(), (BED_FOOT + 2).toByte(),
         (BED_FOOT + 3).toByte(), BED_HEAD, (BED_HEAD + 1).toByte(),
         (BED_HEAD + 2).toByte(), (BED_HEAD + 3).toByte(),
-        WATERFALL
+        WATERFALL, STAR_GATE_TOP, LAVA
     )
 
     /** Blocks shown in the bag (open door is a state, not an item). */
@@ -274,6 +288,7 @@ object Blocks {
         isDoor(b) -> DOOR_CLOSED.toInt()
         isBed(b) -> BED.toInt()
         b == CHEST_EMPTY -> CHEST.toInt()
+        isStarGate(b) -> STAR_GATE.toInt()
         b == CAMPFIRE -> LOG.toInt()
         isFarmland(b) -> DIRT.toInt()
         b in BERRY_CROP_1..BERRY_CROP_2 -> Items.BERRY_SEEDS
@@ -308,7 +323,12 @@ object Blocks {
         STONE_STAIRS, STONE_STAIRS_E, STONE_STAIRS_N, STONE_STAIRS_W,
         STONE_SLAB, STONE_WALL -> 1.1f
         TORCH -> 0.08f
-        CHEST, CHEST_EMPTY, CAMPFIRE, ENCHANT_TABLE -> 0.7f
+        CHEST, CHEST_EMPTY, CAMPFIRE, ENCHANT_TABLE, STAR_GATE,
+        STAR_GATE_TOP -> 0.7f
+        STAR_SAND -> 0.35f
+        EMBER_ROCK, EMBER_BLOCK -> 1.1f
+        EMBER_ORE -> 1.4f
+        LAVA -> 0.3f
         WATERFALL -> 0.3f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
         COAL, GOLD, IRON_ORE -> 1.4f
@@ -319,10 +339,12 @@ object Blocks {
 
     fun isSolid(b: Byte): Boolean =
         b != AIR && b != WATER && b != WATERFALL && b != TORCH &&
+            b != LAVA && !isStarGate(b) &&
             !isDoorOpen(b) && !isCrop(b) && !isGroundCover(b)
 
     fun isTransparent(b: Byte): Boolean =
-        b == AIR || b == WATER || b == WATERFALL || b == GLASS ||
+        b == AIR || b == WATER || b == WATERFALL || b == LAVA ||
+            isStarGate(b) || b == GLASS ||
             b == ICE ||
             isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
@@ -332,7 +354,8 @@ object Blocks {
     fun isShape(b: Byte): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
-            isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b)
+            isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
+            isStarGate(b)
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -384,6 +407,8 @@ object Blocks {
                 listOf(floatArrayOf(0f, 0f, 0f, 1f, 0.94f, 1f))
             isBed(b) ->
                 listOf(floatArrayOf(0.02f, 0f, 0.02f, 0.98f, 0.55f, 0.98f))
+            isStarGate(b) ->
+                listOf(floatArrayOf(0.06f, 0f, 0.36f, 0.94f, 1f, 0.64f))
             b == FLOWER -> listOf(
                 floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.4f, 0.54f),
                 floatArrayOf(0.32f, 0.4f, 0.32f, 0.68f, 0.66f, 0.68f)
@@ -441,6 +466,7 @@ object Blocks {
         b == FENCE || b == STONE_WALL -> 1.5f
         b == CAMPFIRE -> 0.5f
         b == TORCH || b == AIR || b == WATER || b == WATERFALL ||
+            b == LAVA || isStarGate(b) ||
             isDoorOpen(b) || isCrop(b) || isGroundCover(b) -> 0f
         isFarmland(b) -> 0.94f
         else -> 1f
@@ -508,6 +534,12 @@ object Blocks {
         REED -> 0xFF6A9A4A.toInt()
         WATERFALL -> 0xFF7FD4F2.toInt()
         ENCHANT_TABLE -> 0xFF6A4AC8.toInt()
+        STAR_GATE, STAR_GATE_TOP -> 0xFF7A5AE8.toInt()
+        STAR_SAND -> 0xFFC9B8E8.toInt()
+        EMBER_ROCK -> 0xFF4A3438.toInt()
+        EMBER_ORE -> 0xFFFF7A2E.toInt()
+        LAVA -> 0xFFFF5A1E.toInt()
+        EMBER_BLOCK -> 0xFFFF8A3A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -701,8 +733,13 @@ class World(
      *  for saves created with it; older formulas never change. */
     val generatorVersion: Int = 1,
     /** Exaggerated terrain (only meaningful with generator v2). */
-    val exaggerated: Boolean = false
+    val exaggerated: Boolean = false,
+    /** 0 = main world, 1 = star-sand dimension (v1.20.0). The
+     *  dimension is a separate World instance with its own seed and
+     *  edits, so chunk pipeline and save data never mix. */
+    val dimension: Int = 0
 ) {
+    val isDimension: Boolean get() = dimension == 1
     private val chunks = HashMap<Long, ChunkColumn>()
 
     /** chunkKey -> (local index -> block). Survives chunk unloading.
@@ -882,6 +919,14 @@ class World(
      */
     fun surfaceEstimate(x: Int, z: Int): IntArray {
         val h = terrainHeight(x, z)
+        if (isDimension) {
+            val block = when {
+                h < SEA -> Blocks.LAVA
+                h >= SEA + 12 -> Blocks.EMBER_ROCK
+                else -> Blocks.STAR_SAND
+            }
+            return intArrayOf(h, block.toInt())
+        }
         if (h < SEA) return intArrayOf(h, Blocks.WATER.toInt())
         val biome = Survival.biomeFor(
             temperatureAt(x, z), humidityAt(x, z), h, SEA, snowLine()
@@ -1044,7 +1089,9 @@ class World(
     }
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
-        Survival.biomeFor(
+        if (isDimension) {
+            Survival.Biome.DESERT
+        } else Survival.biomeFor(
             temperatureAt(x, z), humidityAt(x, z), terrainHeight(x, z), SEA,
             snowLine()
         )
@@ -1206,6 +1253,7 @@ class World(
     }
 
     fun terrainHeight(x: Int, z: Int): Int {
+        if (isDimension) return starHeight(x, z)
         if (generatorVersion < 2) {
             // Legacy formula: old saves keep their exact terrain forever.
             val continent = fbm(x * 0.0045f + 300f, z * 0.0045f + 300f)
@@ -1398,9 +1446,146 @@ class World(
         return h.toInt().coerceIn(2, HEIGHT - 16)
     }
 
+    // ---- star-sand dimension (v1.20.0) -----------------------------------
+    // Ground terrain (no floating islands): star-sand plains, ember-rock
+    // hills and lava pools in the dips. Own formula, own seed; the main
+    // world's generator versions never see this code path.
+
+    /** Dimension seed derived from the main world seed. */
+    object StarDimension {
+        const val SEED_SALT: Long = 0x51A7BEEF1234567L
+        fun seedFor(mainSeed: Long): Long = mainSeed xor SEED_SALT
+    }
+
+    private fun starHeight(x: Int, z: Int): Int {
+        val continent = fbm(x * 0.006f + 900f, z * 0.006f + 900f)
+        val hills = fbm(x * 0.032f + 40f, z * 0.032f + 40f)
+        val ridge = fbm(x * 0.009f + 500f, z * 0.009f + 500f)
+        var h = 10.8f + continent * 10f + hills * 2.5f +
+            max(0f, ridge - 0.62f) * 52f
+        // Gentle flat around the arrival platform near the origin.
+        val d = sqrt((x * x + z * z).toFloat())
+        if (d < 36f) {
+            val t = d / 36f
+            h = h * (0.25f + 0.75f * t) + 19f * (0.75f - 0.75f * t)
+        }
+        return h.toInt().coerceIn(3, HEIGHT - 16)
+    }
+
+    private fun generateStarChunk(cx: Int, cz: Int): ChunkColumn {
+        val data = ChunkColumn()
+        fun idx(lx: Int, y: Int, lz: Int) = (y * CHUNK + lz) * CHUNK + lx
+        val baseX = cx * CHUNK
+        val baseZ = cz * CHUNK
+        val spawn = spawnBlock()
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                val x = baseX + lx
+                val z = baseZ + lz
+                val hi = starHeight(x, z)
+                val slope = maxOf(
+                    abs(starHeight(x + 1, z) - hi),
+                    abs(starHeight(x, z + 1) - hi)
+                )
+                for (y in 0..hi) {
+                    val b: Byte = when {
+                        y == 0 -> Blocks.BEDROCK
+                        y == hi -> when {
+                            hi <= SEA -> Blocks.EMBER_ROCK
+                            slope >= 2 || hi >= SEA + 12 ->
+                                Blocks.EMBER_ROCK
+                            hash2(x * 41 + 3, z * 41 + 7) < 0.12f ->
+                                Blocks.EMBER_ROCK
+                            else -> Blocks.STAR_SAND
+                        }
+                        y >= hi - 2 -> if (
+                            hash3(x, y, z) < 0.4f
+                        ) {
+                            Blocks.STAR_SAND
+                        } else {
+                            Blocks.EMBER_ROCK
+                        }
+                        else -> {
+                            val r = hash3(x, y, z)
+                            when {
+                                y < 30 && r < 0.022f -> Blocks.EMBER_ORE
+                                y < 12 && r < 0.030f -> Blocks.CRYSTAL
+                                else -> Blocks.EMBER_ROCK
+                            }
+                        }
+                    }
+                    data[idx(lx, y, lz)] = b
+                }
+                // Lava pools fill the dips to one surface level.
+                if (hi < SEA) {
+                    for (y in hi + 1..SEA) {
+                        data[idx(lx, y, lz)] = Blocks.LAVA
+                    }
+                }
+                // Sparse decoration on dry star sand, away from spawn.
+                if (hi > SEA + 1 && data[idx(lx, hi, lz)] ==
+                    Blocks.STAR_SAND &&
+                    (abs(x - spawn[0]) >= 5 || abs(z - spawn[2]) >= 5)
+                ) {
+                    val r = hash2(x * 53 + 9, z * 53 + 1)
+                    when {
+                        r > 0.996f ->
+                            data[idx(lx, hi + 1, lz)] = Blocks.EMBER_BLOCK
+                        r > 0.988f ->
+                            data[idx(lx, hi + 1, lz)] = Blocks.DEAD_BUSH
+                        r > 0.976f ->
+                            data[idx(lx, hi + 1, lz)] = Blocks.GRASS_TUFT
+                    }
+                    // Ember ore also crops out on hill faces.
+                    if (slope >= 3 && hash2(x * 59 + 4, z * 59 + 8) > 0.93f) {
+                        data[idx(lx, hi, lz)] = Blocks.EMBER_ORE
+                    }
+                }
+            }
+        }
+        stampStarPlatform(data, baseX, baseZ, spawn)
+        return data
+    }
+
+    /**
+     * Arrival platform (v1.20.0): ember-rock slab with ember-block
+     * corner lamps and a ready-made star gate, stamped identically
+     * from whichever chunk generates it. Player edits overlay on top.
+     */
+    private fun stampStarPlatform(
+        data: ChunkColumn, baseX: Int, baseZ: Int, spawn: IntArray
+    ) {
+        val sx = spawn[0]
+        val sz = spawn[2]
+        val platY = spawn[1]
+        fun put(x: Int, y: Int, z: Int, b: Byte) {
+            val lx = x - baseX
+            val lz = z - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (y !in 0 until HEIGHT) return
+            data[(y * CHUNK + lz) * CHUNK + lx] = b
+        }
+        for (dz in -3..3) for (dx in -3..3) {
+            val x = sx + dx
+            val z = sz + dz
+            put(x, platY - 1, z, Blocks.EMBER_ROCK)
+            put(x, platY, z, Blocks.EMBER_ROCK)
+            for (dy in 1..3) put(x, platY + dy, z, Blocks.AIR)
+        }
+        for ((dx, dz) in arrayOf(
+            intArrayOf(-3, -3), intArrayOf(3, -3),
+            intArrayOf(-3, 3), intArrayOf(3, 3)
+        )) {
+            put(sx + dx, platY + 1, sz + dz, Blocks.EMBER_BLOCK)
+        }
+        put(sx, platY + 1, sz - 2, Blocks.STAR_GATE)
+        put(sx, platY + 2, sz - 2, Blocks.STAR_GATE_TOP)
+    }
+
     // ---- chunk generation --------------------------------------------------
 
     private fun generateChunk(cx: Int, cz: Int): ChunkColumn {
+        if (isDimension) return generateStarChunk(cx, cz)
         val data = ChunkColumn()
         fun idx(lx: Int, y: Int, lz: Int) = (y * CHUNK + lz) * CHUNK + lx
         val baseX = cx * CHUNK
@@ -1993,6 +2178,7 @@ class World(
 
     /** Village centre for a region, or null when the region has none. */
     fun villageCenter(rx: Int, rz: Int): IntArray? {
+        if (isDimension) return null
         if (hash2(rx * 17 + 1013, rz * 17 - 733) > 0.55f) return null
         val cx = rx * 160 + 36 + (hash2(rx * 31 + 7, rz * 31 + 3) * 88).toInt()
         val cz = rz * 160 + 36 + (hash2(rx * 13 - 5, rz * 13 + 11) * 88).toInt()
@@ -2578,6 +2764,26 @@ class World(
      */
     fun structureLights(cx: Int, cz: Int): List<FloatArray> {
         val lights = ArrayList<FloatArray>()
+        if (isDimension) {
+            // Arrival-platform corner lamps glow like campfires.
+            val spawn = spawnBlock()
+            if (abs(cx * CHUNK + 8 - spawn[0]) < 40 &&
+                abs(cz * CHUNK + 8 - spawn[2]) < 40
+            ) {
+                for ((dx, dz) in arrayOf(
+                    intArrayOf(-3, -3), intArrayOf(3, -3),
+                    intArrayOf(-3, 3), intArrayOf(3, 3)
+                )) {
+                    lights.add(
+                        floatArrayOf(
+                            spawn[0] + dx + 0.5f, spawn[1] + 1.5f,
+                            spawn[2] + dz + 0.5f, 1.2f
+                        )
+                    )
+                }
+            }
+            return lights
+        }
         val baseX = cx * CHUNK
         val baseZ = cz * CHUNK
         val rx0 = Math.floorDiv(baseX - 32, 160)

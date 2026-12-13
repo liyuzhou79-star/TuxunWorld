@@ -84,12 +84,15 @@ class Experience {
         const val XP_JUMPER = 4
         const val XP_FISH = 5
         const val XP_HARVEST = 4
+        const val XP_EMBER_ORE = 10
+        const val XP_EMBER_BEAST = 8
 
         fun xpForBlock(block: Byte): Int = when (block) {
             Blocks.COAL -> XP_COAL
             Blocks.IRON_ORE -> XP_IRON
             Blocks.GOLD -> XP_GOLD
             Blocks.CRYSTAL -> XP_CRYSTAL
+            Blocks.EMBER_ORE -> XP_EMBER_ORE
             else -> 0
         }
     }

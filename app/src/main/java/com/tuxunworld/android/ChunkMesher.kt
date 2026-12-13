@@ -111,13 +111,18 @@ object ChunkMesher {
             var f = 0
             if (Blocks.isTransparent(b)) f = f or FLAG_TRANSPARENT
             if (Blocks.isShape(b)) f = f or FLAG_SHAPE
-            if (b == Blocks.WATER || b == Blocks.WATERFALL) {
+            if (b == Blocks.WATER || b == Blocks.WATERFALL ||
+                b == Blocks.LAVA
+            ) {
                 f = f or FLAG_WATER
             }
             if (b == Blocks.GLASS) f = f or FLAG_GLASS
             if (b == Blocks.LEAVES_DARK) f = f or FLAG_LEAVES_DARK
             if (b == Blocks.LEAVES_LIGHT) f = f or FLAG_LEAVES_LIGHT
-            if (b == Blocks.TORCH || b == Blocks.CAMPFIRE) {
+            if (b == Blocks.TORCH || b == Blocks.CAMPFIRE ||
+                b == Blocks.EMBER_BLOCK || b == Blocks.LAVA ||
+                Blocks.isStarGate(b)
+            ) {
                 f = f or FLAG_EMISSIVE
             }
             flags[id] = f.toByte()
@@ -231,9 +236,12 @@ object ChunkMesher {
 
     fun faceVisible(block: Byte, neighbor: Byte): Boolean {
         if (neighbor == Blocks.AIR) return true
-        if (block == Blocks.WATER || block == Blocks.WATERFALL) {
+        if (block == Blocks.WATER || block == Blocks.WATERFALL ||
+            block == Blocks.LAVA
+        ) {
             return neighbor != block && neighbor != Blocks.WATER &&
                 neighbor != Blocks.WATERFALL &&
+                neighbor != Blocks.LAVA &&
                 Blocks.isTransparent(neighbor)
         }
         if (block == Blocks.GLASS) {
@@ -278,7 +286,7 @@ object ChunkMesher {
                     if (b == Blocks.AIR) continue
                     val target = if (
                         b == Blocks.WATER || b == Blocks.WATERFALL ||
-                        b == Blocks.GLASS
+                        b == Blocks.LAVA || b == Blocks.GLASS
                     ) {
                         trans
                     } else {
@@ -316,7 +324,14 @@ object ChunkMesher {
             Blocks.LEAVES_LIGHT -> 1.22f
             else -> 1f
         }
-        val shade = min(2f, SHADES[dir] + light) * tint
+        val glow = if (
+            block == Blocks.EMBER_BLOCK || block == Blocks.LAVA
+        ) {
+            0.9f
+        } else {
+            0f
+        }
+        val shade = min(2f, SHADES[dir] + light) * tint + glow
         val uvs = arrayOf(
             floatArrayOf(uv[0], uv[3]), floatArrayOf(uv[2], uv[3]),
             floatArrayOf(uv[2], uv[1]), floatArrayOf(uv[0], uv[1])
@@ -338,7 +353,9 @@ object ChunkMesher {
                 val tile = Textures.tileFor(block, dir)
                 val uv = Textures.uv(tile)
                 val shade = min(2f, SHADES[dir] + light) +
-                    if (block == Blocks.TORCH || block == Blocks.CAMPFIRE) {
+                    if (block == Blocks.TORCH || block == Blocks.CAMPFIRE ||
+                        Blocks.isStarGate(block)
+                    ) {
                         0.9f
                     } else {
                         0f
