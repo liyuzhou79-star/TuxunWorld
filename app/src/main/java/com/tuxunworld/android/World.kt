@@ -495,10 +495,11 @@ class World(
                             // Hard rules first: plateau never sand, snow
                             // peaks snow, desert never grass.
                             snowPeak -> Blocks.SNOW
-                            plateau -> if (biome == Survival.Biome.JUNGLE) {
-                                Blocks.JUNGLE_GRASS
-                            } else {
-                                Blocks.GRASS
+                            plateau -> when (biome) {
+                                Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
+                                // Desert plateau: rocky, never grass/sand.
+                                Survival.Biome.DESERT -> Blocks.SANDSTONE
+                                else -> Blocks.GRASS
                             }
                             hi <= SEA + 1 -> Blocks.SAND
                             steep -> if (biome == Survival.Biome.DESERT) {
@@ -519,7 +520,11 @@ class World(
                             } else {
                                 Blocks.STONE
                             }
-                            plateau -> Blocks.DIRT
+                            plateau -> if (biome == Survival.Biome.DESERT) {
+                                Blocks.SANDSTONE
+                            } else {
+                                Blocks.DIRT
+                            }
                             hi <= SEA + 1 -> Blocks.SAND
                             steep -> if (biome == Survival.Biome.DESERT) {
                                 Blocks.SANDSTONE
