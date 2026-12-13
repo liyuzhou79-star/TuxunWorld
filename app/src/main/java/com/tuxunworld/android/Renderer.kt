@@ -290,22 +290,192 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * like any other edit; lamps rebuild the 3x3 chunk ring for
      * their light. Failures are logged, never crash the frame.
      */
+    /** Nested signal recomputes (piston chains), capped (v1.26.0). */
+    private var signalDepth = 0
+
     private fun recomputeSignal(x: Int, y: Int, z: Int) {
+        // A piston pushing a wire can re-trigger the circuit that
+        // drives it; cap the chain so a self-exciting loop settles
+        // instead of oscillating inside one frame.
+        if (signalDepth >= 8) {
+            Breadcrumbs.add("星辉机关链式重算超限")
+            return
+        }
+        signalDepth++
         try {
             Breadcrumbs.add("星辉机关重算")
             Signal.recomputeAround(
                 { cx, cy, cz -> state.world.get(cx, cy, cz) },
                 x, y, z
             ) { cx, cy, cz, next ->
-                editBlock(cx, cy, cz, next)
-                if (Signal.isLamp(next)) {
-                    markDirtyAround(cx, cz)
+                val cur = state.world.get(cx, cy, cz)
+                if (cur == next) return@recomputeAround
+                if (Piston.isPiston(cur) && Piston.isPiston(next)) {
+                    // Piston state changes are transactions, not
+                    // single-cell edits (v1.26.0).
+                    if (Piston.isExtended(next)) {
+                        extendPiston(cx, cy, cz)
+                    } else {
+                        retractPiston(cx, cy, cz)
+                    }
                 } else {
-                    markDirtyAt(cx, cz)
+                    editBlock(cx, cy, cz, next)
+                    if (Signal.isLamp(next)) {
+                        markDirtyAround(cx, cz)
+                    } else {
+                        markDirtyAt(cx, cz)
+                    }
                 }
             }
         } catch (e: Throwable) {
             onFrameError?.invoke(e)
+        } finally {
+            signalDepth--
+        }
+    }
+
+    /**
+     * Extend the piston at ([x], [y], [z]) if the chain can move
+     * (v1.26.0). The full chain is planned before any cell changes,
+     * so a blocked piston moves nothing. Edit order (chain far to
+     * near, head, base last) keeps LAN peers from re-pushing when
+     * they apply the same edits and recompute.
+     */
+    private fun extendPiston(x: Int, y: Int, z: Int) {
+        val w = state.world
+        val base = w.get(x, y, z)
+        val plan = Piston.planPush({ gx, gy, gz -> w.get(gx, gy, gz) }, x, y, z)
+        if (plan == null) {
+            Breadcrumbs.add("活塞推不动")
+            return
+        }
+        Breadcrumbs.add("活塞伸出")
+        val d = Piston.dirOf(base)
+        val headX = x + d[0]
+        val headY = y + d[1]
+        val headZ = z + d[2]
+        // Swept cells for the simplified entity shove: head cell
+        // plus every chain cell the blocks vacate into.
+        val swept = HashSet<Long>()
+        fun cellKey(cx: Int, cy: Int, cz: Int): Long =
+            (cx.toLong() shl 42) xor (cy.toLong() shl 21) xor
+                (cz.toLong() and 0x1FFFFFL)
+        swept.add(cellKey(headX, headY, headZ))
+        for (m in plan) swept.add(cellKey(m.x, m.y, m.z))
+        for (m in plan.asReversed()) {
+            editBlock(m.x + d[0], m.y + d[1], m.z + d[2], m.block)
+            markDirtyAt(m.x + d[0], m.z + d[2])
+            queueWaterAround(m.x + d[0], m.y + d[1], m.z + d[2])
+        }
+        editBlock(
+            headX, headY, headZ,
+            Piston.id(Piston.isSticky(base), false, true, Piston.facingOf(base))
+        )
+        markDirtyAt(headX, headZ)
+        queueWaterAround(headX, headY, headZ)
+        editBlock(x, y, z, Piston.desiredId(base, true))
+        markDirtyAt(x, z)
+        shoveEntities(swept, d)
+        spawnParticles(headX, headY, headZ, base, 10)
+        onPlace?.invoke()
+        onEdit?.invoke()
+        // Moved signal blocks / pistons may have gained or lost
+        // power; re-evaluate at their old and new cells.
+        for (m in plan) {
+            if (Signal.isSignalBlock(m.block)) {
+                recomputeSignal(m.x, m.y, m.z)
+                recomputeSignal(m.x + d[0], m.y + d[1], m.z + d[2])
+            }
+        }
+    }
+
+    /**
+     * Retract the extended piston at ([x], [y], [z]) (v1.26.0).
+     * Edit order (base first, then head cell, then the pulled
+     * block's old cell) keeps LAN peers idempotent. A sticky
+     * piston pulls the one pushable block beyond its head back
+     * into the head cell; a plain piston just withdraws.
+     */
+    private fun retractPiston(x: Int, y: Int, z: Int) {
+        val w = state.world
+        val base = w.get(x, y, z)
+        if (!Piston.isPiston(base) || !Piston.isExtended(base)) return
+        Breadcrumbs.add("活塞缩回")
+        val d = Piston.dirOf(base)
+        val headX = x + d[0]
+        val headY = y + d[1]
+        val headZ = z + d[2]
+        val head = w.get(headX, headY, headZ)
+        val pull = Piston.planPull({ gx, gy, gz -> w.get(gx, gy, gz) }, x, y, z)
+        editBlock(x, y, z, Piston.desiredId(base, false))
+        markDirtyAt(x, z)
+        // Only clear the head cell when it still holds our head
+        // (or liquid/air); never overwrite a foreign block.
+        if (Piston.isHead(head) || Piston.isReplaceable(head)) {
+            editBlock(headX, headY, headZ, pull ?: Blocks.AIR)
+            markDirtyAt(headX, headZ)
+            queueWaterAround(headX, headY, headZ)
+            if (pull != null) {
+                editBlock(
+                    headX + d[0], headY + d[1], headZ + d[2], Blocks.AIR
+                )
+                markDirtyAt(headX + d[0], headZ + d[2])
+                queueWaterAround(headX + d[0], headY + d[1], headZ + d[2])
+            }
+        }
+        spawnParticles(headX, headY, headZ, base, 6)
+        onPlace?.invoke()
+        onEdit?.invoke()
+        if (pull != null && Signal.isSignalBlock(pull)) {
+            recomputeSignal(headX, headY, headZ)
+            recomputeSignal(headX + d[0], headY + d[1], headZ + d[2])
+        }
+    }
+
+    /**
+     * Simplified entity shove (v1.26.0): anything standing in a
+     * swept cell moves one cell along [d]. No crush damage and no
+     * per-frame physics; remote LAN players are not shoved (their
+     * positions arrive from their own client).
+     */
+    private fun shoveEntities(swept: Set<Long>, d: IntArray) {
+        fun inSwept(px: Float, py: Float, pz: Float): Boolean {
+            fun key(cx: Int, cy: Int, cz: Int): Long =
+                (cx.toLong() shl 42) xor (cy.toLong() shl 21) xor
+                    (cz.toLong() and 0x1FFFFFL)
+            val cx = floor(px).toInt()
+            val cz = floor(pz).toInt()
+            return key(cx, floor(py).toInt(), cz) in swept ||
+                key(cx, floor(py + 1f).toInt(), cz) in swept
+        }
+        if (inSwept(state.px, state.py, state.pz)) {
+            state.px += d[0]
+            state.py += d[1]
+            state.pz += d[2]
+            if (d[1] > 0) state.vy = max(state.vy, 2f)
+        }
+        for (m in monsters) {
+            if (inSwept(m.x, m.y, m.z)) {
+                m.x += d[0]; m.y += d[1]; m.z += d[2]
+            }
+        }
+        for (a in animals) {
+            if (inSwept(a.x, a.y, a.z)) {
+                a.x += d[0]; a.y += d[1]; a.z += d[2]
+            }
+        }
+        for (v in villagers) {
+            if (inSwept(v.x, v.y, v.z)) {
+                v.x += d[0]; v.y += d[1]; v.z += d[2]
+            }
+        }
+        for (drop in drops) {
+            if (inSwept(drop.x, drop.y, drop.z)) {
+                drop.x += d[0]; drop.y += d[1]; drop.z += d[2]
+                drop.vx += d[0] * 1.5f
+                drop.vy += if (d[1] > 0) 2f else 0f
+                drop.vz += d[2] * 1.5f
+            }
         }
     }
 
@@ -3623,14 +3793,40 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     editBlock(hit.x, otherY, hit.z, Blocks.AIR)
                 }
             }
+            if (Piston.isAny(hit.block)) {
+                // Digging any part removes the whole piston; the
+                // drop below yields one piston item (v1.26.0).
+                val d = Piston.dirOf(hit.block)
+                val px = if (Piston.isHead(hit.block)) {
+                    hit.x - d[0]
+                } else {
+                    hit.x + d[0]
+                }
+                val py = if (Piston.isHead(hit.block)) {
+                    hit.y - d[1]
+                } else {
+                    hit.y + d[1]
+                }
+                val pz = if (Piston.isHead(hit.block)) {
+                    hit.z - d[2]
+                } else {
+                    hit.z + d[2]
+                }
+                if (Piston.isAny(state.world.get(px, py, pz))) {
+                    editBlock(px, py, pz, Blocks.AIR)
+                    markDirtyAt(px, pz)
+                }
+            }
             if (hit.block == Blocks.TORCH) {
                 markDirtyAround(hit.x, hit.z)
             } else {
                 markDirtyAt(hit.x, hit.z)
             }
-            if (Signal.isSignalBlock(hit.block)) {
-                recomputeSignal(hit.x, hit.y, hit.z)
-            }
+            // Re-evaluate nearby circuits: digging a wire splits
+            // one, digging an obstacle lets a powered piston that
+            // was blocked finally extend. Empty neighbourhoods
+            // return immediately (seed scan only).
+            recomputeSignal(hit.x, hit.y, hit.z)
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 26)
             val dropItem = Drops.yieldFor(hit.block)
             if (dropItem != null) {
@@ -4031,17 +4227,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val existing = state.world.get(x, y, z)
         if (existing != Blocks.AIR && !WaterFlow.isWater(existing)) return
         val item = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
-        if (item > 100) { // tools/sticks are not placeable blocks
+        // Tools/sticks/food are not placeable; placeable blocks
+        // above id 100 (cherry leaves, bamboo, pistons) are.
+        if (item > 100 && item !in Blocks.PLACEABLE &&
+            item != Items.PISTON && item != Items.STICKY_PISTON
+        ) {
             placeCooldown = 0.35f
             onPlaceDenied?.invoke(item)
             return
         }
         val facing = Blocks.facingFromYaw(state.yaw)
-        val block = when (item.toByte()) {
-            Blocks.STAIRS -> Blocks.stairsId(false, facing)
-            Blocks.STONE_STAIRS -> Blocks.stairsId(true, facing)
-            Blocks.DOOR_CLOSED -> Blocks.doorId(false, false, facing)
-            Blocks.BED -> Blocks.bedFootId(facing)
+        val block = when {
+            item == Items.PISTON || item == Items.STICKY_PISTON ->
+                Piston.id(
+                    item == Items.STICKY_PISTON, false, false,
+                    Piston.facingFromLook(state.yaw, state.pitch)
+                )
+            item.toByte() == Blocks.STAIRS ->
+                Blocks.stairsId(false, facing)
+            item.toByte() == Blocks.STONE_STAIRS ->
+                Blocks.stairsId(true, facing)
+            item.toByte() == Blocks.DOOR_CLOSED ->
+                Blocks.doorId(false, false, facing)
+            item.toByte() == Blocks.BED -> Blocks.bedFootId(facing)
             else -> item.toByte()
         }
         // Two-block bed: head cell in front must be free.
@@ -4112,6 +4320,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onToast?.invoke("星门已开启，走进去试试")
         }
         if (block == Blocks.TORCH) markDirtyAround(x, z) else markDirtyAt(x, z)
+        if (Piston.isPiston(block)) {
+            onToast?.invoke(
+                Piston.nameOf(block) + "朝" +
+                    Piston.facingName(Piston.facingOf(block)) +
+                    "推，接星辉线通电伸出"
+            )
+        }
         if (Signal.isSignalBlock(block)) recomputeSignal(x, y, z)
         queueWaterAround(x, y, z)
         placeCooldown = 0.22f

@@ -132,11 +132,11 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 24 rows
-// (149 labels since v1.24.0) in a 1536x2400 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 26 rows
+// (154 labels since v1.26.0) in a 1536x2496 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 2400.0f;
+constexpr float kLabelCellH = 96.0f / 2496.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -236,7 +236,9 @@ enum Label {
     L_SIGNAL_WIRE, L_SIGNAL_LEVER, L_SIGNAL_PLATE, L_SIGNAL_LAMP,
     // v1.24.0 rainforest blocks (145..)
     L_VINE, L_RAIN_GRASS, L_BIG_LEAF, L_RAIN_FLOWER,
-    L_CHERRY_LEAVES, L_BAMBOO
+    L_CHERRY_LEAVES, L_BAMBOO, L_BACK,
+    // v1.26.0 pistons (152..)
+    L_PISTON, L_STICKY_PISTON
 };
 
 int itemLabel(int item) {
@@ -295,6 +297,8 @@ int itemLabel(int item) {
     if (item == 125) return L_RAIN_FLOWER;
     if (item == 126) return L_CHERRY_LEAVES;
     if (item == 127) return L_BAMBOO;
+    if (item == 128) return L_PISTON;
+    if (item == 129) return L_STICKY_PISTON;
     // Enchanted variant ids (v1.19.0) label as their plain tool.
     if (item >= 1000) item = 100 + (item - 1000) / 100;
     switch (item) {
@@ -324,12 +328,14 @@ int itemLabel(int item) {
 }
 
 // ---- block tiles -----------------------------------------------------------
-// Same tile numbers as Textures.kt (8x8 atlas).
+// Same tile numbers as Textures.kt (8x11 atlas).
 int tileTop(int block) {
     switch (block) {
         case 1: return 0;   // grass top
         case 5: return 6;   // log rings
         case 22: return 23; // bed top (blanket + pillow)
+        case 128: return 81; // piston push face
+        case 129: return 82; // sticky piston push face
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -407,17 +413,28 @@ int tileSide(int block) {
         case 99: return 61;           // signal plate pressed
         case 100: return 62;          // signal lamp off
         case 101: return 63;          // signal lamp on
+        case 122: return 64;          // vine
+        case 123: return 66;          // rainforest grass side
+        case 124: return 67;          // big leaf
+        case 125: return 68;          // rainforest flower
+        case 126: return 69;          // cherry leaves
+        case 127: return 70;          // bamboo
+        case 128: return 80;          // piston side
+        case 129: return 80;          // sticky piston side
         default: return 3;
     }
 }
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
+    // Atlas is 8 columns x 11 rows (1024x1408) since v1.26.0;
+    // the row divisor must track Textures.ROWS or icons sample
+    // the wrong tile band.
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 1024.0f;
+    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 1408.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
-    v0 = row / 8.0f + insetV;
-    v1 = (row + 1) / 8.0f - insetV;
+    v0 = row / 11.0f + insetV;
+    v1 = (row + 1) / 11.0f - insetV;
 }
 
 // Isometric cube: top face unshaded, left 0.72, right 0.88, dark outline.
@@ -528,7 +545,7 @@ void drawCube(float cx, float cy, float s, int item, float alpha) {
                argb(0xFFFFE2B0, alpha), 10);
         return;
     }
-    if (item > 100) {
+    if (item > 100 && item != 128 && item != 129) {
         // Tool / stick: bevelled square with handle and head strokes.
         uint32_t base = (item == 101) ? 0xFFB07F45
                         : (item == 102 || item == 104 || item == 108)

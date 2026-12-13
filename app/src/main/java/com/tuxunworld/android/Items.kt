@@ -30,12 +30,17 @@ object Items {
     const val IRON_HOE = 120
     // Star-sand dimension (v1.20.0): ember crystal from ember ore.
     const val EMBER_CRYSTAL = 121
+    // Pistons (v1.26.0): bag items; placed variants encode facing
+    // and state in negative-byte block ids (see Piston.kt).
+    const val PISTON = 128
+    const val STICKY_PISTON = 129
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
         WOOD_HOE, STONE_HOE, BERRY_SEEDS, WHEAT_SEEDS, WHEAT, BREAD,
         FISHING_ROD, RAW_FISH, COOKED_FISH, IRON_INGOT,
-        IRON_PICK, IRON_AXE, IRON_HOE, EMBER_CRYSTAL
+        IRON_PICK, IRON_AXE, IRON_HOE, EMBER_CRYSTAL,
+        PISTON, STICKY_PISTON
     )
 
     val NAMES = mapOf(
@@ -59,7 +64,9 @@ object Items {
         IRON_PICK to "铁镐",
         IRON_AXE to "铁斧",
         IRON_HOE to "铁锄",
-        EMBER_CRYSTAL to "熔晶"
+        EMBER_CRYSTAL to "熔晶",
+        PISTON to "活塞",
+        STICKY_PISTON to "黏性活塞"
     )
 
     fun name(item: Int): String = when {
@@ -89,6 +96,8 @@ object Items {
         IRON_INGOT -> 0xFFD8D8DE.toInt()
         IRON_PICK, IRON_AXE, IRON_HOE -> 0xFFC8CCD4.toInt()
         EMBER_CRYSTAL -> 0xFFFF7A2E.toInt()
+        PISTON -> 0xFFB08A5C.toInt()
+        STICKY_PISTON -> 0xFF6FA84A.toInt()
         else -> Blocks.color(item.toByte())
     }
 
@@ -101,7 +110,8 @@ object Items {
 
     fun categoryOf(item: Int): Int = when {
         Enchants.isVariant(item) -> CAT_TOOLS
-        item <= 100 || item in Blocks.PLACEABLE -> CAT_BLOCKS
+        item <= 100 || item in Blocks.PLACEABLE ||
+            item == PISTON || item == STICKY_PISTON -> CAT_BLOCKS
         isTool(item) -> CAT_TOOLS
         else -> CAT_FOOD
     }
@@ -150,7 +160,7 @@ object Items {
         Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL, Blocks.GRAVEL,
         Blocks.IRON_ORE, Blocks.EMBER_ROCK, Blocks.EMBER_ORE,
         Blocks.EMBER_BLOCK -> true
-        else -> false
+        else -> Piston.isAny(block)
     }
 
     private fun isWoodLike(block: Byte): Boolean = when (block) {
@@ -204,6 +214,10 @@ object Items {
             base == WOOD_HOE || base == STONE_HOE || base == IRON_HOE ->
                 "锄 · 松土种地、挖土更快"
             base == FISHING_ROD -> "鱼竿 · 对着水面点「放」钓鱼"
+            base == PISTON ->
+                "机关 · 接星辉线通电伸出推方块，朝向看放置方向"
+            base == STICKY_PISTON ->
+                "机关 · 通电推方块，断电缩回时拉回一格"
             base in 1..127 -> {
                 val h = Blocks.hardness(base.toByte())
                 when {
@@ -349,6 +363,21 @@ object Crafting {
             mapOf(
                 Blocks.CRYSTAL.toInt() to 1, Blocks.GLASS.toInt() to 2,
                 Items.STICK to 1
+            )
+        ),
+        // Pistons (v1.26.0), original ratios.
+        Recipe(
+            Items.PISTON, 1,
+            mapOf(
+                Blocks.PLANKS.toInt() to 3, Blocks.STONE.toInt() to 2,
+                Items.IRON_INGOT to 1, Blocks.SIGNAL_WIRE.toInt() to 1
+            )
+        ),
+        Recipe(
+            Items.STICKY_PISTON, 1,
+            mapOf(
+                Items.PISTON to 1, Blocks.LEAVES.toInt() to 2,
+                Items.BERRY to 1
             )
         ),
         // Enchanting table (v1.19.0), original ratio.

@@ -217,7 +217,7 @@ object Blocks {
         MANGROVE_ROOT to "红树根", BASALT to "玄武岩",
         SNOW_LAYER to "积雪", MUSHROOM_CAP to "菌盖",
         MYCELIUM to "菌丝土"
-    )
+    ) + Piston.allIds().associateWith { Piston.nameOf(it) }
 
     /** Orientation/state variants that are not separate bag items. */
     private val VARIANTS = setOf(
@@ -243,7 +243,7 @@ object Blocks {
         SIGNAL_WIRE_ON, SIGNAL_LEVER_ON, SIGNAL_PLATE_ON, SIGNAL_LAMP_ON,
         CORAL_PINK, CORAL_ORANGE, STALACTITE, MAPLE_LEAVES,
         MANGROVE_ROOT, BASALT, SNOW_LAYER, MUSHROOM_CAP, MYCELIUM
-    )
+    ) + Piston.allIds().toSet()
 
     /** Blocks shown in the bag (open door is a state, not an item). */
     val PLACEABLE: List<Int> =
@@ -351,6 +351,7 @@ object Blocks {
         isDoor(b) -> DOOR_CLOSED.toInt()
         isBed(b) -> BED.toInt()
         b == CHEST_EMPTY -> CHEST.toInt()
+        Piston.isAny(b) -> Piston.itemOf(b)
         Signal.isSignalBlock(b) -> Signal.baseItem(b)
         WaterFlow.isFlowing(b) -> WATER.toInt()
         b == CORAL_PINK -> FLOWER.toInt()
@@ -374,6 +375,7 @@ object Blocks {
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when {
         isBed(b) -> 1.2f
+        Piston.isAny(b) -> 2.2f
         else -> hardnessOf(b)
     }
 
@@ -642,7 +644,13 @@ object Blocks {
         if (dist >= 7f) 0f else (1f - dist / 7f) * 1.05f
 
     /** Hotbar / particle colour, ARGB. */
-    fun color(b: Byte): Int = when (b) {
+    fun color(b: Byte): Int = when {
+        Piston.isSticky(b) -> 0xFF6FA84A.toInt()
+        Piston.isAny(b) -> 0xFFB08A5C.toInt()
+        else -> colorOf(b)
+    }
+
+    private fun colorOf(b: Byte): Int = when (b) {
         GRASS -> 0xFF5FA83C.toInt()
         DIRT -> 0xFF8A5A33.toInt()
         STONE -> 0xFF7D7D84.toInt()

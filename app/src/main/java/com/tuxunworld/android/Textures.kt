@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 10
+    const val ROWS = 11
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -117,9 +117,45 @@ object Textures {
     private const val T_MUSHROOM_CAP = 77
     private const val T_MYCELIUM = 78
     private const val T_SNOW_LAYER = 79
+    // Piston tiles (v1.26.0); atlas row 11, tiles 80..85,
+    // original drawing in both art styles (tools/paint_v126_tiles.py).
+    private const val T_PISTON_SIDE = 80
+    private const val T_PISTON_FACE = 81
+    private const val T_PISTON_STICKY_FACE = 82
+    private const val T_PISTON_BACK = 83
+    private const val T_PISTON_FRONT_OPEN = 84
+    private const val T_PISTON_HEAD_SIDE = 85
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
-    fun tileFor(block: Byte, dir: Int): Int = when (block) {
+    fun tileFor(block: Byte, dir: Int): Int {
+        if (Piston.isAny(block)) {
+            // Pushing face toward the facing, back opposite, the
+            // extended base shows the rod socket, the head shows
+            // rod + plate from the side (v1.26.0).
+            val facing = Piston.facingOf(block)
+            return when {
+                dir == Piston.FACE_DIR[facing] -> when {
+                    Piston.isHead(block) && Piston.isSticky(block) ->
+                        T_PISTON_STICKY_FACE
+                    Piston.isHead(block) -> T_PISTON_FACE
+                    Piston.isExtended(block) -> T_PISTON_FRONT_OPEN
+                    Piston.isSticky(block) -> T_PISTON_STICKY_FACE
+                    else -> T_PISTON_FACE
+                }
+                dir == Piston.BACK_DIR[facing] ->
+                    if (Piston.isHead(block)) {
+                        T_PISTON_HEAD_SIDE
+                    } else {
+                        T_PISTON_BACK
+                    }
+                Piston.isHead(block) -> T_PISTON_HEAD_SIDE
+                else -> T_PISTON_SIDE
+            }
+        }
+        return tileForPlain(block, dir)
+    }
+
+    private fun tileForPlain(block: Byte, dir: Int): Int = when (block) {
         Blocks.GRASS -> if (dir == 2) T_GRASS_TOP else if (dir == 3) T_DIRT else T_GRASS_SIDE
         Blocks.DIRT -> T_DIRT
         Blocks.STONE -> T_STONE
@@ -552,6 +588,29 @@ object Textures {
                     )
                 }
             }
+            paint.style = Paint.Style.FILL
+            return
+        }
+        if (item == Items.PISTON || item == Items.STICKY_PISTON) {
+            // Piston: isometric cube with the push face on top.
+            val block = Piston.id(
+                item == Items.STICKY_PISTON, false, false, 4
+            )
+            drawFace(canvas, tileBitmap(tileFor(block, 2)), top, 1f, paint)
+            drawFace(canvas, tileBitmap(tileFor(block, 4)), left, 0.72f, paint)
+            drawFace(canvas, tileBitmap(tileFor(block, 0)), right, 0.88f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = maxOf(1.5f, w * 0.035f)
+            paint.color = 0xAA101820.toInt()
+            val path = Path()
+            path.moveTo(cx, topY)
+            path.lineTo(rightX, midY)
+            path.lineTo(rightX, rect.top + h * 0.74f)
+            path.lineTo(cx, botY)
+            path.lineTo(leftX, rect.top + h * 0.74f)
+            path.lineTo(leftX, midY)
+            path.close()
+            canvas.drawPath(path, paint)
             paint.style = Paint.Style.FILL
             return
         }
@@ -1561,6 +1620,93 @@ object Textures {
         }
         tile(T_SNOW_LAYER) { c, r ->
             c.noisy(240, 246, 250, 5, r)
+        }
+
+        // Piston tiles (v1.26.0), procedural fallback: wooden
+        // housing, iron bands, push plate; sticky face is green.
+        fun pistonBase(c: TileCanvas, r: Random) {
+            c.noisy(168, 128, 84, 9, r)
+            for (y in listOf(0, 1, 30, 31)) {
+                for (x in 0 until PTILE) c.set(x, y, argb(104, 108, 118))
+            }
+            for (x in listOf(0, 1, 30, 31)) {
+                for (y in 0 until PTILE) c.set(x, y, argb(104, 108, 118))
+            }
+            for ((px, py) in listOf(
+                4 to 4, 26 to 4, 4 to 26, 26 to 26
+            )) {
+                c.set(px, py, argb(210, 214, 222))
+                c.set(px + 1, py, argb(150, 154, 164))
+                c.set(px, py + 1, argb(150, 154, 164))
+            }
+        }
+        tile(T_PISTON_SIDE) { c, r ->
+            pistonBase(c, r)
+            for (y in 13..18) for (x in 6..25) {
+                c.set(x, y, argb(128, 132, 142))
+            }
+            for (x in 6..25) c.set(x, 15, argb(190, 194, 204))
+        }
+        fun pistonFace(id: Int, sticky: Boolean) {
+            tile(id) { c, r ->
+                pistonBase(c, r)
+                val plate = if (sticky) {
+                    argb(96, 168, 74)
+                } else {
+                    argb(196, 152, 96)
+                }
+                val rim = if (sticky) {
+                    argb(58, 122, 48)
+                } else {
+                    argb(140, 104, 60)
+                }
+                for (y in 5..26) for (x in 5..26) c.set(x, y, plate)
+                for (i in 5..26) {
+                    c.set(i, 5, rim); c.set(i, 26, rim)
+                    c.set(5, i, rim); c.set(26, i, rim)
+                }
+                if (sticky) {
+                    c.speckle(r, 26, argb(140, 210, 110), 2)
+                }
+            }
+        }
+        pistonFace(T_PISTON_FACE, false)
+        pistonFace(T_PISTON_STICKY_FACE, true)
+        tile(T_PISTON_BACK) { c, r ->
+            pistonBase(c, r)
+            for (y in 10..21) for (x in 10..21) {
+                c.set(x, y, argb(110, 114, 124))
+            }
+            for (y in 13..18) for (x in 13..18) {
+                c.set(x, y, argb(70, 74, 84))
+            }
+        }
+        tile(T_PISTON_FRONT_OPEN) { c, r ->
+            pistonBase(c, r)
+            for (y in 6..25) for (x in 6..25) {
+                c.set(x, y, argb(74, 62, 48))
+            }
+            for (y in 12..19) for (x in 12..19) {
+                c.set(x, y, argb(168, 172, 182))
+            }
+            for (y in 14..17) for (x in 14..17) {
+                c.set(x, y, argb(216, 220, 228))
+            }
+        }
+        tile(T_PISTON_HEAD_SIDE) { c, r ->
+            // Rod through the middle, push plate at the top.
+            c.noisy(150, 116, 76, 8, r)
+            for (y in 0..7) for (x in 0 until PTILE) {
+                c.set(x, y, argb(196, 152, 96))
+            }
+            for (x in 0 until PTILE) c.set(x, 7, argb(140, 104, 60))
+            for (y in 8 until PTILE) for (x in 12..19) {
+                c.set(x, y, argb(168, 172, 182))
+            }
+            for (y in 8 until PTILE) {
+                c.set(14, y, argb(216, 220, 228))
+                c.set(19, y, argb(120, 124, 134))
+            }
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

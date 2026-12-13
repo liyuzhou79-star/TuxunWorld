@@ -33,7 +33,8 @@ object Signal {
         b == Blocks.SIGNAL_LAMP || b == Blocks.SIGNAL_LAMP_ON
 
     fun isSignalBlock(b: Byte): Boolean =
-        isWire(b) || isLever(b) || isPlate(b) || isLamp(b)
+        isWire(b) || isLever(b) || isPlate(b) || isLamp(b) ||
+            Piston.isPiston(b)
 
     /** A source currently supplying power. */
     fun isSourceOn(b: Byte): Boolean =
@@ -98,6 +99,9 @@ object Signal {
         while (queue.isNotEmpty()) {
             if (component.size >= MAX_COMPONENT) break
             val cell = queue.removeFirst()
+            // Pistons are leaves (v1.26.0): they receive power but
+            // do not conduct, so circuits never connect through one.
+            if (Piston.isPiston(component[cell] ?: Blocks.AIR)) continue
             for (d in ALL_DIRS) {
                 val n = Cell(cell.x + d[0], cell.y + d[1], cell.z + d[2])
                 if (n in component) continue
@@ -139,10 +143,27 @@ object Signal {
             }
         }
 
-        // 3) Apply desired states, only where they differ.
+        // 3) Apply desired states, only where they differ. Piston
+        //    changes go last (v1.26.0): wire/lamp states settle
+        //    first, then the push carries the settled states, and
+        //    a pushed block is never overwritten at its old cell.
         var changes = 0
-        for ((cell, b) in component) {
+        val ordered = component.entries.sortedBy {
+            if (Piston.isPiston(it.value)) 1 else 0
+        }
+        for ((cell, b) in ordered) {
             val want: Byte = when {
+                Piston.isPiston(b) -> {
+                    val powered = ALL_DIRS.any { d ->
+                        val n = Cell(
+                            cell.x + d[0], cell.y + d[1], cell.z + d[2]
+                        )
+                        val nb = component[n]
+                        (nb != null && isSourceOn(nb)) ||
+                            n in poweredWire
+                    }
+                    Piston.desiredId(b, powered)
+                }
                 isWire(b) -> if (cell in poweredWire) {
                     Blocks.SIGNAL_WIRE_ON
                 } else {
