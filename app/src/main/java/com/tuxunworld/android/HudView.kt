@@ -14,7 +14,7 @@ import kotlin.math.sqrt
 
 /** What a single finger is doing. Each pointer gets exactly one role. */
 enum class TouchRole {
-    LOOK, JOYSTICK, JUMP, DIG, PLACE, DOWN, FLY, PAUSE, BAG, CRAFT, HOTBAR
+    LOOK, JOYSTICK, JUMP, DIG, PLACE, DOWN, FLY, PAUSE, BAG, CRAFT, HOTBAR, MINIMAP
 }
 
 /** Pure pointer-role bookkeeping (unit tested): fingers never steal roles. */
@@ -111,7 +111,15 @@ class HudView(
         )
     }
 
+    private fun minimapRect(): RectF {
+        val size = if (state.minimapMode == 2) dp(190f) else dp(108f)
+        return RectF(width - dp(10f) - size, dp(80f), width - dp(10f), dp(80f) + size)
+    }
+
     private fun hitRole(x: Float, y: Float): TouchRole {
+        if (state.showMinimap && minimapRect().contains(x, y)) {
+            return TouchRole.MINIMAP
+        }
         for (role in listOf(
             TouchRole.JUMP, TouchRole.DIG, TouchRole.PLACE, TouchRole.DOWN,
             TouchRole.CRAFT, TouchRole.BAG, TouchRole.FLY, TouchRole.PAUSE
@@ -150,6 +158,7 @@ class HudView(
                     TouchRole.DIG -> state.digHeld = true
                     TouchRole.PLACE -> state.placeHeld = true
                     TouchRole.DOWN -> state.downHeld = true
+                    TouchRole.MINIMAP -> onAction(TouchRole.MINIMAP)
                     TouchRole.HOTBAR -> {
                         for (slot in state.hotbar.indices) {
                             if (hotbarRect(slot).contains(x, y)) {
@@ -210,6 +219,7 @@ class HudView(
                         state.selected
                     )
                     when {
+                        code == 200 -> onAction(TouchRole.MINIMAP)
                         code >= 100 -> onHotbarTap(code - 100)
                         code == 7 -> onAction(TouchRole.FLY)
                         code == 8 -> onAction(TouchRole.PAUSE)
@@ -324,10 +334,74 @@ class HudView(
         drawButton(canvas, TouchRole.PAUSE, "暂停", 0xCC1E3A4A.toInt())
         drawHotbar(canvas)
         drawSurvival(canvas)
+        drawMinimap(canvas)
+    }
+
+    /** Fallback minimap (native HUD has its own): sampled colours are
+     *  approximated from terrain here since the cache lives in Renderer. */
+    private fun drawMinimap(canvas: Canvas) {
+        if (!state.showMinimap) return
+        val rect = minimapRect()
+        paint.style = Paint.Style.FILL
+        paint.color = 0xCC10222E.toInt()
+        canvas.drawRect(
+            rect.left - dp(4f), rect.top - dp(4f),
+            rect.right + dp(4f), rect.bottom + dp(4f), paint
+        )
+        val w = state.world
+        val bx = kotlin.math.floor(state.px).toInt()
+        val bz = kotlin.math.floor(state.pz).toInt()
+        val cell = rect.width() / Minimap.SIZE
+        for (dz in -Minimap.RADIUS..Minimap.RADIUS) {
+            for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
+                val x = bx + dx
+                val z = bz + dz
+                var color = Blocks.color(Blocks.GRASS)
+                if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
+                    for (y in World.SY - 1 downTo 0) {
+                        val b = w.get(x, y, z)
+                        if (b != Blocks.AIR) {
+                            color = Blocks.color(b)
+                            break
+                        }
+                    }
+                } else if (w.terrainHeight(x, z) < World.SEA) {
+                    color = Blocks.color(Blocks.WATER)
+                }
+                paint.color = color
+                val left = rect.left + (dx + Minimap.RADIUS) * cell
+                val top = rect.top + (dz + Minimap.RADIUS) * cell
+                canvas.drawRect(left, top, left + cell + 0.6f, top + cell + 0.6f, paint)
+            }
+        }
+        // Player arrow.
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val s = kotlin.math.sin(state.yaw)
+        val c = kotlin.math.cos(state.yaw)
+        fun px(lx: Float, ly: Float) = cx + lx * c + ly * s
+        fun py(lx: Float, ly: Float) = cy + lx * s - ly * c
+        val path = Path()
+        path.moveTo(px(0f, dp(11f)), py(0f, dp(11f)))
+        path.lineTo(px(-dp(7f), -dp(8f)), py(-dp(7f), -dp(8f)))
+        path.lineTo(cx, cy)
+        path.lineTo(px(dp(7f), -dp(8f)), py(dp(7f), -dp(8f)))
+        path.close()
+        paint.color = Color.WHITE
+        canvas.drawPath(path, paint)
+        textPaint.textSize = dp(12f)
+        canvas.drawText("北", rect.left + dp(11f), rect.top + dp(15f), textPaint)
     }
 
     /** Fallback hearts / air bubbles / hurt flash (native HUD has its own). */
     private fun drawSurvival(canvas: Canvas) {
+        if (state.sleepFade > 0.01f) {
+            paint.style = Paint.Style.FILL
+            paint.color = android.graphics.Color.argb(
+                (state.sleepFade.coerceAtMost(1f) * 255).toInt(), 0, 0, 0
+            )
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        }
         if (state.hurtFlash > 0.01f) {
             paint.style = Paint.Style.FILL
             paint.color = android.graphics.Color.argb(
@@ -584,6 +658,25 @@ class HudView(
             textPaint.color = if (dimmed) 0xFFFF9A8A.toInt() else 0xFFFFD98A.toInt()
             canvas.drawText(countText, badge.centerX(), badge.bottom - dp(4.5f), textPaint)
             textPaint.color = Color.WHITE
+            // Durability bar for tools.
+            val frac = state.durability.fraction(item)
+            if (frac >= 0f && !state.inventory.creative) {
+                paint.color = 0xAA0A1620.toInt()
+                canvas.drawRect(
+                    rect.left + dp(4f), rect.bottom - dp(6f),
+                    rect.right - dp(4f), rect.bottom - dp(2f), paint
+                )
+                paint.color = when {
+                    frac > 0.45f -> 0xFF57B84A.toInt()
+                    frac > 0.18f -> 0xFFF2C230.toInt()
+                    else -> 0xFFE63A3A.toInt()
+                }
+                canvas.drawRect(
+                    rect.left + dp(4.5f), rect.bottom - dp(5.5f),
+                    rect.left + dp(4.5f) + (rect.width() - dp(9f)) * frac,
+                    rect.bottom - dp(2.5f), paint
+                )
+            }
         }
     }
 }

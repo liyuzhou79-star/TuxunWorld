@@ -70,6 +70,18 @@ class GameState(var world: World) {
     @Volatile var health = 20
     @Volatile var air = 1f
     @Volatile var hurtFlash = 0f
+    /** Tool durability of the current tool of each kind (v0.9.0). */
+    val durability = ToolDurability()
+    /** Bed respawn point; hasRespawn=false = world spawn. */
+    @Volatile var hasRespawn = false
+    @Volatile var respawnX = 0f
+    @Volatile var respawnY = 0f
+    @Volatile var respawnZ = 0f
+    /** Minimap: setting on/off + size mode (1 small, 2 large). */
+    @Volatile var showMinimap = true
+    @Volatile var minimapMode = 1
+    /** Sleep black-fade 0..1, decays after waking. */
+    @Volatile var sleepFade = 0f
     /** UI coordinate space (view pixels), independent of render scale. */
     @Volatile var uiWidth = 0
     @Volatile var uiHeight = 0
@@ -130,6 +142,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onDeath: (() -> Unit)? = null
     var onMonsterHit: (() -> Unit)? = null
     var onMonsterDie: (() -> Unit)? = null
+    var onToast: ((String) -> Unit)? = null
+    var onToolBroken: ((Int) -> Unit)? = null
+    var onSleep: (() -> Unit)? = null
 
     private var program = 0
     private var lineProgram = 0
@@ -201,6 +216,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // Reused per-frame scratch (no per-frame allocation in the hot path).
     private val hudItems = IntArray(12)
     private val hudCounts = IntArray(12)
+    private val hudDurability = FloatArray(12)
+    // Minimap colour cache: resampled at most every 0.3s / 2 blocks moved,
+    // never a full 65x65 recompute per frame (144fps path stays cheap).
+    private val minimapColors = IntArray(Minimap.SIZE * Minimap.SIZE)
+    private var minimapSampleX = Int.MIN_VALUE
+    private var minimapSampleZ = Int.MIN_VALUE
+    private var minimapTimer = 0f
     private val eyeScratch = FloatArray(3)
     private val skyScratch = FloatArray(3)
     private var starPlaced: FloatArray? = null
@@ -424,6 +446,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 val items = if (n == hudItems.size) hudItems else hudItems.copyOf(n)
                 val counts = if (n == hudCounts.size) hudCounts else hudCounts.copyOf(n)
+                for (i in 0 until n) {
+                    hudDurability[i] = state.durability.fraction(state.hotbar[i])
+                }
+                val durs = if (n == hudDurability.size) {
+                    hudDurability
+                } else {
+                    hudDurability.copyOf(n)
+                }
+                updateMinimapCache()
+                val markerX = if (state.hasRespawn) {
+                    state.respawnX
+                } else {
+                    state.world.spawnX()
+                }
+                val markerZ = if (state.hasRespawn) {
+                    state.respawnZ
+                } else {
+                    state.world.spawnZ()
+                }
                 var mask = 0
                 if (state.jumpHeld) mask = mask or 1
                 if (state.digHeld) mask = mask or 2
@@ -433,7 +474,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     state.fly, state.selected, state.inventory.creative,
                     state.joyX, state.joyForward, state.sprintHeld, mask,
                     state.joyScale, state.joyAlpha, items, counts,
-                    state.health, state.air, state.hurtFlash
+                    state.health, state.air, state.hurtFlash,
+                    durs, minimapColors,
+                    if (state.showMinimap) state.minimapMode else 0,
+                    state.yaw, markerX - state.px, markerZ - state.pz,
+                    state.sleepFade
                 )
             } else {
                 NativeUi.nativeDrawMenu(state.hasSaveUi)
@@ -511,6 +556,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun tick(dt: Float) {
         state.timeOfDay = (state.timeOfDay + dt / 600f) % 1f
+        if (minimapTimer > 0f) minimapTimer -= dt
+        if (state.sleepFade > 0f) {
+            state.sleepFade = max(0f, state.sleepFade - dt * 1.4f)
+        }
         val w = state.world
         val inWater = w.get(
             floor(state.px).toInt(), floor(state.py + 0.4f).toInt(), floor(state.pz).toInt()
@@ -613,11 +662,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         knockZ = dz / len * 6f
         onHurt?.invoke()
         if (state.health <= 0) {
-            // Death: respawn at spawn with full health, monsters cleared.
+            // Death: respawn at the bed if one is set and still there,
+            // else at world spawn; full health, monsters cleared.
             val w = state.world
-            state.px = w.spawnX()
-            state.pz = w.spawnZ()
-            state.py = w.spawnY()
+            val bedOk = state.hasRespawn &&
+                w.get(
+                    floor(state.respawnX).toInt(),
+                    floor(state.respawnY - 1f).toInt(),
+                    floor(state.respawnZ).toInt()
+                ) == Blocks.BED
+            if (bedOk) {
+                state.px = state.respawnX
+                state.py = state.respawnY
+                state.pz = state.respawnZ
+            } else {
+                state.px = w.spawnX()
+                state.pz = w.spawnZ()
+                state.py = w.spawnY()
+            }
             state.vx = 0f; state.vy = 0f; state.vz = 0f
             state.health = Survival.MAX_HEALTH
             airLeft = Survival.AIR_SECONDS
@@ -843,6 +905,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         attackCooldown = 0.38f
         val heldItem = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
         m.health -= Survival.attackDamage(heldItem)
+        wearHeldTool()
         m.flash = 1f
         // Knock the monster back.
         val dx = m.x - state.px
@@ -958,6 +1021,84 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
 
+    /** Throttled minimap sampling (see minimapColors). */
+    private fun updateMinimapCache() {
+        if (!state.showMinimap) return
+        val bx = floor(state.px).toInt()
+        val bz = floor(state.pz).toInt()
+        val moved = abs(bx - minimapSampleX) >= 2 ||
+            abs(bz - minimapSampleZ) >= 2
+        if (!moved && minimapTimer > 0f) return
+        minimapTimer = 0.3f
+        minimapSampleX = bx
+        minimapSampleZ = bz
+        val w = state.world
+        for (dz in -Minimap.RADIUS..Minimap.RADIUS) {
+            for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
+                val x = bx + dx
+                val z = bz + dz
+                val cell = Minimap.cellZ(z, bz) * Minimap.SIZE +
+                    Minimap.cellX(x, bx)
+                minimapColors[cell] = minimapColorAt(w, x, z)
+            }
+        }
+    }
+
+    /** Top-block colour of a column; unloaded chunks use terrain estimate
+     *  so sampling never triggers chunk generation. */
+    private fun minimapColorAt(w: World, x: Int, z: Int): Int {
+        if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
+            for (y in World.SY - 1 downTo 0) {
+                val b = w.get(x, y, z)
+                if (b != Blocks.AIR) {
+                    // Leaves/bed read better slightly darker on the map.
+                    return Blocks.color(b)
+                }
+            }
+            return Blocks.color(Blocks.WATER)
+        }
+        val h = w.terrainHeight(x, z)
+        if (h < World.SEA) return Blocks.color(Blocks.WATER)
+        if (h <= World.SEA + 1) return Blocks.color(Blocks.SAND)
+        return when (w.biomeAt(x, z)) {
+            Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
+            Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
+            else -> Blocks.color(Blocks.GRASS)
+        }
+    }
+
+    /** Wear the held tool; on break remove one and notify. */
+    private fun wearHeldTool() {
+        val item = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
+        if (state.durability.wear(item, state.inventory.creative)) {
+            state.inventory.remove(item, 1)
+            spawnParticles(
+                floor(state.px).toInt(), floor(state.py + 1f).toInt(),
+                floor(state.pz).toInt(), Blocks.PLANKS, 16
+            )
+            onToolBroken?.invoke(item)
+            onEdit?.invoke()
+        }
+    }
+
+    /** Bed interaction from the place button aimed at a bed. */
+    private fun useBed(hit: Hit) {
+        state.hasRespawn = true
+        state.respawnX = hit.x + 0.5f
+        state.respawnY = hit.y + 1.01f
+        state.respawnZ = hit.z + 0.5f
+        if (Survival.canSleep(state.timeOfDay)) {
+            state.timeOfDay = Survival.WAKE_TIME
+            monsters.clear()
+            state.sleepFade = 1f
+            onSleep?.invoke()
+            onToast?.invoke("睡了一觉，天亮了")
+        } else {
+            onToast?.invoke("重生点已设在床边（晚上才能睡觉）")
+        }
+        onEdit?.invoke()
+    }
+
     private fun tickDig(dt: Float, hit: Hit?) {
         if (!state.digHeld || hit == null || hit.block == Blocks.BEDROCK) {
             state.digProgress = 0f
@@ -992,6 +1133,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             state.digProgress = 0f
             digKey = Long.MIN_VALUE
+            wearHeldTool()
             queueWaterAround(hit.x, hit.y, hit.z)
             onBreak?.invoke(hit.block)
             onEdit?.invoke()
@@ -1005,6 +1147,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return
         }
         if (hit == null || placeCooldown > 0f) return
+        if (hit.block == Blocks.BED) {
+            placeCooldown = 0.5f
+            useBed(hit)
+            return
+        }
         val x = hit.x + hit.nx
         val y = hit.y + hit.ny
         val z = hit.z + hit.nz

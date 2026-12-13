@@ -36,6 +36,13 @@ object Items {
     fun isTool(item: Int): Boolean =
         item == WOOD_PICK || item == STONE_PICK || item == WOOD_AXE || item == STONE_AXE
 
+    /** Max durability of a tool kind (0 = not a tool). */
+    fun maxDurability(item: Int): Int = when (item) {
+        WOOD_PICK, WOOD_AXE -> 60
+        STONE_PICK, STONE_AXE -> 140
+        else -> 0
+    }
+
     private fun isStoneLike(block: Byte): Boolean = when (block) {
         Blocks.STONE, Blocks.BRICK, Blocks.STONE_BRICK,
         Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL, Blocks.GRAVEL -> true
@@ -89,6 +96,11 @@ object Crafting {
         Recipe(
             Items.STONE_AXE, 1,
             mapOf(Blocks.STONE.toInt() to 3, Items.STICK to 2)
+        ),
+        // Bed: plank frame + leaf stuffing (original recipe).
+        Recipe(
+            Blocks.BED.toInt(), 1,
+            mapOf(Blocks.PLANKS.toInt() to 3, Blocks.LEAVES.toInt() to 3)
         )
     )
 
@@ -112,6 +124,64 @@ object Crafting {
     fun craft(inventory: Inventory, recipe: Recipe): Boolean {
         if (!inventory.creative && !inventory.pay(recipe.cost)) return false
         inventory.add(recipe.result, recipe.resultCount)
+        return true
+    }
+}
+
+/**
+ * Durability of the currently-used tool of each kind. One value per tool
+ * kind (spare tools of the same kind start fresh when the current one
+ * breaks). Pure logic, unit tested. Old saves without the field load full.
+ */
+class ToolDurability {
+    private val left = HashMap<Int, Int>()
+
+    fun remaining(item: Int): Int {
+        val max = Items.maxDurability(item)
+        if (max == 0) return 0
+        return (left[item] ?: max).coerceIn(0, max)
+    }
+
+    /** 0..1 fraction for the durability bar; -1 when not a tool. */
+    fun fraction(item: Int): Float {
+        val max = Items.maxDurability(item)
+        if (max == 0) return -1f
+        return remaining(item).toFloat() / max
+    }
+
+    /**
+     * Wear the tool by one use. Returns true when it just broke (remaining
+     * hit zero); the caller removes one from the inventory and the next
+     * spare of the same kind starts at full durability.
+     */
+    fun wear(item: Int, creative: Boolean): Boolean {
+        if (creative || !Items.isTool(item)) return false
+        val now = remaining(item) - 1
+        if (now <= 0) {
+            left.remove(item)
+            return true
+        }
+        left[item] = now
+        return false
+    }
+
+    fun reset() = left.clear()
+
+    /** Save encoding "item:left,..."; empty = everything full. */
+    fun encode(): String =
+        left.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+
+    fun decode(text: String?): Boolean {
+        left.clear()
+        if (text.isNullOrBlank()) return false
+        for (part in text.split(",")) {
+            val kv = part.split(":")
+            if (kv.size != 2) continue
+            val item = kv[0].toIntOrNull() ?: continue
+            val value = kv[1].toIntOrNull() ?: continue
+            val max = Items.maxDurability(item)
+            if (max > 0 && value in 1 until max) left[item] = value
+        }
         return true
     }
 }

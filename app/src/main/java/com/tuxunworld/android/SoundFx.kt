@@ -30,6 +30,8 @@ object SoundFx {
     fun playMonsterHit() = play(noiseBurst(0.1f, 700f, 0.4f))
     fun playMonsterDie() = play(tone(140f, 0.3f, 0.4f))
     fun playDeath() = play(tone(110f, 0.55f, 0.45f))
+    fun playToolBreak() = play(noiseBurst(0.22f, 600f, 0.55f))
+    fun playSleep() = play(tone(392f, 0.45f, 0.28f))
 
     private fun noiseBurst(seconds: Float, cutoff: Float, volume: Float): ShortArray {
         val rate = 22050

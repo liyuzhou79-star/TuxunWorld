@@ -56,6 +56,12 @@ object Survival {
     fun isDaytime(timeOfDay: Float): Boolean =
         timeOfDay in 0.02f..0.48f
 
+    /** Sleeping is allowed in the monster night window. */
+    fun canSleep(timeOfDay: Float): Boolean = isNight(timeOfDay)
+
+    /** Morning time the player wakes up at after sleeping. */
+    const val WAKE_TIME = 0.03f
+
     enum class Biome { PLAINS, DESERT, SNOW }
 
     /**
@@ -72,4 +78,42 @@ object Survival {
             else -> Biome.PLAINS
         }
     }
+}
+
+/**
+ * Minimap coordinate maths (pure, unit tested). The map samples a square
+ * of [SIZE] x [SIZE] block columns centred on the player; north (-Z) is
+ * up, east (+X) is right.
+ */
+object Minimap {
+    const val RADIUS = 32
+    const val SIZE = RADIUS * 2 + 1
+
+    /** Map cell column for a world x relative to the player block. */
+    fun cellX(worldX: Int, playerBlockX: Int): Int = worldX - playerBlockX + RADIUS
+
+    /** Map cell row for a world z relative to the player block. */
+    fun cellZ(worldZ: Int, playerBlockZ: Int): Int = worldZ - playerBlockZ + RADIUS
+
+    fun inside(cell: Int): Boolean = cell in 0 until SIZE
+
+    /**
+     * Marker cell for a target (spawn / bed), clamped to the map edge so
+     * a far-away home still shows as a flag on the border.
+     */
+    fun markerCell(target: Int, playerBlock: Int): Int =
+        (target - playerBlock + RADIUS).coerceIn(0, SIZE - 1)
+
+    /** True when the target is actually inside the sampled square. */
+    fun markerInside(targetX: Int, targetZ: Int, px: Int, pz: Int): Boolean =
+        inside(cellX(targetX, px)) && inside(cellZ(targetZ, pz))
+
+    /**
+     * Player arrow angle on the map (radians, 0 = pointing up/north,
+     * clockwise). Game yaw 0 faces -Z (north), yaw grows toward +X.
+     */
+    fun arrowAngle(yaw: Float): Float = yaw
+
+    /** Next minimap size mode on tap: 1 small <-> 2 large (0 = off). */
+    fun nextMode(mode: Int): Int = if (mode == 2) 1 else 2
 }

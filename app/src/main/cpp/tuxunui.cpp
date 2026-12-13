@@ -200,7 +200,9 @@ enum Label {
     L_FPS_NOTE, L_MODE_SURVIVAL, L_MODE_CREATIVE, L_BAG_HINT,
     L_CRAFT_HINT, L_NOT_ENOUGH, L_ON, L_OFF,
     // v0.8.0 new blocks (80..)
-    L_CACTUS = 80, L_SANDSTONE, L_ICE
+    L_CACTUS = 80, L_SANDSTONE, L_ICE,
+    // v0.9.0 (83..)
+    L_BED = 83, L_NORTH
 };
 
 int itemLabel(int item) {
@@ -208,6 +210,7 @@ int itemLabel(int item) {
     if (item == 19) return L_CACTUS;
     if (item == 20) return L_SANDSTONE;
     if (item == 21) return L_ICE;
+    if (item == 22) return L_BED;
     switch (item) {
         case 101: return L_STICK;
         case 102: return L_WOOD_PICK;
@@ -224,6 +227,7 @@ int tileTop(int block) {
     switch (block) {
         case 1: return 0;   // grass top
         case 5: return 6;   // log rings
+        case 22: return 23; // bed top (blanket + pillow)
         default: break;
     }
     return -1;
@@ -252,6 +256,7 @@ int tileSide(int block) {
         case 19: return 20;  // cactus
         case 20: return 21;  // sandstone
         case 21: return 22;  // ice
+        case 22: return 24;  // bed side
         default: return 3;
     }
 }
@@ -377,6 +382,27 @@ RectF hotbarRect(int index, int selected) {
             size + grow * 2, size * 1.18f + grow * 2};
 }
 
+// ---- minimap (v0.9.0) -------------------------------------------------------
+// Square map under the top-right buttons. Mode: 0 off, 1 small, 2 large.
+// Colours are sampled by Kotlin (throttled) as a 65x65 grid centred on the
+// player; C++ only draws them, so the 144fps path stays cheap.
+int gMinimapMode = 1;
+
+RectF minimapRect() {
+    float size = (gMinimapMode == 2) ? dp(190) : dp(108);
+    return {(float) gWidth - dp(10) - size, dp(80), size, size};
+}
+
+// Durability bar: green -> yellow -> red as the fraction drops.
+void durabilityBar(float x, float y, float w, float frac) {
+    if (frac < 0.0f) return;
+    if (frac > 1.0f) frac = 1.0f;
+    rect(x, y, w, dp(4), argb(0xAA0A1620));
+    uint32_t c = frac > 0.45f ? 0xFF57B84A
+                 : frac > 0.18f ? 0xFFF2C230 : 0xFFE63A3A;
+    rect(x + dp(0.5f), y + dp(0.5f), (w - dp(1)) * frac, dp(3), argb(c));
+}
+
 // ---- touch state -----------------------------------------------------------
 
 struct Pointer {
@@ -424,6 +450,7 @@ void updateJoystick(float x, float y) {
 }
 
 int hitRole(float x, float y, int &hotbarIndex) {
+    if (gMinimapMode != 0 && minimapRect().contains(x, y)) return 200;
     const int roles[] = {ROLE_JUMP, ROLE_DIG, ROLE_PLACE, ROLE_DOWN,
                          ROLE_CRAFT, ROLE_BAG, ROLE_FLY, ROLE_PAUSE};
     for (int role : roles) {
@@ -1034,6 +1061,11 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             drawCube(r.x + r.w * 0.5f, r.y + dp(38), dp(56), row.item, alpha);
             label(itemLabel(row.item), r.x + r.w * 0.5f, r.y + dp(80),
                   dp(22), white);
+            // Durability bar for tools (row.value = fraction, -1 none).
+            if (row.value >= 0.0f) {
+                durabilityBar(r.x + dp(10), r.y + r.h - dp(10),
+                              r.w - dp(20), row.value);
+            }
             // Count: -1 means infinite (creative).
             if (row.count < 0) {
                 label(L_INFINITY, r.x + r.w - dp(16), r.y + dp(14), dp(22),
@@ -1218,7 +1250,9 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         JNIEnv *env, jobject, jboolean fly, jint selected, jboolean creative,
         jfloat joyX, jfloat joyForward, jboolean sprint, jint pressedMask,
         jfloat joyScale, jfloat joyAlpha, jintArray items, jintArray counts,
-        jint health, jfloat air, jfloat hurtFlash) {
+        jint health, jfloat air, jfloat hurtFlash,
+        jfloatArray durability, jintArray minimapColors, jint minimapMode,
+        jfloat yaw, jfloat markerDx, jfloat markerDz, jfloat sleepFade) {
     if (gWidth == 0 || gHeight == 0) return;
     gJoyScale = joyScale;
     gJoyAlpha = joyAlpha;
@@ -1228,6 +1262,12 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
     std::vector<jint> itemVec(count), countVec(count);
     env->GetIntArrayRegion(items, 0, count, itemVec.data());
     env->GetIntArrayRegion(counts, 0, count, countVec.data());
+    std::vector<jfloat> durVec(count, -1.0f);
+    if (durability != nullptr &&
+        env->GetArrayLength(durability) >= count) {
+        env->GetFloatArrayRegion(durability, 0, count, durVec.data());
+    }
+    gMinimapMode = minimapMode;
 
     beginUi();
 
@@ -1283,6 +1323,10 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
         label(itemLabel(item), r.x + r.w * 0.5f, r.y + r.h * 0.88f,
               dp(13), argb(0xFFFFFFFF, alpha));
         drawCount(cnt, creative, r.x + r.w - dp(2), r.y + dp(2), slot);
+        if (!creative) {
+            durabilityBar(r.x + dp(4), r.y + r.h - dp(6), r.w - dp(8),
+                          durVec[i]);
+        }
     }
 
     // Hearts (survival) top-left, air bubbles above them underwater,
@@ -1335,6 +1379,61 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
     if (hurtFlash > 0.01f) {
         rect(0, 0, (float) gWidth, (float) gHeight,
              argb(0xFFC81E1E, hurtFlash * 0.32f));
+    }
+
+    // Minimap: sampled block colours, player arrow, home flag, north label.
+    if (minimapMode != 0 && minimapColors != nullptr) {
+        const int kSize = 65;
+        jsize mapCount = env->GetArrayLength(minimapColors);
+        if (mapCount >= kSize * kSize) {
+            std::vector<jint> cells(kSize * kSize);
+            env->GetIntArrayRegion(minimapColors, 0, kSize * kSize,
+                                   cells.data());
+            RectF m = minimapRect();
+            bevel(m.x - dp(4), m.y - dp(4), m.w + dp(8), m.h + dp(8),
+                  argb(0xCC10222E), false);
+            float cell = m.w / kSize;
+            for (int row = 0; row < kSize; row++) {
+                for (int col = 0; col < kSize; col++) {
+                    uint32_t c = (uint32_t) cells[row * kSize + col];
+                    rect(m.x + col * cell, m.y + row * cell,
+                         cell + 0.6f, cell + 0.6f, argb(c, 0.92f));
+                }
+            }
+            // Home / bed flag (clamped to the map edge).
+            float fx = m.x + (markerDx + 32.5f) / 65.0f * m.w;
+            float fy = m.y + (markerDz + 32.5f) / 65.0f * m.h;
+            fx = std::max(m.x + dp(5), std::min(m.x + m.w - dp(5), fx));
+            fy = std::max(m.y + dp(5), std::min(m.y + m.h - dp(5), fy));
+            seg(fx, fy - dp(9), fx, fy + dp(5), dp(2.5f),
+                argb(0xFFFFFFFF));
+            pushTri(gAtlasBatch, fx, fy - dp(9), -1, -1,
+                    fx + dp(10), fy - dp(5.5f), -1, -1,
+                    fx, fy - dp(2), -1, -1, argb(0xFFFFD54A));
+            // Player arrow at the centre, rotated by yaw (0 = north/up).
+            float cx = m.x + m.w * 0.5f, cy = m.y + m.h * 0.5f;
+            float s = std::sin(yaw), co = std::cos(yaw);
+            auto rot = [&](float lx, float ly, float &ox, float &oy) {
+                ox = cx + lx * co + ly * s;
+                oy = cy + lx * s - ly * co;
+            };
+            float ax, ay, bx, by, px2, py2;
+            rot(0, dp(11), ax, ay);          // tip (forward)
+            rot(-dp(7), -dp(8), bx, by);     // back-left
+            rot(dp(7), -dp(8), px2, py2);    // back-right
+            pushTri(gAtlasBatch, ax, ay, -1, -1, bx, by, -1, -1,
+                    cx, cy, -1, -1, argb(0xFFFFFFFF));
+            pushTri(gAtlasBatch, ax, ay, -1, -1, cx, cy, -1, -1,
+                    px2, py2, -1, -1, argb(0xFFBFE3F2));
+            frame(m.x - dp(4), m.y - dp(4), m.w + dp(8), m.h + dp(8),
+                  dp(2), argb(0xAA0A1620));
+            label(L_NORTH, m.x + dp(12), m.y + dp(11), dp(15),
+                  argb(0xFFFFFFFF));
+        }
+    }
+    if (sleepFade > 0.01f) {
+        float a = sleepFade > 1.0f ? 1.0f : sleepFade;
+        rect(0, 0, (float) gWidth, (float) gHeight, argb(0xFF000000, a));
     }
 
     endUi();

@@ -30,7 +30,14 @@ data class SaveMeta(
     /** True when player position still uses pre-infinite island coordinates. */
     var legacyPos: Boolean = false,
     /** Survival health 0..20; old saves without the field load full. */
-    var health: Int = 20
+    var health: Int = 20,
+    /** Tool durability encoding; old saves load full durability. */
+    var durability: String = "",
+    /** Bed respawn point; hasRespawn=false means world spawn. */
+    var hasRespawn: Boolean = false,
+    var respawnX: Float = 0f,
+    var respawnY: Float = 0f,
+    var respawnZ: Float = 0f
 )
 
 /**
@@ -155,6 +162,11 @@ class SaveStore(private val dir: File) {
             appendLine("hotbar=${meta.hotbar}")
             appendLine("legacyPos=${meta.legacyPos}")
             appendLine("health=${meta.health}")
+            appendLine("durability=${meta.durability}")
+            appendLine("hasRespawn=${meta.hasRespawn}")
+            appendLine("respawnX=${meta.respawnX}")
+            appendLine("respawnY=${meta.respawnY}")
+            appendLine("respawnZ=${meta.respawnZ}")
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -181,6 +193,11 @@ class SaveStore(private val dir: File) {
             meta.hotbar = map["hotbar"] ?: ""
             meta.legacyPos = map["legacyPos"] == "true"
             meta.health = (map["health"]?.toIntOrNull() ?: 20).coerceIn(1, 20)
+            meta.durability = map["durability"] ?: ""
+            meta.hasRespawn = map["hasRespawn"] == "true"
+            meta.respawnX = map["respawnX"]?.toFloatOrNull() ?: 0f
+            meta.respawnY = map["respawnY"]?.toFloatOrNull() ?: 0f
+            meta.respawnZ = map["respawnZ"]?.toFloatOrNull() ?: 0f
             return meta
         }
     }

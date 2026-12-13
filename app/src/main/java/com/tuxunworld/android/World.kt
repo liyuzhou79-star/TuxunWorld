@@ -30,6 +30,7 @@ object Blocks {
     const val CACTUS: Byte = 19
     const val SANDSTONE: Byte = 20
     const val ICE: Byte = 21
+    const val BED: Byte = 22
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -37,14 +38,14 @@ object Blocks {
         BRICK to "砖块", WATER to "水", COAL to "煤矿石", CRYSTAL to "水晶矿石",
         BEDROCK to "基岩", GRAVEL to "沙砾", SNOW to "雪块",
         STONE_BRICK to "石砖", GOLD to "金矿石", WORKBENCH to "工作台",
-        CACTUS to "仙人掌", SANDSTONE to "砂岩", ICE to "冰块"
+        CACTUS to "仙人掌", SANDSTONE to "砂岩", ICE to "冰块", BED to "床"
     )
 
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when (b) {
         LEAVES, GLASS -> 0.12f
         GRASS, DIRT, SAND, GRAVEL, SNOW -> 0.35f
-        PLANKS, LOG, WORKBENCH, CACTUS -> 0.7f
+        PLANKS, LOG, WORKBENCH, CACTUS, BED -> 0.7f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
         COAL, GOLD -> 1.4f
         CRYSTAL -> 1.8f
@@ -79,6 +80,7 @@ object Blocks {
         CACTUS -> 0xFF3E8A4A.toInt()
         SANDSTONE -> 0xFFDCC794.toInt()
         ICE -> 0xFFBFE4F2.toInt()
+        BED -> 0xFFC83A3A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 

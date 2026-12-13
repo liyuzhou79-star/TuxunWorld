@@ -41,6 +41,8 @@ object Textures {
     private const val T_CACTUS = 20
     private const val T_SANDSTONE = 21
     private const val T_ICE = 22
+    private const val T_BED_TOP = 23
+    private const val T_BED_SIDE = 24
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -65,6 +67,7 @@ object Textures {
         Blocks.CACTUS -> T_CACTUS
         Blocks.SANDSTONE -> T_SANDSTONE
         Blocks.ICE -> T_ICE
+        Blocks.BED -> if (dir == 2) T_BED_TOP else if (dir == 3) T_PLANKS else T_BED_SIDE
         else -> T_STONE
     }
 
@@ -429,6 +432,35 @@ object Textures {
             }
             c.speckle(r, 46, argb(226, 244, 252), 2)
             c.speckle(r, 20, argb(150, 204, 232), 2)
+        }
+
+        tile(T_BED_TOP) { c, r ->
+            // Red blanket with a white pillow band at one end.
+            c.noisy(186, 52, 52, 9, r)
+            for (x in 0 until TILE) for (y in 0 until 9) {
+                val d = r.nextInt(-8, 9)
+                c.set(x, y, argb(242 + d, 240 + d, 232 + d))
+            }
+            for (x in 0 until TILE) c.set(x, 9, argb(140, 36, 36))
+            for (y in 12 until TILE step 6) {
+                for (x in 0 until TILE) c.set(x, y, argb(164, 44, 44))
+            }
+            c.speckle(r, 24, argb(210, 84, 84), 2)
+        }
+        tile(T_BED_SIDE) { c, r ->
+            // Wooden frame under a red blanket edge.
+            c.noisy(150, 108, 62, 9, r)
+            for (x in 0 until TILE) for (y in 0 until 10) {
+                val d = r.nextInt(-8, 9)
+                c.set(x, y, argb(186 + d, 52 + d, 52 + d))
+            }
+            for (x in 0 until TILE) {
+                c.set(x, 10, argb(110, 78, 42))
+                c.set(x, TILE - 1, argb(96, 66, 36))
+            }
+            for (x in 4 until TILE step 12) {
+                for (y in 14 until TILE - 2) c.set(x, y, argb(120, 86, 48))
+            }
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

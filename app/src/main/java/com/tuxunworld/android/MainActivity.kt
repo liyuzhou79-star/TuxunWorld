@@ -141,7 +141,7 @@ class MainActivity : Activity() {
         renderer.onDeath = {
             SoundFx.playDeath()
             runOnUiThread {
-                showPickupToast("你倒下了，已回到出生点")
+                showPickupToast("你倒下了，已回到重生点")
                 saveGame()
             }
         }
@@ -150,6 +150,18 @@ class MainActivity : Activity() {
             SoundFx.playMonsterDie()
             runOnUiThread { showPickupToast("打倒夜影怪！") }
         }
+        renderer.onToast = { text ->
+            runOnUiThread { showPickupToast(text); scheduleSave() }
+        }
+        renderer.onToolBroken = { item ->
+            SoundFx.playToolBreak()
+            runOnUiThread {
+                showPickupToast(itemName(item) + " 损坏了")
+                updateHotbar()
+                scheduleSave()
+            }
+        }
+        renderer.onSleep = { SoundFx.playSleep() }
         renderer.onPlaceDenied = { item ->
             SoundFx.playDenied()
             runOnUiThread {
@@ -559,6 +571,9 @@ class MainActivity : Activity() {
             往远处走有沙漠（仙人掌、砂岩）和雪原（雪地、松树、结冰的湖面），高山上也是雪。
             生存模式有血量（左上角红心）：从高处摔下来会扣血，头没在水里太久会溺水扣血（看气泡），安静一会儿会慢慢回血；血扣完回到出生点重生。创造模式不扣血。
             夜里会刷出夜影怪追着你打，准星对准它按住「挖」就能打它，工具打得更疼；打倒有掉落，天亮它们会自己消散。
+            右上角有小地图：俯视周围地形，白箭头是你和朝向，黄旗是出生点或床；点一下地图放大/缩小，设置里能关掉。
+            镐和斧有耐久：挖方块、打怪都会磨损，快捷栏和背包里看耐久条（变红就是快坏了），用坏会碎掉，创造模式不磨损。
+            合成一张床（木板×3+树叶×3）放在家里：准星对准床点「放」，晚上睡觉直接跳到天亮，白天点床把重生点设在床边，死了就回床边。
             主菜单「存档列表」里每个世界单独存档，可改名、载入、删除，最多 10000 个；「设置」里能调视距、灵敏度、音量和摇杆。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
@@ -581,7 +596,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v0.8.0\n\n" +
+                "TuxunWorld（图寻世界）v0.9.0\n\n" +
                     "一款方块沙盒游戏：程序生成的海岛世界，挖矿、盖房子、看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -608,6 +623,10 @@ class MainActivity : Activity() {
                     TouchRole.PAUSE -> pauseGame()
                     TouchRole.BAG -> openInventory()
                     TouchRole.CRAFT -> openCraft()
+                    TouchRole.MINIMAP -> {
+                        state.minimapMode = Minimap.nextMode(state.minimapMode)
+                        hudView.invalidate()
+                    }
                     else -> Unit
                 }
             },
@@ -1097,6 +1116,9 @@ class MainActivity : Activity() {
         state.health = Survival.MAX_HEALTH
         state.air = 1f
         state.hurtFlash = 0f
+        state.durability.reset()
+        state.hasRespawn = false
+        state.sleepFade = 0f
         currentSaveId = saveStore.newId()
         currentSaveName = "世界" + (saveEntries.size + 1)
         renderer.markAllDirty()
@@ -1130,7 +1152,12 @@ class MainActivity : Activity() {
                 creative = state.inventory.creative,
                 hotbar = Inventory.encodeHotbar(state.hotbar),
                 legacyPos = false,
-                health = state.health
+                health = state.health,
+                durability = state.durability.encode(),
+                hasRespawn = state.hasRespawn,
+                respawnX = state.respawnX,
+                respawnY = state.respawnY,
+                respawnZ = state.respawnZ
             )
             saveStore.write(id, state.world.encodeEdits(), meta)
         } catch (e: Exception) {
@@ -1179,6 +1206,12 @@ class MainActivity : Activity() {
             state.health = meta.health.coerceIn(1, Survival.MAX_HEALTH)
             state.air = 1f
             state.hurtFlash = 0f
+            state.durability.decode(meta.durability.ifEmpty { null })
+            state.hasRespawn = meta.hasRespawn
+            state.respawnX = meta.respawnX
+            state.respawnY = meta.respawnY
+            state.respawnZ = meta.respawnZ
+            state.sleepFade = 0f
             renderer.markAllDirty()
             true
         } catch (e: Exception) {
@@ -1249,6 +1282,7 @@ class MainActivity : Activity() {
         settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
         settingMuted = prefs.getBoolean("muted", false)
         state.showFps = prefs.getBoolean("showFps", true)
+        state.showMinimap = prefs.getBoolean("showMinimap", true)
         state.fpsCap = prefs.getInt("fpsCap", 144)
         if (state.fpsCap !in Perf.FPS_CAPS) state.fpsCap = 144
         state.renderScaleIndex = prefs.getInt("renderScaleIndex", 1)
@@ -1267,6 +1301,7 @@ class MainActivity : Activity() {
             .putFloat("volume", settingVolume)
             .putBoolean("muted", settingMuted)
             .putBoolean("showFps", state.showFps)
+            .putBoolean("showMinimap", state.showMinimap)
             .putFloat("joyScale", hudView.joyScale)
             .putFloat("joyAlpha", hudView.joyAlpha)
             .putInt("fpsCap", state.fpsCap)
@@ -1412,6 +1447,17 @@ class MainActivity : Activity() {
         }
         fpsSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(fpsSwitch)
+        val minimapSwitch = Switch(this)
+        minimapSwitch.text = "小地图"
+        minimapSwitch.textSize = 17f
+        minimapSwitch.setTextColor(Color.WHITE)
+        minimapSwitch.isChecked = state.showMinimap
+        minimapSwitch.setOnCheckedChangeListener { _, checked ->
+            state.showMinimap = checked
+            persistSettings()
+        }
+        minimapSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(minimapSwitch)
 
         val scrollContent = ScrollView(this)
         scrollContent.addView(content)
@@ -1861,6 +1907,14 @@ class MainActivity : Activity() {
                 )
                 rows.add(
                     NativeUi.PanelRow(
+                        type = NativeUi.ROW_TOGGLE,
+                        dyn1 = dyn.add("小地图"),
+                        flags = NativeUi.FLAG_ENABLED or
+                            if (state.showMinimap) NativeUi.FLAG_ON else 0
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
                         type = NativeUi.ROW_TEXT,
                         dyn1 = dyn.add("高帧更耗电、更发热，发热明显时调低帧率上限")
                     )
@@ -1931,6 +1985,7 @@ class MainActivity : Activity() {
                             type = NativeUi.ROW_ITEM,
                             item = item,
                             count = if (state.inventory.creative) -1 else have,
+                            value = state.durability.fraction(item),
                             flags = if (!state.inventory.creative && have == 0) {
                                 0
                             } else {
@@ -2166,6 +2221,11 @@ class MainActivity : Activity() {
                     }
                     8 -> {
                         state.showFps = !state.showFps
+                        persistSettings()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    9 -> {
+                        state.showMinimap = !state.showMinimap
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
