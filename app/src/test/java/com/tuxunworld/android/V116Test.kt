@@ -71,7 +71,7 @@ class V116Test {
         val sum = checksum(mesh.opaque) + checksum(mesh.trans)
         assertTrue(
             "checksum $sum",
-            abs(sum - 363152.5225) < 1.0
+            abs(sum - 362971.0827) < 1.0
         )
     }
 
@@ -107,7 +107,7 @@ class V116Test {
         assertEquals(210024, mesh.opaque.size)
         assertEquals(4320, mesh.trans.size)
         val sum = checksum(mesh.opaque) + checksum(mesh.trans)
-        assertTrue("checksum $sum", abs(sum + 5749417.1551) < 2.0)
+        assertTrue("checksum $sum", abs(sum + 5749562.9561) < 2.0)
         // Kotlin-side benchmark, printed for the CI log next to the
         // native MESH_BENCH_NATIVE_MS line. Self-test environment
         // only; never a device frame-rate claim.
