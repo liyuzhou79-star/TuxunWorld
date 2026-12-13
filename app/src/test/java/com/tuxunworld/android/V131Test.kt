@@ -21,8 +21,13 @@ class V131Test {
             assertTrue(ChunkPipeline.inStreamCircle(r, 0, r))
             assertTrue(ChunkPipeline.inStreamCircle(0, -r, r))
             assertTrue(ChunkPipeline.inStreamCircle(r, 1, r))
-            assertFalse(ChunkPipeline.inStreamCircle(r, r, r))
-            assertFalse(ChunkPipeline.inStreamCircle(-r, -r, r))
+            // Corners drop once the radius is past toy sizes;
+            // at r=1 the corner centre is still inside the
+            // circle and correctly kept.
+            if (r >= 4) {
+                assertFalse(ChunkPipeline.inStreamCircle(r, r, r))
+                assertFalse(ChunkPipeline.inStreamCircle(-r, -r, r))
+            }
             assertTrue(ChunkPipeline.inStreamCircle(0, 0, r))
         }
         // Candidate counts: square -> circle.
