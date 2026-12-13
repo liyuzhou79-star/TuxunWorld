@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     private lateinit var pauseOverlay: FrameLayout
     private lateinit var inventoryOverlay: FrameLayout
     private lateinit var inventoryGrid: LinearLayout
+    private lateinit var craftOverlay: FrameLayout
+    private lateinit var craftList: LinearLayout
     private lateinit var modeButton: Button
     private lateinit var pickupToast: TextView
     private lateinit var hotbarContainer: LinearLayout
@@ -105,7 +107,10 @@ class MainActivity : Activity() {
             SoundFx.playDenied()
             runOnUiThread {
                 shakeSelectedSlot()
-                showPickupToast("没有" + itemName(item) + "了，挖一点或开创造模式")
+                showPickupToast(
+                    if (item > 100) itemName(item) + "不能当方块放，选中它挖方块更快"
+                    else "没有" + itemName(item) + "了，挖一点或开创造模式"
+                )
             }
         }
 
@@ -126,6 +131,8 @@ class MainActivity : Activity() {
         root.addView(pauseOverlay, FrameLayout.LayoutParams(-1, -1))
         inventoryOverlay = buildInventory()
         root.addView(inventoryOverlay, FrameLayout.LayoutParams(-1, -1))
+        craftOverlay = buildCraft()
+        root.addView(craftOverlay, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
 
         hasSave = saveFile().exists()
@@ -134,6 +141,7 @@ class MainActivity : Activity() {
         hudOverlay.visibility = View.GONE
         pauseOverlay.visibility = View.GONE
         inventoryOverlay.visibility = View.GONE
+        craftOverlay.visibility = View.GONE
         handler.post(infoTicker)
     }
 
@@ -151,6 +159,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            craftOverlay.visibility == View.VISIBLE -> closeCraft()
             inventoryOverlay.visibility == View.VISIBLE -> closeInventory()
             pauseOverlay.visibility == View.VISIBLE -> resumeGame()
             state.playing -> pauseGame()
@@ -261,7 +270,7 @@ class MainActivity : Activity() {
         panel.addView(aboutButton)
 
         val version = TextView(this)
-        version.text = "v0.3.0 · 免费开源"
+        version.text = "v0.4.0 · 免费开源"
         version.textSize = 13f
         version.setTextColor(0x99FFFFFF.toInt())
         version.gravity = Gravity.CENTER
@@ -335,6 +344,7 @@ class MainActivity : Activity() {
             底部一排是方块栏，点一下换要放的方块，格子右上角是背包里的数量；按住「跑」可以疾跑，飞行时按住跑得更快。
             挖掉的方块会掉在地上，走过去自动捡进背包；放方块会消耗数量，数量用完就放不了。
             右上角「背包」里能看全部方块数量，点一个方块把它换进当前选中的格子；背包里还能切换生存/创造模式，创造模式放方块不消耗。
+            右上角「合成」里能做木板、木棍、工作台和工具：原木变木板，木板变木棍，再拼出镐和斧。选中镐挖石头矿石更快，选中斧砍木头更快，石工具比木工具更快。
             右上角「飞行」开关飞行模式，「暂停」里可以保存回主菜单。
             世界会自动保存：挖掉和放上的方块、你的位置都会留着，退出重进还在。
             地下有煤、金和水晶矿石，往下挖的时候记得留条路回来；夜里很暗，可以开飞行找方向。
@@ -358,7 +368,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v0.3.0\n\n" +
+                "TuxunWorld（图寻世界）v0.4.0\n\n" +
                     "一款方块沙盒游戏：程序生成的海岛世界，挖矿、盖房子、看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -446,9 +456,16 @@ class MainActivity : Activity() {
         // Top-right: fly + pause.
         val topRight = LinearLayout(this)
         topRight.orientation = LinearLayout.HORIZONTAL
+        val craft = holdButton("合成", 56, 0xAA2E7A6F.toInt()) { pressed ->
+            if (pressed) openCraft()
+        }
+        topRight.addView(craft)
         val bag = holdButton("背包", 56, 0xAA8A5A33.toInt()) { pressed ->
             if (pressed) openInventory()
         }
+        val bagLp = FrameLayout.LayoutParams(dp(56), dp(56))
+        bagLp.leftMargin = dp(10)
+        bag.layoutParams = bagLp
         topRight.addView(bag)
         flyButton = holdButton("飞行", 56, 0x993E8E41.toInt()) { pressed ->
             if (pressed) {
@@ -541,8 +558,7 @@ class MainActivity : Activity() {
         return hud
     }
 
-    private fun itemName(item: Int): String =
-        Blocks.NAMES[item.toByte()] ?: "物品"
+    private fun itemName(item: Int): String = Items.name(item)
 
     private fun rebuildHotbar() {
         hotbarContainer.removeAllViews()
@@ -553,7 +569,7 @@ class MainActivity : Activity() {
         for ((index, item) in state.hotbar.withIndex()) {
             val slot = FrameLayout(this)
             val swatch = View(this)
-            swatch.background = rounded(Blocks.color(item.toByte()), 8)
+            swatch.background = rounded(Items.color(item), 8)
             val swLp = FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER)
             swLp.bottomMargin = dp(12)
             slot.addView(swatch, swLp)
@@ -593,7 +609,7 @@ class MainActivity : Activity() {
         if (hotbarSlots.size != state.hotbar.size) return
         for ((index, slot) in hotbarSlots.withIndex()) {
             val item = state.hotbar[index]
-            hotbarSwatches[index].background = rounded(Blocks.color(item.toByte()), 8)
+            hotbarSwatches[index].background = rounded(Items.color(item), 8)
             hotbarLabels[index].text = itemName(item)
             val have = state.inventory.count(item)
             hotbarCounts[index].text = if (state.inventory.creative) "∞" else have.toString()
@@ -665,7 +681,7 @@ class MainActivity : Activity() {
         panel.addView(title)
 
         val hint = TextView(this)
-        hint.text = "点一个方块，把它换进当前选中的快捷栏格子"
+        hint.text = "点一个方块或工具，把它换进当前选中的快捷栏格子"
         hint.textSize = 14f
         hint.setTextColor(0xFFBFE3F2.toInt())
         hint.gravity = Gravity.CENTER
@@ -719,7 +735,7 @@ class MainActivity : Activity() {
             "模式：生存（放方块消耗数量）"
         }
         inventoryGrid.removeAllViews()
-        val items = Blocks.NAMES.keys.map { it.toInt() }.sorted()
+        val items = Blocks.NAMES.keys.map { it.toInt() }.sorted() + Items.ALL
         var row: LinearLayout? = null
         for ((index, item) in items.withIndex()) {
             if (index % 4 == 0) {
@@ -730,7 +746,7 @@ class MainActivity : Activity() {
             val cell = FrameLayout(this)
             cell.background = rounded(0x33FFFFFF, 12)
             val swatch = View(this)
-            swatch.background = rounded(Blocks.color(item.toByte()), 8)
+            swatch.background = rounded(Items.color(item), 8)
             val swLp = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             swLp.topMargin = dp(10)
             cell.addView(swatch, swLp)
@@ -784,7 +800,169 @@ class MainActivity : Activity() {
 
     private fun closeInventory() {
         inventoryOverlay.visibility = View.GONE
-        if (pauseOverlay.visibility != View.VISIBLE) state.frozen = false
+        if (pauseOverlay.visibility != View.VISIBLE &&
+            craftOverlay.visibility != View.VISIBLE
+        ) state.frozen = false
+        updateHotbar()
+        saveGame()
+    }
+
+    // ---- crafting panel -------------------------------------------------------
+
+    private fun buildCraft(): FrameLayout {
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(0x99000000.toInt())
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(22), dp(18), dp(22), dp(18))
+        panel.background = rounded(0xE6122433.toInt(), 24, 0x44FFFFFF, 1)
+
+        val title = TextView(this)
+        title.text = "合成"
+        title.textSize = 28f
+        title.setTextColor(Color.WHITE)
+        title.gravity = Gravity.CENTER
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        panel.addView(title)
+
+        val hint = TextView(this)
+        hint.text = "点一行合成一次，材料从背包里扣；做好的工具在背包里换到快捷栏"
+        hint.textSize = 14f
+        hint.setTextColor(0xFFBFE3F2.toInt())
+        hint.gravity = Gravity.CENTER
+        panel.addView(hint)
+
+        craftList = LinearLayout(this)
+        craftList.orientation = LinearLayout.VERTICAL
+        val listScroll = ScrollView(this)
+        listScroll.addView(craftList)
+        val listLp = LinearLayout.LayoutParams(dp(620), dp(330))
+        listLp.topMargin = dp(14)
+        panel.addView(listScroll, listLp)
+
+        val close = menuButton("关闭", primary = true)
+        close.setOnClickListener { closeCraft() }
+        val closeLp = LinearLayout.LayoutParams(dp(300), dp(54))
+        closeLp.topMargin = dp(14)
+        closeLp.gravity = Gravity.CENTER_HORIZONTAL
+        close.layoutParams = closeLp
+        panel.addView(close)
+
+        val scroll = ScrollView(this)
+        scroll.addView(panel)
+        val lp = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
+        lp.leftMargin = dp(14)
+        lp.rightMargin = dp(14)
+        lp.topMargin = dp(10)
+        lp.bottomMargin = dp(10)
+        overlay.addView(scroll, lp)
+        return overlay
+    }
+
+    private fun refreshCraft() {
+        craftList.removeAllViews()
+        for (recipe in Crafting.RECIPES) {
+            val canCraft = Crafting.canCraft(state.inventory, recipe)
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.background = rounded(0x33FFFFFF, 14)
+            row.setPadding(dp(16), dp(10), dp(16), dp(10))
+            row.alpha = if (canCraft) 1f else 0.55f
+
+            val swatch = View(this)
+            swatch.background = rounded(Items.color(recipe.result), 8)
+            row.addView(swatch, LinearLayout.LayoutParams(dp(46), dp(46)))
+
+            val texts = LinearLayout(this)
+            texts.orientation = LinearLayout.VERTICAL
+            val resultText = TextView(this)
+            resultText.text = itemName(recipe.result) + " ×" + recipe.resultCount +
+                "   （背包里有 " + state.inventory.count(recipe.result) + "）"
+            resultText.textSize = 19f
+            resultText.setTextColor(Color.WHITE)
+            resultText.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            texts.addView(resultText)
+            val costText = TextView(this)
+            costText.text = "材料：" + recipe.costText()
+            costText.textSize = 15f
+            costText.setTextColor(
+                if (canCraft) 0xFF9FE8A8.toInt() else 0xFFFF9A8A.toInt()
+            )
+            texts.addView(costText)
+            val textsLp = LinearLayout.LayoutParams(0, -2, 1f)
+            textsLp.leftMargin = dp(16)
+            texts.layoutParams = textsLp
+            row.addView(texts)
+
+            val action = TextView(this)
+            action.text = if (canCraft) "合成" else "材料不够"
+            action.textSize = 17f
+            action.setTextColor(Color.WHITE)
+            action.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            action.gravity = Gravity.CENTER
+            action.background = rounded(
+                if (canCraft) 0xE63E8E41.toInt() else 0x88666666.toInt(), 12
+            )
+            action.setPadding(dp(18), dp(12), dp(18), dp(12))
+            row.addView(action)
+
+            row.setOnClickListener {
+                if (Crafting.craft(state.inventory, recipe)) {
+                    SoundFx.playCraft()
+                    it.performHapticFeedback(1)
+                    it.animate().cancel()
+                    it.scaleX = 1f
+                    it.scaleY = 1f
+                    it.animate().scaleX(1.03f).scaleY(1.06f).setDuration(110)
+                        .withEndAction {
+                            it.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+                        }.start()
+                    showPickupToast(
+                        "合成 " + itemName(recipe.result) + " ×" + recipe.resultCount
+                    )
+                    updateHotbar()
+                    refreshCraft()
+                    scheduleSave()
+                } else {
+                    SoundFx.playDenied()
+                    val missing = Crafting.missingText(state.inventory, recipe)
+                    showPickupToast(missing ?: "材料不够")
+                    it.animate().cancel()
+                    it.translationX = 0f
+                    it.animate().translationX(dp(7).toFloat()).setDuration(55)
+                        .withEndAction {
+                            it.animate().translationX(-dp(7).toFloat()).setDuration(55)
+                                .withEndAction {
+                                    it.animate().translationX(0f).setDuration(55).start()
+                                }.start()
+                        }.start()
+                }
+            }
+            val rowLp = LinearLayout.LayoutParams(-1, -2)
+            rowLp.topMargin = dp(6)
+            rowLp.bottomMargin = dp(6)
+            row.layoutParams = rowLp
+            craftList.addView(row)
+        }
+    }
+
+    private fun openCraft() {
+        if (!state.playing) return
+        state.frozen = true
+        state.digHeld = false
+        state.placeHeld = false
+        refreshCraft()
+        craftOverlay.visibility = View.VISIBLE
+        craftOverlay.alpha = 0f
+        craftOverlay.animate().alpha(1f).setDuration(160).start()
+    }
+
+    private fun closeCraft() {
+        craftOverlay.visibility = View.GONE
+        if (pauseOverlay.visibility != View.VISIBLE &&
+            inventoryOverlay.visibility != View.VISIBLE
+        ) state.frozen = false
         updateHotbar()
         saveGame()
     }
@@ -828,6 +1006,7 @@ class MainActivity : Activity() {
         menuOverlay.visibility = View.GONE
         pauseOverlay.visibility = View.GONE
         inventoryOverlay.visibility = View.GONE
+        craftOverlay.visibility = View.GONE
         hudOverlay.visibility = View.VISIBLE
         rebuildHotbar()
         updateFlyButton()
@@ -921,7 +1100,7 @@ class MainActivity : Activity() {
             state.timeOfDay = prefs.getFloat("time", 0.08f)
             state.fly = prefs.getBoolean("fly", false)
             state.selected = prefs.getInt("selected", 0).coerceIn(0, Blocks.HOTBAR.size - 1)
-            // Saves from before v0.3.0 have no inventory fields: starter kit.
+            // Saves from before v0.4.0 have no inventory fields: starter kit.
             state.inventory.resetStarter()
             state.inventory.decode(prefs.getString("inventory", null))
             state.inventory.creative = prefs.getBoolean("creative", false)

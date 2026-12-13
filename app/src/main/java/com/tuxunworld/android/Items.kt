@@ -1,0 +1,117 @@
+package com.tuxunworld.android
+
+/**
+ * Non-block items (sticks and tools) and the original crafting recipes.
+ * Item ids above 100; block items reuse their block id. Pure logic, no
+ * Android dependencies, unit tested on the JVM.
+ */
+object Items {
+    const val STICK = 101
+    const val WOOD_PICK = 102
+    const val STONE_PICK = 103
+    const val WOOD_AXE = 104
+    const val STONE_AXE = 105
+
+    val ALL = listOf(STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE)
+
+    val NAMES = mapOf(
+        STICK to "木棍",
+        WOOD_PICK to "木镐",
+        STONE_PICK to "石镐",
+        WOOD_AXE to "木斧",
+        STONE_AXE to "石斧"
+    )
+
+    fun name(item: Int): String =
+        if (item > 100) NAMES[item] ?: "物品" else Blocks.NAMES[item.toByte()] ?: "物品"
+
+    /** Hotbar / panel colour, ARGB. */
+    fun color(item: Int): Int = when (item) {
+        STICK -> 0xFFB07F45.toInt()
+        WOOD_PICK, WOOD_AXE -> 0xFFC49A5C.toInt()
+        STONE_PICK, STONE_AXE -> 0xFF8B8B92.toInt()
+        else -> Blocks.color(item.toByte())
+    }
+
+    fun isTool(item: Int): Boolean =
+        item == WOOD_PICK || item == STONE_PICK || item == WOOD_AXE || item == STONE_AXE
+
+    private fun isStoneLike(block: Byte): Boolean = when (block) {
+        Blocks.STONE, Blocks.BRICK, Blocks.STONE_BRICK,
+        Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL, Blocks.GRAVEL -> true
+        else -> false
+    }
+
+    private fun isWoodLike(block: Byte): Boolean = when (block) {
+        Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES -> true
+        else -> false
+    }
+
+    /**
+     * Dig speed multiplier when the selected hotbar item is [item] and the
+     * target is [block]. 1f = bare hands / wrong tool.
+     */
+    fun digMultiplier(item: Int, block: Byte): Float = when {
+        item == WOOD_PICK && isStoneLike(block) -> 2.2f
+        item == STONE_PICK && isStoneLike(block) -> 3.5f
+        item == WOOD_AXE && isWoodLike(block) -> 2.2f
+        item == STONE_AXE && isWoodLike(block) -> 3.5f
+        else -> 1f
+    }
+}
+
+class Recipe(
+    val result: Int,
+    val resultCount: Int,
+    val cost: Map<Int, Int>
+) {
+    fun costText(): String =
+        cost.entries.joinToString(" + ") { "${Items.name(it.key)}×${it.value}" }
+}
+
+object Crafting {
+    val RECIPES = listOf(
+        Recipe(Blocks.PLANKS.toInt(), 4, mapOf(Blocks.LOG.toInt() to 1)),
+        Recipe(Items.STICK, 4, mapOf(Blocks.PLANKS.toInt() to 2)),
+        Recipe(Blocks.WORKBENCH.toInt(), 1, mapOf(Blocks.PLANKS.toInt() to 4)),
+        Recipe(
+            Items.WOOD_PICK, 1,
+            mapOf(Blocks.PLANKS.toInt() to 3, Items.STICK to 2)
+        ),
+        Recipe(
+            Items.STONE_PICK, 1,
+            mapOf(Blocks.STONE.toInt() to 3, Items.STICK to 2)
+        ),
+        Recipe(
+            Items.WOOD_AXE, 1,
+            mapOf(Blocks.PLANKS.toInt() to 3, Items.STICK to 2)
+        ),
+        Recipe(
+            Items.STONE_AXE, 1,
+            mapOf(Blocks.STONE.toInt() to 3, Items.STICK to 2)
+        )
+    )
+
+    fun canCraft(inventory: Inventory, recipe: Recipe): Boolean =
+        inventory.creative || inventory.canAfford(recipe.cost)
+
+    /** First missing material as "名字×数量", or null when craftable. */
+    fun missingText(inventory: Inventory, recipe: Recipe): String? {
+        if (inventory.creative) return null
+        for ((item, amount) in recipe.cost) {
+            val have = inventory.count(item)
+            if (have < amount) return "${Items.name(item)}还差 ${amount - have} 个"
+        }
+        return null
+    }
+
+    /**
+     * Craft once: deduct materials (never in creative mode) and add the
+     * result. Returns false without changing anything when materials are short.
+     */
+    fun craft(inventory: Inventory, recipe: Recipe): Boolean {
+        if (!inventory.creative && !inventory.pay(recipe.cost)) return false
+        inventory.add(recipe.result, recipe.resultCount)
+        return true
+    }
+}

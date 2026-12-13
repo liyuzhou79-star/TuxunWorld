@@ -361,7 +361,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             digKey = key
             state.digProgress = 0f
         }
-        state.digProgress += dt / Blocks.hardness(hit.block)
+        val heldItem = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
+        val speedMul = Items.digMultiplier(heldItem, hit.block)
+        state.digProgress += dt * speedMul / Blocks.hardness(hit.block)
         particleTimer -= dt
         if (particleTimer <= 0f) {
             particleTimer = 0.09f
@@ -400,7 +402,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val existing = state.world.get(x, y, z)
         if (existing != Blocks.AIR && existing != Blocks.WATER) return
         val item = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
-        if (item > 100) return // tools/sticks are not placeable blocks
+        if (item > 100) { // tools/sticks are not placeable blocks
+            placeCooldown = 0.35f
+            onPlaceDenied?.invoke(item)
+            return
+        }
         val block = item.toByte()
         if (!state.inventory.canPlace(item)) {
             placeCooldown = 0.35f
@@ -524,7 +530,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         for (d in drops) {
             val bob = sin(d.age * 4.2f) * 0.05f
             val size = 0.17f + sin(d.age * 6f) * 0.015f
-            val c = Blocks.color(d.item.toByte())
+            val c = Items.color(d.item)
             val r = ((c shr 16) and 0xFF) / 255f
             val g = ((c shr 8) and 0xFF) / 255f
             val b = (c and 0xFF) / 255f

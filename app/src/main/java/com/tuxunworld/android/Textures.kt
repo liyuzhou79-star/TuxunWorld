@@ -32,6 +32,7 @@ object Textures {
     private const val T_SNOW = 16
     private const val T_STONE_BRICK = 17
     private const val T_GOLD = 18
+    private const val T_WORKBENCH = 19
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -52,6 +53,7 @@ object Textures {
         Blocks.SNOW -> T_SNOW
         Blocks.STONE_BRICK -> T_STONE_BRICK
         Blocks.GOLD -> T_GOLD
+        Blocks.WORKBENCH -> T_WORKBENCH
         else -> T_STONE
     }
 
@@ -261,6 +263,26 @@ object Textures {
                     }
                 }
             }
+        }
+
+        tile(T_WORKBENCH) { c, r ->
+            // Plank top with a darker frame and a 2x2 crafting grid.
+            c.noisy(178, 134, 78, 8, r)
+            for (i in 0 until TILE) {
+                for (edge in 0..2) {
+                    c.set(i, edge, argb(110, 78, 42))
+                    c.set(i, TILE - 1 - edge, argb(110, 78, 42))
+                    c.set(edge, i, argb(110, 78, 42))
+                    c.set(TILE - 1 - edge, i, argb(110, 78, 42))
+                }
+            }
+            for (i in 6 until TILE - 6) {
+                c.set(15, i, argb(96, 66, 36))
+                c.set(16, i, argb(96, 66, 36))
+                c.set(i, 15, argb(96, 66, 36))
+                c.set(i, 16, argb(96, 66, 36))
+            }
+            c.speckle(r, 18, argb(150, 110, 60), 2)
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
