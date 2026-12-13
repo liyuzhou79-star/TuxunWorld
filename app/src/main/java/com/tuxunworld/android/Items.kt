@@ -69,6 +69,11 @@ object Items {
     const val TABLE = 153
     const val CHAIR = 154
     const val BENCH = 155
+    // Building expansion V (v1.42.0): cabinet, walls, log stairs.
+    const val CABINET = 156
+    const val MOSSY_WALL = 157
+    const val BRICK_WALL = 158
+    const val LOG_STAIRS = 159
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -81,7 +86,8 @@ object Items {
         CARPET_RED, CARPET_BLUE, FENCE_GATE, CHIMNEY_BRICK,
         GLASS_CYAN, GLASS_PINK,
         BOOKSHELF, FRAME, FLOWER_POT, BRICK_STAIRS,
-        TABLE, CHAIR, BENCH
+        TABLE, CHAIR, BENCH,
+        CABINET, MOSSY_WALL, BRICK_WALL, LOG_STAIRS
     )
 
     val NAMES = mapOf(
@@ -133,7 +139,11 @@ object Items {
         BRICK_STAIRS to "砖楼梯",
         TABLE to "木桌",
         CHAIR to "木椅",
-        BENCH to "长凳"
+        BENCH to "长凳",
+        CABINET to "柜子",
+        MOSSY_WALL to "苔石墙",
+        BRICK_WALL to "砖墙",
+        LOG_STAIRS to "原木台阶"
     )
 
     fun name(item: Int): String = when {
@@ -190,6 +200,10 @@ object Items {
         TABLE -> 0xFFA8743E.toInt()
         CHAIR -> 0xFF96683A.toInt()
         BENCH -> 0xFFB0824A.toInt()
+        CABINET -> 0xFF8A5E34.toInt()
+        MOSSY_WALL -> 0xFF6E7A62.toInt()
+        BRICK_WALL -> 0xFF9A4A3A.toInt()
+        LOG_STAIRS -> 0xFF7A5230.toInt()
         else -> Blocks.color(item.toByte())
     }
 
@@ -363,6 +377,14 @@ object Items {
                 "方块 · 木椅，椅面朝放置方向，围桌摆一圈"
             base == BENCH ->
                 "方块 · 长凳，沿朝向横放，摆院子门廊"
+            base == CABINET ->
+                "方块 · 柜子，柜门朝放置方向，靠墙摆一排"
+            base == MOSSY_WALL ->
+                "方块 · 苔石墙，围院子跳不过，配篱笆门"
+            base == BRICK_WALL ->
+                "方块 · 砖墙，围院子跳不过，配篱笆门"
+            base == LOG_STAIRS ->
+                "方块 · 原木台阶，朝向看放置方向，搭门廊"
             base in 1..127 -> {
                 val h = Blocks.hardness(base.toByte())
                 when {
@@ -655,6 +677,23 @@ object Crafting {
         Recipe(
             Items.BENCH, 1,
             mapOf(Blocks.PLANKS.toInt() to 3, Items.STICK to 2)
+        ),
+        // Building expansion V (v1.42.0), original ratios.
+        Recipe(
+            Items.CABINET, 1,
+            mapOf(Blocks.PLANKS.toInt() to 6)
+        ),
+        Recipe(
+            Items.MOSSY_WALL, 6,
+            mapOf(Blocks.STONE.toInt() to 6, Blocks.LEAVES.toInt() to 2)
+        ),
+        Recipe(
+            Items.BRICK_WALL, 6,
+            mapOf(Blocks.BRICK.toInt() to 6)
+        ),
+        Recipe(
+            Items.LOG_STAIRS, 4,
+            mapOf(Blocks.LOG.toInt() to 6)
         ),
         // Enchanting table (v1.19.0), original ratio.
         Recipe(

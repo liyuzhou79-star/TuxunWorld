@@ -3353,13 +3353,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // Frogs hop, parrots flutter up and settle (v1.24.0).
                 if ((a.kind == Animals.FROG || a.kind == Animals.PARROT ||
                     a.kind == Animals.RABBIT ||
-                    a.kind == Animals.BIRD) && a.onGround
+                    a.kind == Animals.BIRD ||
+                    a.kind == Animals.REED_HERON) && a.onGround
                 ) {
                     a.hopTimer -= adt
                     if (a.hopTimer <= 0f) {
                         a.hopTimer = 0.9f + rnd.nextFloat() * 1.6f
                         a.vy = when (a.kind) {
                             Animals.BIRD -> 7.2f
+                            Animals.REED_HERON -> 6.8f
                             Animals.PARROT -> 6.4f
                             Animals.RABBIT -> 5.8f
                             else -> 5.2f
@@ -3399,8 +3401,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 a.vy -= 26f * adt
                 if (a.vy < -40f) a.vy = -40f
             }
-            // Songbirds glide down instead of dropping (v1.32.0).
-            if (a.kind == Animals.BIRD && a.vy < -2.4f) a.vy = -2.4f
+            // Songbirds glide down instead of dropping (v1.32.0);
+            // reed herons (v1.42.0) glide down the same way.
+            if ((a.kind == Animals.BIRD ||
+                    a.kind == Animals.REED_HERON) && a.vy < -2.4f
+            ) a.vy = -2.4f
             val oldX = a.x
             val oldZ = a.z
             a.x += moveX
@@ -4313,6 +4318,69 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.11f, lz + ph,
                         0.13f, 0.11f, 0.13f, mixFlash(0.84f, flash), mixFlash(0.76f, flash), mixFlash(0.62f, flash))
                 }
+            } else if (a.kind == Animals.MARMOT) {
+                // Meadow marmot: round brown body, cream belly,
+                // short ears and tail; sits up to look around
+                // while grazing (graze lifts instead of dipping).
+                val sit = graze * 0.9f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f + sit * 0.4f, 0f,
+                    0.30f, 0.30f, 0.40f, mixFlash(0.62f, flash), mixFlash(0.48f, flash), mixFlash(0.34f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.26f + sit * 0.4f, 0.10f,
+                    0.24f, 0.20f, 0.30f, mixFlash(0.92f, flash), mixFlash(0.84f, flash), mixFlash(0.68f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.62f + sit, 0.30f,
+                    0.22f, 0.20f, 0.22f, mixFlash(0.68f, flash), mixFlash(0.53f, flash), mixFlash(0.38f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.54f + sit, 0.50f,
+                    0.14f, 0.10f, 0.10f, mixFlash(0.94f, flash), mixFlash(0.88f, flash), mixFlash(0.74f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.08f, 0.66f + sit, 0.50f,
+                    0.05f, 0.06f, 0.04f, mixFlash(0.16f, flash), mixFlash(0.12f, flash), mixFlash(0.10f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.08f, 0.66f + sit, 0.50f,
+                    0.05f, 0.06f, 0.04f, mixFlash(0.16f, flash), mixFlash(0.12f, flash), mixFlash(0.10f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.16f, 0.82f + sit, 0.24f,
+                    0.08f, 0.08f, 0.05f, mixFlash(0.50f, flash), mixFlash(0.38f, flash), mixFlash(0.26f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.16f, 0.82f + sit, 0.24f,
+                    0.08f, 0.08f, 0.05f, mixFlash(0.50f, flash), mixFlash(0.38f, flash), mixFlash(0.26f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.20f, 0.42f + sit, 0.34f,
+                    0.08f, 0.16f, 0.08f, mixFlash(0.54f, flash), mixFlash(0.41f, flash), mixFlash(0.29f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.20f, 0.42f + sit, 0.34f,
+                    0.08f, 0.16f, 0.08f, mixFlash(0.54f, flash), mixFlash(0.41f, flash), mixFlash(0.29f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, -0.46f,
+                    0.12f, 0.12f, 0.14f, mixFlash(0.46f, flash), mixFlash(0.34f, flash), mixFlash(0.24f, flash))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.18f else 0.18f
+                    val lz = if (leg < 2) 0.24f else -0.24f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.09f, lz + ph,
+                        0.11f, 0.09f, 0.14f, mixFlash(0.50f, flash), mixFlash(0.38f, flash), mixFlash(0.27f, flash))
+                }
+            } else if (a.kind == Animals.REED_HERON) {
+                // Reed heron: white-grey body on stilts, long
+                // neck, dagger beak, black crest; dips its head
+                // to peck the shallows while grazing.
+                val dip = graze * 1.6f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.78f, 0f,
+                    0.24f, 0.26f, 0.44f, mixFlash(0.90f, flash), mixFlash(0.92f, flash), mixFlash(0.94f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.20f, 0.82f, -0.04f,
+                    0.06f, 0.20f, 0.40f, mixFlash(0.62f, flash), mixFlash(0.70f, flash), mixFlash(0.80f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.20f, 0.82f, -0.04f,
+                    0.06f, 0.20f, 0.40f, mixFlash(0.62f, flash), mixFlash(0.70f, flash), mixFlash(0.80f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.02f - dip * 0.5f, 0.34f,
+                    0.11f, 0.34f, 0.13f, mixFlash(0.94f, flash), mixFlash(0.95f, flash), mixFlash(0.96f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.24f - dip, 0.44f,
+                    0.15f, 0.14f, 0.20f, mixFlash(0.96f, flash), mixFlash(0.97f, flash), mixFlash(0.98f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.20f - dip, 0.72f,
+                    0.05f, 0.05f, 0.34f, mixFlash(0.96f, flash), mixFlash(0.62f, flash), mixFlash(0.18f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.38f - dip, 0.30f,
+                    0.06f, 0.10f, 0.22f, mixFlash(0.18f, flash), mixFlash(0.20f, flash), mixFlash(0.26f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.08f, 1.28f - dip, 0.52f,
+                    0.04f, 0.05f, 0.04f, mixFlash(0.14f, flash), mixFlash(0.14f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.08f, 1.28f - dip, 0.52f,
+                    0.04f, 0.05f, 0.04f, mixFlash(0.14f, flash), mixFlash(0.14f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.84f, -0.52f,
+                    0.16f, 0.08f, 0.22f, mixFlash(0.70f, flash), mixFlash(0.77f, flash), mixFlash(0.86f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.11f, 0.32f, swing * 0.6f,
+                    0.045f, 0.32f, 0.045f, mixFlash(0.36f, flash), mixFlash(0.38f, flash), mixFlash(0.42f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.11f, 0.32f, -swing * 0.6f,
+                    0.045f, 0.32f, 0.045f, mixFlash(0.36f, flash), mixFlash(0.38f, flash), mixFlash(0.42f, flash))
             } else {
                 // Chicken: white body, orange beak, red comb, tail up.
                 emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, 0f,

@@ -167,6 +167,13 @@ object Textures {
     private const val T_TABLE = 112
     private const val T_CHAIR = 113
     private const val T_BENCH = 114
+    // Building tiles V (v1.42.0); last atlas slots 115..118,
+    // original drawing in both art styles
+    // (tools/paint_v142_tiles.py).
+    private const val T_CABINET = 115
+    private const val T_MOSSY_WALL = 116
+    private const val T_BRICK_WALL = 117
+    private const val T_LOG_STAIRS = 118
 
     /**
      * Tile table for all 256 ids x 6 dirs (v1.41.0): tileFor
@@ -230,6 +237,20 @@ object Textures {
                 Building.TABLE -> T_TABLE
                 Building.CHAIR -> T_CHAIR
                 Building.BENCH -> T_BENCH
+                Building.CABINET -> {
+                    // Double doors on the facing side only;
+                    // plank sides, top and back.
+                    val front = when (Building.cabinetFacing(block)) {
+                        0 -> 4
+                        1 -> 0
+                        2 -> 5
+                        else -> 1
+                    }
+                    if (dir == front) T_CABINET else T_PLANKS
+                }
+                Building.MOSSY_WALL -> T_MOSSY_WALL
+                Building.BRICK_WALL -> T_BRICK_WALL
+                Building.LOG_STAIRS -> T_LOG_STAIRS
                 else -> T_CHIMNEY_BRICK
             }
         }
@@ -2358,6 +2379,66 @@ object Textures {
                 for (x in 0 until PTILE) c.set(x, y, argb(132, 92, 48))
             }
             c.speckle(r, 30, argb(120, 82, 44), 2)
+        }
+
+        // Building tiles V (v1.42.0), procedural fallback:
+        // cabinet doors, mossy wall, brick wall, log rings.
+        tile(T_CABINET) { c, r ->
+            c.noisy(150, 104, 58, 8, r)
+            for (i in 0 until PTILE) {
+                c.set(15, i, argb(96, 62, 32))
+                c.set(16, i, argb(96, 62, 32))
+                c.set(i, 0, argb(112, 74, 38))
+                c.set(i, PTILE - 1, argb(112, 74, 38))
+                c.set(0, i, argb(112, 74, 38))
+                c.set(PTILE - 1, i, argb(112, 74, 38))
+            }
+            for (y in 13..18) {
+                c.set(12, y, argb(70, 46, 24))
+                c.set(19, y, argb(70, 46, 24))
+            }
+        }
+        tile(T_MOSSY_WALL) { c, r ->
+            c.noisy(128, 130, 124, 9, r)
+            for (y in 0 until PTILE step 8) {
+                for (x in 0 until PTILE) c.set(x, y, argb(96, 98, 92))
+            }
+            c.speckle(r, 90, argb(86, 138, 66), 3)
+            c.speckle(r, 40, argb(58, 104, 48), 2)
+        }
+        tile(T_BRICK_WALL) { c, r ->
+            c.noisy(158, 76, 56, 9, r)
+            for (y in 0 until PTILE step 8) {
+                for (x in 0 until PTILE) c.set(x, y, argb(196, 178, 160))
+            }
+            for (row in 0 until 4) {
+                val off = if (row % 2 == 0) 0 else 8
+                for (y in row * 8 until row * 8 + 8) {
+                    c.set((off + 15) % PTILE, y, argb(196, 178, 160))
+                }
+            }
+        }
+        tile(T_LOG_STAIRS) { c, r ->
+            c.noisy(176, 140, 92, 8, r)
+            for (ring in intArrayOf(14, 10, 6, 3)) {
+                for (i in 0 until PTILE) {
+                    val d = kotlin.math.max(
+                        kotlin.math.abs(i - 16), ring
+                    )
+                    if (d == ring) {
+                        c.set(i, 16 - ring, argb(122, 88, 50))
+                        c.set(i, 16 + ring, argb(122, 88, 50))
+                        c.set(16 - ring, i, argb(122, 88, 50))
+                        c.set(16 + ring, i, argb(122, 88, 50))
+                    }
+                }
+            }
+            for (i in 0 until PTILE) {
+                c.set(i, 0, argb(107, 74, 38))
+                c.set(i, PTILE - 1, argb(107, 74, 38))
+                c.set(0, i, argb(107, 74, 38))
+                c.set(PTILE - 1, i, argb(107, 74, 38))
+            }
         }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

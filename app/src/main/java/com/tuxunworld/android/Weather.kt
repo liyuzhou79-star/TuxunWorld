@@ -387,6 +387,9 @@ object Animals {
     // v1.40.0 ecosystem additions.
     const val MAPLE_DEER = 13
     const val MUSHROOM_BEAST = 14
+    // v1.42.0 ecosystem additions.
+    const val MARMOT = 15
+    const val REED_HERON = 16
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -431,8 +434,14 @@ object Animals {
     fun kindFor(biome: Survival.Biome, roll: Float): Int = when (biome) {
         Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE ->
             if (roll < 0.5f) PARROT else FROG
-        Survival.Biome.MANGROVE, Survival.Biome.WETLAND ->
+        Survival.Biome.MANGROVE ->
             if (roll < 0.55f) CRAB else FROG
+        // Reed heron (v1.42.0) stalks the reed beds.
+        Survival.Biome.WETLAND -> when {
+            roll < 0.45f -> REED_HERON
+            roll < 0.70f -> CRAB
+            else -> FROG
+        }
         // Desert lizard (v1.32.0) shares the sand with rabbits.
         Survival.Biome.DESERT -> when {
             roll < 0.45f -> RABBIT
@@ -449,9 +458,11 @@ object Animals {
         }
         Survival.Biome.GLACIER ->
             if (roll < 0.55f) FOX else GOAT
+        // Meadow marmot (v1.42.0) shares the high pasture.
         Survival.Biome.MEADOW -> when {
-            roll < 0.45f -> GOAT
-            roll < 0.72f -> SHEEP
+            roll < 0.40f -> MARMOT
+            roll < 0.65f -> GOAT
+            roll < 0.85f -> SHEEP
             else -> BIRD
         }
         Survival.Biome.STONE_FOREST -> if (roll < 0.55f) GOAT else SHEEP
@@ -521,6 +532,12 @@ object Animals {
             roll < 0.75f -> 2
             else -> 1
         }
+        MARMOT -> when {
+            roll < 0.30f -> 4
+            roll < 0.65f -> 3
+            else -> 2
+        }
+        REED_HERON -> if (roll < 0.40f) 2 else 1
         CHICKEN, RABBIT -> when {
             roll < 0.25f -> 4
             roll < 0.55f -> 3
@@ -562,6 +579,8 @@ object Animals {
         LAVA_BEAST -> Items.EMBER_CRYSTAL
         MAPLE_DEER -> Blocks.WOOL.toInt()
         MUSHROOM_BEAST -> Blocks.MUSHROOM_RED.toInt()
+        MARMOT -> Items.BERRY
+        REED_HERON -> Items.RAW_FISH
         else -> Items.BERRY
     }
 
@@ -574,6 +593,8 @@ object Animals {
         LAVA_BEAST -> 14
         MAPLE_DEER -> 9
         MUSHROOM_BEAST -> 10
+        MARMOT -> 6
+        REED_HERON -> 5
         else -> CHICKEN_HEALTH
     }
 
@@ -587,6 +608,8 @@ object Animals {
         BAMBOO_BEAR -> 0.8f
         MAPLE_DEER -> 1.3f
         MUSHROOM_BEAST -> 0.9f
+        MARMOT -> 1.0f
+        REED_HERON -> 0.7f
         else -> WANDER_SPEED
     }
 
@@ -600,6 +623,8 @@ object Animals {
         BAMBOO_BEAR -> 3.0f
         MAPLE_DEER -> 4.6f
         MUSHROOM_BEAST -> 3.4f
+        MARMOT -> 4.2f
+        REED_HERON -> 4.8f
         else -> FLEE_SPEED
     }
 }

@@ -206,7 +206,7 @@ class V132Test {
             Animals.RABBIT, Animals.kindFor(Survival.Biome.DESERT, 0.2f)
         )
         assertEquals(
-            Animals.GOAT, Animals.kindFor(Survival.Biome.MEADOW, 0.2f)
+            Animals.GOAT, Animals.kindFor(Survival.Biome.MEADOW, 0.5f) // goat, marmot took <0.40 in v1.42.0
         )
         assertEquals(
             Animals.PARROT,
@@ -217,7 +217,7 @@ class V132Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.MUSHROOM_BEAST)
+                assertTrue(kind in Animals.SHEEP..Animals.REED_HERON)
                 roll += 0.01f
             }
         }

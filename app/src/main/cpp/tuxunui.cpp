@@ -132,11 +132,11 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 30 rows
-// (180 labels since v1.40.0) in a 1536x2880 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 31 rows
+// (184 labels since v1.42.0) in a 1536x2976 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 2880.0f;
+constexpr float kLabelCellH = 96.0f / 2976.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -250,7 +250,9 @@ enum Label {
     // v1.38.0 building blocks III (173..)
     L_BOOKSHELF, L_FRAME, L_FLOWER_POT, L_BRICK_STAIRS,
     // v1.40.0 building blocks IV (177..)
-    L_TABLE, L_CHAIR, L_BENCH
+    L_TABLE, L_CHAIR, L_BENCH,
+    // v1.42.0 building blocks V (180..)
+    L_CABINET, L_MOSSY_WALL, L_BRICK_WALL, L_LOG_STAIRS
 };
 
 int itemLabel(int item) {
@@ -337,6 +339,10 @@ int itemLabel(int item) {
     if (item == 153) return L_TABLE;
     if (item == 154) return L_CHAIR;
     if (item == 155) return L_BENCH;
+    if (item == 156) return L_CABINET;
+    if (item == 157) return L_MOSSY_WALL;
+    if (item == 158) return L_BRICK_WALL;
+    if (item == 159) return L_LOG_STAIRS;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -402,6 +408,10 @@ int tileTop(int block) {
         case 153: return 112; // wooden table
         case 154: return 113; // wooden chair
         case 155: return 114; // bench
+        case 156: return 115; // cabinet doors
+        case 157: return 116; // mossy wall
+        case 158: return 117; // brick wall
+        case 159: return 118; // log stairs rings
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -512,6 +522,10 @@ int tileSide(int block) {
         case 153: return 112; // wooden table
         case 154: return 113; // wooden chair
         case 155: return 114; // bench
+        case 156: return 115; // cabinet doors
+        case 157: return 116; // mossy wall
+        case 158: return 117; // brick wall
+        case 159: return 118; // log stairs rings
         default: return 3;
     }
 }

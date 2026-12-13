@@ -258,7 +258,7 @@ class V124Test {
             assertTrue(Blocks.NAMES.containsKey(b))
         }
         assertEquals(15, Textures.ROWS)
-        assertEquals(180, NativeUi.LABELS.size)
+        assertEquals(184, NativeUi.LABELS.size) // v1.42.0
     }
 
     @Test

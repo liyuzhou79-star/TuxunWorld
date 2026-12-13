@@ -705,6 +705,8 @@ object Blocks {
         Building.isFlowerPot(b) -> 0.45f
         // Furniture (v1.40.0): hop onto the table, step over
         // the bench, chair back blocks like a panel.
+        // Walls block jumps like the stone wall (v1.42.0).
+        Building.isWall(b) -> 1.5f
         Building.isTable(b) -> 0.75f
         Building.isBench(b) -> 0.5f
         Building.isChair(b) -> 1f

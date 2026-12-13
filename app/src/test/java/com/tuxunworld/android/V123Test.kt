@@ -151,7 +151,7 @@ class V123Test {
         ).map { Textures.tileFor(it, 2) }
         assertEquals((56..63).toList(), tiles)
         // Labels appended for the native panels.
-        assertEquals(180, NativeUi.LABELS.size)
+        assertEquals(184, NativeUi.LABELS.size) // v1.42.0
         assertEquals("星辉线", NativeUi.LABELS[141])
         assertEquals("星辉灯", NativeUi.LABELS[144])
     }
