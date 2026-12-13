@@ -60,6 +60,8 @@ class V116Test {
 
     @Test
     fun goldenFixtureMatchesNativeCore() {
+        // Golden fixture is the AO-off mesh (v1.24.0 lighting).
+        ChunkMesher.aoStrength = 0f
         val snapshot = FlatChunkSnapshot(0, 0, 3, goldenFlat())
         val torches = listOf(floatArrayOf(11.5f, 2.5f, 11.5f, 1f))
         val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
@@ -75,6 +77,7 @@ class V116Test {
 
     @Test
     fun bigFixtureMatchesNativeAndBenchmarks() {
+        ChunkMesher.aoStrength = 0f
         val topY = 63
         val flat = ByteArray(18 * (topY + 3) * 18)
         for (z in 0 until 16) {

@@ -78,10 +78,10 @@ class CraftingTest {
 
     @Test
     fun toolSpeedMultipliers() {
-        assertEquals(2.2f, Items.digMultiplier(Items.WOOD_PICK, Blocks.STONE))
-        assertEquals(3.5f, Items.digMultiplier(Items.STONE_PICK, Blocks.CRYSTAL))
-        assertEquals(2.2f, Items.digMultiplier(Items.WOOD_AXE, Blocks.LOG))
-        assertEquals(3.5f, Items.digMultiplier(Items.STONE_AXE, Blocks.PLANKS))
+        assertEquals(2.6f, Items.digMultiplier(Items.WOOD_PICK, Blocks.STONE))
+        assertEquals(4.2f, Items.digMultiplier(Items.STONE_PICK, Blocks.CRYSTAL))
+        assertEquals(2.6f, Items.digMultiplier(Items.WOOD_AXE, Blocks.LOG))
+        assertEquals(4.2f, Items.digMultiplier(Items.STONE_AXE, Blocks.PLANKS))
         // Wrong tool / bare hands: no bonus.
         assertEquals(1f, Items.digMultiplier(Items.WOOD_PICK, Blocks.LOG))
         assertEquals(1f, Items.digMultiplier(Items.WOOD_AXE, Blocks.STONE))
