@@ -262,7 +262,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         Thread(r, "chunk-gen").apply { isDaemon = true }
     }
     private class GenResult(
-        val world: World, val cx: Int, val cz: Int, val data: ByteArray
+        val world: World, val cx: Int, val cz: Int, val data: ChunkColumn
     )
     private val genResults = ConcurrentLinkedQueue<GenResult>()
     private val genInFlight = HashSet<Long>()
@@ -411,13 +411,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 it[0] /= len; it[1] /= len; it[2] /= len
             }
         }
-        val chunkRadius = 26f
+        val chunkRadius = 40f
         fun visible(k: Long): Boolean {
             val cx = (k shr 32).toInt()
             val cz = k.toInt()
             return Perf.chunkVisible(
                 eye[0], eye[1], eye[2], look[0], look[1], look[2],
-                cx * World.CHUNK + 8f, World.SY * 0.5f, cz * World.CHUNK + 8f,
+                cx * World.CHUNK + 8f, state.py, cz * World.CHUNK + 8f,
                 chunkRadius
             )
         }
@@ -1170,14 +1170,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      *  so sampling never triggers chunk generation. */
     private fun minimapColorAt(w: World, x: Int, z: Int): Int {
         if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
-            for (y in World.SY - 1 downTo 0) {
-                val b = w.get(x, y, z)
-                if (b != Blocks.AIR) {
-                    // Leaves/bed read better slightly darker on the map.
-                    return Blocks.color(b)
-                }
+            val b = w.topBlockAt(x, z)
+            return if (b == Blocks.AIR) {
+                Blocks.color(Blocks.WATER)
+            } else {
+                Blocks.color(b)
             }
-            return Blocks.color(Blocks.WATER)
         }
         val h = w.terrainHeight(x, z)
         if (h < World.SEA) return Blocks.color(Blocks.WATER)
@@ -1403,7 +1401,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 return
             }
         }
-        state.py = state.py.coerceIn(0.5f, World.SY + 32f)
+        state.py = state.py.coerceIn(0.5f, World.HEIGHT + 64f)
     }
 
     // ---- water flow --------------------------------------------------------
@@ -1803,7 +1801,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun buildClouds(): FloatArray {
         val out = FloatList(16384)
         val cell = 6f
-        val y = World.SY + 9f
+        val y = 84f
         for (gz in -4 until 24) {
             for (gx in -4 until 36) {
                 val h = ((gx * 374761393L + gz * 668265263L) xor
@@ -1967,7 +1965,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val trans = FloatList(4096)
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
-        for (y in 0 until World.SY) {
+        for (y in 0..w.chunkTopY(cx, cz)) {
             for (z in z0 until z0 + World.CHUNK) {
                 for (x in x0 until x0 + World.CHUNK) {
                     val b = w.get(x, y, z)

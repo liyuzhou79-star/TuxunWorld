@@ -401,13 +401,8 @@ class HudView(
                 val z = bz + dz
                 var color = Blocks.color(Blocks.GRASS)
                 if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
-                    for (y in World.SY - 1 downTo 0) {
-                        val b = w.get(x, y, z)
-                        if (b != Blocks.AIR) {
-                            color = Blocks.color(b)
-                            break
-                        }
-                    }
+                    val b = w.topBlockAt(x, z)
+                    if (b != Blocks.AIR) color = Blocks.color(b)
                 } else if (w.terrainHeight(x, z) < World.SEA) {
                     color = Blocks.color(Blocks.WATER)
                 }

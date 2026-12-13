@@ -102,16 +102,51 @@ class Hit(
 )
 
 /**
- * Infinite voxel world made of 16x48x16 chunks, generated deterministically
- * from the seed wherever the player goes. Only chunks near the player are
- * kept in memory; player edits are stored per chunk separately, so an
- * unloaded chunk regenerates identically and reapplies its edits.
+ * One chunk column stored as vertical 16x16x16 sections (v1.2.0).
+ * Only sections containing blocks are allocated, so a 512-tall world
+ * costs no more memory than the old 48-tall one for normal terrain.
+ * Index formula (y*16+lz)*16+lx matches the pre-v1.2 save format.
+ */
+class ChunkColumn {
+    val sections = HashMap<Int, ByteArray>()
+
+    operator fun get(index: Int): Byte {
+        val y = index / 256
+        val section = sections[y / World.SECTION] ?: return Blocks.AIR
+        val local = ((y % World.SECTION) * 16 + (index % 256) / 16) * 16 +
+            index % 16
+        return section[local]
+    }
+
+    operator fun set(index: Int, block: Byte) {
+        val y = index / 256
+        val section = sections.getOrPut(y / World.SECTION) {
+            ByteArray(World.SECTION * 16 * 16)
+        }
+        val local = ((y % World.SECTION) * 16 + (index % 256) / 16) * 16 +
+            index % 16
+        section[local] = block
+    }
+
+    /** Highest allocated section top y, or -1 when empty. */
+    fun topY(): Int {
+        val maxSection = sections.keys.maxOrNull() ?: return -1
+        return maxSection * World.SECTION + World.SECTION - 1
+    }
+}
+
+/**
+ * Infinite voxel world: 16x16 chunk columns, [HEIGHT] blocks tall
+ * (vertical sections, see [ChunkColumn]), generated deterministically
+ * from the seed wherever the player goes. Only chunks near the player
+ * are kept in memory; player edits are stored per chunk separately, so
+ * an unloaded chunk regenerates identically and reapplies its edits.
  *
  * Coordinates are global block coordinates (Int range); chunk coordinates
  * are floorDiv(block, 16), so negative coordinates work everywhere.
  */
 class World(val seed: Long) {
-    private val chunks = HashMap<Long, ByteArray>()
+    private val chunks = HashMap<Long, ChunkColumn>()
 
     /** chunkKey -> (local index -> block). Survives chunk unloading. */
     val editsByChunk = HashMap<Long, HashMap<Int, Byte>>()
@@ -133,7 +168,7 @@ class World(val seed: Long) {
     fun loadedChunkKeys(): Set<Long> = HashSet(chunks.keys)
 
     /** Generate (or return) the chunk at chunk coordinates [cx], [cz]. */
-    fun ensureChunk(cx: Int, cz: Int): ByteArray {
+    fun ensureChunk(cx: Int, cz: Int): ChunkColumn {
         val key = chunkKey(cx, cz)
         chunks[key]?.let { return it }
         return installChunk(cx, cz, generateChunkData(cx, cz))
@@ -144,14 +179,14 @@ class World(val seed: Long) {
      * touched (spawn search is synchronized), so this is safe to run on a
      * background thread. The result is not installed; see [installChunk].
      */
-    fun generateChunkData(cx: Int, cz: Int): ByteArray = generateChunk(cx, cz)
+    fun generateChunkData(cx: Int, cz: Int): ChunkColumn = generateChunk(cx, cz)
 
     /** Install generated data, reapplying player edits. GL/main thread. */
-    fun installChunk(cx: Int, cz: Int, data: ByteArray): ByteArray {
+    fun installChunk(cx: Int, cz: Int, data: ChunkColumn): ChunkColumn {
         val key = chunkKey(cx, cz)
         chunks[key]?.let { return it }
         editsByChunk[key]?.forEach { (index, block) ->
-            if (index in data.indices) data[index] = block
+            if (index in 0 until CHUNK * HEIGHT * CHUNK) data[index] = block
         }
         chunks[key] = data
         return data
@@ -163,14 +198,33 @@ class World(val seed: Long) {
     }
 
     fun get(x: Int, y: Int, z: Int): Byte {
-        if (y !in 0 until SY) return Blocks.AIR
-        val data = chunks[chunkKey(chunkXOf(x), chunkZOf(z))] ?: return Blocks.AIR
+        if (y !in 0 until HEIGHT) return Blocks.AIR
+        val data = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
+            ?: return Blocks.AIR
         return data[localIndex(x, y, z)]
+    }
+
+    /** Highest allocated y in a loaded chunk column, or -1. */
+    fun chunkTopY(cx: Int, cz: Int): Int =
+        chunks[chunkKey(cx, cz)]?.topY() ?: -1
+
+    /** Allocated vertical sections in a loaded chunk (memory check). */
+    fun chunkSectionCount(cx: Int, cz: Int): Int =
+        chunks[chunkKey(cx, cz)]?.sections?.size ?: 0
+
+    /** Topmost non-air block at a column (loaded chunks only). */
+    fun topBlockAt(x: Int, z: Int): Byte {
+        val top = chunkTopY(chunkXOf(x), chunkZOf(z))
+        for (y in top downTo 0) {
+            val b = get(x, y, z)
+            if (b != Blocks.AIR) return b
+        }
+        return Blocks.AIR
     }
 
     /** Player edit: recorded per chunk for the save file. */
     fun set(x: Int, y: Int, z: Int, b: Byte) {
-        if (y !in 0 until SY) return
+        if (y !in 0 until HEIGHT) return
         val cx = chunkXOf(x)
         val cz = chunkZOf(z)
         val data = ensureChunk(cx, cz)
@@ -181,14 +235,14 @@ class World(val seed: Long) {
 
     fun solidAt(x: Int, y: Int, z: Int): Boolean {
         if (y < 0) return true
-        if (y >= SY) return false
+        if (y >= HEIGHT) return false
         return Blocks.isSolid(get(x, y, z))
     }
 
     /** Highest solid block y at a column (generates the chunk), or -1. */
     fun heightAt(x: Int, z: Int): Int {
         ensureChunk(chunkXOf(x), chunkZOf(z))
-        for (y in SY - 1 downTo 0) {
+        for (y in chunkTopY(chunkXOf(x), chunkZOf(z)) downTo 0) {
             if (Blocks.isSolid(get(x, y, z))) return y
         }
         return -1
@@ -306,13 +360,13 @@ class World(val seed: Long) {
             val t = d / 40f
             h = h * (0.35f + 0.65f * t) + (SEA + 4f) * (0.65f - 0.65f * t)
         }
-        return h.toInt().coerceIn(2, SY - 14)
+        return h.toInt().coerceIn(2, HEIGHT - 16)
     }
 
     // ---- chunk generation --------------------------------------------------
 
-    private fun generateChunk(cx: Int, cz: Int): ByteArray {
-        val data = ByteArray(CHUNK * SY * CHUNK)
+    private fun generateChunk(cx: Int, cz: Int): ChunkColumn {
+        val data = ChunkColumn()
         fun idx(lx: Int, y: Int, lz: Int) = (y * CHUNK + lz) * CHUNK + lx
         val baseX = cx * CHUNK
         val baseZ = cz * CHUNK
@@ -361,7 +415,7 @@ class World(val seed: Long) {
                     ) {
                         val tall = 2 + (hash2(x, z) * 2f).toInt()
                         for (dy in 1..tall) {
-                            if (hi + dy < SY) data[idx(lx, hi + dy, lz)] = Blocks.CACTUS
+                            if (hi + dy < HEIGHT) data[idx(lx, hi + dy, lz)] = Blocks.CACTUS
                         }
                     }
                 }
@@ -422,7 +476,7 @@ class World(val seed: Long) {
     }
 
     private fun plantTree(
-        data: ByteArray, baseX: Int, baseZ: Int,
+        data: ChunkColumn, baseX: Int, baseZ: Int,
         x: Int, baseY: Int, z: Int, pine: Boolean = false,
         jungle: Boolean = false
     ) {
@@ -430,7 +484,7 @@ class World(val seed: Long) {
             val lx = px - baseX
             val lz = pz - baseZ
             if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until SY) return
+            if (py !in 0 until HEIGHT) return
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
@@ -559,7 +613,7 @@ class World(val seed: Long) {
             repeat(count) {
                 val index = readInt(bytes, p); p += 4
                 val block = bytes[p++]
-                if (index in 0 until CHUNK * SY * CHUNK) edits[index] = block
+                if (index in 0 until CHUNK * HEIGHT * CHUNK) edits[index] = block
             }
             // If the chunk is already loaded, refresh it with the edits.
             chunks[chunkKey(cx, cz)]?.let { data ->
@@ -581,7 +635,7 @@ class World(val seed: Long) {
             val ox = index % LEGACY_SX
             val oz = (index / LEGACY_SX) % LEGACY_SZ
             val oy = index / (LEGACY_SX * LEGACY_SZ)
-            if (oy in 0 until SY) {
+            if (oy in 0 until HEIGHT) {
                 set(ox - LEGACY_SX / 2, oy, oz - LEGACY_SZ / 2, block)
             }
         }
@@ -609,7 +663,13 @@ class World(val seed: Long) {
     }
 
     companion object {
-        const val SY = 48
+        /** World height in blocks (v1.2.0; was 48). Sections of
+         *  [SECTION] stack to this height; raising it later needs no
+         *  save-format change. */
+        const val HEIGHT = 512
+        const val SECTION = 16
+        /** Legacy alias kept for older call sites. */
+        const val SY = HEIGHT
         const val SEA = 15
         const val CHUNK = 16
         private const val LEGACY_SX = 96
