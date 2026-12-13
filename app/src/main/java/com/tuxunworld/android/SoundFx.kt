@@ -34,6 +34,62 @@ object SoundFx {
     fun playSleep() = play(tone(392f, 0.45f, 0.28f))
     fun playEat() = play(noiseBurst(0.16f, 500f, 0.35f))
 
+    // Looping rain: one streaming track, volume follows weather intensity.
+    private var rainTrack: AudioTrack? = null
+    @Volatile private var rainLevel = 0f
+
+    /** level 0..1; 0 stops the rain loop. Safe to call every second. */
+    fun setRain(level: Float) {
+        rainLevel = level.coerceIn(0f, 1f)
+        executor.execute {
+            try {
+                if (rainLevel <= 0.02f || volume <= 0.01f) {
+                    rainTrack?.pause()
+                    return@execute
+                }
+                var track = rainTrack
+                if (track == null) {
+                    val rate = 22050
+                    val samples = ShortArray(rate * 2)
+                    var last = 0f
+                    val r = Random(99)
+                    for (i in samples.indices) {
+                        val white = r.nextFloat() * 2f - 1f
+                        last += 0.18f * (white - last)
+                        // Crossfade the loop ends to avoid clicks.
+                        val fade = minOf(1f, minOf(i, samples.size - i) / 2205f)
+                        samples[i] = (last * fade * 0.5f * 32767f).toInt()
+                            .coerceIn(-32768, 32767).toShort()
+                    }
+                    track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setSampleRate(rate)
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build()
+                        )
+                        .setBufferSizeInBytes(samples.size * 2)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .build()
+                    track.write(samples, 0, samples.size)
+                    track.setLoopPoints(0, samples.size, -1)
+                    rainTrack = track
+                }
+                track.setVolume((rainLevel * volume * 0.55f).coerceIn(0f, 1f))
+                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+            } catch (e: Exception) {
+                // Rain sound must never crash the game.
+            }
+        }
+    }
+
     private fun noiseBurst(seconds: Float, cutoff: Float, volume: Float): ShortArray {
         val rate = 22050
         val count = (rate * seconds).toInt()

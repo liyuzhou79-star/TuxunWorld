@@ -46,6 +46,7 @@ object Textures {
     private const val T_JUNGLE_TOP = 25
     private const val T_JUNGLE_SIDE = 26
     private const val T_BERRY_BUSH = 27
+    private const val T_WOOL = 28
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     fun tileFor(block: Byte, dir: Int): Int = when (block) {
@@ -73,6 +74,7 @@ object Textures {
         Blocks.BED -> if (dir == 2) T_BED_TOP else if (dir == 3) T_PLANKS else T_BED_SIDE
         Blocks.JUNGLE_GRASS -> if (dir == 2) T_JUNGLE_TOP else if (dir == 3) T_DIRT else T_JUNGLE_SIDE
         Blocks.BERRY_BUSH -> T_BERRY_BUSH
+        Blocks.WOOL -> T_WOOL
         else -> T_STONE
     }
 
@@ -524,6 +526,20 @@ object Textures {
                     c.set(x + dx, y + dy, argb(200, 48, 66))
                 }
                 c.set(x, y, argb(244, 150, 160))
+            }
+        }
+
+        tile(T_WOOL) { c, r ->
+            // Soft off-white fleece with curly clumps.
+            c.noisy(238, 234, 222, 9, r)
+            repeat(46) {
+                val x = r.nextInt(TILE - 4)
+                val y = r.nextInt(TILE - 4)
+                for (dy in 0 until 4) for (dx in 0 until 4) {
+                    if ((dx == 0 || dx == 3) && (dy == 0 || dy == 3)) continue
+                    c.set(x + dx, y + dy, argb(248, 245, 236))
+                }
+                c.set(x + 1, y + 3, argb(214, 208, 192))
             }
         }
 

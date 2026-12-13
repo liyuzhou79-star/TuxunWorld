@@ -91,6 +91,9 @@ class GameState(var world: World) {
     /** Custom HUD layout offsets in dp (HudLayout indices). */
     @Volatile var hudLayout: FloatArray = HudLayout.defaultLayout()
     /** UI coordinate space (view pixels), independent of render scale. */
+    /** Weather setting + current kind ordinal (0 clear 1 rain 2 snow). */
+    @Volatile var weatherEnabled = true
+    @Volatile var weatherKind = 0
     @Volatile var uiWidth = 0
     @Volatile var uiHeight = 0
 
@@ -154,6 +157,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onToolBroken: ((Int) -> Unit)? = null
     var onSleep: (() -> Unit)? = null
     var onEat: ((Int) -> Unit)? = null
+    var onRainLevel: ((Float) -> Unit)? = null
 
     private var program = 0
     private var lineProgram = 0
@@ -209,6 +213,39 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private val monsters = ArrayList<Monster>()
+
+    // Weather (v1.4.0) + precipitation particle pool (fixed, reused).
+    private val weather = WeatherSystem()
+    private var rainReportTimer = 0f
+    private val precip = FloatArray(700 * 4) // x,y,z,speed relative offsets
+    private var precipInit = false
+    private val precipData = FloatArray(700 * 12)
+
+    /** Passive animal (v1.4.0): sheep / chicken, wanders and flees. */
+    private class Animal(
+        var x: Float, var y: Float, var z: Float, val kind: Int
+    ) {
+        var vy = 0f
+        var health = if (kind == Animals.SHEEP) {
+            Animals.SHEEP_HEALTH
+        } else {
+            Animals.CHICKEN_HEALTH
+        }
+        var facing = 0f
+        var walkPhase = 0f
+        var flash = 0f
+        var onGround = false
+        var wanderTimer = 0f
+        var dirX = 0f
+        var dirZ = 0f
+        var grazeTimer = 0f
+        var fleeTimer = 0f
+        var fleeX = 0f
+        var fleeZ = 0f
+    }
+
+    private val animals = ArrayList<Animal>()
+    private var animalSpawnTimer = 2f
     private var flowBudget = 0
     private val flowQueue = ArrayDeque<IntArray>()
     private val flowQueued = HashSet<Long>()
@@ -279,6 +316,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         flowQueue.clear()
         flowQueued.clear()
         monsters.clear()
+        animals.clear()
+        weather.reset()
+        state.weatherKind = 0
+        onRainLevel?.invoke(0f)
         genResults.clear()
         synchronized(genInFlight) { genInFlight.clear() }
         missingCenterX = Int.MIN_VALUE
@@ -388,7 +429,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
         GLES30.glUniform1f(uBright, brightness())
         GLES30.glUniform3f(uFogColor, sky[0], sky[1], sky[2])
-        val fogDensity = (0.020f - state.viewChunks * 0.0022f).coerceIn(0.005f, 0.016f)
+        val fogDensity = (0.020f - state.viewChunks * 0.0022f)
+            .coerceIn(0.005f, 0.016f) + weather.fogBonus()
         GLES30.glUniform1f(uFogDensity, fogDensity)
         GLES30.glUniform1f(
             uTime,
@@ -444,8 +486,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
         if (state.playing) state.hit?.let { drawHighlight(it) }
         drawParticles()
+        drawPrecipitation(dt)
         drawDrops()
         drawMonsters()
+        drawAnimals()
         drawNativeUi()
     }
 
@@ -565,15 +609,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return ((s + 0.25f) / 1.1f).coerceIn(0f, 1f)
     }
 
-    private fun brightness(): Float = 0.44f + 0.56f * daylight()
+    private fun brightness(): Float =
+        (0.44f + 0.56f * daylight()) * (0.72f + 0.28f * weather.skyDim())
 
     private fun skyColor(): FloatArray {
         val d = daylight()
         val s = sin(state.timeOfDay * Math.PI.toFloat() * 2f)
         val dawn = max(0f, 1f - abs(s) * 3.2f) // warm band near sunrise/sunset
-        val r = 0.03f + d * 0.50f + dawn * 0.34f
-        val g = 0.05f + d * 0.66f + dawn * 0.13f
-        val b = 0.13f + d * 0.80f - dawn * 0.10f
+        var r = 0.03f + d * 0.50f + dawn * 0.34f
+        var g = 0.05f + d * 0.66f + dawn * 0.13f
+        var b = 0.13f + d * 0.80f - dawn * 0.10f
+        // Weather greys and dims the sky (rain more than snow).
+        val dim = weather.skyDim()
+        val grey = (r + g + b) / 3f
+        val mixAmt = (1f - dim) * 0.8f
+        r = (r + (grey - r) * mixAmt) * dim
+        g = (g + (grey - g) * mixAmt) * dim
+        b = (b + (grey - b) * mixAmt) * dim
         return floatArrayOf(min(1f, r), min(1f, g), min(1f, b))
     }
 
@@ -671,6 +723,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         tickSurvival(dt, inWater)
+        tickWeather(dt)
+        tickAnimals(dt)
         tickWaterFlow(dt)
 
         val dir = state.lookDir()
@@ -983,6 +1037,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun tickAttack(dt: Float, hit: Hit?) {
         if (!state.digHeld || attackCooldown > 0f) return
         val dir = state.lookDir()
+        if (attackAnimal(dir, hit)) return
         val m = aimedMonster(dir) ?: return
         // A block much closer than the monster blocks the swing.
         val mDist = kotlin.math.sqrt(
@@ -1035,6 +1090,290 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
+
+    // ---- weather + passive animals (v1.4.0) ------------------------------
+
+    private fun tickWeather(dt: Float) {
+        val w = state.world
+        val biome = w.biomeAt(floor(state.px).toInt(), floor(state.pz).toInt())
+        val kind = weather.tick(dt, biome, state.weatherEnabled)
+        state.weatherKind = kind.ordinal
+        rainReportTimer -= dt
+        if (rainReportTimer <= 0f) {
+            rainReportTimer = 0.7f
+            onRainLevel?.invoke(
+                if (kind == WeatherSystem.Kind.RAIN) weather.intensity else 0f
+            )
+        }
+    }
+
+    private fun drawPrecipitation(dt: Float) {
+        val kind = weather.kind
+        if (kind == WeatherSystem.Kind.CLEAR || weather.intensity <= 0.02f) return
+        if (!state.playing) return
+        if (!precipInit) {
+            precipInit = true
+            for (i in 0 until 700) {
+                precip[i * 4] = (rnd.nextFloat() - 0.5f) * 38f
+                precip[i * 4 + 1] = rnd.nextFloat() * 24f
+                precip[i * 4 + 2] = (rnd.nextFloat() - 0.5f) * 38f
+                precip[i * 4 + 3] = 0.75f + rnd.nextFloat() * 0.5f
+            }
+        }
+        val snow = kind == WeatherSystem.Kind.SNOW
+        val count = (700 * weather.intensity).toInt().coerceIn(1, 700)
+        val fall = if (snow) 2.6f else 23f
+        val drift = if (snow) sin(System.nanoTime() / 700_000_000.0).toFloat() * 0.8f else 1.6f
+        var o = 0
+        for (i in 0 until count) {
+            var y = precip[i * 4 + 1] - fall * precip[i * 4 + 3] * dt
+            var x = precip[i * 4] + drift * dt
+            if (y < -2f) {
+                y = 22f
+                x = (rnd.nextFloat() - 0.5f) * 38f
+                precip[i * 4 + 2] = (rnd.nextFloat() - 0.5f) * 38f
+            }
+            if (x > 19f) x = -19f
+            precip[i * 4] = x
+            precip[i * 4 + 1] = y
+            val wx = state.px + x
+            val wy = state.py + y
+            val wz = state.pz + precip[i * 4 + 2]
+            if (snow) {
+                precipData[o++] = wx; precipData[o++] = wy; precipData[o++] = wz
+                precipData[o++] = 0.96f; precipData[o++] = 0.97f; precipData[o++] = 1f
+            } else {
+                // Rain streak: short slanted line segment.
+                precipData[o++] = wx; precipData[o++] = wy; precipData[o++] = wz
+                precipData[o++] = 0.62f; precipData[o++] = 0.72f; precipData[o++] = 0.92f
+                precipData[o++] = wx - 0.05f; precipData[o++] = wy + 0.55f
+                precipData[o++] = wz
+                precipData[o++] = 0.62f; precipData[o++] = 0.72f; precipData[o++] = 0.92f
+            }
+        }
+        GLES30.glUseProgram(lineProgram)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        drawColored(
+            precipData,
+            if (snow) GLES30.GL_POINTS else GLES30.GL_LINES,
+            0.55f * weather.intensity, count = o
+        )
+        GLES30.glDisable(GLES30.GL_BLEND)
+    }
+
+    private fun animalCollides(a: Animal): Boolean {
+        val half = 0.32f
+        val height = if (a.kind == Animals.SHEEP) 0.95f else 0.62f
+        val minX = floor(a.x - half).toInt()
+        val maxX = floor(a.x + half).toInt()
+        val minY = floor(a.y).toInt()
+        val maxY = floor(a.y + height).toInt()
+        val minZ = floor(a.z - half).toInt()
+        val maxZ = floor(a.z + half).toInt()
+        for (y in minY..maxY) for (z in minZ..maxZ) for (x in minX..maxX) {
+            if (!state.world.solidAt(x, y, z)) continue
+            val overlapX = x + 1 > a.x - half && x < a.x + half
+            val overlapY = y + 1 > a.y && y < a.y + height
+            val overlapZ = z + 1 > a.z - half && z < a.z + half
+            if (overlapX && overlapY && overlapZ) return true
+        }
+        return false
+    }
+
+    private fun tickAnimals(dt: Float) {
+        val w = state.world
+        animalSpawnTimer -= dt
+        if (Animals.spawnWindow(state.timeOfDay) &&
+            animals.size < Animals.MAX_ANIMALS && animalSpawnTimer <= 0f
+        ) {
+            animalSpawnTimer = 3.5f
+            val angle = rnd.nextFloat() * Math.PI.toFloat() * 2f
+            val dist = 12f + rnd.nextFloat() * 12f
+            val mx = floor(state.px + cos(angle) * dist).toInt()
+            val mz = floor(state.pz + sin(angle) * dist).toInt()
+            if (w.isChunkLoaded(w.chunkXOf(mx), w.chunkZOf(mz)) &&
+                Animals.canSpawnIn(w.biomeAt(mx, mz))
+            ) {
+                val groundY = w.heightAt(mx, mz)
+                val surface = w.get(mx, groundY, mz)
+                if (groundY > World.SEA &&
+                    (surface == Blocks.GRASS || surface == Blocks.JUNGLE_GRASS)
+                ) {
+                    val kind = if (rnd.nextFloat() < 0.55f) {
+                        Animals.SHEEP
+                    } else {
+                        Animals.CHICKEN
+                    }
+                    animals.add(Animal(mx + 0.5f, groundY + 1.01f, mz + 0.5f, kind))
+                }
+            }
+        }
+        val it = animals.iterator()
+        while (it.hasNext()) {
+            val a = it.next()
+            a.flash = max(0f, a.flash - dt * 5f)
+            val dx = state.px - a.x
+            val dz = state.pz - a.z
+            if (dx * dx + dz * dz > 52f * 52f) {
+                it.remove()
+                continue
+            }
+            var moveX = 0f
+            var moveZ = 0f
+            if (a.fleeTimer > 0f) {
+                a.fleeTimer -= dt
+                moveX = a.fleeX * Animals.FLEE_SPEED * dt
+                moveZ = a.fleeZ * Animals.FLEE_SPEED * dt
+                a.facing = kotlin.math.atan2(a.fleeX, a.fleeZ)
+                a.walkPhase += dt * 13f
+                a.grazeTimer = 0f
+            } else {
+                a.wanderTimer -= dt
+                if (a.wanderTimer <= 0f) {
+                    a.wanderTimer = 2f + rnd.nextFloat() * 3.5f
+                    if (rnd.nextFloat() < 0.35f) {
+                        a.dirX = 0f; a.dirZ = 0f
+                        a.grazeTimer = a.wanderTimer // head down, graze/peck
+                    } else {
+                        val ang = rnd.nextFloat() * Math.PI.toFloat() * 2f
+                        a.dirX = sin(ang); a.dirZ = cos(ang)
+                        a.grazeTimer = 0f
+                    }
+                }
+                if (a.grazeTimer > 0f) a.grazeTimer -= dt
+                moveX = a.dirX * Animals.WANDER_SPEED * dt
+                moveZ = a.dirZ * Animals.WANDER_SPEED * dt
+                if (a.dirX != 0f || a.dirZ != 0f) {
+                    a.facing = kotlin.math.atan2(a.dirX, a.dirZ)
+                    a.walkPhase += dt * 7f
+                }
+            }
+            a.vy -= 26f * dt
+            if (a.vy < -40f) a.vy = -40f
+            val oldX = a.x
+            val oldZ = a.z
+            a.x += moveX
+            if (animalCollides(a)) {
+                a.x = oldX
+                if (a.onGround) a.vy = 8.2f
+            }
+            a.z += moveZ
+            if (animalCollides(a)) {
+                a.z = oldZ
+                if (a.onGround) a.vy = 8.2f
+            }
+            val oldY = a.y
+            a.y += a.vy * dt
+            a.onGround = false
+            if (animalCollides(a)) {
+                a.y = oldY
+                if (a.vy < 0f) a.onGround = true
+                a.vy = 0f
+            }
+            if (a.y < 1f) it.remove()
+        }
+    }
+
+    /** Hit an aimed animal; returns true when a swing landed. */
+    private fun attackAnimal(dir: FloatArray, hit: Hit?): Boolean {
+        var best: Animal? = null
+        var bestT = 4.6f
+        for (a in animals) {
+            val cx = a.x - state.px
+            val cy = (a.y + 0.5f) - state.eyeY()
+            val cz = a.z - state.pz
+            val t = cx * dir[0] + cy * dir[1] + cz * dir[2]
+            if (t < 0.4f || t > bestT) continue
+            val px = cx - dir[0] * t
+            val py = cy - dir[1] * t
+            val pz = cz - dir[2] * t
+            if (px * px + py * py + pz * pz < 0.75f * 0.75f) {
+                best = a
+                bestT = t
+            }
+        }
+        val a = best ?: return false
+        val dist = kotlin.math.sqrt(
+            (a.x - state.px) * (a.x - state.px) +
+                (a.z - state.pz) * (a.z - state.pz)
+        )
+        if (hit != null && hit.dist < dist - 0.6f) return false
+        attackCooldown = 0.38f
+        val held = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
+        a.health -= Survival.attackDamage(held)
+        wearHeldTool()
+        a.flash = 1f
+        val flee = Animals.fleeDirection(a.x, a.z, state.px, state.pz)
+        a.fleeX = flee[0]
+        a.fleeZ = flee[1]
+        a.fleeTimer = Animals.FLEE_SECONDS
+        a.vy = max(a.vy, 3.4f)
+        onMonsterHit?.invoke()
+        spawnParticles(
+            floor(a.x).toInt(), floor(a.y + 0.6f).toInt(),
+            floor(a.z).toInt(), Blocks.WOOL, 7
+        )
+        if (a.health <= 0) {
+            animals.remove(a)
+            drops.add(
+                DropItem(a.x, a.y + 0.5f, a.z, 0f, 3.4f, 0f, Animals.lootFor(a.kind))
+            )
+            onMonsterDie?.invoke()
+        }
+        return true
+    }
+
+    private fun drawAnimals() {
+        if (animals.isEmpty()) return
+        dropData.clear()
+        val data = dropData
+        for (a in animals) {
+            val flash = a.flash
+            fun mix(base: Float): Float = base + (1f - base) * flash
+            val swing = sin(a.walkPhase) * 0.12f
+            val graze = if (a.grazeTimer > 0f) 0.22f else 0f
+            if (a.kind == Animals.SHEEP) {
+                // Fluffy white body, dark face, four legs.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.62f, 0f,
+                    0.36f, 0.30f, 0.46f, mix(0.93f), mix(0.91f), mix(0.85f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.72f - graze, 0.52f,
+                    0.20f, 0.20f, 0.18f, mix(0.30f), mix(0.26f), mix(0.24f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.92f - graze, 0.48f,
+                    0.22f, 0.09f, 0.16f, mix(0.95f), mix(0.93f), mix(0.87f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.10f, 0.76f - graze, 0.71f,
+                    0.045f, 0.045f, 0.02f, 0.08f, 0.08f, 0.10f)
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.10f, 0.76f - graze, 0.71f,
+                    0.045f, 0.045f, 0.02f, 0.08f, 0.08f, 0.10f)
+                for ((lx, lz, ph) in listOf(
+                    Triple(-0.22f, 0.30f, swing), Triple(0.22f, 0.30f, -swing),
+                    Triple(-0.22f, -0.30f, -swing), Triple(0.22f, -0.30f, swing)
+                )) {
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.17f, lz + ph,
+                        0.09f, 0.17f, 0.09f, mix(0.32f), mix(0.28f), mix(0.26f))
+                }
+            } else {
+                // Chicken: white body, orange beak, red comb, tail up.
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, 0f,
+                    0.24f, 0.22f, 0.32f, mix(0.96f), mix(0.95f), mix(0.92f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.58f - graze, 0.34f,
+                    0.15f, 0.15f, 0.15f, mix(0.97f), mix(0.96f), mix(0.93f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.54f - graze, 0.54f,
+                    0.07f, 0.05f, 0.08f, mix(0.95f), mix(0.55f), mix(0.12f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.76f - graze, 0.34f,
+                    0.05f, 0.06f, 0.12f, mix(0.85f), mix(0.16f), mix(0.16f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.52f, -0.38f,
+                    0.16f, 0.16f, 0.08f, mix(0.90f), mix(0.89f), mix(0.85f))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.10f, 0.07f, swing,
+                    0.035f, 0.07f, 0.035f, mix(0.92f), mix(0.62f), mix(0.16f))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.10f, 0.07f, -swing,
+                    0.035f, 0.07f, 0.035f, mix(0.92f), mix(0.62f), mix(0.16f))
+            }
+        }
+        GLES30.glUseProgram(lineProgram)
+        drawColored(data.arr, GLES30.GL_TRIANGLES, 1f, count = data.size)
+    }
+
     private fun drawMonsters() {
         if (monsters.isEmpty()) return
         dropData.clear()
@@ -1046,55 +1385,55 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // Jumper: round orange body, one big eye, big feet;
                 // stretches in the air, squashes on the ground.
                 val stretch = if (m.onGround) 0.82f else 1.12f
-                emitBox(data, m, 0f, 0.52f * stretch, 0f,
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.52f * stretch, 0f,
                     0.42f, 0.44f * stretch, 0.40f,
                     mix(0.92f), mix(0.52f), mix(0.16f))
-                emitBox(data, m, 0f, 1.02f * stretch, 0f,
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 1.02f * stretch, 0f,
                     0.34f, 0.20f * stretch, 0.32f,
                     mix(0.96f), mix(0.60f), mix(0.22f))
                 // Single big eye.
-                emitBox(data, m, 0f, 0.72f * stretch, 0.41f,
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.72f * stretch, 0.41f,
                     0.16f, 0.16f, 0.03f, 1f, 1f, 1f)
-                emitBox(data, m, 0f, 0.72f * stretch, 0.44f,
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.72f * stretch, 0.44f,
                     0.07f, 0.07f, 0.02f, 0.08f, 0.08f, 0.12f)
                 // Mouth.
-                emitBox(data, m, 0f, 0.36f * stretch, 0.41f,
+                emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.36f * stretch, 0.41f,
                     0.14f, 0.035f, 0.03f,
                     mix(0.30f), mix(0.14f), mix(0.06f))
                 // Stubby arms + big feet.
-                emitBox(data, m, -0.52f, 0.55f * stretch, 0f,
+                emitBox(data, m.x, m.y, m.z, m.facing, -0.52f, 0.55f * stretch, 0f,
                     0.10f, 0.26f, 0.12f, mix(0.85f), mix(0.46f), mix(0.14f))
-                emitBox(data, m, 0.52f, 0.55f * stretch, 0f,
+                emitBox(data, m.x, m.y, m.z, m.facing, 0.52f, 0.55f * stretch, 0f,
                     0.10f, 0.26f, 0.12f, mix(0.85f), mix(0.46f), mix(0.14f))
-                emitBox(data, m, -0.22f, 0.07f, 0.08f,
+                emitBox(data, m.x, m.y, m.z, m.facing, -0.22f, 0.07f, 0.08f,
                     0.17f, 0.07f, 0.26f, mix(0.55f), mix(0.30f), mix(0.10f))
-                emitBox(data, m, 0.22f, 0.07f, 0.08f,
+                emitBox(data, m.x, m.y, m.z, m.facing, 0.22f, 0.07f, 0.08f,
                     0.17f, 0.07f, 0.26f, mix(0.55f), mix(0.30f), mix(0.10f))
                 continue
             }
             val swing = sin(m.walkPhase) * 0.16f
             // Body (deep teal), head, glowing eyes, arms, legs.
-            emitBox(data, m, 0f, 0.55f, 0f, 0.34f, 0.42f, 0.22f,
+            emitBox(data, m.x, m.y, m.z, m.facing, 0f, 0.55f, 0f, 0.34f, 0.42f, 0.22f,
                 mix(0.13f), mix(0.38f), mix(0.40f))
-            emitBox(data, m, 0f, 1.28f, 0f, 0.36f, 0.34f, 0.34f,
+            emitBox(data, m.x, m.y, m.z, m.facing, 0f, 1.28f, 0f, 0.36f, 0.34f, 0.34f,
                 mix(0.16f), mix(0.46f), mix(0.48f))
             // Eyes on the facing side.
-            emitBox(data, m, -0.15f, 1.34f, 0.35f, 0.07f, 0.07f, 0.03f,
+            emitBox(data, m.x, m.y, m.z, m.facing, -0.15f, 1.34f, 0.35f, 0.07f, 0.07f, 0.03f,
                 1f, 0.85f, 0.25f)
-            emitBox(data, m, 0.15f, 1.34f, 0.35f, 0.07f, 0.07f, 0.03f,
+            emitBox(data, m.x, m.y, m.z, m.facing, 0.15f, 1.34f, 0.35f, 0.07f, 0.07f, 0.03f,
                 1f, 0.85f, 0.25f)
             // Mouth.
-            emitBox(data, m, 0f, 1.12f, 0.35f, 0.16f, 0.04f, 0.03f,
+            emitBox(data, m.x, m.y, m.z, m.facing, 0f, 1.12f, 0.35f, 0.16f, 0.04f, 0.03f,
                 mix(0.05f), mix(0.10f), mix(0.12f))
             // Arms swinging opposite each other.
-            emitBox(data, m, -0.46f, 0.62f, swing, 0.11f, 0.40f, 0.13f,
+            emitBox(data, m.x, m.y, m.z, m.facing, -0.46f, 0.62f, swing, 0.11f, 0.40f, 0.13f,
                 mix(0.11f), mix(0.32f), mix(0.34f))
-            emitBox(data, m, 0.46f, 0.62f, -swing, 0.11f, 0.40f, 0.13f,
+            emitBox(data, m.x, m.y, m.z, m.facing, 0.46f, 0.62f, -swing, 0.11f, 0.40f, 0.13f,
                 mix(0.11f), mix(0.32f), mix(0.34f))
             // Legs.
-            emitBox(data, m, -0.17f, 0.16f, -swing * 0.7f, 0.14f, 0.18f, 0.16f,
+            emitBox(data, m.x, m.y, m.z, m.facing, -0.17f, 0.16f, -swing * 0.7f, 0.14f, 0.18f, 0.16f,
                 mix(0.09f), mix(0.26f), mix(0.28f))
-            emitBox(data, m, 0.17f, 0.16f, swing * 0.7f, 0.14f, 0.18f, 0.16f,
+            emitBox(data, m.x, m.y, m.z, m.facing, 0.17f, 0.16f, swing * 0.7f, 0.14f, 0.18f, 0.16f,
                 mix(0.09f), mix(0.26f), mix(0.28f))
         }
         GLES30.glUseProgram(lineProgram)
@@ -1103,13 +1442,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     /** Axis-aligned box in monster-local space, rotated to its facing. */
     private fun emitBox(
-        out: FloatList, m: Monster,
+        out: FloatList, mx: Float, my: Float, mz: Float, facing: Float,
         cx: Float, cy: Float, cz: Float,
         hx: Float, hy: Float, hz: Float,
         r: Float, g: Float, b: Float
     ) {
-        val sinF = sin(m.facing)
-        val cosF = cos(m.facing)
+        val sinF = sin(facing)
+        val cosF = cos(facing)
         // Local corners; facing rotates +Z toward the player direction.
         val xs = floatArrayOf(-hx, hx, hx, -hx, -hx, hx, hx, -hx)
         val ys = floatArrayOf(-hy, -hy, -hy, -hy, hy, hy, hy, hy)
@@ -1130,10 +1469,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val c = face[idx]
                 val lx = cx + xs[c]
                 val lz = cz + zs[c]
-                val wx = m.x + lx * cosF + lz * sinF
-                val wz = m.z - lx * sinF + lz * cosF
+                val wx = mx + lx * cosF + lz * sinF
+                val wz = mz - lx * sinF + lz * cosF
                 out.add(wx)
-                out.add(m.y + cy + ys[c])
+                out.add(my + cy + ys[c])
                 out.add(wz)
                 out.add(r * shade)
                 out.add(g * shade)

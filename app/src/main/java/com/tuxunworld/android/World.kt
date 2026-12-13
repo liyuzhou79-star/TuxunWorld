@@ -33,6 +33,7 @@ object Blocks {
     const val BED: Byte = 22
     const val JUNGLE_GRASS: Byte = 23
     const val BERRY_BUSH: Byte = 24
+    const val WOOL: Byte = 25
 
     val NAMES = mapOf<Byte, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -41,12 +42,12 @@ object Blocks {
         BEDROCK to "基岩", GRAVEL to "沙砾", SNOW to "雪块",
         STONE_BRICK to "石砖", GOLD to "金矿石", WORKBENCH to "工作台",
         CACTUS to "仙人掌", SANDSTONE to "砂岩", ICE to "冰块", BED to "床",
-        JUNGLE_GRASS to "丛林草", BERRY_BUSH to "浆果丛"
+        JUNGLE_GRASS to "丛林草", BERRY_BUSH to "浆果丛", WOOL to "羊毛"
     )
 
     /** Seconds of holding the dig button needed to break the block. */
     fun hardness(b: Byte): Float = when (b) {
-        LEAVES, GLASS, BERRY_BUSH -> 0.12f
+        LEAVES, GLASS, BERRY_BUSH, WOOL -> 0.12f
         GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS -> 0.35f
         PLANKS, LOG, WORKBENCH, CACTUS, BED -> 0.7f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE -> 1.1f
@@ -86,6 +87,7 @@ object Blocks {
         BED -> 0xFFC83A3A.toInt()
         JUNGLE_GRASS -> 0xFF2E7A34.toInt()
         BERRY_BUSH -> 0xFF3E7A2E.toInt()
+        WOOL -> 0xFFF2EFE6.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 

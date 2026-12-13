@@ -165,6 +165,7 @@ class MainActivity : Activity() {
             }
         }
         renderer.onSleep = { SoundFx.playSleep() }
+        renderer.onRainLevel = { level -> SoundFx.setRain(level) }
         renderer.onEat = { item ->
             SoundFx.playEat()
             runOnUiThread {
@@ -596,6 +597,8 @@ class MainActivity : Activity() {
             夜里除了夜影怪还有跳跳怪：橙色圆身子、一个大眼睛，蓄力跳着扑过来，打倒掉浆果或木棍。
             往远处走还有丛林：深绿草地、高大树木和浆果丛；沙漠、雪原、平原、丛林四种地貌都有，偶尔还能碰到几十格高的巨树。
             新建世界可以自己填种子（数字或任意文字，留空随机），同一种子生成的世界完全一样；勾选「夸张的地形生成器」后山更高、峡谷更深、高原雪峰更壮观，只对新建存档生效，老存档地形不变。
+            白天草原和丛林有小羊和小鸡游荡，准星对准按住「挖」能打，受惊会逃跑；小羊掉羊毛，小鸡掉浆果。
+            天气会变：平原和丛林下雨、雪原下雪、沙漠不下雨，雨天有雨声、雾变浓看得更近；设置里「天气（雨雪）」能关掉。
             世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
         """.trimIndent()
         val tv = TextView(this)
@@ -617,7 +620,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.3.0\n\n" +
+                "TuxunWorld（图寻世界）v1.4.0\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
@@ -1069,6 +1072,15 @@ class MainActivity : Activity() {
                         ""
                     }) +
                     " · $phase" +
+                    (if (state.weatherEnabled) {
+                        " · " + when (state.weatherKind) {
+                            1 -> "雨天"
+                            2 -> "雪天"
+                            else -> "晴天"
+                        }
+                    } else {
+                        ""
+                    }) +
                     if (state.fly) " · 飞行中" else ""
                 if (!NativeUi.ready) hudView.invalidate()
                 val hit = state.hit
@@ -1355,6 +1367,7 @@ class MainActivity : Activity() {
         settingExaggerated = prefs.getBoolean("exaggeratedTerrain", false)
         state.showFps = prefs.getBoolean("showFps", true)
         state.showMinimap = prefs.getBoolean("showMinimap", true)
+        state.weatherEnabled = prefs.getBoolean("weatherEnabled", true)
         state.buttonScale = HudLayout.clampButtonScale(
             prefs.getFloat("buttonScale", 1f)
         )
@@ -1379,6 +1392,7 @@ class MainActivity : Activity() {
             .putBoolean("exaggeratedTerrain", settingExaggerated)
             .putBoolean("showFps", state.showFps)
             .putBoolean("showMinimap", state.showMinimap)
+            .putBoolean("weatherEnabled", state.weatherEnabled)
             .putFloat("buttonScale", state.buttonScale)
             .putString("hudLayout", HudLayout.encodeLayout(state.hudLayout))
             .putFloat("joyScale", hudView.joyScale)
@@ -1543,6 +1557,18 @@ class MainActivity : Activity() {
         }
         minimapSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(minimapSwitch)
+        val weatherSwitch = Switch(this)
+        weatherSwitch.text = "天气（雨雪）"
+        weatherSwitch.textSize = 17f
+        weatherSwitch.setTextColor(Color.WHITE)
+        weatherSwitch.isChecked = state.weatherEnabled
+        weatherSwitch.setOnCheckedChangeListener { _, checked ->
+            state.weatherEnabled = checked
+            if (!checked) SoundFx.setRain(0f)
+            persistSettings()
+        }
+        weatherSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(weatherSwitch)
         val exaggeratedSwitch = Switch(this)
         exaggeratedSwitch.text = "夸张的地形生成器（新建存档生效）"
         exaggeratedSwitch.textSize = 17f
@@ -2021,6 +2047,14 @@ class MainActivity : Activity() {
                 rows.add(
                     NativeUi.PanelRow(
                         type = NativeUi.ROW_TOGGLE,
+                        dyn1 = dyn.add("天气（雨雪）"),
+                        flags = NativeUi.FLAG_ENABLED or
+                            if (state.weatherEnabled) NativeUi.FLAG_ON else 0
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
+                        type = NativeUi.ROW_TOGGLE,
                         dyn1 = dyn.add("夸张的地形生成器（新建存档生效）"),
                         flags = NativeUi.FLAG_ENABLED or
                             if (settingExaggerated) NativeUi.FLAG_ON else 0
@@ -2354,11 +2388,17 @@ class MainActivity : Activity() {
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
                     11 -> {
+                        state.weatherEnabled = !state.weatherEnabled
+                        if (!state.weatherEnabled) SoundFx.setRain(0f)
+                        persistSettings()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    12 -> {
                         settingExaggerated = !settingExaggerated
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    12 -> openLayoutEditor()
+                    13 -> openLayoutEditor()
                 }
             }
             NativeUi.PANEL_INVENTORY -> {
