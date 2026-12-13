@@ -83,6 +83,65 @@ object Perf {
     }
 
     /**
+     * Extract the six frustum planes from a column-major MVP matrix
+     * (v1.16.0). [out] receives 24 floats: plane i is
+     * (a, b, c, d) with a*x + b*y + c*z + d >= 0 inside.
+     */
+    fun frustumPlanes(mvp: FloatArray, out: FloatArray) {
+        // Column-major storage: row r is
+        // (mvp[r], mvp[4+r], mvp[8+r], mvp[12+r]). Each plane is
+        // row3 +/- rowAxis (Gribb-Hartmann).
+        val combos = arrayOf(
+            intArrayOf(0, 1),   // left:   w + x
+            intArrayOf(0, -1),  // right:  w - x
+            intArrayOf(1, 1),   // bottom: w + y
+            intArrayOf(1, -1),  // top:    w - y
+            intArrayOf(2, 1),   // near:   w + z
+            intArrayOf(2, -1)   // far:    w - z
+        )
+        for (i in combos.indices) {
+            val axis = combos[i][0]
+            val sign = combos[i][1].toFloat()
+            var a = mvp[3] + sign * mvp[axis]
+            var b = mvp[7] + sign * mvp[4 + axis]
+            var c = mvp[11] + sign * mvp[8 + axis]
+            var d = mvp[15] + sign * mvp[12 + axis]
+            val len = kotlin.math.sqrt(a * a + b * b + c * c)
+            if (len > 1e-9f) {
+                a /= len; b /= len; c /= len; d /= len
+            }
+            out[i * 4] = a
+            out[i * 4 + 1] = b
+            out[i * 4 + 2] = c
+            out[i * 4 + 3] = d
+        }
+    }
+
+    /**
+     * True when an axis-aligned box intersects the frustum: for each
+     * plane, the corner farthest along the plane normal must be
+     * inside (p-vertex test). Exact enough to cull whole chunks
+     * behind or beside the camera (v1.16.0).
+     */
+    fun aabbVisible(
+        planes: FloatArray,
+        minX: Float, minY: Float, minZ: Float,
+        maxX: Float, maxY: Float, maxZ: Float
+    ): Boolean {
+        for (i in 0 until 6) {
+            val a = planes[i * 4]
+            val b = planes[i * 4 + 1]
+            val c = planes[i * 4 + 2]
+            val d = planes[i * 4 + 3]
+            val x = if (a >= 0f) maxX else minX
+            val y = if (b >= 0f) maxY else minY
+            val z = if (c >= 0f) maxZ else minZ
+            if (a * x + b * y + c * z + d < 0f) return false
+        }
+        return true
+    }
+
+    /**
      * Simple sphere frustum test for a chunk: true when the chunk centre
      * is not clearly behind the camera. [forward] need not be normalised
      * but should be roughly unit length; [radius] is the chunk bound.

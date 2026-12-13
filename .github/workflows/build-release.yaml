@@ -27,6 +27,12 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      - name: Native mesher host test and benchmark
+        run: |
+          g++ -O2 -std=c++17 -ffp-contract=off -Wall -Wextra \
+            -o /tmp/native_mesher_test tools/native_mesher_test.cpp
+          /tmp/native_mesher_test
+
       - name: Run unit tests
         run: |
           chmod +x gradlew

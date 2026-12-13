@@ -16,6 +16,8 @@
 #include <map>
 #include <vector>
 
+#include "panel_gesture.h"
+
 namespace {
 
 struct Vertex {
@@ -999,7 +1001,9 @@ float gPanelScroll = 0.0f;
 int gPanelPressedRow = -1;     // absolute row index
 int gPanelPressedFooter = -1;
 int gPanelSliderRow = -1;      // absolute row index being dragged
+int gPanelSliderCandidate = -1; // slider touched, direction unknown
 float gPanelSliderValue = 0.0f;
+float gPanelTouchStartX = 0.0f;
 float gPanelTouchStartY = 0.0f;
 float gPanelTouchLastY = 0.0f;
 bool gPanelTouchDown = false;
@@ -1937,16 +1941,19 @@ Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
         gPanelPressedRow = -1;
         gPanelPressedFooter = -1;
         gPanelSliderRow = -1;
+        gPanelSliderCandidate = -1;
         return 0;
     }
     if (action == 0) {
         gPanelTouchDown = true;
         gPanelScrolled = false;
+        gPanelTouchStartX = x;
         gPanelTouchStartY = y;
         gPanelTouchLastY = y;
         gPanelPressedRow = -1;
         gPanelPressedFooter = -1;
         gPanelSliderRow = -1;
+        gPanelSliderCandidate = -1;
         for (int i = 0; i < 2; i++) {
             if (gPanelFooter[i] >= 0 && panelFooterRect(L, i).contains(x, y)) {
                 gPanelPressedFooter = i;
@@ -1959,13 +1966,11 @@ Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
         if (row >= 0) {
             gPanelPressedRow = row;
             if (slider) {
-                gPanelSliderRow = row;
-                gPanelSliderValue = panelSliderFraction(L, row, x);
-                int local = row - gPanelWindowStart;
-                if (local >= 0 && local < (int) gPanelRows.size()) {
-                    gPanelRows[local].value = gPanelSliderValue;
-                }
-                return 4000 + row;
+                // Do not change the value yet (v1.16.0): direction
+                // decides slider drag vs page scroll on move, so
+                // scrolling down the settings page over a slider
+                // no longer grabs and changes it.
+                gPanelSliderCandidate = row;
             }
         }
         return 0;
@@ -1974,6 +1979,27 @@ Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
     if (action == 1) {
         float dy = y - gPanelTouchLastY;
         gPanelTouchLastY = y;
+        if (gPanelSliderCandidate >= 0 && gPanelSliderRow < 0 &&
+            !gPanelScrolled) {
+            int intent = tuxun_gesture::decide(
+                x - gPanelTouchStartX, y - gPanelTouchStartY, dp(10));
+            if (intent == tuxun_gesture::kSlider) {
+                gPanelSliderRow = gPanelSliderCandidate;
+                gPanelSliderCandidate = -1;
+            } else if (intent == tuxun_gesture::kScroll) {
+                gPanelSliderCandidate = -1;
+                gPanelScrolled = true;
+                // Apply the whole vertical travel so far: the page
+                // follows the finger from where it started.
+                float maxScroll = panelMaxScroll(L);
+                gPanelScroll -= (y - gPanelTouchStartY);
+                if (gPanelScroll < 0.0f) gPanelScroll = 0.0f;
+                if (gPanelScroll > maxScroll) gPanelScroll = maxScroll;
+                return 6000;
+            } else {
+                return 0;  // still undecided: change nothing
+            }
+        }
         if (gPanelSliderRow >= 0) {
             gPanelSliderValue = panelSliderFraction(L, gPanelSliderRow, x);
             int local = gPanelSliderRow - gPanelWindowStart;
@@ -1996,6 +2022,17 @@ Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
         gPanelTouchDown = false;
         int sliderRow = gPanelSliderRow;
         gPanelSliderRow = -1;
+        if (sliderRow < 0 && gPanelSliderCandidate >= 0 &&
+            !gPanelScrolled) {
+            // A tap on the track still sets the value.
+            sliderRow = gPanelSliderCandidate;
+            gPanelSliderValue = panelSliderFraction(L, sliderRow, x);
+            int local = sliderRow - gPanelWindowStart;
+            if (local >= 0 && local < (int) gPanelRows.size()) {
+                gPanelRows[local].value = gPanelSliderValue;
+            }
+        }
+        gPanelSliderCandidate = -1;
         if (sliderRow >= 0) {
             gPanelPressedRow = -1;
             return 5000 + sliderRow;

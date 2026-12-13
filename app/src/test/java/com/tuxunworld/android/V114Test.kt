@@ -58,11 +58,17 @@ class V114Test {
         val low = ChunkPipeline.BUDGET_LOW
         // First upload always goes through, even a huge mesh.
         assertTrue(ChunkPipeline.canUpload(low, 0, 0, 10_000_000))
-        // Low tier: one upload per frame.
-        assertTrue(!ChunkPipeline.canUpload(low, 1, 100, 100))
+        // Low tier caps uploads and floats (v1.16.0 counts; the
+        // hard limiter is the time slice, checked in the renderer).
+        assertTrue(!ChunkPipeline.canUpload(low, low.uploads, 100, 100))
+        assertTrue(
+            !ChunkPipeline.canUpload(low, 1, low.uploadFloats, 100)
+        )
         val full = ChunkPipeline.BUDGET_FULL
         assertTrue(ChunkPipeline.canUpload(full, 1, 100_000, 50_000))
-        assertTrue(!ChunkPipeline.canUpload(full, 1, 150_000, 50_000))
+        assertTrue(
+            !ChunkPipeline.canUpload(full, 1, full.uploadFloats, 50_000)
+        )
     }
 
     @Test

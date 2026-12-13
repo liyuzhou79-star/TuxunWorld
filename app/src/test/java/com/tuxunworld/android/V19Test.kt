@@ -13,9 +13,17 @@ class V19Test {
         assertTrue(ChunkPipeline.canUpload(0, 0, 500_000))
         // Second upload must fit the float budget.
         assertTrue(ChunkPipeline.canUpload(1, 100_000, 50_000))
-        assertFalse(ChunkPipeline.canUpload(1, 150_000, 50_000))
-        // Third upload never happens in the same frame.
-        assertFalse(ChunkPipeline.canUpload(2, 0, 1))
+        assertFalse(
+            ChunkPipeline.canUpload(
+                1, ChunkPipeline.MAX_UPLOAD_FLOATS_PER_FRAME, 50_000
+            )
+        )
+        // Uploads past the per-frame cap never happen.
+        assertFalse(
+            ChunkPipeline.canUpload(
+                ChunkPipeline.MAX_UPLOADS_PER_FRAME, 0, 1
+            )
+        )
     }
 
     @Test

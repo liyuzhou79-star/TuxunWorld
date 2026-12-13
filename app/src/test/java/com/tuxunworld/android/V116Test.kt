@@ -1,0 +1,266 @@
+package com.tuxunworld.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+/**
+ * v1.16.0: native meshing equivalence, frame-rate budget, dig flash
+ * fix contracts, 32-chunk view distance, slider gesture rule.
+ * Golden numbers come from tools/native_mesher_test.cpp (same
+ * fixture); the C++ core must produce identical counts/checksums.
+ */
+class V116Test {
+
+    private fun setBlock(
+        flat: ByteArray, lx: Int, y: Int, lz: Int, b: Byte
+    ) {
+        flat[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)] = b
+    }
+
+    private fun goldenFlat(): ByteArray {
+        val flat = ByteArray(18 * 6 * 18)
+        for (z in 0 until 16) {
+            for (x in 0 until 16) {
+                setBlock(flat, x, 0, z, Blocks.STONE)
+                setBlock(
+                    flat, x, 1, z,
+                    if ((x + z) % 3 == 0) Blocks.DIRT else Blocks.GRASS
+                )
+            }
+            setBlock(flat, -1, 1, z, Blocks.STONE)
+            setBlock(flat, z, 1, -1, Blocks.DIRT)
+        }
+        for (z in 0 until 16) {
+            for (x in 0 until 4) setBlock(flat, x, 2, z, Blocks.WATER)
+        }
+        for (z in 0 until 4) {
+            for (x in 4 until 6) setBlock(flat, x, 2, z, Blocks.GLASS)
+        }
+        setBlock(flat, 8, 2, 8, Blocks.LEAVES_DARK)
+        setBlock(flat, 9, 2, 8, Blocks.LEAVES_LIGHT)
+        setBlock(flat, 10, 2, 10, Blocks.STAIRS)
+        setBlock(flat, 11, 2, 11, Blocks.TORCH)
+        setBlock(flat, 8, 3, 8, Blocks.LOG)
+        return flat
+    }
+
+    private fun checksum(v: FloatArray): Double {
+        var sum = 0.0
+        var i = 0
+        while (i + 5 < v.size) {
+            sum += v[i] + v[i + 1] * 3.0 + v[i + 2] * 7.0 +
+                v[i + 5] * 11.0
+            i += 6
+        }
+        return sum
+    }
+
+    @Test
+    fun goldenFixtureMatchesNativeCore() {
+        val snapshot = FlatChunkSnapshot(0, 0, 3, goldenFlat())
+        val torches = listOf(floatArrayOf(11.5f, 2.5f, 11.5f, 1f))
+        val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
+        // Same numbers as tools/native_mesher_test.cpp GOLDEN line.
+        assertEquals(23112, mesh.opaque.size)
+        assertEquals(4464, mesh.trans.size)
+        val sum = checksum(mesh.opaque) + checksum(mesh.trans)
+        assertTrue(
+            "checksum $sum",
+            abs(sum - 363152.5225) < 1.0
+        )
+    }
+
+    @Test
+    fun bigFixtureMatchesNativeAndBenchmarks() {
+        val topY = 63
+        val flat = ByteArray(18 * (topY + 3) * 18)
+        for (z in 0 until 16) {
+            for (x in 0 until 16) {
+                val h = 20 + ((x * 7 + z * 13) % 17)
+                for (y in 0 until h - 2) {
+                    setBlock(flat, x, y, z, Blocks.STONE)
+                }
+                setBlock(flat, x, h - 2, z, Blocks.DIRT)
+                setBlock(flat, x, h - 1, z, Blocks.DIRT)
+                setBlock(flat, x, h, z, Blocks.GRASS)
+                if (h < 24) setBlock(flat, x, 24, z, Blocks.WATER)
+                if ((x + z) % 11 == 0) {
+                    setBlock(flat, x, h + 1, z, Blocks.LEAVES_DARK)
+                }
+                if ((x * z) % 37 == 0 && x > 0 && z > 0) {
+                    setBlock(flat, x, h + 1, z, Blocks.STAIRS)
+                }
+            }
+        }
+        val snapshot = FlatChunkSnapshot(2, -3, topY, flat)
+        val torches = listOf(
+            floatArrayOf(4.5f, 30.5f, 4.5f, 1f),
+            floatArrayOf(12.5f, 30.5f, 12.5f, 1f)
+        )
+        val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
+        assertEquals(210024, mesh.opaque.size)
+        assertEquals(4320, mesh.trans.size)
+        val sum = checksum(mesh.opaque) + checksum(mesh.trans)
+        assertTrue("checksum $sum", abs(sum + 5749417.1551) < 2.0)
+        // Kotlin-side benchmark, printed for the CI log next to the
+        // native MESH_BENCH_NATIVE_MS line. Self-test environment
+        // only; never a device frame-rate claim.
+        val iterations = 50
+        val start = System.nanoTime()
+        repeat(iterations) {
+            ChunkMesher.buildFlat(snapshot, torches, false)
+        }
+        val ms = (System.nanoTime() - start) / 1e6 / iterations
+        println("MESH_BENCH_KOTLIN_MS=$ms per chunk ($iterations iterations)")
+    }
+
+    @Test
+    fun nativeTablesAreConsistent() {
+        val tables = ChunkMesher.buildNativeTables()
+        assertEquals(256 * 6, tables.tiles.size)
+        assertEquals(256, tables.flags.size)
+        assertEquals(257, tables.shapeOffsets.size)
+        assertEquals(0, tables.shapeOffsets[0])
+        for (i in 0 until 256) {
+            assertTrue(
+                tables.shapeOffsets[i + 1] >= tables.shapeOffsets[i]
+            )
+        }
+        assertEquals(
+            tables.shapeOffsets[256] * 6, tables.shapeBoxes.size
+        )
+        assertEquals(
+            Textures.COLS * Textures.ROWS * 4, tables.uv.size
+        )
+        for (tile in tables.tiles) {
+            assertTrue(tile in 0 until Textures.COLS * Textures.ROWS)
+        }
+    }
+
+    @Test
+    fun flatSnapshotMatchesOldSnapshot() {
+        val w = World(4242L, generatorVersion = 5)
+        w.ensureChunk(0, 0)
+        w.ensureChunk(1, 0)
+        w.ensureChunk(-1, 0)
+        w.ensureChunk(0, 1)
+        w.ensureChunk(0, -1)
+        w.set(0, 40, 0, Blocks.STONE)
+        w.set(15, 41, 15, Blocks.GLASS)
+        val flat = w.chunkFlatSnapshot(0, 0)!!
+        val old = w.chunkSnapshot(0, 0)!!.exportFlat()
+        assertEquals(old.size, flat.blocks.size)
+        assertTrue(old.contentEquals(flat.blocks))
+        assertEquals(Blocks.STONE, flat.getLocal(0, 40, 0))
+        assertEquals(Blocks.AIR, flat.getLocal(0, 500, 0))
+    }
+
+    @Test
+    fun budgetSliceNeverLocksFrameRate() {
+        // Even at 35 fps against a 144 cap the slice stays positive
+        // and work keeps flowing; the next frame re-judges.
+        val min = ChunkPipeline.budgetFor(35f, 144)
+        assertEquals(ChunkPipeline.BUDGET_MIN, min)
+        assertTrue(min.sliceMs > 0f)
+        assertTrue(min.submits >= 6)
+        assertTrue(min.uploads >= 2)
+        val full = ChunkPipeline.budgetFor(140f, 144)
+        assertTrue(full.sliceMs > min.sliceMs)
+        assertTrue(full.submits > min.submits)
+    }
+
+    @Test
+    fun viewDistanceReaches32WithSyncedFog() {
+        assertEquals(32, ChunkPipeline.MAX_VIEW_CHUNKS)
+        assertEquals(4, ChunkPipeline.DEFAULT_VIEW_CHUNKS)
+        assertEquals(8, ChunkPipeline.fullDetailRadius(32))
+        assertEquals(4, ChunkPipeline.fullDetailRadius(4))
+        assertTrue(
+            ChunkPipeline.fogEnd(32) > ChunkPipeline.fogEnd(4)
+        )
+        assertTrue(
+            ChunkPipeline.fogStart(32) < ChunkPipeline.fogEnd(32)
+        )
+        assertTrue(ChunkPipeline.farPlane(32) >= 32 * 16f)
+        assertTrue(ChunkPipeline.farPlane(4) >= 220f)
+    }
+
+    @Test
+    fun farTerrainBuildsHeightfield() {
+        val w = World(777L, generatorVersion = 5)
+        val far = FarTerrain.build(w, 12, -9)
+        assertEquals(8 * 8 * 36, far.vertices.size)
+        assertTrue(far.minY <= far.maxY)
+        assertTrue(far.vertices.all { it.isFinite() })
+        // Material geography: desert/shore sand, snow high, no sand
+        // on high plateaus.
+        val desert = (0 until 400).firstOrNull { x ->
+            w.surfaceEstimate(x, 0)[1] == Blocks.SAND.toInt() &&
+                w.surfaceEstimate(x, 0)[0] > World.SEA + 4
+        }
+        assertTrue(desert != null)
+    }
+
+    @Test
+    fun frustumCullsBehindAndBeside() {
+        val identity = FloatArray(16)
+        identity[0] = 1f; identity[5] = 1f
+        identity[10] = 1f; identity[15] = 1f
+        val planes = FloatArray(24)
+        Perf.frustumPlanes(identity, planes)
+        assertTrue(
+            Perf.aabbVisible(planes, -0.5f, -0.5f, -0.5f, 0.5f, 0.5f, 0.5f)
+        )
+        assertFalse(
+            Perf.aabbVisible(planes, 5f, -0.5f, -0.5f, 6f, 0.5f, 0.5f)
+        )
+        assertFalse(
+            Perf.aabbVisible(planes, -0.5f, 5f, -0.5f, 0.5f, 6f, 0.5f)
+        )
+        assertFalse(
+            Perf.aabbVisible(planes, -0.5f, -0.5f, 5f, 0.5f, 0.5f, 6f)
+        )
+    }
+
+    @Test
+    fun sliderGestureRule() {
+        assertEquals(
+            GestureLogic.Intent.UNDECIDED,
+            GestureLogic.decide(2f, 2f, 10f)
+        )
+        assertEquals(
+            GestureLogic.Intent.SLIDER,
+            GestureLogic.decide(40f, 5f, 10f)
+        )
+        assertEquals(
+            GestureLogic.Intent.SCROLL,
+            GestureLogic.decide(5f, 40f, 10f)
+        )
+        // Diagonal: scroll wins unless horizontal beats 1.4x.
+        assertEquals(
+            GestureLogic.Intent.SCROLL,
+            GestureLogic.decide(20f, 20f, 10f)
+        )
+        assertEquals(
+            GestureLogic.Intent.SLIDER,
+            GestureLogic.decide(-40f, 5f, 10f)
+        )
+    }
+
+    @Test
+    fun digCracksGrowWithProgressOnly() {
+        assertEquals(0, DigCracks.segmentCount(0f))
+        assertTrue(DigCracks.segmentCount(0.3f) >= 3)
+        assertTrue(
+            DigCracks.segmentCount(0.9f) >
+                DigCracks.segmentCount(0.3f)
+        )
+        for (i in 0 until DigCracks.segmentCount(1f)) {
+            val seg = DigCracks.segment(i)
+            assertTrue(seg.all { it in 0f..1f })
+        }
+    }
+}

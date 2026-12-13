@@ -1476,7 +1476,12 @@ class MainActivity : Activity() {
 
     private fun loadSettings() {
         val prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
-        state.viewChunks = prefs.getInt("viewChunks", 4).coerceIn(3, 6)
+        state.viewChunks = prefs.getInt(
+            "viewChunks", ChunkPipeline.DEFAULT_VIEW_CHUNKS
+        ).coerceIn(
+            ChunkPipeline.MIN_VIEW_CHUNKS, ChunkPipeline.MAX_VIEW_CHUNKS
+        )
+        state.nativeMeshing = prefs.getBoolean("nativeMeshing", true)
         state.sensitivity = prefs.getFloat("sensitivity", 1f).coerceIn(0.4f, 2.2f)
         settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
         settingMuted = prefs.getBoolean("muted", false)
@@ -1504,6 +1509,7 @@ class MainActivity : Activity() {
     private fun persistSettings() {
         getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
             .putInt("viewChunks", state.viewChunks)
+            .putBoolean("nativeMeshing", state.nativeMeshing)
             .putFloat("sensitivity", state.sensitivity)
             .putFloat("volume", settingVolume)
             .putBoolean("muted", settingMuted)
@@ -1538,7 +1544,7 @@ class MainActivity : Activity() {
         labelLp.topMargin = dp(16)
         label.layoutParams = labelLp
         parent.addView(label)
-        val seek = SeekBar(this)
+        val seek = GuardedSeekBar(this)
         seek.max = max
         seek.progress = progress
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -1573,8 +1579,17 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
-        settingRow(content, "视距（区块）", { state.viewChunks.toString() }, 3,
-            state.viewChunks - 3) { state.viewChunks = it + 3 }
+        settingRow(
+            content, "视距（区块）", { state.viewChunks.toString() },
+            ChunkPipeline.MAX_VIEW_CHUNKS - ChunkPipeline.MIN_VIEW_CHUNKS,
+            state.viewChunks - ChunkPipeline.MIN_VIEW_CHUNKS
+        ) { state.viewChunks = it + ChunkPipeline.MIN_VIEW_CHUNKS }
+        val viewNote = TextView(this)
+        viewNote.text = "视距越大看得越远，也越吃性能、越发热；" +
+            "8 区块以外是简化远景地形。"
+        viewNote.textSize = 14f
+        viewNote.setTextColor(0xFFBFE3F2.toInt())
+        content.addView(viewNote)
         settingRow(content, "视角灵敏度",
             { String.format("%.1f", state.sensitivity) }, 18,
             ((state.sensitivity - 0.4f) * 10).toInt()) {
@@ -1712,6 +1727,18 @@ class MainActivity : Activity() {
         }
         styleSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(styleSwitch)
+        val nativeSwitch = Switch(this)
+        nativeSwitch.text = "原生网格构建（C++）"
+        nativeSwitch.textSize = 17f
+        nativeSwitch.setTextColor(Color.WHITE)
+        nativeSwitch.isChecked = state.nativeMeshing
+        nativeSwitch.setOnCheckedChangeListener { _, checked ->
+            state.nativeMeshing = checked
+            if (checked) ChunkMesher.resetNativeFailure()
+            persistSettings()
+        }
+        nativeSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(nativeSwitch)
         val layoutButton = menuButton("按钮布局")
         layoutButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(10)
@@ -2138,7 +2165,12 @@ class MainActivity : Activity() {
                     )
                 }
                 // flags: 8 = percent display, 16 = one decimal.
-                slider("视距（区块）", 3f, 6f, state.viewChunks.toFloat(), 0)
+                slider(
+                    "视距（区块）",
+                    ChunkPipeline.MIN_VIEW_CHUNKS.toFloat(),
+                    ChunkPipeline.MAX_VIEW_CHUNKS.toFloat(),
+                    state.viewChunks.toFloat(), 0
+                )
                 slider("视角灵敏度", 0.4f, 2.2f, state.sensitivity, 16)
                 slider("音量", 0f, 100f, settingVolume * 100f, 8)
                 slider("摇杆大小", 0.7f, 1.4f, state.joyScale, 16)
@@ -2209,6 +2241,18 @@ class MainActivity : Activity() {
                 )
                 rows.add(
                     NativeUi.PanelRow(
+                        type = NativeUi.ROW_TOGGLE,
+                        dyn1 = dyn.add("原生网格构建（C++）"),
+                        flags = NativeUi.FLAG_ENABLED or
+                            if (state.nativeMeshing) {
+                                NativeUi.FLAG_ON
+                            } else {
+                                0
+                            }
+                    )
+                )
+                rows.add(
+                    NativeUi.PanelRow(
                         type = NativeUi.ROW_BUTTON,
                         dyn1 = dyn.add("按钮布局")
                     )
@@ -2228,7 +2272,7 @@ class MainActivity : Activity() {
                 rows.add(
                     NativeUi.PanelRow(
                         type = NativeUi.ROW_TEXT,
-                        dyn1 = dyn.add("高帧更耗电、更发热，发热明显时调低帧率上限")
+                        dyn1 = dyn.add("视距越大越吃性能越发热，8 区块外是简化远景；高帧也更耗电")
                     )
                 )
                 totalRows = rows.size
@@ -2434,9 +2478,16 @@ class MainActivity : Activity() {
             return
         }
         when (row) {
-            0 -> state.viewChunks =
-                (PanelLogic.sliderToValue(fraction, 3f, 6f) + 0.5f).toInt()
-                    .coerceIn(3, 6)
+            0 -> state.viewChunks = (
+                PanelLogic.sliderToValue(
+                    fraction,
+                    ChunkPipeline.MIN_VIEW_CHUNKS.toFloat(),
+                    ChunkPipeline.MAX_VIEW_CHUNKS.toFloat()
+                ) + 0.5f
+                ).toInt().coerceIn(
+                    ChunkPipeline.MIN_VIEW_CHUNKS,
+                    ChunkPipeline.MAX_VIEW_CHUNKS
+                )
             1 -> state.sensitivity =
                 PanelLogic.snapStepped(
                     PanelLogic.sliderToValue(fraction, 0.4f, 2.2f),
@@ -2564,8 +2615,16 @@ class MainActivity : Activity() {
                         persistSettings()
                         queueNativePanel(kind, restoreScroll = panelScroll())
                     }
-                    14 -> openLayoutEditor()
-                    15 -> showCrashLogDialog()
+                    14 -> {
+                        state.nativeMeshing = !state.nativeMeshing
+                        if (state.nativeMeshing) {
+                            ChunkMesher.resetNativeFailure()
+                        }
+                        persistSettings()
+                        queueNativePanel(kind, restoreScroll = panelScroll())
+                    }
+                    15 -> openLayoutEditor()
+                    16 -> showCrashLogDialog()
                 }
             }
             NativeUi.PANEL_INVENTORY -> {
@@ -2816,5 +2875,75 @@ class BlockIconView(context: Context, private val item: Int) : View(context) {
             android.graphics.RectF(0f, 0f, width.toFloat(), height.toFloat()),
             item, paint
         )
+    }
+}
+
+
+/**
+ * SeekBar that does not steal vertical scrolls (v1.16.0): the down
+ * event is buffered and nothing changes until the gesture direction
+ * is known. Horizontal-dominant movement replays into the SeekBar
+ * and locks the parent out; vertical-dominant movement is left for
+ * the enclosing ScrollView to intercept, value untouched; a tap
+ * still sets the value. Same rule as the native panel.
+ */
+private class GuardedSeekBar(context: Context) : SeekBar(context) {
+    private var downEvent: MotionEvent? = null
+    private var decided = false
+    private val slopPx =
+        android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downEvent?.recycle()
+                downEvent = MotionEvent.obtain(event)
+                decided = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (decided) return super.onTouchEvent(event)
+                val down = downEvent ?: return super.onTouchEvent(event)
+                val intent = GestureLogic.decide(
+                    event.x - down.x, event.y - down.y, slopPx
+                )
+                return when (intent) {
+                    GestureLogic.Intent.SLIDER -> {
+                        decided = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        super.onTouchEvent(down)
+                        super.onTouchEvent(event)
+                    }
+                    GestureLogic.Intent.SCROLL -> {
+                        // Leave it to the ScrollView: do not consume
+                        // as a slider drag, value stays untouched.
+                        decided = true
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        false
+                    }
+                    GestureLogic.Intent.UNDECIDED -> true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                val down = downEvent
+                downEvent = null
+                if (!decided && down != null) {
+                    // Tap: set the value at the touched position.
+                    super.onTouchEvent(down)
+                    val handled = super.onTouchEvent(event)
+                    down.recycle()
+                    return handled
+                }
+                down?.recycle()
+                return if (decided) super.onTouchEvent(event) else true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                downEvent?.recycle()
+                downEvent = null
+                return super.onTouchEvent(event)
+            }
+            else -> return super.onTouchEvent(event)
+        }
     }
 }

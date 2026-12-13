@@ -550,6 +550,60 @@ class ChunkSnapshot(
 ) {
     val topY: Int get() = centre.topY()
 
+    /**
+     * Flattened snapshot for background meshing (v1.16.0), or null
+     * when the centre chunk is not loaded. GL/main thread only: the
+     * copy is what makes the background read race-free.
+     */
+    fun chunkFlatSnapshot(cx: Int, cz: Int): FlatChunkSnapshot? {
+        val centre = chunks[chunkKey(cx, cz)] ?: return null
+        val topY = centre.topY()
+        val out = ByteArray(18 * (topY + 3) * 18)
+        fun copyColumn(
+            column: ChunkColumn, srcLx: Int, srcLz: Int,
+            dstLx: Int, dstLz: Int
+        ) {
+            for ((sectionIndex, section) in column.sections) {
+                val baseY = sectionIndex * SECTION
+                if (baseY > topY) continue
+                for (ly in 0 until SECTION) {
+                    val y = baseY + ly
+                    if (y > topY) break
+                    out[((y + 1) * 18 + (dstLz + 1)) * 18 + (dstLx + 1)] =
+                        section[(ly * CHUNK + srcLz) * CHUNK + srcLx]
+                }
+            }
+        }
+        // Centre: whole rows at once.
+        for ((sectionIndex, section) in centre.sections) {
+            val baseY = sectionIndex * SECTION
+            if (baseY > topY) continue
+            for (ly in 0 until SECTION) {
+                val y = baseY + ly
+                if (y > topY) break
+                for (lz in 0 until CHUNK) {
+                    val src = (ly * CHUNK + lz) * CHUNK
+                    val dst = ((y + 1) * 18 + (lz + 1)) * 18 + 1
+                    section.copyInto(out, dst, src, src + CHUNK)
+                }
+            }
+        }
+        // Borders: only the touching column/row of each neighbour.
+        chunks[chunkKey(cx - 1, cz)]?.let { west ->
+            for (lz in 0 until CHUNK) copyColumn(west, CHUNK - 1, lz, -1, lz)
+        }
+        chunks[chunkKey(cx + 1, cz)]?.let { east ->
+            for (lz in 0 until CHUNK) copyColumn(east, 0, lz, CHUNK, lz)
+        }
+        chunks[chunkKey(cx, cz - 1)]?.let { north ->
+            for (lx in 0 until CHUNK) copyColumn(north, lx, CHUNK - 1, lx, -1)
+        }
+        chunks[chunkKey(cx, cz + 1)]?.let { south ->
+            for (lx in 0 until CHUNK) copyColumn(south, lx, 0, lx, CHUNK)
+        }
+        return FlatChunkSnapshot(cx, cz, topY, out)
+    }
+
     fun get(x: Int, y: Int, z: Int): Byte {
         if (y !in 0 until World.HEIGHT) return Blocks.AIR
         val chunkX = Math.floorDiv(x, World.CHUNK)
@@ -564,6 +618,51 @@ class ChunkSnapshot(
         val lx = Math.floorMod(x, World.CHUNK)
         val lz = Math.floorMod(z, World.CHUNK)
         return data[(y * World.CHUNK + lz) * World.CHUNK + lx]
+    }
+
+    /**
+     * Flatten for the C++ mesher (v1.16.0): 18x18 columns (centre plus
+     * one-block border), y from -1 to topY+1, index
+     * ((y+1)*18 + (z+1))*18 + (x+1) in chunk-local coordinates.
+     * Runs on the meshing worker thread, never the GL thread.
+     */
+    fun exportFlat(): ByteArray {
+        val top = topY
+        val out = ByteArray(18 * (top + 3) * 18)
+        val x0 = cx * World.CHUNK
+        val z0 = cz * World.CHUNK
+        var at = 0
+        for (y in -1..top + 1) {
+            for (lz in -1..World.CHUNK) {
+                for (lx in -1..World.CHUNK) {
+                    out[at++] = get(x0 + lx, y, z0 + lz)
+                }
+            }
+        }
+        return out
+    }
+}
+
+/**
+ * Flattened meshing snapshot (v1.16.0): centre chunk plus the
+ * one-block border the mesher can query, read straight out of the
+ * live columns on the GL thread. The old snapshot deep-copied the
+ * centre and all four neighbours (tens of KB per submission) even
+ * though only border columns of the neighbours are ever read; this
+ * copies ~13KB with row copies and no neighbour copies at all.
+ * Layout matches the C++ core: 18x(topY+3)x18, index
+ * ((y+1)*18 + (lz+1))*18 + (lx+1), lx/lz in -1..16.
+ */
+class FlatChunkSnapshot(
+    val cx: Int,
+    val cz: Int,
+    val topY: Int,
+    val blocks: ByteArray
+) {
+    /** Block at chunk-local [lx]/[lz] (-1..16) and world [y]. */
+    fun getLocal(lx: Int, y: Int, lz: Int): Byte {
+        if (y < -1 || y > topY + 1) return Blocks.AIR
+        return blocks[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)]
     }
 }
 
@@ -680,14 +779,53 @@ class World(
     fun chunkSectionCount(cx: Int, cz: Int): Int =
         chunks[chunkKey(cx, cz)]?.sections?.size ?: 0
 
-    /** Topmost non-air block at a column (loaded chunks only). */
+    /**
+     * Topmost non-air block at a column (loaded chunks only). Reads
+     * section arrays directly (v1.16.0): the minimap samples 65x65
+     * columns and the old per-cell get() did a hash lookup per y,
+     * which spiked frame time every resample.
+     */
     fun topBlockAt(x: Int, z: Int): Byte {
-        val top = chunkTopY(chunkXOf(x), chunkZOf(z))
-        for (y in top downTo 0) {
-            val b = get(x, y, z)
-            if (b != Blocks.AIR) return b
+        val column = chunks[chunkKey(chunkXOf(x), chunkZOf(z))]
+            ?: return Blocks.AIR
+        val lx = Math.floorMod(x, CHUNK)
+        val lz = Math.floorMod(z, CHUNK)
+        var sectionIndex = column.topY() / SECTION
+        while (sectionIndex >= 0) {
+            val section = column.sections[sectionIndex]
+            if (section != null) {
+                for (ly in SECTION - 1 downTo 0) {
+                    val b = section[(ly * CHUNK + lz) * CHUNK + lx]
+                    if (b != Blocks.AIR) return b
+                }
+            }
+            sectionIndex--
         }
         return Blocks.AIR
+    }
+
+    /**
+     * Estimated surface for far terrain (v1.16.0): (height, block)
+     * from the terrain formula alone, no chunk generation. Material
+     * follows the same geography rules as generation: water below
+     * sea level, sand only at the shore and in deserts, snow on cold
+     * or high ground, stone on steep high mountains, grass elsewhere.
+     */
+    fun surfaceEstimate(x: Int, z: Int): IntArray {
+        val h = terrainHeight(x, z)
+        if (h < SEA) return intArrayOf(h, Blocks.WATER.toInt())
+        val biome = Survival.biomeFor(
+            temperatureAt(x, z), humidityAt(x, z), h, SEA, snowLine()
+        )
+        val block = when {
+            biome == Survival.Biome.DESERT -> Blocks.SAND
+            h <= SEA + 1 -> Blocks.SAND
+            biome == Survival.Biome.SNOW || h >= snowLine() -> Blocks.SNOW
+            h >= SEA + 26 -> Blocks.STONE
+            biome == Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
+            else -> Blocks.GRASS
+        }
+        return intArrayOf(h, block.toInt())
     }
 
     /** Player edit: recorded per chunk for the save file. */

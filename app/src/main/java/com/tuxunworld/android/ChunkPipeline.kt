@@ -20,16 +20,25 @@ object ChunkPipeline {
     const val MAX_MESHING = 12
 
     /** Finished generations installed per frame at most. */
-    const val MAX_INSTALLS_PER_FRAME = 2
+    const val MAX_INSTALLS_PER_FRAME = 4
 
     /** Finished meshes uploaded per frame at most. */
-    const val MAX_UPLOADS_PER_FRAME = 2
+    const val MAX_UPLOADS_PER_FRAME = 4
 
     /** Uploaded vertex floats per frame at most (both mesh passes). */
-    const val MAX_UPLOAD_FLOATS_PER_FRAME = 160_000
+    const val MAX_UPLOAD_FLOATS_PER_FRAME = 256_000
 
     /** New background tasks submitted per frame at most. */
-    const val MAX_SUBMITS_PER_FRAME = 8
+    const val MAX_SUBMITS_PER_FRAME = 12
+
+    /** View-distance slider range in chunks (v1.16.0). */
+    const val MIN_VIEW_CHUNKS = 3
+    const val MAX_VIEW_CHUNKS = 32
+    const val DEFAULT_VIEW_CHUNKS = 4
+
+    /** Full-detail chunks reach this far; beyond it simplified far
+     *  terrain takes over so a 32-chunk view stays affordable. */
+    const val FULL_DETAIL_RADIUS = 8
 
     /** Delay before a failed generation/mesh task is retried. */
     const val RETRY_DELAY_MS = 350L
@@ -75,21 +84,28 @@ object ChunkPipeline {
     /** Drops farther than this from the player despawn (blocks). */
     const val DROP_DESPAWN_DIST = 80f
 
-    /** Per-frame streaming budget, scaled by measured frame rate. */
+    /**
+     * Per-frame streaming budget (v1.16.0). Counts are ceilings; the
+     * real limiter is [sliceMs], a hard GL-thread time slice checked
+     * between items. Low frame rates shrink the slice but never to
+     * zero, and the next frame re-judges from scratch, so streaming
+     * can never lock the frame rate into a low gear.
+     */
     data class Budget(
         val installs: Int,
         val uploads: Int,
         val uploadFloats: Int,
-        val submits: Int
+        val submits: Int,
+        val sliceMs: Float
     )
 
     val BUDGET_FULL = Budget(
         MAX_INSTALLS_PER_FRAME, MAX_UPLOADS_PER_FRAME,
-        MAX_UPLOAD_FLOATS_PER_FRAME, MAX_SUBMITS_PER_FRAME
+        MAX_UPLOAD_FLOATS_PER_FRAME, MAX_SUBMITS_PER_FRAME, 2.0f
     )
-    val BUDGET_MEDIUM = Budget(2, 1, 96_000, 6)
-    val BUDGET_LOW = Budget(1, 1, 64_000, 4)
-    val BUDGET_MIN = Budget(1, 1, 32_000, 2)
+    val BUDGET_MEDIUM = Budget(3, 3, 192_000, 10, 1.5f)
+    val BUDGET_LOW = Budget(2, 2, 128_000, 8, 1.0f)
+    val BUDGET_MIN = Budget(2, 2, 96_000, 6, 0.7f)
 
     /**
      * Adaptive budget (v1.14.0): when the measured frame rate falls
@@ -123,12 +139,30 @@ object ChunkPipeline {
         return floatsThisFrame + nextFloats <= budget.uploadFloats
     }
 
-    /** Fog window that hides the ungenerated ring beyond the view radius. */
-    fun fogStart(viewRadius: Int): Float =
-        max(16f, (viewRadius - 1) * World.CHUNK.toFloat())
+    /**
+     * Fog window synced to the view distance (v1.16.0): clear for
+     * most of the view, closing just inside the loaded edge so the
+     * ungenerated ring never shows as open void, at 3 chunks or 32.
+     */
+    fun fogStart(viewRadius: Int): Float {
+        val view = viewRadius.coerceIn(MIN_VIEW_CHUNKS, MAX_VIEW_CHUNKS)
+        return max(24f, view * World.CHUNK * 0.62f)
+    }
 
-    fun fogEnd(viewRadius: Int): Float =
-        (viewRadius + 1) * World.CHUNK.toFloat()
+    fun fogEnd(viewRadius: Int): Float {
+        val view = viewRadius.coerceIn(MIN_VIEW_CHUNKS, MAX_VIEW_CHUNKS)
+        return view * World.CHUNK * 0.98f
+    }
+
+    /** Far plane that always covers the chosen view distance. */
+    fun farPlane(viewRadius: Int): Float {
+        val view = viewRadius.coerceIn(MIN_VIEW_CHUNKS, MAX_VIEW_CHUNKS)
+        return max(220f, view * World.CHUNK + 96f)
+    }
+
+    /** Full-detail streaming radius for a view distance. */
+    fun fullDetailRadius(viewRadius: Int): Int =
+        viewRadius.coerceIn(MIN_VIEW_CHUNKS, FULL_DETAIL_RADIUS)
 }
 
 /**

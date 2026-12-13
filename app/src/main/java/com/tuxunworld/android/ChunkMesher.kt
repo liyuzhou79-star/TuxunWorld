@@ -74,6 +74,159 @@ object ChunkMesher {
     private val SHADES = floatArrayOf(0.82f, 0.82f, 1f, 0.55f, 0.92f, 0.7f)
     private val ORDER = intArrayOf(0, 1, 2, 0, 2, 3)
 
+    // ---- native mesher bridge (v1.16.0) --------------------------------
+    //
+    // The C++ core is a pure function over the flattened snapshot plus
+    // these rule tables, generated here from Blocks/Textures so the
+    // rules keep one source of truth. Flag bits must match
+    // chunk_mesher_core.h.
+
+    class NativeTables(
+        val tiles: IntArray,
+        val flags: ByteArray,
+        val shapeOffsets: IntArray,
+        val shapeBoxes: FloatArray,
+        val uv: FloatArray
+    )
+
+    private const val FLAG_TRANSPARENT = 1
+    private const val FLAG_SHAPE = 2
+    private const val FLAG_WATER = 4
+    private const val FLAG_GLASS = 8
+    private const val FLAG_LEAVES_DARK = 16
+    private const val FLAG_LEAVES_LIGHT = 32
+    private const val FLAG_EMISSIVE = 64
+
+    /** Rule tables for all 256 block ids, built once and cached. */
+    val nativeTables: NativeTables by lazy { buildNativeTables() }
+
+    fun buildNativeTables(): NativeTables {
+        val tiles = IntArray(256 * 6)
+        val flags = ByteArray(256)
+        val shapeOffsets = IntArray(257)
+        val boxes = ArrayList<Float>()
+        for (id in 0..255) {
+            val b = id.toByte()
+            for (dir in 0..5) tiles[id * 6 + dir] = Textures.tileFor(b, dir)
+            var f = 0
+            if (Blocks.isTransparent(b)) f = f or FLAG_TRANSPARENT
+            if (Blocks.isShape(b)) f = f or FLAG_SHAPE
+            if (b == Blocks.WATER) f = f or FLAG_WATER
+            if (b == Blocks.GLASS) f = f or FLAG_GLASS
+            if (b == Blocks.LEAVES_DARK) f = f or FLAG_LEAVES_DARK
+            if (b == Blocks.LEAVES_LIGHT) f = f or FLAG_LEAVES_LIGHT
+            if (b == Blocks.TORCH || b == Blocks.CAMPFIRE) {
+                f = f or FLAG_EMISSIVE
+            }
+            flags[id] = f.toByte()
+            shapeOffsets[id] = boxes.size / 6
+            if (Blocks.isShape(b)) {
+                for (box in Blocks.shapeBoxes(b)) {
+                    for (v in box) boxes.add(v)
+                }
+            }
+        }
+        shapeOffsets[256] = boxes.size / 6
+        val tileCount = Textures.COLS * Textures.ROWS
+        val uv = FloatArray(tileCount * 4)
+        for (tile in 0 until tileCount) {
+            val rect = Textures.uv(tile)
+            rect.copyInto(uv, tile * 4)
+        }
+        return NativeTables(
+            tiles, flags, shapeOffsets,
+            FloatArray(boxes.size) { boxes[it] }, uv
+        )
+    }
+
+    /** Session latch: a native failure disables it until re-enabled. */
+    @Volatile
+    var nativeFailed: Boolean = false
+        private set
+
+    /** Which path built the most recent snapshot mesh (diagnostics). */
+    @Volatile
+    var lastUsedNative: Boolean = false
+        private set
+
+    /** Clear the failure latch (settings toggle off->on retries). */
+    fun resetNativeFailure() {
+        nativeFailed = false
+    }
+
+    /**
+     * Mesh a snapshot, natively when [useNative] and the library is
+     * healthy, otherwise with the Kotlin builder below. A native
+     * failure rebuilds the same chunk in Kotlin and latches the
+     * native path off for the session: never a hole, never a crash.
+     */
+    fun buildSnapshot(
+        snapshot: ChunkSnapshot,
+        torches: List<FloatArray>,
+        useNative: Boolean
+    ): MeshData {
+        if (useNative && !nativeFailed && NativeMesher.loaded) {
+            val flatTorches = FloatArray(torches.size * 4)
+            torches.forEachIndexed { i, t ->
+                t.copyInto(flatTorches, i * 4, 0, 4)
+            }
+            val result = NativeMesher.build(
+                snapshot.cx, snapshot.cz, snapshot.topY,
+                snapshot.exportFlat(), flatTorches, nativeTables
+            )
+            if (result != null && result.size == 2 &&
+                result[0].size % 36 == 0 && result[1].size % 36 == 0
+            ) {
+                lastUsedNative = true
+                return MeshData(result[0], result[1])
+            }
+            nativeFailed = true
+        }
+        lastUsedNative = false
+        return build(
+            snapshot.cx, snapshot.cz, snapshot.topY,
+            { x, y, z -> snapshot.get(x, y, z) }, torches
+        )
+    }
+
+    /**
+     * Mesh a flattened snapshot (v1.16.0): native when allowed and
+     * healthy, Kotlin otherwise, same failure latch as
+     * [buildSnapshot]. The flat array is handed to C++ as-is; the
+     * Kotlin path reads it through local coordinates.
+     */
+    fun buildFlat(
+        snapshot: FlatChunkSnapshot,
+        torches: List<FloatArray>,
+        useNative: Boolean
+    ): MeshData {
+        if (useNative && !nativeFailed && NativeMesher.loaded) {
+            val flatTorches = FloatArray(torches.size * 4)
+            torches.forEachIndexed { i, t ->
+                t.copyInto(flatTorches, i * 4, 0, 4)
+            }
+            val result = NativeMesher.build(
+                snapshot.cx, snapshot.cz, snapshot.topY,
+                snapshot.blocks, flatTorches, nativeTables
+            )
+            if (result != null && result.size == 2 &&
+                result[0].size % 36 == 0 && result[1].size % 36 == 0
+            ) {
+                lastUsedNative = true
+                return MeshData(result[0], result[1])
+            }
+            nativeFailed = true
+        }
+        lastUsedNative = false
+        val x0 = snapshot.cx * World.CHUNK
+        val z0 = snapshot.cz * World.CHUNK
+        return build(
+            snapshot.cx, snapshot.cz, snapshot.topY,
+            { x, y, z -> snapshot.getLocal(x - x0, y, z - z0) },
+            torches
+        )
+    }
+
     fun faceVisible(block: Byte, neighbor: Byte): Boolean {
         if (neighbor == Blocks.AIR) return true
         if (block == Blocks.WATER) {
