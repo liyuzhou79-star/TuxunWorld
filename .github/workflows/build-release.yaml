@@ -43,7 +43,7 @@ jobs:
           echo "APK: $APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
           "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/certs.txt
-          EXPECTED="51:64:d4:f3:b2:7b:bd:2c:d9:63:a8:8c:4b:ae:bd:f8:b7:f5:00:77:1a:3c:f6:44:71:da:a5:34:83:76:ef:a5"
+          EXPECTED="5164d4f3b27bbd2cd963a88c4baebdf8b7f500771a3cf64471daa5348376efa5"
           grep -qi "$EXPECTED" /tmp/certs.txt || { echo "Certificate fingerprint mismatch"; exit 1; }
           echo "Certificate fingerprint OK"
 
