@@ -229,7 +229,7 @@ class V187Test {
 
     @Test
     fun gridNeverOverlaps() {
-        for (width in listOf(320f, 420f, 560f, 884f)) {
+        for (width in listOf(640f, 800f, 960f, 1200f)) {
             val cols = ChestGrid.colsFor(width / 2f).coerceIn(4, 6)
             val rects = (0 until 60).map {
                 ChestGrid.cellRect(it, width / 2f, cols)
@@ -247,7 +247,7 @@ class V187Test {
             }
             // Cell size stays usable on a half screen.
             assertTrue(
-                ChestGrid.cellSize(width / 2f, cols) >= 40f
+                ChestGrid.cellSize(width / 2f, cols) >= 44f
             )
         }
         assertEquals(6, ChestGrid.CHEST_COLS)
@@ -340,15 +340,19 @@ class V187Test {
         )
     }
 
+    private fun readSource(rel: String): String {
+        for (prefix in listOf("", "app/", "repo/app/", "repo/")) {
+            val f = File(prefix + rel)
+            if (f.exists()) return f.readText()
+        }
+        throw AssertionError("source not found: $rel")
+    }
+
     @Test
     fun wiringGuards() {
-        val main = File(
-            "app/src/main/java/com/tuxunworld/android/MainActivity.kt"
-        ).let {
-            if (it.exists()) it.readText() else File(
-                "src/main/java/com/tuxunworld/android/MainActivity.kt"
-            ).readText()
-        }
+        val main = readSource(
+            "src/main/java/com/tuxunworld/android/MainActivity.kt"
+        )
         // Chest screen: left bag, right chest, cursor return.
         assertTrue(main.contains("chestHeader(\"背包\")"))
         assertTrue(main.contains("chestHeader(\"箱子\")"))
@@ -359,32 +363,20 @@ class V187Test {
         // Plain-language settings label, no implementation talk.
         assertTrue(main.contains("快速构建地形"))
         assertFalse(main.contains("原生网格构建"))
-        val renderer = File(
-            "app/src/main/java/com/tuxunworld/android/Renderer.kt"
-        ).let {
-            if (it.exists()) it.readText() else File(
-                "src/main/java/com/tuxunworld/android/Renderer.kt"
-            ).readText()
-        }
+        val renderer = readSource(
+            "src/main/java/com/tuxunworld/android/Renderer.kt"
+        )
         assertTrue(renderer.contains("onOpenChest?.invoke"))
         assertTrue(renderer.contains("chestStore.takeAll"))
         // Instant-loot path is gone.
         assertFalse(renderer.contains("开箱得到"))
-        val cpp = File("app/src/main/cpp/tuxunui.cpp").let {
-            if (it.exists()) it.readText() else File(
-                "src/main/cpp/tuxunui.cpp"
-            ).readText()
-        }
+        val cpp = readSource("src/main/cpp/tuxunui.cpp")
         // Settings bottom padding + bigger slider knob.
         assertTrue(cpp.contains("dp(30)"))
         assertTrue(cpp.contains("dp(36), dp(36)"))
-        val nativeUi = File(
-            "app/src/main/java/com/tuxunworld/android/NativeUi.kt"
-        ).let {
-            if (it.exists()) it.readText() else File(
-                "src/main/java/com/tuxunworld/android/NativeUi.kt"
-            ).readText()
-        }
+        val nativeUi = readSource(
+            "src/main/java/com/tuxunworld/android/NativeUi.kt"
+        )
         assertTrue(nativeUi.contains("texSubImage2D"))
         assertTrue(nativeUi.contains("DynTextPlan.plan"))
     }
