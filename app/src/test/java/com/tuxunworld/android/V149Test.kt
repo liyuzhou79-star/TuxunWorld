@@ -16,8 +16,8 @@ class V149Test {
 
     @Test
     fun mapleStairsEncodingAndRules() {
-        assertEquals(66, Building.COUNT)
-        assertEquals(66, Building.allIds().size)
+        assertEquals(70, Building.COUNT) // v1.53.0
+        assertEquals(70, Building.allIds().size) // v1.53.0
         assertEquals(
             listOf(257, 258, 259, 260),
             Building.allIds().subList(58, 62)
@@ -94,14 +94,14 @@ class V149Test {
         assertEquals(
             mapOf(Blocks.PLANKS.toInt() to 6), recipe.cost
         )
-        assertEquals(75, Crafting.RECIPES.size)
+        assertEquals(76, Crafting.RECIPES.size) // v1.53.0
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 6)
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.MAPLE_STAIRS))
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(16, Textures.ROWS)
-        assertEquals(192, NativeUi.LABELS.size) // v1.51.0
+        assertEquals(193, NativeUi.LABELS.size) // v1.53.0 // v1.51.0
         assertEquals("枫木台阶", NativeUi.LABELS[190])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -184,8 +184,8 @@ class V149Test {
         )
         // Neighbours keep their residents; caves stay empty.
         assertEquals(
-            Animals.RABBIT,
-            Animals.kindFor(Survival.Biome.DESERT, 0.2f)
+            Animals.RABBIT, // v1.53.0 fennec took <0.40
+            Animals.kindFor(Survival.Biome.DESERT, 0.55f)
         )
         assertEquals(
             Animals.REED_HERON,
@@ -197,7 +197,7 @@ class V149Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.GLACIER_PENGUIN)
+                assertTrue(kind in Animals.SHEEP..Animals.MOSS_SLOTH)
                 roll += 0.01f
             }
         }

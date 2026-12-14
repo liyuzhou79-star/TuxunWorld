@@ -197,6 +197,10 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v151_tiles.py).
     private const val T_DISPLAY_CABINET = 126
+    // Building tile XI (v1.53.0); atlas slot 127 (8x16 last
+    // slot, no new row), original drawing in both art styles
+    // (tools/paint_v153_tiles.py).
+    private const val T_BLUESTONE_STAIRS = 127
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -282,6 +286,7 @@ object Textures {
                 Building.MOSSY_STONE_BRICK -> T_MOSSY_STONE_BRICK
                 Building.BLUE_PATTERN_BRICK -> T_BLUE_PATTERN_BRICK
                 Building.MAPLE_STAIRS -> T_MAPLE_STAIRS
+                Building.BLUESTONE_STAIRS -> T_BLUESTONE_STAIRS
                 Building.DISPLAY_CABINET -> {
                     // Glass doors on the facing side only;
                     // plank sides, top and back.
@@ -2391,6 +2396,27 @@ object Textures {
                 c.set(18, y, argb(70, 46, 24))
             }
             c.speckle(r, 24, argb(240, 250, 252), 1)
+        }
+        // Bluestone stairs (v1.53.0), procedural fallback:
+        // blue-grey stone courses with pale worn tread bands
+        // and darker mortar joints.
+        tile(T_BLUESTONE_STAIRS) { c, r ->
+            c.noisy(110, 130, 150, 8, r)
+            for (y in intArrayOf(7, 15, 23)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(78, 96, 116))
+                }
+            }
+            for (y in 0 until PTILE) {
+                val joint = if ((y / 8) % 2 == 0) 15 else 7
+                c.set(joint, y, argb(84, 102, 122))
+                c.set(joint + 16, y, argb(84, 102, 122))
+            }
+            for (y in 13..14) for (x in 0 until PTILE) {
+                c.set(x, y, argb(168, 188, 204))
+            }
+            c.speckle(r, 40, argb(92, 112, 134), 1)
+            c.speckle(r, 24, argb(146, 168, 186), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

@@ -132,11 +132,11 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 32 rows
-// (192 labels since v1.51.0) in a 1536x3072 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 33 rows
+// (193 labels since v1.53.0) in a 1536x3168 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 3072.0f;
+constexpr float kLabelCellH = 96.0f / 3168.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -262,7 +262,9 @@ enum Label {
     // v1.49.0 building blocks IX (190..)
     L_MAPLE_STAIRS,
     // v1.51.0 building blocks X (191..)
-    L_DISPLAY_CABINET
+    L_DISPLAY_CABINET,
+    // v1.53.0 building blocks XI (192..)
+    L_BLUESTONE_STAIRS
 };
 
 int itemLabel(int item) {
@@ -361,6 +363,7 @@ int itemLabel(int item) {
     if (item == 165) return L_BLUE_PATTERN_BRICK;
     if (item == 166) return L_MAPLE_STAIRS;
     if (item == 167) return L_DISPLAY_CABINET;
+    if (item == 168) return L_BLUESTONE_STAIRS;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -438,6 +441,7 @@ int tileTop(int block) {
         case 165: return 124; // blue-pattern stone brick
         case 166: return 125; // maple stairs
         case 167: return 126; // display cabinet
+        case 168: return 127; // bluestone stairs
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -560,6 +564,7 @@ int tileSide(int block) {
         case 165: return 124; // blue-pattern stone brick
         case 166: return 125; // maple stairs
         case 167: return 126; // display cabinet
+        case 168: return 127; // bluestone stairs
         default: return 3;
     }
 }

@@ -399,6 +399,9 @@ object Animals {
     // v1.51.0 ecosystem additions.
     const val CHERRY_HEDGEHOG = 21
     const val GLACIER_PENGUIN = 22
+    // v1.53.0 ecosystem additions.
+    const val DUNE_FENNEC = 23
+    const val MOSS_SLOTH = 24
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -441,8 +444,12 @@ object Animals {
 
     /** Biome fauna table: which kind a [roll] in 0..1 produces. */
     fun kindFor(biome: Survival.Biome, roll: Float): Int = when (biome) {
-        Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE ->
-            if (roll < 0.5f) PARROT else FROG
+        // Moss sloth (v1.53.0) shuffles the rainforest floor.
+        Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE -> when {
+            roll < 0.40f -> MOSS_SLOTH
+            roll < 0.75f -> PARROT
+            else -> FROG
+        }
         // Mangrove otter (v1.49.0) forages among the roots.
         Survival.Biome.MANGROVE -> when {
             roll < 0.40f -> MANGROVE_OTTER
@@ -455,10 +462,11 @@ object Animals {
             roll < 0.70f -> CRAB
             else -> FROG
         }
-        // Desert lizard (v1.32.0) shares the sand with rabbits.
+        // Dune fennec (v1.53.0) sniffs the desert sand.
         Survival.Biome.DESERT -> when {
-            roll < 0.45f -> RABBIT
-            roll < 0.80f -> LIZARD
+            roll < 0.40f -> DUNE_FENNEC
+            roll < 0.65f -> RABBIT
+            roll < 0.90f -> LIZARD
             else -> CHICKEN
         }
         // Oasis jerboa (v1.49.0) hops around the spring.
@@ -587,6 +595,8 @@ object Animals {
             else -> 2
         }
         CHERRY_HEDGEHOG -> if (roll < 0.40f) 2 else 1
+        DUNE_FENNEC -> if (roll < 0.35f) 3 else 2
+        MOSS_SLOTH -> if (roll < 0.40f) 2 else 1
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -641,6 +651,8 @@ object Animals {
         OASIS_JERBOA -> Items.BERRY_SEEDS
         CHERRY_HEDGEHOG -> Items.BERRY
         GLACIER_PENGUIN -> Items.RAW_FISH
+        DUNE_FENNEC -> Items.BERRY_SEEDS
+        MOSS_SLOTH -> Blocks.LEAVES.toInt()
         else -> Items.BERRY
     }
 
@@ -661,6 +673,8 @@ object Animals {
         OASIS_JERBOA -> 4
         CHERRY_HEDGEHOG -> 5
         GLACIER_PENGUIN -> 6
+        DUNE_FENNEC -> 5
+        MOSS_SLOTH -> 7
         else -> CHICKEN_HEALTH
     }
 
@@ -682,6 +696,8 @@ object Animals {
         OASIS_JERBOA -> 1.5f
         CHERRY_HEDGEHOG -> 0.9f
         GLACIER_PENGUIN -> 1.0f
+        DUNE_FENNEC -> 1.4f
+        MOSS_SLOTH -> 0.5f
         else -> WANDER_SPEED
     }
 
@@ -703,6 +719,8 @@ object Animals {
         OASIS_JERBOA -> 4.6f
         CHERRY_HEDGEHOG -> 3.8f
         GLACIER_PENGUIN -> 4.2f
+        DUNE_FENNEC -> 5.0f
+        MOSS_SLOTH -> 2.6f
         else -> FLEE_SPEED
     }
 }

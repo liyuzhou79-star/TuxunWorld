@@ -90,6 +90,9 @@ object Items {
     // Building expansion X (v1.51.0): display cabinet, block
     // ids 261..264 (facing variants, see Building.kt).
     const val DISPLAY_CABINET = 167
+    // Building expansion XI (v1.53.0): bluestone stairs, block
+    // ids 265..268 (facing variants, see Building.kt).
+    const val BLUESTONE_STAIRS = 168
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -106,7 +109,7 @@ object Items {
         CABINET, MOSSY_WALL, BRICK_WALL, LOG_STAIRS,
         CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE,
         MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK, MAPLE_STAIRS,
-        DISPLAY_CABINET
+        DISPLAY_CABINET, BLUESTONE_STAIRS
     )
 
     val NAMES = mapOf(
@@ -170,7 +173,8 @@ object Items {
         MOSSY_STONE_BRICK to "苔纹石砖",
         BLUE_PATTERN_BRICK to "蓝纹石砖",
         MAPLE_STAIRS to "枫木台阶",
-        DISPLAY_CABINET to "展示柜"
+        DISPLAY_CABINET to "展示柜",
+        BLUESTONE_STAIRS to "青石台阶"
     )
 
     fun name(item: Int): String = when {
@@ -239,6 +243,7 @@ object Items {
         BLUE_PATTERN_BRICK -> 0xFF6A7A96.toInt()
         MAPLE_STAIRS -> 0xFFA85A3A.toInt()
         DISPLAY_CABINET -> 0xFF6E5A3E.toInt()
+        BLUESTONE_STAIRS -> 0xFF6E8296.toInt()
         else -> Blocks.color(item)
     }
 
@@ -430,6 +435,8 @@ object Items {
                 "方块 · 枫木台阶，朝向看放置方向，搭门廊楼梯"
             base == DISPLAY_CABINET ->
                 "方块 · 展示柜，玻璃柜门朝放置方向，靠墙摆一排"
+            base == BLUESTONE_STAIRS ->
+                "方块 · 青石台阶，朝向看放置方向，砌门廊楼梯"
             base in 1..127 -> {
                 val h = Blocks.hardness(base)
                 when {
@@ -792,6 +799,11 @@ object Crafting {
         Recipe(
             Items.DISPLAY_CABINET, 1,
             mapOf(Blocks.PLANKS.toInt() to 4, Blocks.GLASS.toInt() to 2)
+        ),
+        // Bluestone stairs (v1.53.0), original ratio.
+        Recipe(
+            Items.BLUESTONE_STAIRS, 4,
+            mapOf(Blocks.STONE_BRICK to 6)
         )
     )
 
