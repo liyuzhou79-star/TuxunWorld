@@ -396,6 +396,9 @@ object Animals {
     // v1.49.0 ecosystem additions.
     const val MANGROVE_OTTER = 19
     const val OASIS_JERBOA = 20
+    // v1.51.0 ecosystem additions.
+    const val CHERRY_HEDGEHOG = 21
+    const val GLACIER_PENGUIN = 22
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -470,8 +473,12 @@ object Animals {
             roll < 0.75f -> FOX
             else -> GOAT
         }
-        Survival.Biome.GLACIER ->
-            if (roll < 0.55f) FOX else GOAT
+        // Glacier penguin (v1.51.0) waddles the ice.
+        Survival.Biome.GLACIER -> when {
+            roll < 0.45f -> GLACIER_PENGUIN
+            roll < 0.80f -> FOX
+            else -> GOAT
+        }
         // Meadow marmot (v1.42.0) shares the high pasture.
         Survival.Biome.MEADOW -> when {
             roll < 0.40f -> MARMOT
@@ -507,9 +514,11 @@ object Animals {
         Survival.Biome.REEF -> REEF_FISH
         Survival.Biome.VOLCANO -> LAVA_BEAST
         // Cherry songbirds (v1.32.0), fewer in maple woods.
+        // Cherry hedgehog (v1.51.0) roots in fallen petals.
         Survival.Biome.CHERRY -> when {
-            roll < 0.55f -> BIRD
-            roll < 0.80f -> CHICKEN
+            roll < 0.40f -> CHERRY_HEDGEHOG
+            roll < 0.75f -> BIRD
+            roll < 0.90f -> CHICKEN
             else -> RABBIT
         }
         // Maple deer (v1.40.0) graze the maple woods.
@@ -577,6 +586,12 @@ object Animals {
             roll < 0.35f -> 3
             else -> 2
         }
+        CHERRY_HEDGEHOG -> if (roll < 0.40f) 2 else 1
+        GLACIER_PENGUIN -> when {
+            roll < 0.30f -> 4
+            roll < 0.65f -> 3
+            else -> 2
+        }
         CHICKEN, RABBIT -> when {
             roll < 0.25f -> 4
             roll < 0.55f -> 3
@@ -624,6 +639,8 @@ object Animals {
         STONE_BADGER -> Blocks.STONE.toInt()
         MANGROVE_OTTER -> Items.RAW_FISH
         OASIS_JERBOA -> Items.BERRY_SEEDS
+        CHERRY_HEDGEHOG -> Items.BERRY
+        GLACIER_PENGUIN -> Items.RAW_FISH
         else -> Items.BERRY
     }
 
@@ -642,6 +659,8 @@ object Animals {
         STONE_BADGER -> 8
         MANGROVE_OTTER -> 7
         OASIS_JERBOA -> 4
+        CHERRY_HEDGEHOG -> 5
+        GLACIER_PENGUIN -> 6
         else -> CHICKEN_HEALTH
     }
 
@@ -661,6 +680,8 @@ object Animals {
         STONE_BADGER -> 0.9f
         MANGROVE_OTTER -> 1.2f
         OASIS_JERBOA -> 1.5f
+        CHERRY_HEDGEHOG -> 0.9f
+        GLACIER_PENGUIN -> 1.0f
         else -> WANDER_SPEED
     }
 
@@ -680,6 +701,8 @@ object Animals {
         STONE_BADGER -> 3.6f
         MANGROVE_OTTER -> 4.0f
         OASIS_JERBOA -> 4.6f
+        CHERRY_HEDGEHOG -> 3.8f
+        GLACIER_PENGUIN -> 4.2f
         else -> FLEE_SPEED
     }
 }

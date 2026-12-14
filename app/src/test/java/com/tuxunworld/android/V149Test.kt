@@ -16,8 +16,8 @@ class V149Test {
 
     @Test
     fun mapleStairsEncodingAndRules() {
-        assertEquals(62, Building.COUNT)
-        assertEquals(62, Building.allIds().size)
+        assertEquals(66, Building.COUNT)
+        assertEquals(66, Building.allIds().size)
         assertEquals(
             listOf(257, 258, 259, 260),
             Building.allIds().subList(58, 62)
@@ -94,14 +94,14 @@ class V149Test {
         assertEquals(
             mapOf(Blocks.PLANKS.toInt() to 6), recipe.cost
         )
-        assertEquals(74, Crafting.RECIPES.size)
+        assertEquals(75, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 6)
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.MAPLE_STAIRS))
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(16, Textures.ROWS)
-        assertEquals(191, NativeUi.LABELS.size)
+        assertEquals(192, NativeUi.LABELS.size) // v1.51.0
         assertEquals("枫木台阶", NativeUi.LABELS[190])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -197,7 +197,7 @@ class V149Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.OASIS_JERBOA)
+                assertTrue(kind in Animals.SHEEP..Animals.GLACIER_PENGUIN)
                 roll += 0.01f
             }
         }

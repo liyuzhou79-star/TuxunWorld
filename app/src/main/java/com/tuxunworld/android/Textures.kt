@@ -193,6 +193,10 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v149_tiles.py).
     private const val T_MAPLE_STAIRS = 125
+    // Building tile X (v1.51.0); atlas slot 126 (8x16, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v151_tiles.py).
+    private const val T_DISPLAY_CABINET = 126
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -278,6 +282,19 @@ object Textures {
                 Building.MOSSY_STONE_BRICK -> T_MOSSY_STONE_BRICK
                 Building.BLUE_PATTERN_BRICK -> T_BLUE_PATTERN_BRICK
                 Building.MAPLE_STAIRS -> T_MAPLE_STAIRS
+                Building.DISPLAY_CABINET -> {
+                    // Glass doors on the facing side only;
+                    // plank sides, top and back.
+                    val front = when (
+                        Building.displayCabinetFacing(block)
+                    ) {
+                        0 -> 4
+                        1 -> 0
+                        2 -> 5
+                        else -> 1
+                    }
+                    if (dir == front) T_DISPLAY_CABINET else T_PLANKS
+                }
                 else -> T_CHIMNEY_BRICK
             }
         }
@@ -2329,6 +2346,51 @@ object Textures {
                 c.set(x, y, argb(222, 158, 104))
             }
             c.speckle(r, 36, argb(148, 52, 36), 1)
+        }
+        // Display cabinet (v1.51.0), procedural fallback: dark
+        // wood frame, two glass doors with pale shelves and a
+        // few coloured jars behind the glass.
+        tile(T_DISPLAY_CABINET) { c, r ->
+            c.noisy(122, 88, 52, 8, r)
+            for (y in 3 until PTILE - 3) {
+                for (x in 3 until PTILE - 3) {
+                    c.set(x, y, argb(168, 216, 222))
+                }
+            }
+            for (x in 3 until PTILE - 3) {
+                c.set(x, 12, argb(232, 222, 196))
+                c.set(x, 21, argb(232, 222, 196))
+            }
+            val jars = intArrayOf(
+                argb(196, 84, 72), argb(84, 140, 196),
+                argb(110, 176, 96), argb(232, 176, 72)
+            )
+            for (i in jars.indices) {
+                val jx = 6 + i * 6
+                for (y in 7..11) for (x in jx until jx + 4) {
+                    c.set(x, y, jars[i])
+                }
+                for (y in 16..20) for (x in jx + 2 until jx + 6) {
+                    c.set(x, y, jars[(i + 2) % jars.size])
+                }
+            }
+            for (i in 0 until PTILE) {
+                c.set(15, i, argb(96, 64, 34))
+                c.set(16, i, argb(96, 64, 34))
+                c.set(i, 0, argb(104, 70, 38))
+                c.set(i, 1, argb(104, 70, 38))
+                c.set(i, PTILE - 2, argb(104, 70, 38))
+                c.set(i, PTILE - 1, argb(104, 70, 38))
+                c.set(0, i, argb(104, 70, 38))
+                c.set(1, i, argb(104, 70, 38))
+                c.set(PTILE - 2, i, argb(104, 70, 38))
+                c.set(PTILE - 1, i, argb(104, 70, 38))
+            }
+            for (y in 14..17) {
+                c.set(13, y, argb(70, 46, 24))
+                c.set(18, y, argb(70, 46, 24))
+            }
+            c.speckle(r, 24, argb(240, 250, 252), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

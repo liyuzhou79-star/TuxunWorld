@@ -55,10 +55,13 @@ package com.tuxunworld.android
  *
  * v1.49.0 adds 257..260: maple stairs (facing 0..3, shape,
  * wood-like). Bag item 166.
+ *
+ * v1.51.0 adds 261..264: display cabinet (facing 0..3, opaque
+ * full cube, glass doors on the facing side). Bag item 167.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 62
+    const val COUNT = 66
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -103,6 +106,8 @@ object Building {
     const val BLUE_PATTERN_BRICK = 32
     // v1.49.0 kind (block ids 257..260).
     const val MAPLE_STAIRS = 33
+    // v1.51.0 kind (block ids 261..264).
+    const val DISPLAY_CABINET = 34
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
@@ -114,17 +119,18 @@ object Building {
         "黄地毯", "绿地毯", "紫地毯", "白地毯",
         "苔纹石砖",
         "蓝纹石砖",
-        "枫木台阶"
+        "枫木台阶",
+        "展示柜"
     )
 
     private fun id(unsigned: Int): Int = unsigned
 
     /** Every building variant id (for name/variant tables). */
     fun allIds(): List<Int> =
-        (BASE_UNSIGNED..250).map { id(it) } + (256..260).map { id(it) }
+        (BASE_UNSIGNED..250).map { id(it) } + (256..264).map { id(it) }
 
     fun isAny(b: Int): Boolean =
-        b in BASE_UNSIGNED..250 || b in 256..260
+        b in BASE_UNSIGNED..250 || b in 256..264
 
     /**
      * Kind table for every id (v1.41.0, widened v1.47.0): kindOf was a
@@ -177,6 +183,7 @@ object Building {
             250 -> MOSSY_STONE_BRICK
             256 -> BLUE_PATTERN_BRICK
             in 257..260 -> MAPLE_STAIRS
+            in 261..264 -> DISPLAY_CABINET
             else -> -1
         }
     }
@@ -213,6 +220,8 @@ object Building {
     fun isBluePatternBrick(b: Int): Boolean =
         kindOf(b) == BLUE_PATTERN_BRICK
     fun isMapleStairs(b: Int): Boolean = kindOf(b) == MAPLE_STAIRS
+    fun isDisplayCabinet(b: Int): Boolean =
+        kindOf(b) == DISPLAY_CABINET
     /** Stairs-profile building variants (roof + brick + log). */
     fun isBuildingStairs(b: Int): Boolean =
         isRoofStairs(b) || isBrickStairs(b) || isLogStairs(b) ||
@@ -253,7 +262,8 @@ object Building {
         isWool(b) || kindOf(b) == ROOF_TILE ||
             kindOf(b) == CHIMNEY_BRICK || kindOf(b) == BOOKSHELF ||
             kindOf(b) == CABINET || kindOf(b) == MOSSY_STONE_BRICK ||
-            kindOf(b) == BLUE_PATTERN_BRICK
+            kindOf(b) == BLUE_PATTERN_BRICK ||
+            kindOf(b) == DISPLAY_CABINET
 
     /** Facing 0..3 of a building-stairs variant, 0 otherwise. */
     fun stairsFacing(b: Int): Int = when {
@@ -271,6 +281,10 @@ object Building {
     /** Facing 0..3 of a cabinet variant, 0 otherwise. */
     fun cabinetFacing(b: Int): Int =
         if (isCabinet(b)) b - 236 else 0
+
+    /** Facing 0..3 of a display-cabinet variant, 0 otherwise. */
+    fun displayCabinetFacing(b: Int): Int =
+        if (isDisplayCabinet(b)) b - 261 else 0
 
     /** Facing 0..3 of a chair variant, 0 otherwise. */
     fun chairFacing(b: Int): Int =
@@ -335,6 +349,7 @@ object Building {
             Items.MOSSY_STONE_BRICK -> id(250)
             Items.BLUE_PATTERN_BRICK -> id(256)
             Items.MAPLE_STAIRS -> id(257 + f)
+            Items.DISPLAY_CABINET -> id(261 + f)
             else -> Blocks.AIR
         }
     }
@@ -343,7 +358,7 @@ object Building {
     fun iconBlock(item: Int): Int = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.MAPLE_STAIRS
+        item in Items.WOOL_RED..Items.DISPLAY_CABINET
 
     /** Bag item a variant drops as. */
     fun itemOf(b: Int): Int = when (kindOf(b)) {
@@ -381,6 +396,7 @@ object Building {
         MOSSY_STONE_BRICK -> Items.MOSSY_STONE_BRICK
         BLUE_PATTERN_BRICK -> Items.BLUE_PATTERN_BRICK
         MAPLE_STAIRS -> Items.MAPLE_STAIRS
+        DISPLAY_CABINET -> Items.DISPLAY_CABINET
         else -> b
     }
 
@@ -399,7 +415,7 @@ object Building {
         BLUE_PATTERN_BRICK -> 2.6f
         GLASS_CYAN, GLASS_PINK -> 0.25f
         BOOKSHELF, FRAME, TABLE, CHAIR, BENCH, CABINET,
-        LOG_STAIRS, MAPLE_STAIRS -> 1.6f
+        LOG_STAIRS, MAPLE_STAIRS, DISPLAY_CABINET -> 1.6f
         MOSSY_WALL, BRICK_WALL -> 2.6f
         FLOWER_POT -> 0.5f
         else -> 1.2f
@@ -415,7 +431,7 @@ object Building {
     fun isWoodLike(b: Int): Boolean = when (kindOf(b)) {
         WINDOW, BEAM, FENCE_GATE, BOOKSHELF, FRAME,
         TABLE, CHAIR, BENCH, CABINET, LOG_STAIRS,
-        MAPLE_STAIRS -> true
+        MAPLE_STAIRS, DISPLAY_CABINET -> true
         else -> false
     }
 
@@ -454,6 +470,7 @@ object Building {
         MOSSY_STONE_BRICK -> 0xFF75806A.toInt()
         BLUE_PATTERN_BRICK -> 0xFF6A7A96.toInt()
         MAPLE_STAIRS -> 0xFFA85A3A.toInt()
+        DISPLAY_CABINET -> 0xFF6E5A3E.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 

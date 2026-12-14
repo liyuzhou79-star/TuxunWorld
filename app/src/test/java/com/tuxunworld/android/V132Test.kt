@@ -175,7 +175,8 @@ class V132Test {
     @Test
     fun newAnimalsLiveInTheirEcosystems() {
         assertEquals(
-            Animals.BIRD, Animals.kindFor(Survival.Biome.CHERRY, 0.2f)
+            Animals.CHERRY_HEDGEHOG, // v1.51.0 hedgehog took <0.40
+            Animals.kindFor(Survival.Biome.CHERRY, 0.2f)
         )
         // Maple woods gained the maple deer in v1.40.0; birds
         // still share the woods at higher rolls.
@@ -200,7 +201,8 @@ class V132Test {
             Animals.FOX, Animals.kindFor(Survival.Biome.SNOW, 0.6f)
         )
         assertEquals(
-            Animals.FOX, Animals.kindFor(Survival.Biome.GLACIER, 0.2f)
+            Animals.GLACIER_PENGUIN, // v1.51.0 penguin took <0.45
+            Animals.kindFor(Survival.Biome.GLACIER, 0.2f)
         )
         // Old residents keep their places.
         assertEquals(
@@ -218,7 +220,7 @@ class V132Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.OASIS_JERBOA)
+                assertTrue(kind in Animals.SHEEP..Animals.GLACIER_PENGUIN)
                 roll += 0.01f
             }
         }
