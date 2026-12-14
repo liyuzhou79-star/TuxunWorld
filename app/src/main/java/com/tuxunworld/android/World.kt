@@ -2358,6 +2358,50 @@ class World(
     private val tempStretch: Float = 1f + 0.55f * exKCached
     private val humidityStretch: Float = 1f + 0.45f * exKCached
 
+    // Height-formula world constants (v1.97.0):
+    // terrainHeightV3 / ecoHeightAdjust /
+    // plateauMask recomputed these per sampling
+    // cell (576 a chunk, plus every far-terrain
+    // corner and cell) though they depend only on
+    // constructor inputs. Same expressions, same
+    // float values, computed once.
+    private val plateauEdge: Float =
+        0.64f - 0.06f * exKCached.coerceAtMost(1.5f)
+    private val v3WarpAmp: Float = 34f + 22f *
+        exKCached.coerceAtMost(
+            if (generatorVersion >= 9) 3f else 2f
+        )
+    private val v3RidgeFreq: Float =
+        0.0052f - 0.001f * exKCached.coerceAtMost(1.5f)
+    private val v3Uplift: Float = 24f + 34f * exKCached
+    private val v3CrestHeight: Float = 34f + 58f * exKCached
+    private val v3WarmLevel: Float = if (
+        generatorVersion >= 4
+    ) {
+        34f + 44f * exKCached
+    } else {
+        37f + 41f * exKCached
+    }
+    private val v3ColdLevel: Float = if (
+        generatorVersion >= 4
+    ) {
+        44f + 60f * exKCached
+    } else {
+        50f + 54f * exKCached
+    }
+    private val v3CanyonCap: Float =
+        exKCached.coerceAtMost(
+            if (generatorVersion >= 9) 2.6f else 1.8f
+        )
+    private val v3RiverReachLo: Float =
+        SEA + 38f + 72f * exKCached.coerceAtMost(2f)
+    private val v3RiverReachHi: Float =
+        SEA + 72f + 93f * exKCached.coerceAtMost(2f)
+    private val ecoEx: Float = exKCached.coerceIn(0f, 3.5f)
+    private val ecoConeEdge: Float = 0.885f - 0.018f * ecoEx
+    private val ecoConeHeight: Float = 30f + 34f * ecoEx
+    private val ecoCutDepth: Float = 13f + 15f * ecoEx
+
     /**
      * Ecosystem patch noises: district / medium / rare.
      * v10 (v1.27.0) uses lower frequencies so patches are
@@ -3419,7 +3463,22 @@ class World(
         }
 
     /** [hash2] from precomputed coordinate terms. */
-    internal fun hash2FromTerms(xTerm: Long, zTerm: Long): Float {
+    internal fun hash2FromTerms(xTerm: Long, zTerm: Long): Float =
+        hashRawToFloat(hash2RawFromTerms(xTerm, zTerm))
+
+    /** Raw 24-bit [hash2] value before the float
+     *  division (v1.97.0): the stamp early-rejects
+     *  below ask ~2900 candidates a chunk and only
+     *  compare against fixed high thresholds, so
+     *  they compare this integer against
+     *  [hashRawCutoffBelow]/[hashRawCutoffAbove]
+     *  instead of paying a float conversion and
+     *  division per rejected candidate. Survivors
+     *  convert back with [hashRawToFloat], the
+     *  exact quotient [hash2] returned. */
+    internal fun hash2RawFromTerms(
+        xTerm: Long, zTerm: Long
+    ): Int {
         if (generatorVersion >= 10) {
             // Strong per-seed mixing (v1.27.0): the seed is
             // avalanched first, coordinates multiply large
@@ -3429,16 +3488,25 @@ class World(
             var h = seedMix xor xTerm xor zTerm
             h = (h xor (h ushr 29)) * -7723592293110705685L
             h = h xor (h ushr 32)
-            return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
+            return (h and 0xFFFFFFL).toInt()
         }
         var h = seed + xTerm + zTerm
         h = (h xor (h shr 13)) * 1274126177L
         h = h xor (h shr 16)
-        return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
+        return (h and 0xFFFFFFL).toInt()
     }
+
+    /** Exact float quotient of a raw 24-bit hash
+     *  (v1.97.0), the value [hash2]/[hash3] return. */
+    internal fun hashRawToFloat(raw: Int): Float =
+        raw.toFloat() / 0xFFFFFFL.toFloat()
 
     private fun hash2(x: Int, z: Int): Float =
         hash2FromTerms(hash2XTerm(x), hash2ZTerm(z))
+
+    /** Raw [hash2] for integer early-rejects. */
+    internal fun hash2Raw(x: Int, z: Int): Int =
+        hash2RawFromTerms(hash2XTerm(x), hash2ZTerm(z))
 
     private fun hash3(x: Int, y: Int, z: Int): Float =
         hash3FromBase(hash3ColumnBase(x, z), y)
@@ -3875,7 +3943,7 @@ class World(
             // natural edges instead of round blobs (v1.13.0).
             val wx = x + (valueNoise(x * 0.003f + 3100f, z * 0.003f + 3100f) - 0.5f) * 90f
             val wz = z + (valueNoise(x * 0.003f + 3700f, z * 0.003f + 3700f) - 0.5f) * 90f
-            val edge = 0.64f - 0.06f * exK().coerceAtMost(1.5f)
+            val edge = plateauEdge
             val a = valueNoise(
                 wx * 0.0016f + 2000f, wz * 0.0016f + 2000f
             )
@@ -4192,15 +4260,14 @@ class World(
             smoothstep(48f, 120f, d)
         }
         if (fade <= 0f) return base
-        val ex = exK().coerceIn(0f, 3.5f)
         var h = base.toFloat()
         val rare = sample?.ecoRare ?: ecoRare(x, z)
         val temp = sample?.temperature ?: temperatureAt(x, z)
         val hum = sample?.humidity ?: humidityAt(x, z)
         // Volcano cone.
         if (temp > 0.44f && hum < 0.72f) {
-            val cone = smoothstep(0.885f - 0.018f * ex, 0.985f, rare)
-            h += cone * cone * (30f + 34f * ex) * fade
+            val cone = smoothstep(ecoConeEdge, 0.985f, rare)
+            h += cone * cone * ecoConeHeight * fade
         }
         // Canyon rift deepening along the eco band.
         if (temp > 0.40f && base > SEA + 5) {
@@ -4208,7 +4275,7 @@ class World(
                 (sample?.eco2 ?: ecoNoise2(x, z)) - 0.5f
             ) * 2f
             val cut = smoothstep(0.90f, 1f, band)
-            h -= cut * cut * (13f + 15f * ex) * fade
+            h -= cut * cut * ecoCutDepth * fade
         }
         // Mushroom isle lift from shallow water.
         if (rare > 0.935f && hum > 0.52f && temp > 0.42f &&
@@ -4265,9 +4332,7 @@ class World(
         // normal terrain and k=1 the classic exaggerated terrain,
         // so older generators reproduce exactly.
         val k = exK()
-        val warpAmp = 34f + 22f * k.coerceAtMost(
-            if (generatorVersion >= 9) 3f else 2f
-        )
+        val warpAmp = v3WarpAmp
         val wx = x + (valueNoise(x * 0.004f + 900f, z * 0.004f + 900f) - 0.5f) * warpAmp
         val wz = z + (valueNoise(x * 0.004f + 1300f, z * 0.004f + 1300f) - 0.5f) * warpAmp
         val continent = fbm(wx * 0.0042f + 300f, wz * 0.0042f + 300f)
@@ -4276,7 +4341,7 @@ class World(
         // Mountain districts: broad uplift (the volume) + crest shaping.
         val mountain = sample?.mountain ?: mountainMask(x, z)
         if (mountain > 0f) {
-            val ridgeFreq = 0.0052f - 0.001f * k.coerceAtMost(1.5f)
+            val ridgeFreq = v3RidgeFreq
             val ridgeRaw = valueNoise(
                 wx * ridgeFreq + 100f, wz * ridgeFreq + 100f
             ) * 0.7f + valueNoise(
@@ -4284,8 +4349,8 @@ class World(
             ) * 0.3f
             val ridge = 1f - abs(2f * ridgeRaw - 1f)
             val crest = ridge * sqrt(ridge)
-            val uplift = 24f + 34f * k
-            val crestHeight = 34f + 58f * k
+            val uplift = v3Uplift
+            val crestHeight = v3CrestHeight
             h += mountain * (uplift + crest * crestHeight)
         }
         // Valleys: blend down toward a low, gentle floor between ranges.
@@ -4311,16 +4376,8 @@ class World(
                 0.34f, 0.52f,
                 sample?.temperature ?: temperatureAt(x, z)
             )
-            val warmLevel = if (generatorVersion >= 4) {
-                34f + 44f * k
-            } else {
-                37f + 41f * k
-            }
-            val coldLevel = if (generatorVersion >= 4) {
-                44f + 60f * k
-            } else {
-                50f + 54f * k
-            }
+            val warmLevel = v3WarmLevel
+            val coldLevel = v3ColdLevel
             val baseLevel = warmLevel +
                 (coldLevel - warmLevel) * coldFactor
             val level = baseLevel +
@@ -4341,9 +4398,8 @@ class World(
             val depth = smoothstep(0.86f, 1f, band)
             // Fade out on plateaus smoothly; a hard mask threshold
             // here cliffed the rim by the full canyon depth.
-            h -= depth * depth * 38f * k.coerceAtMost(
-                if (generatorVersion >= 9) 2.6f else 1.8f
-            ) * (1f - plateau)
+            h -= depth * depth * 38f * v3CanyonCap *
+                (1f - plateau)
         }
         // Origin distance only feeds pre-v10 flattening; v10
         // measures from the seed spawn centre (v1.33.0).
@@ -4396,8 +4452,7 @@ class World(
                 // real watercourse through hills, not a dry gully;
                 // only the highest peaks stay uncarved (the source).
                 val reach = 1f - smoothstep(
-                    SEA + 38f + 72f * k.coerceAtMost(2f),
-                    SEA + 72f + 93f * k.coerceAtMost(2f), h
+                    v3RiverReachLo, v3RiverReachHi, h
                 )
                 // Centre of the channel carves fully (mask 0.8+),
                 // edges blend into the banks.
@@ -4593,6 +4648,14 @@ class World(
         val mountainGrid = FloatArray(GEN_GRID_CELLS)
         val spawnDistGrid = FloatArray(GEN_GRID_CELLS)
         val heights = IntArray(CHUNK * CHUNK)
+        // Centre-column raw biome ordinals (v1.97.0):
+        // the main column loop already decides the
+        // unjittered biome for every centre column;
+        // stamp/tree/reed survivors used to re-run
+        // the whole decision chain for the same
+        // column. -1 = not filled (margin columns
+        // keep the direct computation).
+        val biomeGrid = IntArray(CHUNK * CHUNK) { -1 }
         // Cave-air cells carved this chunk that the
         // stalactite pass may hang cones in (v1.54.0),
         // packed (y shl 8) or (lz shl 4) or lx, in the
@@ -4661,8 +4724,23 @@ class World(
         fun river(x: Int, z: Int): Float =
             scratch.riverGrid[cellOf(x, z)]
 
-        fun biome(x: Int, z: Int): Survival.Biome =
-            if (hasEco) {
+        fun biome(x: Int, z: Int): Survival.Biome {
+            // Centre cache (v1.97.0): the exact
+            // biomeRaw the main loop decided for
+            // this column from the same sampled
+            // fields; margin columns fall through.
+            val lx = x - baseX
+            val lz = z - baseZ
+            if (lx in 0 until CHUNK &&
+                lz in 0 until CHUNK
+            ) {
+                val cached =
+                    scratch.biomeGrid[lz * CHUNK + lx]
+                if (cached >= 0) {
+                    return Survival.Biome.entries[cached]
+                }
+            }
+            return if (hasEco) {
                 val cell = cellOf(x, z)
                 biomeForGenSampled(
                     scratch.tempGrid[cell],
@@ -4680,6 +4758,7 @@ class World(
                     scratch.heightGrid[cell]
                 )
             }
+        }
     }
 
     private fun generateChunk(cx: Int, cz: Int): ChunkColumn {
@@ -4833,8 +4912,19 @@ class World(
         fun gridTemp(x: Int, z: Int): Float = tempGrid[cellOf(x, z)]
         fun gridHumidity(x: Int, z: Int): Float =
             humidityGrid[cellOf(x, z)]
-        fun gridBiome(x: Int, z: Int): Survival.Biome =
-            if (hasEco) {
+        fun gridBiome(x: Int, z: Int): Survival.Biome {
+            val lx = x - baseX
+            val lz = z - baseZ
+            if (lx in 0 until CHUNK &&
+                lz in 0 until CHUNK
+            ) {
+                val cached =
+                    scratch.biomeGrid[lz * CHUNK + lx]
+                if (cached >= 0) {
+                    return Survival.Biome.entries[cached]
+                }
+            }
+            return if (hasEco) {
                 val cell = cellOf(x, z)
                 biomeForGenSampled(
                     tempGrid[cell], humidityGrid[cell],
@@ -4847,6 +4937,7 @@ class World(
                     gridHeight(x, z)
                 )
             }
+        }
         // Cave district per chunk column (v1.28.0): was
         // recomputed for every voxel row of the ore/cave loop.
         // Per-chunk constants (v1.41.0): snowLineLocal/exK() were
@@ -4876,6 +4967,7 @@ class World(
             caveTerms[at + 3] = y * 0.11f
         }
         val heights = scratch.heights
+        scratch.biomeGrid.fill(-1)
         scratch.caveCellCount = 0
         for (lz in 0 until CHUNK) {
             // Direct sampling-grid index (v1.64.0):
@@ -4905,6 +4997,8 @@ class World(
                         x, z, colTemp, colHumidity, hi
                     )
                 }
+                scratch.biomeGrid[lz * CHUNK + lx] =
+                    biomeRaw.ordinal
                 // Hard rule: desert columns never get grass, so the
                 // border blend may not jitter a desert column away.
                 // Exact short-circuits (v1.60.0): a raw-desert
@@ -5503,6 +5597,7 @@ class World(
         } else {
             0.05f
         }
+        val treeCut = hashRawCutoffAbove(treeDensityCap)
         for (gzOff in margin - 2 until margin + CHUNK + 2) {
             val gz = baseZ - margin + gzOff
             var treeCell = gzOff * gridSize + (margin - 2)
@@ -5516,8 +5611,9 @@ class World(
                 // exceeds the cap, so most candidates skip the
                 // biome/mask work entirely. Pure reorder: the
                 // same hash is compared to the same density.
-                val treeHash = hash2(gx * 13 + 5, gz * 13 + 9)
-                if (treeHash > treeDensityCap) continue
+                val treeRaw = hash2Raw(gx * 13 + 5, gz * 13 + 9)
+                if (treeRaw > treeCut) continue
+                val treeHash = hashRawToFloat(treeRaw)
                 val biome = if (hasEco) {
                     biomeForGenSampled(
                         tempGrid[cell], humidityGrid[cell], hi,
@@ -5617,9 +5713,12 @@ class World(
         // common when exaggerated. Plains/jungle only, never at spawn.
         if (generatorVersion >= 2) {
             val giantDensity = if (exaggerated) 0.0024f else 0.0007f
+            val giantCut = hashRawCutoffAbove(giantDensity)
             for (gz in baseZ - 6 until baseZ + CHUNK + 6) {
                 for (gx in baseX - 6 until baseX + CHUNK + 6) {
-                    if (hash2(gx * 41 + 13, gz * 41 + 29) > giantDensity) {
+                    if (hash2Raw(gx * 41 + 13, gz * 41 + 29) >
+                        giantCut
+                    ) {
                         continue
                     }
                     // Outside the sampling grid (v1.33.0
@@ -5781,6 +5880,7 @@ class World(
                 else -> Blocks.STONE
             }
         }
+        val bedrockCut = hashRawCutoffBelow(0.35f)
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 data.setLocal(lx, 0, lz, Blocks.BEDROCK)
@@ -5797,7 +5897,9 @@ class World(
                 // never a sealed sheet.
                 val x = baseX + lx
                 val z = baseZ + lz
-                if (hash2(x * 61 + 7, z * 61 + 13) < 0.35f) {
+                if (hash2Raw(x * 61 + 7, z * 61 + 13) <=
+                    bedrockCut
+                ) {
                     data.setLocal(lx, 1, lz, Blocks.BEDROCK)
                 }
             }
@@ -6009,6 +6111,11 @@ class World(
         // Snow line once per chunk (v1.62.0): every
         // survivor branch below compared against it.
         val snowLineLocal = snowLine()
+        // Integer early-reject cutoffs (v1.97.0):
+        // roll < 0.972 / roll2 <= 0.90 decided on
+        // the raw hash, survivors convert back.
+        val rollCut = hashRawCutoffBelow(0.972f)
+        val roll2Cut = hashRawCutoffAbove(0.90f)
         for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
             for (gx in baseX - 3 until baseX + CHUNK + 3) {
                 // Hash early-reject (v1.45.0): every branch
@@ -6017,18 +6124,28 @@ class World(
                 // and rainforest undergrowth), so ~87% of
                 // origins skip the biome decision and slope
                 // reads entirely. Same branches, same values.
-                val roll = hash2(gx * 53 + 19, gz * 53 + 23)
+                val rollRaw = hash2Raw(gx * 53 + 19, gz * 53 + 23)
                 // Independent roll for v5 ecology so v4 decoration
                 // distribution in older worlds is untouched.
                 // Every roll2 branch is v5+ gated (v1.58.0), so
                 // v4 worlds skip the second hash; the early
                 // reject below reads the same either way.
+                val roll2Raw = if (generatorVersion >= 5) {
+                    hash2Raw(gx * 61 + 7, gz * 61 + 13)
+                } else {
+                    0
+                }
+                if (rollRaw <= rollCut &&
+                    roll2Raw <= roll2Cut
+                ) {
+                    continue
+                }
+                val roll = hashRawToFloat(rollRaw)
                 val roll2 = if (generatorVersion >= 5) {
-                    hash2(gx * 61 + 7, gz * 61 + 13)
+                    hashRawToFloat(roll2Raw)
                 } else {
                     0f
                 }
-                if (roll < 0.972f && roll2 <= 0.90f) continue
                 val hi = sampler.height(gx, gz)
                 if (hi <= SEA + 1) continue
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
@@ -6193,6 +6310,7 @@ class World(
         sampler: GridSampler
     ) {
         if (generatorVersion < 5) return
+        val reedCut = hashRawCutoffBelow(0.72f)
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
@@ -6204,7 +6322,11 @@ class World(
                 // Hash before biome/water reads (v1.45.0):
                 // most bank columns fail the roll, and the
                 // outcome is the same conjunction either way.
-                if (hash2(x * 67 + 11, z * 67 + 5) < 0.72f) continue
+                if (hash2Raw(x * 67 + 11, z * 67 + 5) <=
+                    reedCut
+                ) {
+                    continue
+                }
                 val biome = sampler.biome(x, z)
                 if (biome == Survival.Biome.DESERT ||
                     biome == Survival.Biome.SNOW
@@ -7846,15 +7968,17 @@ class World(
         val meadowAt = if (v10) 0.82f else 0.90f
         val groveAt = if (v10) 0.86f else 0.93f
         val shroomAt = if (v10) 0.80f else 0.90f
+        val ecoCut = hashRawCutoffAbove(reedAt)
         for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
             for (gx in baseX - 3 until baseX + CHUNK + 3) {
                 // Hash early-reject (v1.45.0): reedAt is the
                 // loosest threshold of every branch below in
                 // both v9 and v10, so most origins skip the
                 // height/biome reads. Same branches, same
-                // values.
-                val roll = hash2(gx * 67 + 29, gz * 67 + 31)
-                if (roll <= reedAt) continue
+                // values. Integer form since v1.97.0.
+                val rollRaw = hash2Raw(gx * 67 + 29, gz * 67 + 31)
+                if (rollRaw <= ecoCut) continue
+                val roll = hashRawToFloat(rollRaw)
                 val hi = sampler.height(gx, gz)
                 if (abs(gx - spawn[0]) < 4 && abs(gz - spawn[2]) < 4) {
                     continue

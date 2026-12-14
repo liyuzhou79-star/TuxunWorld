@@ -199,21 +199,42 @@ object ChunkMesher {
     // reads replace the old six-vertex scan run in both
     // passes (v1.35.0). Band assignment is unchanged; the
     // expansion equivalence tests pin the corner order.
-    private fun bandIndex(data: FloatArray, faceAt: Int): Int {
+    internal fun bandIndex(data: FloatArray, faceAt: Int): Int {
         val y0 = data[faceAt + 1]
         val y1 = data[faceAt + VERTEX_FLOATS + 1]
         val minY = if (y0 < y1) y0 else y1
-        return (minY / BAND_HEIGHT).toInt().coerceAtLeast(0)
+        // BAND_HEIGHT is 128 (v1.97.0): scaling by
+        // its reciprocal is exact, same band.
+        return (minY * (1f / BAND_HEIGHT)).toInt()
+            .coerceAtLeast(0)
     }
 
     /** Highest vertex y of one mesher face (v1.84.0). */
-    private fun faceTopY(data: FloatArray, faceAt: Int): Float {
+    internal fun faceTopY(data: FloatArray, faceAt: Int): Float {
         var mx = data[faceAt + 1]
         for (v in 1..5) {
             val y = data[faceAt + v * VERTEX_FLOATS + 1]
             if (y > mx) mx = y
         }
         return mx
+    }
+
+    /** Any vertex above [limit] (v1.97.0): the
+     *  deep verdict only asks whether the face top
+     *  stays at or below the limit, so the first
+     *  vertex over it settles the answer; deep
+     *  faces still scan all six to confirm. */
+    internal fun faceTopAboveLimit(
+        data: FloatArray, faceAt: Int, limit: Float
+    ): Boolean {
+        for (v in 0..5) {
+            if (data[faceAt + v * VERTEX_FLOATS + 1] >
+                limit
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     /**
@@ -230,16 +251,29 @@ object ChunkMesher {
      * Without a surface minimum every face is rest,
      * exactly the old partition.
      */
-    private fun slotIndex(
+    internal fun slotIndex(
         data: FloatArray, faceAt: Int,
         maxBands: Int, surfaceMinY: Int
     ): Int {
         val band = bandIndex(data, faceAt)
             .coerceAtMost(maxBands - 1)
-        val deep = surfaceMinY != Int.MIN_VALUE &&
-            ChunkPipeline.isDeepBand(
-                faceTopY(data, faceAt), surfaceMinY
-            )
+        // Deep early-out (v1.97.0): isDeepBand asks
+        // faceTopY <= surfaceMinY - 2. The face
+        // bottom (corners 0/1, the lowest) already
+        // over the limit settles it without the
+        // six-vertex scan, and the scan itself
+        // stops at the first vertex over the
+        // limit. Same verdict, same slot.
+        val deep = if (surfaceMinY == Int.MIN_VALUE) {
+            false
+        } else {
+            val limit = surfaceMinY - 2f
+            val y0 = data[faceAt + 1]
+            val y1 = data[faceAt + VERTEX_FLOATS + 1]
+            val minY = if (y0 < y1) y0 else y1
+            minY <= limit &&
+                !faceTopAboveLimit(data, faceAt, limit)
+        }
         return band * 2 + if (deep) 0 else 1
     }
 
