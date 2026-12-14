@@ -20,6 +20,7 @@ class V173Test {
 
     private fun source(name: String): String {
         val candidates = listOf(
+            File("src/main/java/com/tuxunworld/android/$name"),
             File("app/src/main/java/com/tuxunworld/android/$name"),
             File(
                 "repo/app/src/main/java/com/tuxunworld/" +
