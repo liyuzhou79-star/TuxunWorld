@@ -120,6 +120,9 @@ object Items {
     // Building expansion XX (v1.71.0): stone balustrade,
     // block ids 301..304 (facing variants, see Building.kt).
     const val BALUSTRADE = 177
+    // Building expansion XXI (v1.78.0): wooden arch bridge
+    // deck, block ids 305..308 (facing variants).
+    const val ARCH_DECK = 178
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -139,7 +142,7 @@ object Items {
         DISPLAY_CABINET, BLUESTONE_STAIRS, CHERRY_STAIRS,
         STONE_BRICK_STAIRS, BAMBOO_STAIRS, MOSSY_STAIRS,
         BLUE_PATTERN_STAIRS, SANDSTONE_STAIRS, BASALT_STAIRS,
-        AWNING, BALUSTRADE
+        AWNING, BALUSTRADE, ARCH_DECK
     )
 
     val NAMES = mapOf(
@@ -213,7 +216,8 @@ object Items {
         SANDSTONE_STAIRS to "沙岩台阶",
         BASALT_STAIRS to "玄武岩台阶",
         AWNING to "木遮阳篷",
-        BALUSTRADE to "石栏杆"
+        BALUSTRADE to "石栏杆",
+        ARCH_DECK to "木拱桥面"
     )
 
     fun name(item: Int): String = when {
@@ -292,6 +296,7 @@ object Items {
         BASALT_STAIRS -> 0xFF3E3E46.toInt()
         AWNING -> 0xFFC85A4A.toInt()
         BALUSTRADE -> 0xFFB8B8C0.toInt()
+        ARCH_DECK -> 0xFFB07F45.toInt()
         else -> Blocks.color(item)
     }
 
@@ -503,6 +508,8 @@ object Items {
                 "方块 · 木遮阳篷，红白条纹篷面朝放置方向斜下，装门窗上方"
             base == BALUSTRADE ->
                 "方块 · 石栏杆，横在朝向前方连排围阳台桥边，跳不过去"
+            base == ARCH_DECK ->
+                "方块 · 木拱桥面，沿朝向连排跨河跨沟，桥心微拱走得稳"
             base in 1..127 -> {
                 val h = Blocks.hardness(base)
                 when {
@@ -916,6 +923,11 @@ object Crafting {
         Recipe(
             Items.BALUSTRADE, 2,
             mapOf(Blocks.STONE_BRICK to 3, Items.STICK to 2)
+        ),
+        // Wooden arch bridge deck (v1.78.0), original ratio.
+        Recipe(
+            Items.ARCH_DECK, 2,
+            mapOf(Blocks.PLANKS to 5, Items.STICK to 2)
         )
     )
 

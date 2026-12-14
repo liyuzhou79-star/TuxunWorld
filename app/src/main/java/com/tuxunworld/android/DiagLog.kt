@@ -122,6 +122,74 @@ object DiagLog {
     }
 
     /**
+     * One per-second texture/GL-state line (v1.78.0): every
+     * field that can falsify a transparent-world cause —
+     * atlas handle vs live binding, active unit, sampler
+     * parameters read back, art style, surface/upload
+     * generations, re-upload count and last reason, program
+     * ids and link status, uniform locations, last opaque
+     * fallback values, blend/depth/cull/color-mask/scissor/
+     * viewport read back, and the pending GL error. Pure
+     * formatting; Renderer queries the live state.
+     */
+    fun textureLine(
+        atlasId: Int, boundId: Int, activeUnit: Int,
+        minFilter: Int, magFilter: Int,
+        wrapS: Int, wrapT: Int,
+        style: Int, styleVersion: Int,
+        surfaceGen: Int, uploadedGen: Int,
+        uploadCount: Int, uploadReason: String,
+        programId: Int, programLink: Int,
+        chunkProgramId: Int, chunkLink: Int,
+        uTexLoc: Int, cuTexLoc: Int,
+        uFallbackLoc: Int, cuFallbackLoc: Int,
+        fallbackFar: Float, fallbackChunk: Float,
+        blend: Boolean, depthTest: Boolean, depthMask: Boolean,
+        cull: Boolean, colorMask: Int,
+        scissor: Boolean, viewportW: Int, viewportH: Int,
+        rasterDiscard: Boolean, glError: Int,
+        playing: Boolean, panelKind: Int
+    ): String {
+        val sb = StringBuilder(320)
+        sb.append("tex atlas=").append(atlasId)
+        sb.append(" bound=").append(boundId)
+        sb.append(" unit=").append(activeUnit)
+        sb.append(" minF=").append(minFilter)
+        sb.append(" magF=").append(magFilter)
+        sb.append(" wrap=").append(wrapS).append('/').append(wrapT)
+        sb.append(" style=").append(style)
+            .append('/').append(styleVersion)
+        sb.append(" surf=").append(surfaceGen)
+            .append('/').append(uploadedGen)
+        sb.append(" uploads=").append(uploadCount)
+        sb.append(" lastUp=").append(uploadReason)
+        sb.append(" prog=").append(programId)
+            .append('/').append(programLink)
+        sb.append(" chunkProg=").append(chunkProgramId)
+            .append('/').append(chunkLink)
+        sb.append(" uTexLoc=").append(uTexLoc)
+            .append('/').append(cuTexLoc)
+        sb.append(" fbLoc=").append(uFallbackLoc)
+            .append('/').append(cuFallbackLoc)
+        sb.append(" fbVal=").append(fallbackFar)
+            .append('/').append(fallbackChunk)
+        sb.append(" blend=").append(if (blend) 1 else 0)
+        sb.append(" depth=").append(if (depthTest) 1 else 0)
+            .append('/').append(if (depthMask) 1 else 0)
+        sb.append(" cull=").append(if (cull) 1 else 0)
+        sb.append(" colorMask=").append(colorMask)
+        sb.append(" scissor=").append(if (scissor) 1 else 0)
+        sb.append(" viewport=").append(viewportW)
+            .append('x').append(viewportH)
+        sb.append(" rastDiscard=")
+            .append(if (rasterDiscard) 1 else 0)
+        sb.append(" glErr=").append(glError)
+        sb.append(" playing=").append(if (playing) 1 else 0)
+        sb.append(" panel=").append(panelKind)
+        return sb.toString()
+    }
+
+    /**
      * Anomaly judgement (pure): drawing has been empty
      * (zero faces) continuously for [ANOMALY_EMPTY_MS] while
      * playing. [emptySinceMs] < 0 means drawing is fine.

@@ -17,8 +17,8 @@ class V157Test {
 
     @Test
     fun stoneBrickStairsEncodingAndRules() {
-        assertEquals(106, Building.COUNT)
-        assertEquals(106, Building.allIds().size)
+        assertEquals(110, Building.COUNT)
+        assertEquals(110, Building.allIds().size)
         assertEquals(
             listOf(273, 274, 275, 276),
             Building.allIds().subList(74, 78)
@@ -95,14 +95,14 @@ class V157Test {
         assertEquals(
             mapOf(Blocks.STONE_BRICK to 6), recipe.cost
         )
-        assertEquals(85, Crafting.RECIPES.size)
+        assertEquals(86, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.STONE_BRICK, 6)
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.STONE_BRICK_STAIRS))
         assertEquals(0, inv.count(Blocks.STONE_BRICK))
         assertEquals(18, Textures.ROWS)
-        assertEquals(202, NativeUi.LABELS.size)
+        assertEquals(203, NativeUi.LABELS.size)
         assertEquals("石砖台阶", NativeUi.LABELS[194])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -210,7 +210,7 @@ class V157Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.LAVA_SALAMANDER
+                    kind in Animals.SHEEP..Animals.JUNGLE_TAPIR
                 )
                 roll += 0.01f
             }

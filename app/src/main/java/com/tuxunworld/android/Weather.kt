@@ -429,6 +429,9 @@ object Animals {
     // v1.71.0 ecosystem additions.
     const val PLAINS_MEERKAT = 41
     const val LAVA_SALAMANDER = 42
+    // v1.78.0 ecosystem additions.
+    const val REEF_TURTLE = 43
+    const val JUNGLE_TAPIR = 44
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -457,8 +460,9 @@ object Animals {
         biome != Survival.Biome.CAVE &&
             biome != Survival.Biome.STALACTITE
 
-    /** Reef fish live in water; everything else walks on land. */
-    fun isSwimmer(kind: Int): Boolean = kind == REEF_FISH
+    /** Reef fish and turtles live in water; the rest walk. */
+    fun isSwimmer(kind: Int): Boolean =
+        kind == REEF_FISH || kind == REEF_TURTLE
 
     /**
      * Pure water check for a reef-fish spawn column (v1.38.0):
@@ -473,10 +477,18 @@ object Animals {
     fun kindFor(biome: Survival.Biome, roll: Float): Int = when (biome) {
         // Rainforest toucan (v1.67.0) hops the forest floor;
         // moss sloth (v1.53.0) keeps a share.
-        Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE -> when {
+        Survival.Biome.RAINFOREST -> when {
             roll < 0.35f -> RAINFOREST_TOUCAN
             roll < 0.70f -> MOSS_SLOTH
             roll < 0.90f -> PARROT
+            else -> FROG
+        }
+        // Jungle tapir (v1.78.0) ambles the jungle floor;
+        // the jungle splits from the rainforest table.
+        Survival.Biome.JUNGLE -> when {
+            roll < 0.35f -> JUNGLE_TAPIR
+            roll < 0.65f -> MOSS_SLOTH
+            roll < 0.85f -> PARROT
             else -> FROG
         }
         // Mangrove mudskipper (v1.61.0) hops the mudflats;
@@ -570,7 +582,12 @@ object Animals {
             roll < 0.85f -> CHICKEN
             else -> RABBIT
         }
-        Survival.Biome.REEF -> REEF_FISH
+        // Reef turtle (v1.78.0) paddles the coral lagoon;
+        // reef fish keep the larger share.
+        Survival.Biome.REEF -> when {
+            roll < 0.35f -> REEF_TURTLE
+            else -> REEF_FISH
+        }
         // Lava salamander (v1.71.0) creeps the ember rock;
         // lava beast keeps the larger share.
         Survival.Biome.VOLCANO -> when {
@@ -694,6 +711,8 @@ object Animals {
             else -> 2
         }
         LAVA_SALAMANDER -> if (roll < 0.40f) 2 else 1
+        REEF_TURTLE -> if (roll < 0.40f) 2 else 1
+        JUNGLE_TAPIR -> if (roll < 0.40f) 2 else 1
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -768,6 +787,8 @@ object Animals {
         SNOW_REINDEER -> Blocks.WOOL.toInt()
         PLAINS_MEERKAT -> Items.BERRY_SEEDS
         LAVA_SALAMANDER -> Blocks.COAL.toInt()
+        REEF_TURTLE -> Items.BERRY
+        JUNGLE_TAPIR -> Items.BERRY
         else -> Items.BERRY
     }
 
@@ -808,6 +829,8 @@ object Animals {
         SNOW_REINDEER -> 8
         PLAINS_MEERKAT -> 4
         LAVA_SALAMANDER -> 7
+        REEF_TURTLE -> 9
+        JUNGLE_TAPIR -> 10
         else -> CHICKEN_HEALTH
     }
 
@@ -849,6 +872,8 @@ object Animals {
         SNOW_REINDEER -> 1.0f
         PLAINS_MEERKAT -> 1.4f
         LAVA_SALAMANDER -> 0.7f
+        REEF_TURTLE -> 0.8f
+        JUNGLE_TAPIR -> 0.8f
         else -> WANDER_SPEED
     }
 
@@ -890,6 +915,8 @@ object Animals {
         SNOW_REINDEER -> 4.0f
         PLAINS_MEERKAT -> 4.8f
         LAVA_SALAMANDER -> 3.0f
+        REEF_TURTLE -> 2.6f
+        JUNGLE_TAPIR -> 3.4f
         else -> FLEE_SPEED
     }
 
@@ -904,7 +931,7 @@ object Animals {
         0f, 0f, 0f, 0f, 0f, 0f, 6.8f, 7.6f, 0f, 0f,
         6.0f, 0f, 4.6f, 5.0f, 0f, 0f, 6.4f, 0f, 0f, 5.6f,
         0f, 4.8f, 0f, 0f, 5.4f, 4.2f, 5.8f, 6.6f, 0f,
-        6.2f, 0f, 5.2f, 0f
+        6.2f, 0f, 5.2f, 0f, 0f, 0f
     )
 
     /** Hop launch speed for [kind], 0f when it never hops. */

@@ -991,6 +991,34 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var uploadedSurfaceGen = -1
     @Volatile private var atlasWorldEntryPending = false
     private var cuOpaqueFallback = -1
+    private var uOpaqueFallback = -1
+    // Texture diagnostics (v1.78.0): program link status,
+    // atlas re-upload count/reason and last fallback values,
+    // recorded for the per-second tex log line.
+    private var programLink = -1
+    private var chunkProgramLink = -1
+    private var chunkProgramSimple = false
+    private var atlasUploadCount = 0
+    private var atlasUploadReason = "none"
+    private var lastFallbackFar = -1f
+    private var lastFallbackChunk = -1f
+    // World-pass GL snapshot (v1.78.0), captured once a
+    // second immediately before the chunk opaque pass so
+    // the tex line reports draw-time state, not whatever
+    // the HUD left bound at frame end.
+    private var snapBoundId = -1
+    private var snapActiveUnit = -1
+    private var snapBlend = false
+    private var snapDepthTest = false
+    private var snapDepthMask = false
+    private var snapCull = false
+    private var snapColorMask = -1
+    private var snapScissor = false
+    private var snapViewportW = -1
+    private var snapViewportH = -1
+    private var snapRasterDiscard = false
+    private var snapGlError = -1
+    private var snapLastMs = 0L
     private val chunks = HashMap<Long, ChunkMesh>()
     private val dirty = HashSet<Long>()
     private val dirtyScratch = ArrayList<Long>()
@@ -1635,9 +1663,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
-        program = buildProgram(VERT, FRAG)
-        chunkProgram = buildProgram(VERT_CHUNK, FRAG_CHUNK)
-        lineProgram = buildProgram(LINE_VERT, LINE_FRAG)
+        program = buildProgram(VERT, FRAG, "far")
+        programLink = linkStatus(program)
+        chunkProgram = buildProgram(VERT_CHUNK, FRAG_CHUNK, "chunk")
+        chunkProgramLink = linkStatus(chunkProgram)
+        chunkProgramSimple = false
+        if (chunkProgramLink != 1) {
+            // The gradient-sampling chunk shader failed to
+            // build on this driver (v1.78.0): an unlinked
+            // program makes every chunk draw a no-op and the
+            // opaque grey fallback never executes, which is
+            // exactly a transparent world with live counters.
+            // Retry with the plain-sampling variant.
+            DiagLog.add(
+                "texevent chunkProgram link failed, " +
+                    "retrying simple shader"
+            )
+            chunkProgram = buildProgram(
+                VERT_CHUNK, FRAG_CHUNK_SIMPLE, "chunk-simple"
+            )
+            chunkProgramLink = linkStatus(chunkProgram)
+            chunkProgramSimple = true
+        }
+        lineProgram = buildProgram(LINE_VERT, LINE_FRAG, "line")
         uTex = GLES30.glGetUniformLocation(program, "uTex")
         uMvp = GLES30.glGetUniformLocation(program, "uMvp")
         uBright = GLES30.glGetUniformLocation(program, "uBright")
@@ -1649,6 +1697,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         uQuality = GLES30.glGetUniformLocation(program, "uQuality")
         uSunTint = GLES30.glGetUniformLocation(program, "uSunTint")
         uChunkFade = GLES30.glGetUniformLocation(program, "uChunkFade")
+        uOpaqueFallback = GLES30.glGetUniformLocation(
+            program, "uOpaqueFallback"
+        )
         uCam = GLES30.glGetUniformLocation(program, "uCam")
         aPosLoc = GLES30.glGetAttribLocation(program, "aPos")
         aUvLoc = GLES30.glGetAttribLocation(program, "aUv")
@@ -1686,12 +1737,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         lineAPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
         lineAColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
         surfaceGen++
+        DiagLog.add(
+            "texevent surface gen=" + surfaceGen +
+                " prog=" + program + "/" + programLink +
+                " chunkProg=" + chunkProgram + "/" +
+                chunkProgramLink +
+                " simple=" + if (chunkProgramSimple) 1 else 0
+        )
         // Name-plate handles belong to the old surface
         // generation (v1.75.0): drop them without deleting,
         // the context may be new and the ids may now name
         // the atlas or other live textures.
         nameTextures.clear()
         textureId = uploadTexture()
+        atlasUploadReason = "surface"
         uploadedStyleVersion = Textures.styleVersion
         uploadedSurfaceGen = surfaceGen
         atlasWorldEntryPending = false
@@ -1784,10 +1843,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDisable(GLES30.GL_RASTERIZER_DISCARD)
+        GLES30.glDisable(GLES30.GL_STENCIL_TEST)
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glDisable(GLES30.GL_SAMPLE_ALPHA_TO_COVERAGE)
+        GLES30.glDepthRangef(0f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glBlendEquation(GLES30.GL_FUNC_ADD)
         GLES30.glColorMask(true, true, true, true)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -1823,12 +1888,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // image AND re-assert parameters/mipmaps into the
             // same handle the native UI shares. A missing
             // handle is recreated instead of drawing with 0.
+            atlasUploadReason = when {
+                textureId == 0 -> "no-handle"
+                atlasWorldEntryPending -> "world-entry"
+                surfaceGen != uploadedSurfaceGen -> "surface"
+                else -> "style"
+            }
             if (textureId == 0) {
                 textureId = uploadTexture()
                 NativeUi.initOnGlThread(textureId)
             } else {
                 uploadAtlasImage(textureId)
             }
+            DiagLog.add(
+                "texevent atlas re-upload reason=" +
+                    atlasUploadReason + " id=" + textureId +
+                    " style=" + Textures.style + "/" +
+                    Textures.styleVersion + " surf=" + surfaceGen
+            )
             uploadedStyleVersion = Textures.styleVersion
             uploadedSurfaceGen = surfaceGen
             atlasWorldEntryPending = false
@@ -2101,6 +2178,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // per program, the line program in between does not
         // disturb them, so the old second set was pure waste.
         GLES30.glUseProgram(program)
+        // Far terrain is opaque: same grey fallback as the
+        // chunk pass (v1.78.0), never discard into void.
+        GLES30.glUniform1f(uOpaqueFallback, 1f)
+        lastFallbackFar = 1f
         if (farSnapshotCount > 0) {
             GLES30.glUniform1f(uChunkFade, 1f)
             for (fi in 0 until farSnapshotCount) {
@@ -2151,6 +2232,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 diagDrawnFaces += far.count / 6
             }
         }
+        // Re-bind the atlas immediately before the chunk
+        // pass (v1.78.0): nothing between here and the band
+        // draws may leave a different texture or parameters
+        // bound on unit 0.
+        bindAtlasForWorld()
         GLES30.glUseProgram(chunkProgram)
         GLES30.glUniform1i(cuTex, 0)
         GLES30.glUniformMatrix4fv(cuMvp, 1, false, mvp, 0)
@@ -2179,8 +2265,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // whole world invisible. Translucent pass keeps the
         // cutout discard for glass/leaves.
         GLES30.glUniform1f(cuOpaqueFallback, 1f)
+        lastFallbackChunk = 1f
+        if (nowMs - snapLastMs >= 1000L) {
+            snapLastMs = nowMs
+            captureGlSnapshot()
+        }
         drawBandPass(trans = false, nowMs)
         GLES30.glUniform1f(cuOpaqueFallback, 0f)
+        lastFallbackChunk = 0f
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
@@ -2304,6 +2396,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 state.weatherKind
             )
         )
+        DiagLog.add(textureDiagLine())
         if (DiagLog.detailed) {
             DiagLog.detail(
                 "entities",
@@ -2314,6 +2407,94 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     " explored=" + state.exploredChunks.size
             )
         }
+    }
+
+    /**
+     * Live texture/GL state for the per-second tex line
+     * (v1.78.0). Queried once a second on the GL thread;
+     * every value is read back from the driver, not cached
+     * intent, so a returned log can falsify each suspect:
+     * wrong binding, wrong unit, incomplete sampler
+     * parameters, stale style/surface generation, unlinked
+     * program, missing uniform, fallback never set, or
+     * blend/depth/cull/mask/scissor/viewport leakage.
+     * Note the binding read here is whatever the HUD left
+     * bound at frame end; the atlas id beside it is the
+     * handle the world passes bind every frame.
+     */
+    /** Draw-time GL state, queried once a second. */
+    private fun captureGlSnapshot() {
+        val iv = IntArray(4)
+        GLES30.glGetIntegerv(GLES30.GL_ACTIVE_TEXTURE, iv, 0)
+        snapActiveUnit = iv[0] - GLES30.GL_TEXTURE0
+        GLES30.glGetIntegerv(GLES30.GL_TEXTURE_BINDING_2D, iv, 0)
+        snapBoundId = iv[0]
+        snapBlend = GLES30.glIsEnabled(GLES30.GL_BLEND)
+        snapDepthTest = GLES30.glIsEnabled(GLES30.GL_DEPTH_TEST)
+        snapCull = GLES30.glIsEnabled(GLES30.GL_CULL_FACE)
+        snapScissor = GLES30.glIsEnabled(GLES30.GL_SCISSOR_TEST)
+        snapRasterDiscard =
+            GLES30.glIsEnabled(GLES30.GL_RASTERIZER_DISCARD)
+        val bv = BooleanArray(4)
+        GLES30.glGetBooleanv(GLES30.GL_COLOR_WRITEMASK, bv, 0)
+        var mask = 0
+        for (i in 0 until 4) {
+            if (bv[i]) mask = mask or (1 shl i)
+        }
+        snapColorMask = mask
+        GLES30.glGetBooleanv(GLES30.GL_DEPTH_WRITEMASK, bv, 0)
+        snapDepthMask = bv[0]
+        GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, iv, 0)
+        snapViewportW = iv[2]
+        snapViewportH = iv[3]
+        snapGlError = GLES30.glGetError()
+    }
+
+    private fun textureDiagLine(): String {
+        val iv = IntArray(4)
+        val activeUnit = snapActiveUnit
+        val boundId = snapBoundId
+        // Sampler parameters of the atlas itself: bind it on
+        // unit 0, read back, leave it bound (the next frame
+        // re-binds anyway).
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
+        GLES30.glGetTexParameteriv(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MIN_FILTER, iv, 0
+        )
+        val minFilter = iv[0]
+        GLES30.glGetTexParameteriv(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MAG_FILTER, iv, 0
+        )
+        val magFilter = iv[0]
+        GLES30.glGetTexParameteriv(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_WRAP_S, iv, 0
+        )
+        val wrapS = iv[0]
+        GLES30.glGetTexParameteriv(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_WRAP_T, iv, 0
+        )
+        val wrapT = iv[0]
+        return DiagLog.textureLine(
+            textureId, boundId, activeUnit,
+            minFilter, magFilter, wrapS, wrapT,
+            Textures.style, Textures.styleVersion,
+            surfaceGen, uploadedSurfaceGen,
+            atlasUploadCount, atlasUploadReason,
+            program, programLink,
+            chunkProgram, chunkProgramLink,
+            uTex, cuTex, uOpaqueFallback, cuOpaqueFallback,
+            lastFallbackFar, lastFallbackChunk,
+            snapBlend, snapDepthTest, snapDepthMask,
+            snapCull, snapColorMask, snapScissor,
+            snapViewportW, snapViewportH,
+            snapRasterDiscard, snapGlError,
+            state.playing, state.panelKind
+        )
     }
 
     /** Watchdog: un-wedge streaming without dropping meshes. */
@@ -3681,8 +3862,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     ) {
                         continue
                     }
+                    val reefKind = Animals.kindFor(
+                        biome, rnd.nextFloat()
+                    )
                     val school = Animals.herdSize(
-                        Animals.REEF_FISH, rnd.nextFloat()
+                        reefKind, rnd.nextFloat()
                     )
                     for (n in 0 until school) {
                         if (animals.size >= Animals.MAX_ANIMALS) break
@@ -3697,7 +3881,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         }
                         val fish = Animal(
                             hx + 0.5f, fishY + 0.35f, hz + 0.5f,
-                            Animals.REEF_FISH
+                            reefKind
                         )
                         fish.variant = rnd.nextInt(3)
                         fish.dirX = sin(n * 1.7f)
@@ -5773,6 +5957,68 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.08f, lz + ph,
                         0.16f, 0.12f, 0.10f, mixFlash(0.20f, flash), mixFlash(0.17f, flash), mixFlash(0.19f, flash))
                 }
+            } else if (a.kind == Animals.REEF_TURTLE) {
+                // Reef turtle: olive shell with pale scute
+                // bands, cream plastron, four flippers paddling
+                // in turn, short head dipping to graze seagrass.
+                val dip = graze * 0.6f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, -0.02f,
+                    0.42f, 0.20f, 0.56f, mixFlash(0.38f, flash), mixFlash(0.48f, flash), mixFlash(0.30f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.42f, -0.02f,
+                    0.34f, 0.10f, 0.46f, mixFlash(0.46f, flash), mixFlash(0.56f, flash), mixFlash(0.34f, flash))
+                for (band in 0 until 3) {
+                    emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.48f,
+                        -0.20f + band * 0.18f,
+                        0.36f, 0.04f, 0.06f, mixFlash(0.72f, flash), mixFlash(0.76f, flash), mixFlash(0.52f, flash))
+                }
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.18f, -0.02f,
+                    0.36f, 0.08f, 0.48f, mixFlash(0.94f, flash), mixFlash(0.88f, flash), mixFlash(0.68f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f - dip, 0.42f,
+                    0.18f, 0.16f, 0.22f, mixFlash(0.52f, flash), mixFlash(0.62f, flash), mixFlash(0.40f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.08f, 0.36f - dip, 0.52f,
+                    0.045f, 0.045f, 0.04f, 0.10f, 0.10f, 0.08f)
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.08f, 0.36f - dip, 0.52f,
+                    0.045f, 0.045f, 0.04f, 0.10f, 0.10f, 0.08f)
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.34f else 0.34f
+                    val lz = if (leg < 2) 0.24f else -0.28f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.22f + ph * 0.4f, lz,
+                        0.22f, 0.05f, 0.14f, mixFlash(0.48f, flash), mixFlash(0.58f, flash), mixFlash(0.38f, flash))
+                }
+            } else if (a.kind == Animals.JUNGLE_TAPIR) {
+                // Jungle tapir: dark brown body with a pale
+                // saddle, long trunk-like snout, small ears,
+                // stub tail; ambles, dips its head to sniff
+                // fallen fruit.
+                val dip = graze * 1.1f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.62f, -0.04f,
+                    0.44f, 0.44f, 0.84f, mixFlash(0.30f, flash), mixFlash(0.24f, flash), mixFlash(0.22f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.78f, -0.16f,
+                    0.46f, 0.30f, 0.44f, mixFlash(0.82f, flash), mixFlash(0.80f, flash), mixFlash(0.74f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.72f - dip * 0.5f, 0.46f,
+                    0.30f, 0.36f, 0.30f, mixFlash(0.34f, flash), mixFlash(0.28f, flash), mixFlash(0.25f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.58f - dip, 0.68f,
+                    0.16f, 0.26f, 0.24f, mixFlash(0.40f, flash), mixFlash(0.33f, flash), mixFlash(0.29f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.44f - dip, 0.80f,
+                    0.12f, 0.10f, 0.08f, mixFlash(0.86f, flash), mixFlash(0.78f, flash), mixFlash(0.70f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.12f, 0.82f - dip * 0.5f, 0.58f,
+                    0.045f, 0.045f, 0.04f, 0.08f, 0.07f, 0.07f)
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.12f, 0.82f - dip * 0.5f, 0.58f,
+                    0.045f, 0.045f, 0.04f, 0.08f, 0.07f, 0.07f)
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.14f, 0.96f - dip * 0.5f, 0.40f,
+                    0.07f, 0.12f, 0.05f, mixFlash(0.82f, flash), mixFlash(0.80f, flash), mixFlash(0.74f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.14f, 0.96f - dip * 0.5f, 0.40f,
+                    0.07f, 0.12f, 0.05f, mixFlash(0.82f, flash), mixFlash(0.80f, flash), mixFlash(0.74f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.72f, -0.52f,
+                    0.10f, 0.16f, 0.10f, mixFlash(0.30f, flash), mixFlash(0.24f, flash), mixFlash(0.22f, flash))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.15f else 0.15f
+                    val lz = if (leg < 2) 0.28f else -0.32f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.20f, lz + ph,
+                        0.12f, 0.40f, 0.13f, mixFlash(0.27f, flash), mixFlash(0.22f, flash), mixFlash(0.20f, flash))
+                }
             } else {
                 // Chicken: white body, orange beak, red comb, tail up.
                 emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, 0f,
@@ -5943,6 +6189,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUseProgram(program)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glUniform1i(uTex, 0)
+        GLES30.glUniform1f(uOpaqueFallback, 0f)
+        lastFallbackFar = 0f
         GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
         GLES30.glUniform1f(uBright, 1.4f)
         GLES30.glUniform1f(uChunkFade, 1f)
@@ -7848,6 +8096,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
             GLES30.glUniform1i(uTex, 0)
+            GLES30.glUniform1f(uOpaqueFallback, 0f)
+            lastFallbackFar = 0f
             GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
             val buf = directBuffer(cubeData.size)
             buf.put(cubeData.arr, 0, cubeData.size).position(0)
@@ -9446,17 +9696,53 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     // ---- GL helpers --------------------------------------------------------
 
-    private fun buildProgram(vert: String, frag: String): Int {
+    private fun linkStatus(p: Int): Int {
+        if (p == 0) return 0
+        val iv = IntArray(1)
+        GLES30.glGetProgramiv(p, GLES30.GL_LINK_STATUS, iv, 0)
+        return iv[0]
+    }
+
+    /**
+     * Build a program with compile/link status checked and
+     * logged (v1.78.0): the old unchecked build could hand
+     * back an unlinked program whose draws silently no-op
+     * — a transparent world with healthy draw counters and
+     * a grey fallback that never executes.
+     */
+    private fun buildProgram(
+        vert: String, frag: String, tag: String
+    ): Int {
         fun shader(type: Int, src: String): Int {
             val id = GLES30.glCreateShader(type)
             GLES30.glShaderSource(id, src)
             GLES30.glCompileShader(id)
+            val iv = IntArray(1)
+            GLES30.glGetShaderiv(
+                id, GLES30.GL_COMPILE_STATUS, iv, 0
+            )
+            if (iv[0] == 0) {
+                DiagLog.add(
+                    "texevent shader compile failed " + tag +
+                        " type=" + type + " log=" +
+                        GLES30.glGetShaderInfoLog(id)
+                            .replace('\n', ' ').take(300)
+                )
+            }
             return id
         }
         val p = GLES30.glCreateProgram()
         GLES30.glAttachShader(p, shader(GLES30.GL_VERTEX_SHADER, vert))
         GLES30.glAttachShader(p, shader(GLES30.GL_FRAGMENT_SHADER, frag))
         GLES30.glLinkProgram(p)
+        if (linkStatus(p) != 1) {
+            DiagLog.add(
+                "texevent program link failed " + tag +
+                    " id=" + p + " log=" +
+                    GLES30.glGetProgramInfoLog(p)
+                        .replace('\n', ' ').take(300)
+            )
+        }
         return p
     }
 
@@ -9495,6 +9781,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             GLES30.GL_TEXTURE_2D,
             GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE
         )
+        // Explicit mip range (v1.78.0): a stale MAX_LEVEL
+        // below the generated chain makes the texture
+        // incomplete and every sample transparent.
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_BASE_LEVEL, 0
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MAX_LEVEL, 11
+        )
     }
 
     /** Upload the atlas image into [id] with parameters and
@@ -9508,6 +9805,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             GLES30.GL_TEXTURE_2D, 0, Textures.atlas(), 0
         )
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        atlasTexParams()
+        atlasUploadCount++
+        val err = GLES30.glGetError()
+        if (err != GLES30.GL_NO_ERROR) {
+            DiagLog.add(
+                "texevent atlas upload glErr=" + err +
+                    " id=" + id + " style=" + Textures.style
+            )
+        }
     }
 
     /** Bind the atlas for the world passes and re-assert its
@@ -9631,6 +9937,7 @@ uniform float uTime;
 uniform float uChunkFade;
 uniform float uQuality;
 uniform vec3 uSunTint;
+uniform float uOpaqueFallback;
 in vec2 vUv;
 in float vShade;
 in float vDist;
@@ -9655,7 +9962,18 @@ void main() {
         alphaMul = 0.55;
     }
     vec4 c = texture(uTex, uv);
-    if (c.a < 0.05) discard;
+    if (uOpaqueFallback > 0.5 &&
+        (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
+         isnan(c.b) || isnan(c.a))) {
+        // Opaque far terrain (v1.78.0): a transparent or
+        // NaN sample means the atlas binding/image is
+        // broken; shaded grey keeps the world visible.
+        // NaN fails every alpha comparison, so it must be
+        // tested explicitly or the fallback never fires.
+        c = vec4(0.55, 0.55, 0.55, 1.0);
+    } else if (c.a < 0.05) {
+        discard;
+    }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
     // Water sun glint (v1.24.0 lighting): moving sparkle on the
     // water tile only, stronger on the fine tier, off on tier 0.
@@ -9671,7 +9989,8 @@ void main() {
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
-    fragColor = vec4(col, c.a * alphaMul);
+    fragColor = vec4(col,
+        uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
 """
         // Chunk-band shaders (v1.29.0): vertices carry tile-local
@@ -9743,15 +10062,17 @@ void main() {
         alphaMul = 0.55;
     }
     vec4 c = textureGrad(uTex, uv, gradX, gradY);
-    if (c.a < 0.05) {
-        // Opaque pass (v1.75.0): a transparent sample here
-        // means the atlas binding/image is broken, not a
-        // cutout texel; shaded grey keeps the world visible.
-        if (uOpaqueFallback > 0.5) {
-            c = vec4(0.55, 0.55, 0.55, 1.0);
-        } else {
-            discard;
-        }
+    if (uOpaqueFallback > 0.5 &&
+        (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
+         isnan(c.b) || isnan(c.a))) {
+        // Opaque pass (v1.75.0, NaN arm v1.78.0): a
+        // transparent or NaN sample here means the atlas
+        // binding/image is broken, not a cutout texel;
+        // shaded grey keeps the world visible. NaN fails
+        // the alpha comparison, so test it explicitly.
+        c = vec4(0.55, 0.55, 0.55, 1.0);
+    } else if (c.a < 0.05) {
+        discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
     if (uQuality >= 1.0 && alphaMul < 1.0) {
@@ -9766,7 +10087,63 @@ void main() {
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
-    fragColor = vec4(col, c.a * alphaMul);
+    fragColor = vec4(col,
+        uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
+}
+"""
+        // Plain-sampling chunk fragment (v1.78.0): retry
+        // target when the gradient variant fails to build
+        // on a driver. Same tile reconstruction and opaque
+        // fallback, no textureGrad/dFdx.
+        private const val FRAG_CHUNK_SIMPLE = """#version 300 es
+precision mediump float;
+uniform sampler2D uTex;
+uniform float uBright;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uFogStart;
+uniform float uFogEnd;
+uniform float uTime;
+uniform float uChunkFade;
+uniform float uQuality;
+uniform vec3 uSunTint;
+uniform vec2 uAtlas;
+uniform vec2 uTileInset;
+uniform float uOpaqueFallback;
+in highp vec2 vLocal;
+in highp float vTile;
+in float vShade;
+in float vDist;
+out vec4 fragColor;
+void main() {
+    vec2 tileSize = 1.0 / uAtlas;
+    vec2 origin = vec2(mod(vTile, uAtlas.x),
+                       floor(vTile / uAtlas.x)) * tileSize;
+    vec2 f = fract(vLocal);
+    vec2 uv = origin +
+        (uTileInset + f * (1.0 - 2.0 * uTileInset)) * tileSize;
+    float alphaMul = 1.0;
+    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.1 && uv.y < 0.2) {
+        alphaMul = 0.62;
+    }
+    if (uv.x < 0.125 && uv.y > 0.6 && uv.y < 0.7) {
+        alphaMul = 0.55;
+    }
+    vec4 c = texture(uTex, uv);
+    if (uOpaqueFallback > 0.5 &&
+        (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
+         isnan(c.b) || isnan(c.a))) {
+        c = vec4(0.55, 0.55, 0.55, 1.0);
+    } else if (c.a < 0.05) {
+        discard;
+    }
+    vec3 col = c.rgb * vShade * uBright * uSunTint;
+    float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+    float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    float fadeFog = 1.0 - uChunkFade;
+    col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
+    fragColor = vec4(col,
+        uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
 """
         private const val LINE_VERT = """#version 300 es

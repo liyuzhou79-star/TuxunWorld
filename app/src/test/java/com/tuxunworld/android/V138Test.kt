@@ -30,7 +30,12 @@ class V138Test {
             Animals.RABBIT,
             Animals.kindFor(Survival.Biome.BAMBOO, 0.9f)
         )
-        for (roll in listOf(0f, 0.5f, 0.99f)) {
+        // v1.78.0: reef turtle took the <0.35 share.
+        assertEquals(
+            Animals.REEF_TURTLE,
+            Animals.kindFor(Survival.Biome.REEF, 0f)
+        )
+        for (roll in listOf(0.5f, 0.99f)) {
             assertEquals(
                 Animals.REEF_FISH,
                 Animals.kindFor(Survival.Biome.REEF, roll)
@@ -125,7 +130,7 @@ class V138Test {
 
     @Test
     fun buildingThreeEncodingAndFacing() {
-        assertEquals(106, Building.COUNT) // v1.53.0 // v1.49.0 // v1.42.0
+        assertEquals(110, Building.COUNT) // v1.53.0 // v1.49.0 // v1.42.0
         val ids = (218..228).map { it }
         assertEquals(ids, Building.allIds().subList(24, 35))
         for (b in ids) {
@@ -280,7 +285,7 @@ class V138Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(18, Textures.ROWS)
-        assertEquals(202, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
+        assertEquals(203, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
         for (name in listOf("书架", "画框", "花盆", "砖楼梯")) {
             assertTrue(name in NativeUi.LABELS)
         }

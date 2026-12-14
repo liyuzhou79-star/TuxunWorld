@@ -237,6 +237,10 @@ object Textures {
     // grows to 8x18, original drawing in both art styles
     // (tools/paint_v171_tiles.py).
     private const val T_BALUSTRADE = 136
+    // Building tile XXI (v1.78.0); atlas slot 137 (8x18,
+    // no new row), original drawing in both art styles
+    // (tools/paint_v178_tiles.py).
+    private const val T_ARCH_DECK = 137
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -335,6 +339,7 @@ object Textures {
                     T_BASALT_STAIRS
                 Building.AWNING -> T_AWNING
                 Building.BALUSTRADE -> T_BALUSTRADE
+                Building.ARCH_DECK -> T_ARCH_DECK
                 Building.DISPLAY_CABINET -> {
                     // Glass doors on the facing side only;
                     // plank sides, top and back.
@@ -2684,6 +2689,30 @@ object Textures {
             }
             c.speckle(r, 26, argb(226, 226, 232), 1)
             c.speckle(r, 18, argb(110, 110, 120), 1)
+        }
+        // Wooden arch bridge deck (v1.78.0), procedural
+        // fallback: warm deck planks with cross battens
+        // and dark edge beams.
+        tile(T_ARCH_DECK) { c, r ->
+            c.noisy(176, 127, 69, 8, r)
+            for (y in intArrayOf(5, 13, 21)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(128, 88, 44))
+                    c.set(x, y + 1, argb(206, 158, 96))
+                }
+            }
+            for (x in intArrayOf(0, 1, PTILE - 2, PTILE - 1)) {
+                for (y in 0 until PTILE) {
+                    c.set(x, y, argb(104, 70, 36))
+                }
+            }
+            for (cx in intArrayOf(8, 24)) {
+                for (cy in intArrayOf(8, 16, 24)) {
+                    c.set(cx, cy, argb(84, 56, 30))
+                }
+            }
+            c.speckle(r, 26, argb(222, 178, 116), 1)
+            c.speckle(r, 18, argb(116, 78, 40), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

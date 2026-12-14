@@ -16,8 +16,8 @@ class V171Test {
 
     @Test
     fun balustradeEncodingAndRules() {
-        assertEquals(106, Building.COUNT)
-        assertEquals(106, Building.allIds().size)
+        assertEquals(110, Building.COUNT)
+        assertEquals(110, Building.allIds().size)
         assertEquals(
             listOf(301, 302, 303, 304),
             Building.allIds().subList(102, 106)
@@ -98,7 +98,7 @@ class V171Test {
             mapOf(Blocks.STONE_BRICK to 3, Items.STICK to 2),
             recipe.cost
         )
-        assertEquals(85, Crafting.RECIPES.size)
+        assertEquals(86, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.STONE_BRICK, 3)
         inv.add(Items.STICK, 2)
@@ -108,7 +108,7 @@ class V171Test {
         assertEquals(0, inv.count(Items.STICK))
         // Atlas grew to 8x18 for tile 136; labels 202.
         assertEquals(18, Textures.ROWS)
-        assertEquals(202, NativeUi.LABELS.size)
+        assertEquals(203, NativeUi.LABELS.size)
         assertEquals("木遮阳篷", NativeUi.LABELS[200])
         assertEquals("石栏杆", NativeUi.LABELS[201])
         for (name in Building.KIND_NAMES) {
@@ -190,7 +190,7 @@ class V171Test {
             Animals.kindFor(Survival.Biome.VOLCANO, 0.5f)
         )
         assertEquals(
-            Animals.REEF_FISH,
+            Animals.REEF_TURTLE, // v1.78.0 turtle took <0.35
             Animals.kindFor(Survival.Biome.REEF, 0.2f)
         )
         assertFalse(Animals.canSpawnIn(Survival.Biome.CAVE))
@@ -200,7 +200,7 @@ class V171Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.LAVA_SALAMANDER
+                    kind in Animals.SHEEP..Animals.JUNGLE_TAPIR
                 )
                 roll += 0.01f
             }

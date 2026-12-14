@@ -282,7 +282,9 @@ enum Label {
     // v1.69.0 building blocks XIX (200..)
     L_AWNING,
     // v1.71.0 building blocks XX (201..)
-    L_BALUSTRADE
+    L_BALUSTRADE,
+    // v1.78.0 building blocks XXI (202..)
+    L_ARCH_DECK
 };
 
 int itemLabel(int item) {
@@ -391,6 +393,7 @@ int itemLabel(int item) {
     if (item == 175) return L_BASALT_STAIRS;
     if (item == 176) return L_AWNING;
     if (item == 177) return L_BALUSTRADE;
+    if (item == 178) return L_ARCH_DECK;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -478,6 +481,7 @@ int tileTop(int block) {
         case 175: return 134; // basalt stairs
         case 176: return 135; // wooden awning
         case 177: return 136; // stone balustrade
+        case 178: return 137; // wooden arch bridge deck
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -610,6 +614,7 @@ int tileSide(int block) {
         case 175: return 134; // basalt stairs
         case 176: return 135; // wooden awning
         case 177: return 136; // stone balustrade
+        case 178: return 137; // wooden arch bridge deck
         // Unreachable for bag items (audited); bedrock tile
         // as an obvious placeholder, never stone (v1.73.0).
         default: return 14;
@@ -1128,6 +1133,10 @@ bool gClipOn = false;
 float gClipX = 0, gClipY = 0, gClipW = 0, gClipH = 0;
 
 void endUi() {
+    // Client-array attribute state belongs to VAO 0
+    // (v1.78.0): never write UI pointers into a world
+    // band VAO left bound by an earlier draw.
+    glBindVertexArray(0);
     if (!ensureProgram()) {
         gAtlasBatch.clear();
         gLabelBatch.clear();
@@ -2148,6 +2157,8 @@ Java_com_tuxunworld_android_NativeUi_nativeInit(JNIEnv *, jobject,
     gLabelTex = (GLuint) labelTex;
     gDynTex = 0;  // Stale across contexts; panel re-sets it.
     gProgram = 0;  // GL context may be new; rebuild lazily.
+    gSizeLoc = -1;  // Uniform locations die with the program.
+    gTexLoc = -1;
 }
 
 JNIEXPORT void JNICALL

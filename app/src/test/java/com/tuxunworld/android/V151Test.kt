@@ -16,8 +16,8 @@ class V151Test {
 
     @Test
     fun displayCabinetEncodingAndRules() {
-        assertEquals(106, Building.COUNT) // v1.53.0
-        assertEquals(106, Building.allIds().size) // v1.53.0
+        assertEquals(110, Building.COUNT) // v1.53.0
+        assertEquals(110, Building.allIds().size) // v1.53.0
         assertEquals(
             listOf(261, 262, 263, 264),
             Building.allIds().subList(62, 66)
@@ -90,7 +90,7 @@ class V151Test {
             ),
             recipe.cost
         )
-        assertEquals(85, Crafting.RECIPES.size) // v1.53.0
+        assertEquals(86, Crafting.RECIPES.size) // v1.53.0
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 4)
         inv.add(Blocks.GLASS.toInt(), 2)
@@ -99,7 +99,7 @@ class V151Test {
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(0, inv.count(Blocks.GLASS.toInt()))
         assertEquals(18, Textures.ROWS)
-        assertEquals(202, NativeUi.LABELS.size) // v1.53.0
+        assertEquals(203, NativeUi.LABELS.size) // v1.53.0
         assertEquals("展示柜", NativeUi.LABELS[191])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -211,7 +211,7 @@ class V151Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.LAVA_SALAMANDER
+                    kind in Animals.SHEEP..Animals.JUNGLE_TAPIR
                 )
                 roll += 0.01f
             }

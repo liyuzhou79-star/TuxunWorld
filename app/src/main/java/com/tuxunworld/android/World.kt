@@ -705,6 +705,8 @@ object Blocks {
             Building.isAwning(b) -> Building.awningFacing(b)
             Building.isBalustrade(b) ->
                 Building.balustradeFacing(b)
+            Building.isArchDeck(b) ->
+                Building.archDeckFacing(b)
             Building.isChair(b) -> Building.chairFacing(b)
             isStairs(b) || isDoor(b) -> facingOf(b)
             else -> 0
@@ -746,6 +748,8 @@ object Blocks {
         Building.isWall(b) -> 1.5f
         // Balustrade (v1.71.0): jump-proof like the walls.
         Building.isBalustrade(b) -> 1.5f
+        // Arch deck (v1.78.0): crown height for shadows.
+        Building.isArchDeck(b) -> 0.58f
         Building.isTable(b) -> 0.75f
         Building.isBench(b) -> 0.5f
         Building.isChair(b) -> 1f

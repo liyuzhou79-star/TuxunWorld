@@ -89,10 +89,14 @@ package com.tuxunworld.android
  * v1.71.0 adds 301..304: stone balustrade (facing 0..3,
  * railing shape with end posts and balusters, stone-like).
  * Bag item 177.
+ *
+ * v1.78.0 adds 305..308: wooden arch bridge deck (facing
+ * 0..3, five stepped deck bands rising then falling along
+ * the facing with corner posts, wood-like). Bag item 178.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 106
+    const val COUNT = 110
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -159,6 +163,8 @@ object Building {
     const val AWNING = 43
     // v1.71.0 kind (block ids 301..304).
     const val BALUSTRADE = 44
+    // v1.78.0 kind (block ids 305..308).
+    const val ARCH_DECK = 45
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
@@ -181,17 +187,18 @@ object Building {
         "沙岩台阶",
         "玄武岩台阶",
         "木遮阳篷",
-        "石栏杆"
+        "石栏杆",
+        "木拱桥面"
     )
 
     private fun id(unsigned: Int): Int = unsigned
 
     /** Every building variant id (for name/variant tables). */
     fun allIds(): List<Int> =
-        (BASE_UNSIGNED..250).map { id(it) } + (256..304).map { id(it) }
+        (BASE_UNSIGNED..250).map { id(it) } + (256..308).map { id(it) }
 
     fun isAny(b: Int): Boolean =
-        b in BASE_UNSIGNED..250 || b in 256..304
+        b in BASE_UNSIGNED..250 || b in 256..308
 
     /**
      * Kind table for every id (v1.41.0, widened v1.47.0): kindOf was a
@@ -255,6 +262,7 @@ object Building {
             in 293..296 -> BASALT_STAIRS
             in 297..300 -> AWNING
             in 301..304 -> BALUSTRADE
+            in 305..308 -> ARCH_DECK
             else -> -1
         }
     }
@@ -313,6 +321,8 @@ object Building {
         kindOf(b) == AWNING
     fun isBalustrade(b: Int): Boolean =
         kindOf(b) == BALUSTRADE
+    fun isArchDeck(b: Int): Boolean =
+        kindOf(b) == ARCH_DECK
     /** Stairs-profile building variants (roof + brick + log). */
     fun isBuildingStairs(b: Int): Boolean =
         isRoofStairs(b) || isBrickStairs(b) || isLogStairs(b) ||
@@ -350,6 +360,7 @@ object Building {
         BLUESTONE_STAIRS, CHERRY_STAIRS, STONE_BRICK_STAIRS,
         BAMBOO_STAIRS, MOSSY_STAIRS, BLUE_PATTERN_STAIRS,
         SANDSTONE_STAIRS, BASALT_STAIRS, AWNING, BALUSTRADE,
+        ARCH_DECK,
         CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE,
         CARPET_WHITE -> true
         else -> false
@@ -387,6 +398,10 @@ object Building {
     /** Facing 0..3 of a balustrade variant, 0 otherwise. */
     fun balustradeFacing(b: Int): Int =
         if (isBalustrade(b)) b - 301 else 0
+
+    /** Facing 0..3 of an arch-deck variant, 0 otherwise. */
+    fun archDeckFacing(b: Int): Int =
+        if (isArchDeck(b)) b - 305 else 0
 
     /** Facing 0..3 of a bookshelf variant, 0 otherwise. */
     fun bookshelfFacing(b: Int): Int =
@@ -474,6 +489,7 @@ object Building {
             Items.BASALT_STAIRS -> id(293 + f)
             Items.AWNING -> id(297 + f)
             Items.BALUSTRADE -> id(301 + f)
+            Items.ARCH_DECK -> id(305 + f)
             else -> Blocks.AIR
         }
     }
@@ -482,7 +498,7 @@ object Building {
     fun iconBlock(item: Int): Int = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.BALUSTRADE
+        item in Items.WOOL_RED..Items.ARCH_DECK
 
     /** Bag item a variant drops as. */
     fun itemOf(b: Int): Int = when (kindOf(b)) {
@@ -531,6 +547,7 @@ object Building {
         BASALT_STAIRS -> Items.BASALT_STAIRS
         AWNING -> Items.AWNING
         BALUSTRADE -> Items.BALUSTRADE
+        ARCH_DECK -> Items.ARCH_DECK
         else -> b
     }
 
@@ -553,7 +570,7 @@ object Building {
         GLASS_CYAN, GLASS_PINK -> 0.25f
         BOOKSHELF, FRAME, TABLE, CHAIR, BENCH, CABINET,
         LOG_STAIRS, MAPLE_STAIRS, DISPLAY_CABINET,
-        CHERRY_STAIRS, BAMBOO_STAIRS, AWNING -> 1.6f
+        CHERRY_STAIRS, BAMBOO_STAIRS, AWNING, ARCH_DECK -> 1.6f
         MOSSY_WALL, BRICK_WALL -> 2.6f
         FLOWER_POT -> 0.5f
         else -> 1.2f
@@ -573,7 +590,7 @@ object Building {
         WINDOW, BEAM, FENCE_GATE, BOOKSHELF, FRAME,
         TABLE, CHAIR, BENCH, CABINET, LOG_STAIRS,
         MAPLE_STAIRS, DISPLAY_CABINET, CHERRY_STAIRS,
-        BAMBOO_STAIRS, AWNING -> true
+        BAMBOO_STAIRS, AWNING, ARCH_DECK -> true
         else -> false
     }
 
@@ -623,6 +640,7 @@ object Building {
         BASALT_STAIRS -> 0xFF3E3E46.toInt()
         AWNING -> 0xFFC85A4A.toInt()
         BALUSTRADE -> 0xFFB8B8C0.toInt()
+        ARCH_DECK -> 0xFFB07F45.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -659,6 +677,24 @@ object Building {
             floatArrayOf(0.27f, 0.20f, 0.44f, 0.37f, 0.78f, 0.56f),
             floatArrayOf(0.45f, 0.20f, 0.44f, 0.55f, 0.78f, 0.56f),
             floatArrayOf(0.63f, 0.20f, 0.44f, 0.73f, 0.78f, 0.56f)
+        )
+        ARCH_DECK -> listOf(
+            // Wooden arch bridge deck (v1.78.0): five deck
+            // bands stepping up then down along +z at
+            // facing 0 (the caller rotates by facing), plus
+            // four corner posts with caps. Rows of them
+            // span a river or gully as an arched bridge;
+            // the crown tops at 0.58 so the half-step
+            // assist walks the arch smoothly.
+            floatArrayOf(0f, 0.06f, 0f, 1f, 0.22f, 0.20f),
+            floatArrayOf(0f, 0.24f, 0.20f, 1f, 0.42f, 0.40f),
+            floatArrayOf(0f, 0.40f, 0.40f, 1f, 0.58f, 0.60f),
+            floatArrayOf(0f, 0.24f, 0.60f, 1f, 0.42f, 0.80f),
+            floatArrayOf(0f, 0.06f, 0.80f, 1f, 0.22f, 1f),
+            floatArrayOf(0.02f, 0f, 0.02f, 0.12f, 0.66f, 0.12f),
+            floatArrayOf(0.88f, 0f, 0.02f, 0.98f, 0.66f, 0.12f),
+            floatArrayOf(0.02f, 0f, 0.88f, 0.12f, 0.66f, 0.98f),
+            floatArrayOf(0.88f, 0f, 0.88f, 0.98f, 0.66f, 0.98f)
         )
         AWNING -> listOf(
             // Stepped sloped canopy (v1.69.0): three canvas
