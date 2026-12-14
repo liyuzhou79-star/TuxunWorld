@@ -281,6 +281,10 @@ private class ChunkMesh {
      *  installing before it does not, so the
      *  neighbour remesh can be skipped entirely. */
     var snapshotAtMs = 0L
+    /** Deep faces stripped for delayed upload
+     *  (v1.88.0); 0 = full mesh resident. The
+     *  missing scan restores them near/underground. */
+    var deepDeferredFaces = 0
 }
 
 /** Simplified far-terrain mesh for one chunk (v1.16.0). */
@@ -1756,7 +1760,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val plan: ChunkMesher.PackedPlan? = null,
         /** Snapshot capture time (v1.86.0), see
          *  ChunkMesh.snapshotAtMs. */
-        val snapshotAtMs: Long = 0L
+        val snapshotAtMs: Long = 0L,
+        /** Deep faces stripped on the worker for
+         *  delayed upload (v1.88.0); bands and face
+         *  counts above cover only what uploads. */
+        val deepDeferredFaces: Int = 0
     ) {
         // Sliced-upload progress (v1.81.0): band index,
         // pass (0 opaque, 1 trans), float offset in the
@@ -1782,6 +1790,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val genResults = ConcurrentLinkedQueue<GenResult>()
     private val meshResults = ConcurrentLinkedQueue<MeshResult>()
     private val pendingMeshUploads = ArrayList<MeshResult>()
+    /** Pending-upload chunk keys (v1.88.0): O(1)
+     *  duplicate check in submitMesh instead of a
+     *  linear scan (worst 24 submits x 48 pending
+     *  comparisons a frame). Maintained at every
+     *  add/remove/replace/clear of the list. */
+    private val pendingMeshKeys = HashSet<Long>()
+    /** Resident deferred-deep accounting (v1.88.0)
+     *  for the heapParts line: chunks whose deep
+     *  bands are stripped and their face total. */
+    private var deepDeferredChunks = 0
+    private var deepDeferredFacesResident = 0L
     private var pendingSortDirty = false
     // Neighbour-remesh coalescing (v1.81.0): chunk key
     // -> due time; repeat install marks only push the
@@ -1949,6 +1968,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         structureLightCache.clear()
         portalCooldown = 3f
         pendingMeshUploads.clear()
+        pendingMeshKeys.clear()
         neighbourRemeshDue.clear()
         neighbourEarliestDueMs = Long.MAX_VALUE
         unloadQueueCount = 0
@@ -2280,6 +2300,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // streaming remeshes loaded chunks in the background.
         chunks.clear()
         gpuMeshBytes = 0L
+        deepDeferredChunks = 0
+        deepDeferredFacesResident = 0L
         farChunks.clear()
         chunkSnapshotDirty = true
         farSnapshotDirty = true
@@ -2293,6 +2315,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         missingScanCooldownUntilMs = 0L
         farScanCooldownUntilMs = 0L
         pendingMeshUploads.clear()
+        pendingMeshKeys.clear()
         neighbourRemeshDue.clear()
         neighbourEarliestDueMs = Long.MAX_VALUE
         unloadQueueCount = 0
@@ -3321,7 +3344,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     " farTable=" + farChunks.size +
                     " neighbourDue=" +
                     neighbourRemeshDue.size +
-                    " gcHints=" + cntGcHints
+                    " gcHints=" + cntGcHints +
+                    // Heap composition detail (v1.88.0):
+                    // far VBO capacity, deferred deep
+                    // residency, snapshot-pool bytes and
+                    // explored-set estimate, so the next
+                    // round attacks the measured owner.
+                    " farGpuMB=" +
+                    farChunks.values.sumOf {
+                        it.cap.toLong() * 4L
+                    } / 1048576L +
+                    " deepDefChunks=" + deepDeferredChunks +
+                    " deepDefMB=" +
+                    deepDeferredFacesResident *
+                    ChunkMesher.PACKED_FACE_BYTES /
+                    1048576L +
+                    " snapPoolKB=" +
+                    SnapshotPool.pooledBytes() / 1024L +
+                    " exploredKB=" +
+                    state.exploredChunks.size * 48L / 1024L
             )
         }
         cntGenInstall = 0
@@ -3505,6 +3546,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         meshResults.clear()
         farResults.clear()
         pendingMeshUploads.clear()
+        pendingMeshKeys.clear()
         neighbourRemeshDue.clear()
         neighbourEarliestDueMs = Long.MAX_VALUE
         unloadQueueCount = 0
@@ -3555,10 +3597,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 sortBandMeshes[at] = visibleBandMeshes[i]
                 sortBandList[at] = visibleBandList[i]
             }
-            for (i in 0 until visibleBandCount) {
-                visibleBandMeshes[i] = sortBandMeshes[i]
-                visibleBandList[i] = sortBandList[i]
-            }
+            // Swap instead of copy-back (v1.88.0):
+            // scatter target and source are the same
+            // size (grown together at cull time) and
+            // next frame's cull overwrites from 0.
+            val tmpMeshes = visibleBandMeshes
+            visibleBandMeshes = sortBandMeshes
+            sortBandMeshes = tmpMeshes
+            val tmpList = visibleBandList
+            visibleBandList = sortBandList
+            sortBandList = tmpList
         }
         if (visibleTransCount > 1) {
             Perf.bucketOffsets(
@@ -3582,10 +3630,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     visibleTransMeshes[i]
                 sortTransList[at] = visibleTransList[i]
             }
-            for (i in 0 until visibleTransCount) {
-                visibleTransMeshes[i] = sortTransMeshes[i]
-                visibleTransList[i] = sortTransList[i]
-            }
+            val tmpTransMeshes = visibleTransMeshes
+            visibleTransMeshes = sortTransMeshes
+            sortTransMeshes = tmpTransMeshes
+            val tmpTransList = visibleTransList
+            visibleTransList = sortTransList
+            sortTransList = tmpTransList
         }
     }
 
@@ -3847,6 +3897,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** 0..1 fade-in for freshly uploaded chunks (0.4s, v1.13.0). */
     private fun chunkFade(mesh: ChunkMesh, nowMs: Long): Float {
         if (mesh.uploadedAtMs == 0L) return 1f
+        // Settled meshes (v1.88.0): almost every
+        // resident chunk finished fading long ago;
+        // skip the division per mesh per pass.
+        if (nowMs - mesh.uploadedAtMs >= 400L) return 1f
         return ((nowMs - mesh.uploadedAtMs) / 400f).coerceIn(0f, 1f)
     }
 
@@ -10469,6 +10523,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ChunkPipeline.pendingMeshCap(detailRadius) + 16
             ) {
                 pendingMeshUploads.add(result)
+                pendingMeshKeys.add(
+                    key(result.cx, result.cz)
+                )
             }
             pendingSortDirty = true
         }
@@ -10559,6 +10616,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     !result.upStarted
                 ) {
                     iterator.remove()
+                    pendingMeshKeys.remove(
+                        key(result.cx, result.cz)
+                    )
                     continue
                 }
                 if (ChunkPipeline.gpuGuardBlocks(
@@ -10579,6 +10639,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 cntUploadFloats += used
                 if (result.uploadDone) {
                     iterator.remove()
+                    pendingMeshKeys.remove(
+                        key(result.cx, result.cz)
+                    )
                     cntMeshUpload++
                     if (DiagLog.detailOn) {
                         DiagLog.detail(
@@ -10807,6 +10870,31 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val k = key(cx, cz)
                 val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
                 val mesh = chunks[k]
+                // Deep-band restore (v1.88.0): a loaded
+                // mesh whose deep bands were deferred
+                // rebuilds whole when the player comes
+                // near or goes underground, nearest
+                // first (candidate order) inside the
+                // normal submit budget. The rebuild
+                // itself never defers at restore
+                // distance (see deepDeferred verdict).
+                if (mesh != null &&
+                    mesh.deepDeferredFaces > 0 &&
+                    !mesh.needsRemesh &&
+                    ChunkPipeline.deepRestoreDue(
+                        dist, detailRadius, heightAboveCache
+                    ) && w.isChunkLoaded(cx, cz) &&
+                    !meshGate.isInFlight(k)
+                ) {
+                    if (submitMesh(
+                            cx, cz, dist, urgent = dist <= 1
+                        )
+                    ) {
+                        submits++
+                        missingCycleSubmitted = true
+                    }
+                    continue
+                }
                 // Counts alone never prove a mesh can draw
                 // (v1.72.0): a present-but-undrawable mesh
                 // (dead VAOs, failed upload) must remesh,
@@ -11027,7 +11115,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // generation/mesh queues: stale far results
         // no longer drain unbounded.
         var farPolled = 0
-        while (farUploads < ChunkPipeline.farPerFrame(detail) &&
+        while (farUploads < ChunkPipeline.farPerFrame(detail, viewRadius) &&
             farPolled <
             ChunkPipeline.MAX_FAR_RESULTS_PER_FRAME
         ) {
@@ -11114,7 +11202,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
             val farScanStartCursor = farScanCursor
             while (farScanCursor < scanEnd) {
-                if (farSubmits >= ChunkPipeline.farPerFrame(detail)) break
+                if (farSubmits >= ChunkPipeline.farPerFrame(detail, viewRadius)) break
                 // Independent minimum quota (v1.81.0):
                 // the detail slice being spent must not
                 // starve far to 0/0 for a whole loading
@@ -11157,6 +11245,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         deleteFarBuffers(stale)
                         farSnapshotDirty = true
                     }
+                    continue
+                }
+                // Placeholder skip (v1.88.0): the full
+                // mesh is already building and queues
+                // ahead of this placeholder, so building
+                // it would burn a worker for a mesh that
+                // never draws. A failed mesh build is
+                // retried by the next far scan.
+                if (!ChunkPipeline.farPlaceholderWorthwhile(
+                        dist, detail, meshGate.isInFlight(k)
+                    )
+                ) {
                     continue
                 }
                 val existingFar = farChunks[k]
@@ -11237,7 +11337,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 .toLong() * ChunkMesher.FLOAT_FACE_BYTES
         }
 
+    /** Deferred-deep residency accounting (v1.88.0):
+     *  single place adjusting the heapParts totals. */
+    private fun setDeepDeferred(mesh: ChunkMesh, faces: Int) {
+        if (mesh.deepDeferredFaces > 0) {
+            deepDeferredChunks--
+            deepDeferredFacesResident -=
+                mesh.deepDeferredFaces
+        }
+        mesh.deepDeferredFaces = faces
+        if (faces > 0) {
+            deepDeferredChunks++
+            deepDeferredFacesResident += faces
+        }
+        if (deepDeferredChunks < 0) deepDeferredChunks = 0
+        if (deepDeferredFacesResident < 0L) {
+            deepDeferredFacesResident = 0L
+        }
+    }
+
     private fun deleteMeshBuffers(mesh: ChunkMesh) {
+        setDeepDeferred(mesh, 0)
         gpuMeshBytes -= mesh.gpuAccountedBytes
         if (gpuMeshBytes < 0L) gpuMeshBytes = 0L
         mesh.gpuAccountedBytes = 0L
@@ -11342,20 +11462,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // a worker and an upload. Non-urgent requests
         // requeue through the coalescing window so
         // border data still refreshes after upload.
-        if (!urgent) {
-            for (pi in pendingMeshUploads.indices) {
-                val pending = pendingMeshUploads[pi]
-                if (pending.cx == cx && pending.cz == cz) {
-                    cntDupSkip++
-                    val dueAt = System.currentTimeMillis() +
-                        ChunkPipeline.NEIGHBOUR_REMESH_DELAY_MS
-                    neighbourRemeshDue[k] = dueAt
-                    if (dueAt < neighbourEarliestDueMs) {
-                        neighbourEarliestDueMs = dueAt
-                    }
-                    return false
-                }
+        if (!urgent && k in pendingMeshKeys) {
+            // O(1) key-set check (v1.88.0), same
+            // verdict and requeue as the linear scan.
+            cntDupSkip++
+            val dueAt = System.currentTimeMillis() +
+                ChunkPipeline.NEIGHBOUR_REMESH_DELAY_MS
+            neighbourRemeshDue[k] = dueAt
+            if (dueAt < neighbourEarliestDueMs) {
+                neighbourEarliestDueMs = dueAt
             }
+            return false
         }
         val w = state.world
         // Snapshot copy on the worker (v1.84.0):
@@ -11370,6 +11487,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (!meshGate.tryAcquire(k, System.currentTimeMillis())) {
             return false
         }
+        // Deep-band delayed upload verdict (v1.88.0)
+        // judged at submit: distance and above-ground
+        // state are known here, the worker only strips.
+        val deferDeep = ChunkPipeline.deepDeferred(
+            dist, detailRadius, urgent, heightAboveCache
+        )
         val token = worldToken
         submitChunkTask(
             ChunkPipeline.priority(
@@ -11429,10 +11552,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     // face counts travel to the GL
                     // thread. Face conservation between
                     // mesh and bands is unit tested.
-                    val bands = ChunkMesher.partitionBands(
-                        mesh,
-                        ChunkMesher.surfaceMinY(snapshot)
-                    )
+                    val partitioned =
+                        ChunkMesher.partitionBands(
+                            mesh,
+                            ChunkMesher.surfaceMinY(snapshot)
+                        )
+                    // Deep-band delayed upload (v1.88.0):
+                    // strip deep bands before packing so
+                    // packing, direct buffers, upload
+                    // bytes and GPU residency are all
+                    // saved; surface bands are whole.
+                    // Face counts below then cover only
+                    // what uploads (conservation: surface
+                    // + deferred = partitioned total).
+                    val stripped = if (deferDeep) {
+                        ChunkMesher.stripDeepBands(partitioned)
+                    } else {
+                        ChunkMesher.StrippedBands(
+                            partitioned, 0
+                        )
+                    }
+                    val bands = stripped.bands
                     // Pack on the worker (v1.85.0):
                     // direct buffers travel to the GL
                     // thread, float arrays are released
@@ -11443,12 +11583,26 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                             w, token, cx, cz, urgent,
                             snapshot.topY,
                             bands,
-                            opaqueFaces = mesh.opaque.size /
-                                ChunkMesher.FACE_FLOATS,
-                            transFaces = mesh.trans.size /
-                                ChunkMesher.FACE_FLOATS,
+                            opaqueFaces = if (
+                                stripped.deferredFaces > 0
+                            ) {
+                                bands.sumOf { it.opaqueFaces }
+                            } else {
+                                mesh.opaque.size /
+                                    ChunkMesher.FACE_FLOATS
+                            },
+                            transFaces = if (
+                                stripped.deferredFaces > 0
+                            ) {
+                                bands.sumOf { it.transFaces }
+                            } else {
+                                mesh.trans.size /
+                                    ChunkMesher.FACE_FLOATS
+                            },
                             snapshotAtMs = snapshotAtMs,
-                            plan = plan
+                            plan = plan,
+                            deepDeferredFaces =
+                                stripped.deferredFaces
                         )
                     )
                 } catch (e: Throwable) {
@@ -11805,7 +11959,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         mesh.meshedEmpty = result.bands.isEmpty()
         mesh.drawable = mesh.bands.isNotEmpty()
         mesh.needsRemesh = false
-        if (mesh.drawable || mesh.meshedEmpty) {
+        setDeepDeferred(mesh, result.deepDeferredFaces)
+        // All-deep chunk (v1.88.0): no surface band
+        // landed, so the far placeholder keeps
+        // covering until deep bands restore.
+        if (mesh.drawable || (mesh.meshedEmpty &&
+                result.deepDeferredFaces == 0)
+        ) {
             val placeholder = farChunks.remove(meshKey)
             if (placeholder != null) {
                 deleteFarBuffers(placeholder)
@@ -12015,6 +12175,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Bands partition empty exactly when the raw
         // mesh was empty (v1.83.0).
         mesh.meshedEmpty = result.bands.isEmpty()
+        setDeepDeferred(mesh, result.deepDeferredFaces)
         var anyDrawable = false
         for (bi in mesh.bands.indices) {
             val band = mesh.bands[bi]
@@ -12029,7 +12190,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         mesh.drawable = anyDrawable
         mesh.needsRemesh = false
-        if (mesh.drawable || mesh.meshedEmpty) {
+        if (mesh.drawable || (mesh.meshedEmpty &&
+                result.deepDeferredFaces == 0)
+        ) {
             val placeholder = farChunks.remove(meshKey)
             if (placeholder != null) {
                 deleteFarBuffers(placeholder)

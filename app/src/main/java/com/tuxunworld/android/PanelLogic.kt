@@ -261,6 +261,26 @@ object ExploredMap {
     fun key(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
+    /**
+     * Keys the save actually encodes (v1.88.0):
+     * [encode] stops at [MAX_ENTRIES], but the
+     * explored set holds up to 40000 and the save
+     * capture copied all of them on the main thread
+     * every save. Copying only the encoded prefix
+     * produces byte-identical saves for 85% less
+     * main-thread copying at the cap. Iteration
+     * order (insertion) is preserved.
+     */
+    fun snapshotForSave(keys: Collection<Long>): List<Long> {
+        if (keys.size <= MAX_ENTRIES) return ArrayList(keys)
+        val out = ArrayList<Long>(MAX_ENTRIES)
+        for (k in keys) {
+            if (out.size >= MAX_ENTRIES) break
+            out.add(k)
+        }
+        return out
+    }
+
     fun encode(keys: Collection<Long>): String {
         val sb = StringBuilder()
         var count = 0

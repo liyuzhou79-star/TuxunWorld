@@ -180,6 +180,90 @@ object ChunkPipeline {
         heightAbove > 0.5f
 
     /**
+     * Deep-band delayed upload (v1.88.0): deep bands
+     * beyond [DEEP_NEAR_RADIUS] are already skipped
+     * at draw time above ground, yet packing, direct
+     * buffers, upload bytes and GPU residency were
+     * still paid in full -- local model (6669
+     * faces/chunk, 77% deep at depth 128, 44B/face):
+     * radius 26 resident about 627MB, radius 32
+     * about 942MB, past the 768MB upload guard, so
+     * loading stalled behind the guard. Non-urgent
+     * meshes farther than this radius now strip
+     * deep bands on the worker before packing; the
+     * surface bands upload whole and on the same
+     * schedule, so the render-distance promise and
+     * load progress are untouched. Radius 9 (the
+     * fluent baseline) defers nothing: the defer
+     * radius floors at 10. Radius 26 defers
+     * 1512/2241 chunks (resident model 627->301MB),
+     * radius 32 defers 2276/3365 (942->451MB, back
+     * under the guard).
+     */
+    fun deepDeferRadius(detailRadius: Int): Int =
+        maxOf(10, detailRadius / 2)
+
+    /** Strip deep bands from this mesh build? */
+    fun deepDeferred(
+        distance: Int, detailRadius: Int,
+        urgent: Boolean, heightAbove: Float
+    ): Boolean = !urgent &&
+        distance > deepDeferRadius(detailRadius) &&
+        heightAbove > 0.5f
+
+    /**
+     * Restore a deferred chunk's deep bands?
+     * Above ground the restore radius sits 2 rings
+     * inside the defer radius (hysteresis, so
+     * walking a boundary never thrashes rebuilds).
+     * Underground deep bands are the cave walls
+     * themselves, so restore reaches
+     * [DEEP_RESTORE_UNDERGROUND_EXTRA] rings past
+     * the defer radius -- but never the whole
+     * detail circle at once (radius 26 would queue
+     * 1512 rebuilds in one descent); farther deep
+     * bands stay deferred behind rock and restore
+     * as the player moves. The missing scan submits
+     * nearest first inside the normal submit
+     * budget, so restoration spreads over frames.
+     */
+    const val DEEP_RESTORE_UNDERGROUND_EXTRA = 4
+
+    fun deepRestoreDue(
+        distance: Int, detailRadius: Int,
+        heightAbove: Float
+    ): Boolean {
+        val defer = deepDeferRadius(detailRadius)
+        return if (heightAbove > 0.5f) {
+            distance <= defer - 2
+        } else {
+            distance <= minOf(
+                detailRadius,
+                defer + DEEP_RESTORE_UNDERGROUND_EXTRA
+            )
+        }
+    }
+
+    /**
+     * Far placeholder worth building (v1.88.0)?
+     * Inside the detail radius a placeholder whose
+     * full mesh is already building almost never
+     * draws: the placeholder task queues behind
+     * mesh work (118+dist/4 vs 100+dist) and the
+     * detail upload deletes it on landing. Skipping
+     * it frees the worker for horizon far terrain
+     * and detail meshes; if the mesh build fails,
+     * the next far scan submits the placeholder
+     * then. Horizon chunks (beyond detail) and
+     * chunks with no mesh building keep theirs.
+     */
+    fun farPlaceholderWorthwhile(
+        distance: Int, detailRadius: Int,
+        meshInFlight: Boolean
+    ): Boolean = distance > detailRadius ||
+        !meshInFlight
+
+    /**
      * Scan deadline cadence (v1.82.0): the missing
      * and far scans walked up to 640 candidates a
      * frame and only checked the time slice after a
@@ -957,6 +1041,29 @@ object ChunkPipeline {
         detail >= 24 -> 12
         detail >= 12 -> 8
         else -> FAR_PER_FRAME
+    }
+
+    /**
+     * Far pace with the view/detail gap (v1.88.0):
+     * the pace above only looked at the detail
+     * radius, so view 32 / render 9 paved its
+     * 3365-chunk horizon ring at 4/frame (842
+     * frames) while detail work was light. The gap
+     * is the far workload: gap >= 16 paces at
+     * 12/frame (842 -> 281 frames), gap >= 8 at
+     * 8/frame, otherwise the detail-based pace.
+     * The frame time slice, FAR_MIN quota and task
+     * priorities are unchanged, so detail loading
+     * is never starved by the faster horizon.
+     */
+    fun farPerFrame(detail: Int, view: Int): Int {
+        val gap = view - detail
+        val byGap = when {
+            gap >= 16 -> 12
+            gap >= 8 -> 8
+            else -> FAR_PER_FRAME
+        }
+        return maxOf(farPerFrame(detail), byGap)
     }
 
     /**

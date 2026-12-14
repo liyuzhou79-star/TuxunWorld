@@ -3475,8 +3475,12 @@ class MainActivity : Activity() {
             val dim = dimWorld
             val dimSeed = dim?.seed ?: 0L
             val dimEdits = dim?.editsSnapshot()
+            // Only the prefix the encoder writes
+            // (v1.88.0): copying the whole 40000-entry
+            // set on the main thread for a 6000-entry
+            // encoding was pure save-frame cost.
             val exploredCopy = synchronized(state.exploredChunks) {
-                ArrayList(state.exploredChunks)
+                ExploredMap.snapshotForSave(state.exploredChunks)
             }
             meta.mansionState = synchronized(state.mansionLock) {
                 MansionState.encode(state.mansionEntries)

@@ -110,7 +110,12 @@ class V173Test {
         assertTrue(
             r.contains("ChunkPipeline.farPriority(dist, detail)")
         )
-        assertTrue(r.contains("ChunkPipeline.farPerFrame(detail)"))
+        // v1.88.0: pace also sees the view radius (gap).
+        assertTrue(
+            r.contains(
+                "ChunkPipeline.farPerFrame(detail, viewRadius)"
+            )
+        )
         assertFalse(r.contains("if (viewRadius <= detail)"))
         assertFalse(r.contains("farDrawnLive("))
         assertFalse(r.contains("keepFullUntilFar("))

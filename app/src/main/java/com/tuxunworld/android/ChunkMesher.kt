@@ -391,6 +391,36 @@ object ChunkMesher {
     }
 
     /**
+     * Strip deep bands for delayed upload (v1.88.0,
+     * worker thread): returns the surface bands to
+     * pack/upload now plus the deferred deep face
+     * count. Face conservation is exact: surface
+     * faces + deferred faces = partitioned faces,
+     * so counts, budgets and GPU accounting derived
+     * from the stripped list stay honest. No deep
+     * bands returns the input list itself.
+     */
+    class StrippedBands(
+        val bands: List<BandData>,
+        val deferredFaces: Int
+    )
+
+    fun stripDeepBands(bands: List<BandData>): StrippedBands {
+        var deferred = 0
+        for (band in bands) {
+            if (band.deep) {
+                deferred += band.opaqueFaces + band.transFaces
+            }
+        }
+        if (deferred == 0) return StrippedBands(bands, 0)
+        val rest = ArrayList<BandData>(bands.size)
+        for (band in bands) {
+            if (!band.deep) rest.add(band)
+        }
+        return StrippedBands(rest, deferred)
+    }
+
+    /**
      * Shared quad index pattern for [faceCount] indexed faces:
      * face f uses vertices 4f..4f+3 as triangles (0,1,2) and
      * (0,2,3) — the mesher's exact emission order (v1.28.0).

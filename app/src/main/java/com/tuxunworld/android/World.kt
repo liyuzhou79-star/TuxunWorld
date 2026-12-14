@@ -1384,8 +1384,14 @@ class FlatChunkSnapshot(
  * is retained, never correctness.
  */
 object SnapshotPool {
-    const val MAX_PER_BUCKET = 6
-    const val MAX_TOTAL = 48
+    // Caps (v1.88.0): at most 4 mesh workers borrow
+    // at once, so 48 retained arrays (about 4.7MB at
+    // 160 layers) only padded the heap the guard
+    // judges. 24 total / 4 per bucket halves the
+    // worst retention (about 2.4MB) with the same
+    // reuse for every worker.
+    const val MAX_PER_BUCKET = 4
+    const val MAX_TOTAL = 24
 
     private val buckets =
         ConcurrentHashMap<Int, ConcurrentLinkedQueue<ShortArray>>()
@@ -1429,6 +1435,17 @@ object SnapshotPool {
     fun stats(): String =
         borrows.get().toString() + "/" + reuses.get() +
             "/" + pooled.get()
+
+    /** Bytes retained in pooled arrays (v1.88.0
+     *  heap composition): layers x 18x18 shorts. */
+    fun pooledBytes(): Long {
+        var bytes = 0L
+        for ((layers, queue) in buckets) {
+            bytes += queue.size.toLong() *
+                layers * 18L * 18L * 2L
+        }
+        return bytes
+    }
 
     fun borrowCount(): Int = borrows.get()
     fun reuseCount(): Int = reuses.get()
@@ -1979,6 +1996,9 @@ class World(
      */
     private val snapshotCache = HashMap<Long, Map<Int, Int>>()
     private val snapshotDirty = HashSet<Long>()
+    /** Outer snapshot map reused while clean (v1.88.0). */
+    private var snapshotOuterCache: Map<Long, Map<Int, Int>>? =
+        null
 
     /** Entries recopied by the latest [editsSnapshot] (tests). */
     internal var lastSnapshotCopiedEntries = 0
@@ -7368,6 +7388,22 @@ class World(
      */
     fun editsSnapshot(): Map<Long, Map<Int, Int>> =
         synchronized(editsLock) {
+            // Clean outer reuse (v1.88.0): with no
+            // chunk edited since the last snapshot the
+            // outer map itself was still recopied on
+            // the main thread every save. The cached
+            // outer map is never mutated (an edit
+            // marks its chunk dirty and the next
+            // snapshot builds a fresh outer map), so
+            // handing the same read-only snapshot to
+            // the save worker again is byte-identical.
+            val outer = snapshotOuterCache
+            if (outer != null && snapshotDirty.isEmpty() &&
+                outer.size == editsByChunk.size
+            ) {
+                lastSnapshotCopiedEntries = 0
+                return@synchronized outer
+            }
             val copy = LinkedHashMap<Long, Map<Int, Int>>(
                 editsByChunk.size
             )
@@ -7392,6 +7428,7 @@ class World(
                 snapshotCache.keys.retainAll(editsByChunk.keys)
             }
             lastSnapshotCopiedEntries = copied
+            snapshotOuterCache = copy
             copy
         }
 
