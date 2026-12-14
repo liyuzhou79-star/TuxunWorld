@@ -73,10 +73,13 @@ package com.tuxunworld.android
  *
  * v1.61.0 adds 281..284: mossy stairs (facing 0..3,
  * shape, stone-like). Bag item 172.
+ *
+ * v1.63.0 adds 285..288: blue-pattern stairs (facing 0..3,
+ * shape, stone-like). Bag item 173.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 86
+    const val COUNT = 90
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -133,6 +136,8 @@ object Building {
     const val BAMBOO_STAIRS = 38
     // v1.61.0 kind (block ids 281..284).
     const val MOSSY_STAIRS = 39
+    // v1.63.0 kind (block ids 285..288).
+    const val BLUE_PATTERN_STAIRS = 40
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
@@ -150,17 +155,18 @@ object Building {
         "樱木台阶",
         "石砖台阶",
         "竹木台阶",
-        "苔纹台阶"
+        "苔纹台阶",
+        "蓝纹台阶"
     )
 
     private fun id(unsigned: Int): Int = unsigned
 
     /** Every building variant id (for name/variant tables). */
     fun allIds(): List<Int> =
-        (BASE_UNSIGNED..250).map { id(it) } + (256..284).map { id(it) }
+        (BASE_UNSIGNED..250).map { id(it) } + (256..288).map { id(it) }
 
     fun isAny(b: Int): Boolean =
-        b in BASE_UNSIGNED..250 || b in 256..284
+        b in BASE_UNSIGNED..250 || b in 256..288
 
     /**
      * Kind table for every id (v1.41.0, widened v1.47.0): kindOf was a
@@ -219,6 +225,7 @@ object Building {
             in 273..276 -> STONE_BRICK_STAIRS
             in 277..280 -> BAMBOO_STAIRS
             in 281..284 -> MOSSY_STAIRS
+            in 285..288 -> BLUE_PATTERN_STAIRS
             else -> -1
         }
     }
@@ -267,12 +274,15 @@ object Building {
         kindOf(b) == BAMBOO_STAIRS
     fun isMossyStairs(b: Int): Boolean =
         kindOf(b) == MOSSY_STAIRS
+    fun isBluePatternStairs(b: Int): Boolean =
+        kindOf(b) == BLUE_PATTERN_STAIRS
     /** Stairs-profile building variants (roof + brick + log). */
     fun isBuildingStairs(b: Int): Boolean =
         isRoofStairs(b) || isBrickStairs(b) || isLogStairs(b) ||
             isMapleStairs(b) || isBluestoneStairs(b) ||
             isCherryStairs(b) || isStoneBrickStairs(b) ||
-            isBambooStairs(b) || isMossyStairs(b)
+            isBambooStairs(b) || isMossyStairs(b) ||
+            isBluePatternStairs(b)
 
     /** Same gate with open state flipped (axis kept). */
     fun toggledGate(b: Int): Int {
@@ -300,7 +310,7 @@ object Building {
         FRAME, FLOWER_POT, BRICK_STAIRS, TABLE, CHAIR, BENCH,
         MOSSY_WALL, BRICK_WALL, LOG_STAIRS, MAPLE_STAIRS,
         BLUESTONE_STAIRS, CHERRY_STAIRS, STONE_BRICK_STAIRS,
-        BAMBOO_STAIRS, MOSSY_STAIRS,
+        BAMBOO_STAIRS, MOSSY_STAIRS, BLUE_PATTERN_STAIRS,
         CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE,
         CARPET_WHITE -> true
         else -> false
@@ -325,6 +335,7 @@ object Building {
         isStoneBrickStairs(b) -> b - 273
         isBambooStairs(b) -> b - 277
         isMossyStairs(b) -> b - 281
+        isBluePatternStairs(b) -> b - 285
         else -> 0
     }
 
@@ -409,6 +420,7 @@ object Building {
             Items.STONE_BRICK_STAIRS -> id(273 + f)
             Items.BAMBOO_STAIRS -> id(277 + f)
             Items.MOSSY_STAIRS -> id(281 + f)
+            Items.BLUE_PATTERN_STAIRS -> id(285 + f)
             else -> Blocks.AIR
         }
     }
@@ -417,7 +429,7 @@ object Building {
     fun iconBlock(item: Int): Int = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.MOSSY_STAIRS
+        item in Items.WOOL_RED..Items.BLUE_PATTERN_STAIRS
 
     /** Bag item a variant drops as. */
     fun itemOf(b: Int): Int = when (kindOf(b)) {
@@ -461,6 +473,7 @@ object Building {
         STONE_BRICK_STAIRS -> Items.STONE_BRICK_STAIRS
         BAMBOO_STAIRS -> Items.BAMBOO_STAIRS
         MOSSY_STAIRS -> Items.MOSSY_STAIRS
+        BLUE_PATTERN_STAIRS -> Items.BLUE_PATTERN_STAIRS
         else -> b
     }
 
@@ -477,7 +490,8 @@ object Building {
         CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE -> 0.12f
         CHIMNEY_BRICK, BRICK_STAIRS, MOSSY_STONE_BRICK,
         BLUE_PATTERN_BRICK, BLUESTONE_STAIRS,
-        STONE_BRICK_STAIRS, MOSSY_STAIRS -> 2.6f
+        STONE_BRICK_STAIRS, MOSSY_STAIRS,
+        BLUE_PATTERN_STAIRS -> 2.6f
         GLASS_CYAN, GLASS_PINK -> 0.25f
         BOOKSHELF, FRAME, TABLE, CHAIR, BENCH, CABINET,
         LOG_STAIRS, MAPLE_STAIRS, DISPLAY_CABINET,
@@ -492,7 +506,7 @@ object Building {
         BRICK_STAIRS, MOSSY_WALL, BRICK_WALL,
         MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK,
         BLUESTONE_STAIRS, STONE_BRICK_STAIRS,
-        MOSSY_STAIRS -> true
+        MOSSY_STAIRS, BLUE_PATTERN_STAIRS -> true
         else -> false
     }
 
@@ -545,6 +559,7 @@ object Building {
         STONE_BRICK_STAIRS -> 0xFF8A8A92.toInt()
         BAMBOO_STAIRS -> 0xFF7AB85C.toInt()
         MOSSY_STAIRS -> 0xFF6E7D62.toInt()
+        BLUE_PATTERN_STAIRS -> 0xFF5E7396.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -561,7 +576,7 @@ object Building {
         ROOF_STAIRS, BRICK_STAIRS, LOG_STAIRS,
         MAPLE_STAIRS, BLUESTONE_STAIRS, CHERRY_STAIRS,
         STONE_BRICK_STAIRS, BAMBOO_STAIRS,
-        MOSSY_STAIRS -> listOf(
+        MOSSY_STAIRS, BLUE_PATTERN_STAIRS -> listOf(
             floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f),
             floatArrayOf(0f, 0.5f, 0.5f, 1f, 1f, 1f)
         )

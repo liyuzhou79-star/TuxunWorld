@@ -414,6 +414,9 @@ object Animals {
     // v1.61.0 ecosystem additions.
     const val MANGROVE_MUDSKIPPER = 31
     const val STONE_PANGOLIN = 32
+    // v1.63.0 ecosystem additions.
+    const val CANYON_HYRAX = 33
+    const val MEADOW_PIKA = 34
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -505,11 +508,13 @@ object Animals {
             roll < 0.80f -> FOX
             else -> GOAT
         }
-        // Meadow marmot (v1.42.0) shares the high pasture.
+        // Meadow pika (v1.63.0) hops the high pasture;
+        // meadow marmot (v1.42.0) keeps a share.
         Survival.Biome.MEADOW -> when {
-            roll < 0.40f -> MARMOT
-            roll < 0.65f -> GOAT
-            roll < 0.85f -> SHEEP
+            roll < 0.35f -> MEADOW_PIKA
+            roll < 0.70f -> MARMOT
+            roll < 0.85f -> GOAT
+            roll < 0.95f -> SHEEP
             else -> BIRD
         }
         // Stone-forest pangolin (v1.61.0) shuffles between
@@ -520,10 +525,12 @@ object Animals {
             roll < 0.90f -> GOAT
             else -> SHEEP
         }
-        // Canyon swift (v1.44.0) rides the canyon updrafts.
+        // Canyon hyrax (v1.63.0) grazes the rock shelves;
+        // canyon swift (v1.44.0) keeps a share.
         Survival.Biome.CANYON -> when {
-            roll < 0.40f -> CANYON_SWIFT
-            roll < 0.75f -> GOAT
+            roll < 0.35f -> CANYON_HYRAX
+            roll < 0.70f -> CANYON_SWIFT
+            roll < 0.90f -> GOAT
             else -> LIZARD
         }
         // Mushroom snail (v1.57.0) creeps the mushroom isle;
@@ -637,6 +644,12 @@ object Animals {
         WETLAND_BEAVER -> if (roll < 0.40f) 2 else 1
         MANGROVE_MUDSKIPPER -> if (roll < 0.35f) 3 else 2
         STONE_PANGOLIN -> if (roll < 0.40f) 2 else 1
+        CANYON_HYRAX -> if (roll < 0.35f) 3 else 2
+        MEADOW_PIKA -> when {
+            roll < 0.30f -> 4
+            roll < 0.65f -> 3
+            else -> 2
+        }
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -701,6 +714,8 @@ object Animals {
         WETLAND_BEAVER -> Blocks.LOG.toInt()
         MANGROVE_MUDSKIPPER -> Items.RAW_FISH
         STONE_PANGOLIN -> Blocks.STONE.toInt()
+        CANYON_HYRAX -> Items.BERRY
+        MEADOW_PIKA -> Items.BERRY_SEEDS
         else -> Items.BERRY
     }
 
@@ -731,6 +746,8 @@ object Animals {
         WETLAND_BEAVER -> 7
         MANGROVE_MUDSKIPPER -> 4
         STONE_PANGOLIN -> 8
+        CANYON_HYRAX -> 6
+        MEADOW_PIKA -> 4
         else -> CHICKEN_HEALTH
     }
 
@@ -762,6 +779,8 @@ object Animals {
         WETLAND_BEAVER -> 0.9f
         MANGROVE_MUDSKIPPER -> 1.3f
         STONE_PANGOLIN -> 0.7f
+        CANYON_HYRAX -> 1.0f
+        MEADOW_PIKA -> 1.4f
         else -> WANDER_SPEED
     }
 
@@ -793,6 +812,8 @@ object Animals {
         WETLAND_BEAVER -> 3.2f
         MANGROVE_MUDSKIPPER -> 4.6f
         STONE_PANGOLIN -> 2.8f
+        CANYON_HYRAX -> 4.2f
+        MEADOW_PIKA -> 4.8f
         else -> FLEE_SPEED
     }
 }

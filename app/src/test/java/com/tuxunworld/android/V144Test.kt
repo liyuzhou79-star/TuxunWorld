@@ -18,11 +18,11 @@ class V144Test {
     @Test
     fun newFaunaBiomesAndTables() {
         assertEquals(
-            Animals.CANYON_SWIFT,
+            Animals.CANYON_HYRAX, // hyrax took <0.35 in v1.63.0
             Animals.kindFor(Survival.Biome.CANYON, 0.2f)
         )
         assertEquals(
-            Animals.GOAT, Animals.kindFor(Survival.Biome.CANYON, 0.6f)
+            Animals.CANYON_SWIFT, Animals.kindFor(Survival.Biome.CANYON, 0.6f)
         )
         assertEquals(
             Animals.LIZARD,
@@ -42,7 +42,7 @@ class V144Test {
         )
         // Neighbours keep their residents; caves stay empty.
         assertEquals(
-            Animals.MARMOT, Animals.kindFor(Survival.Biome.MEADOW, 0.2f)
+            Animals.MEADOW_PIKA, Animals.kindFor(Survival.Biome.MEADOW, 0.2f) // pika v1.63.0
         )
         assertEquals(
             Animals.WETLAND_BEAVER, // v1.59.0 beaver took <0.35
@@ -55,7 +55,7 @@ class V144Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.STONE_PANGOLIN)
+                assertTrue(kind in Animals.SHEEP..Animals.MEADOW_PIKA)
                 roll += 0.01f
             }
         }
@@ -98,7 +98,7 @@ class V144Test {
 
     @Test
     fun carpetColoursEncodingAndRules() {
-        assertEquals(86, Building.COUNT) // v1.53.0 // v1.49.0 // v1.46.0
+        assertEquals(90, Building.COUNT) // v1.53.0 // v1.49.0 // v1.46.0
         val ids = (246..249).map { it }
         assertEquals(ids, Building.allIds().subList(52, 56)) // v1.46.0: 250 appended after
         val items = listOf(
@@ -189,7 +189,7 @@ class V144Test {
     @Test
     fun tilesLabelsAndMesh() {
         assertEquals(17, Textures.ROWS)
-        assertEquals(197, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.46.0
+        assertEquals(198, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.46.0
         for (name in listOf("黄地毯", "绿地毯", "紫地毯", "白地毯")) {
             assertTrue(name in NativeUi.LABELS)
         }

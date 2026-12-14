@@ -281,7 +281,7 @@ class V125Test {
         }
         assertTrue(Blocks.PLACEABLE.contains(Blocks.CHERRY_LEAVES.toInt()))
         assertTrue(Blocks.PLACEABLE.contains(Blocks.BAMBOO.toInt()))
-        assertEquals(197, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
+        assertEquals(198, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
     }
 
     @Test
@@ -360,8 +360,8 @@ class V125Test {
             Animals.kindFor(Survival.Biome.DESERT, 0.55f)
         )
         assertEquals(
-            Animals.GOAT,
-            Animals.kindFor(Survival.Biome.MEADOW, 0.5f) // goat, marmot took <0.40 in v1.42.0
+            Animals.MARMOT,
+            Animals.kindFor(Survival.Biome.MEADOW, 0.5f) // marmot, pika took <0.35 in v1.63.0
         )
         assertEquals(
             Animals.PARROT, // v1.53.0 sloth took <0.40

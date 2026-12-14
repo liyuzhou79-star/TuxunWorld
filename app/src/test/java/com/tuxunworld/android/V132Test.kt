@@ -195,7 +195,7 @@ class V132Test {
             Animals.kindFor(Survival.Biome.OASIS, 0.2f)
         )
         assertEquals(
-            Animals.LIZARD, Animals.kindFor(Survival.Biome.CANYON, 0.8f)
+            Animals.GOAT, Animals.kindFor(Survival.Biome.CANYON, 0.8f) // goat, hyrax took <0.35 in v1.63.0
         )
         assertEquals(
             Animals.RABBIT, Animals.kindFor(Survival.Biome.SNOW, 0.6f) // v1.55.0 yak share
@@ -209,7 +209,7 @@ class V132Test {
             Animals.RABBIT, Animals.kindFor(Survival.Biome.DESERT, 0.55f) // v1.53.0 fennec took <0.40
         )
         assertEquals(
-            Animals.GOAT, Animals.kindFor(Survival.Biome.MEADOW, 0.5f) // goat, marmot took <0.40 in v1.42.0
+            Animals.MARMOT, Animals.kindFor(Survival.Biome.MEADOW, 0.5f) // marmot, pika took <0.35 in v1.63.0
         )
         assertEquals(
             Animals.PARROT, // v1.53.0 sloth took <0.40
@@ -220,7 +220,7 @@ class V132Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.STONE_PANGOLIN)
+                assertTrue(kind in Animals.SHEEP..Animals.MEADOW_PIKA)
                 roll += 0.01f
             }
         }

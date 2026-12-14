@@ -17,8 +17,8 @@ class V161Test {
 
     @Test
     fun mossyStairsEncodingAndRules() {
-        assertEquals(86, Building.COUNT)
-        assertEquals(86, Building.allIds().size)
+        assertEquals(90, Building.COUNT)
+        assertEquals(90, Building.allIds().size)
         assertEquals(
             listOf(281, 282, 283, 284),
             Building.allIds().subList(82, 86)
@@ -95,14 +95,14 @@ class V161Test {
         assertEquals(
             mapOf(Items.MOSSY_STONE_BRICK to 6), recipe.cost
         )
-        assertEquals(80, Crafting.RECIPES.size)
+        assertEquals(81, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Items.MOSSY_STONE_BRICK, 6)
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.MOSSY_STAIRS))
         assertEquals(0, inv.count(Items.MOSSY_STONE_BRICK))
         assertEquals(17, Textures.ROWS)
-        assertEquals(197, NativeUi.LABELS.size)
+        assertEquals(198, NativeUi.LABELS.size)
         assertEquals("苔纹台阶", NativeUi.LABELS[196])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -200,7 +200,7 @@ class V161Test {
             Animals.kindFor(Survival.Biome.WETLAND, 0.2f)
         )
         assertEquals(
-            Animals.CANYON_SWIFT,
+            Animals.CANYON_HYRAX, // hyrax took <0.35 in v1.63.0
             Animals.kindFor(Survival.Biome.CANYON, 0.2f)
         )
         assertFalse(Animals.canSpawnIn(Survival.Biome.CAVE))
@@ -210,7 +210,7 @@ class V161Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.STONE_PANGOLIN
+                    kind in Animals.SHEEP..Animals.MEADOW_PIKA
                 )
                 roll += 0.01f
             }

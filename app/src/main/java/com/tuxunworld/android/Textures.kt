@@ -217,6 +217,10 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v161_tiles.py).
     private const val T_MOSSY_STAIRS = 131
+    // Building tile XVI (v1.63.0); atlas slot 132 (8x17, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v163_tiles.py).
+    private const val T_BLUE_PATTERN_STAIRS = 132
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -307,6 +311,8 @@ object Textures {
                 Building.STONE_BRICK_STAIRS -> T_STONE_BRICK_STAIRS
                 Building.BAMBOO_STAIRS -> T_BAMBOO_STAIRS
                 Building.MOSSY_STAIRS -> T_MOSSY_STAIRS
+                Building.BLUE_PATTERN_STAIRS ->
+                    T_BLUE_PATTERN_STAIRS
                 Building.DISPLAY_CABINET -> {
                     // Glass doors on the facing side only;
                     // plank sides, top and back.
@@ -2531,6 +2537,37 @@ object Textures {
             }
             c.speckle(r, 36, argb(110, 116, 104), 1)
             c.speckle(r, 26, argb(128, 166, 96), 1)
+        }
+        // Blue-pattern stairs (v1.63.0), procedural
+        // fallback: grey brick courses with blue-grey
+        // fret bands and diamond marks.
+        tile(T_BLUE_PATTERN_STAIRS) { c, r ->
+            c.noisy(132, 138, 150, 8, r)
+            for (y in intArrayOf(7, 15, 23)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(96, 104, 118))
+                }
+            }
+            for (y in 0 until PTILE) {
+                val joint = if ((y / 8) % 2 == 0) 15 else 7
+                c.set(joint, y, argb(102, 110, 124))
+                c.set(joint + 16, y, argb(102, 110, 124))
+            }
+            for (cx in intArrayOf(8, 24)) {
+                for (cy in intArrayOf(4, 12, 20, 28)) {
+                    c.set(cx, cy - 2, argb(70, 96, 150))
+                    c.set(cx - 1, cy - 1, argb(70, 96, 150))
+                    c.set(cx + 1, cy - 1, argb(70, 96, 150))
+                    c.set(cx - 2, cy, argb(70, 96, 150))
+                    c.set(cx + 2, cy, argb(70, 96, 150))
+                    c.set(cx - 1, cy + 1, argb(70, 96, 150))
+                    c.set(cx + 1, cy + 1, argb(70, 96, 150))
+                    c.set(cx, cy + 2, argb(70, 96, 150))
+                    c.set(cx, cy, argb(120, 150, 196))
+                }
+            }
+            c.speckle(r, 36, argb(112, 120, 134), 1)
+            c.speckle(r, 20, argb(96, 126, 176), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

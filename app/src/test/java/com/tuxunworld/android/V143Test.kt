@@ -101,7 +101,7 @@ class V143Test {
         assertEquals(72f, Animals.DRAW_RADIUS, 0.001f)
         assertEquals(48f, Animals.FAR_TICK_RADIUS, 0.001f)
         assertEquals(
-            Animals.MARMOT,
+            Animals.MEADOW_PIKA, // pika took <0.35 in v1.63.0
             Animals.kindFor(Survival.Biome.MEADOW, 0.2f)
         )
         assertEquals(

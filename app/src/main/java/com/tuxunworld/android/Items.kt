@@ -105,6 +105,9 @@ object Items {
     // Building expansion XV (v1.61.0): mossy stairs,
     // block ids 281..284 (facing variants, see Building.kt).
     const val MOSSY_STAIRS = 172
+    // Building expansion XVI (v1.63.0): blue-pattern stairs,
+    // block ids 285..288 (facing variants, see Building.kt).
+    const val BLUE_PATTERN_STAIRS = 173
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -122,7 +125,8 @@ object Items {
         CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE,
         MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK, MAPLE_STAIRS,
         DISPLAY_CABINET, BLUESTONE_STAIRS, CHERRY_STAIRS,
-        STONE_BRICK_STAIRS, BAMBOO_STAIRS, MOSSY_STAIRS
+        STONE_BRICK_STAIRS, BAMBOO_STAIRS, MOSSY_STAIRS,
+        BLUE_PATTERN_STAIRS
     )
 
     val NAMES = mapOf(
@@ -191,7 +195,8 @@ object Items {
         CHERRY_STAIRS to "樱木台阶",
         STONE_BRICK_STAIRS to "石砖台阶",
         BAMBOO_STAIRS to "竹木台阶",
-        MOSSY_STAIRS to "苔纹台阶"
+        MOSSY_STAIRS to "苔纹台阶",
+        BLUE_PATTERN_STAIRS to "蓝纹台阶"
     )
 
     fun name(item: Int): String = when {
@@ -265,6 +270,7 @@ object Items {
         STONE_BRICK_STAIRS -> 0xFF8A8A92.toInt()
         BAMBOO_STAIRS -> 0xFF7AB85C.toInt()
         MOSSY_STAIRS -> 0xFF6E7D62.toInt()
+        BLUE_PATTERN_STAIRS -> 0xFF5E7396.toInt()
         else -> Blocks.color(item)
     }
 
@@ -466,6 +472,8 @@ object Items {
                 "方块 · 竹木台阶，青绿竹节面，搭门廊楼梯"
             base == MOSSY_STAIRS ->
                 "方块 · 苔纹台阶，灰砖带苔斑，砌庭院门廊"
+            base == BLUE_PATTERN_STAIRS ->
+                "方块 · 蓝纹台阶，灰砖描蓝纹，砌门廊楼梯"
             base in 1..127 -> {
                 val h = Blocks.hardness(base)
                 when {
@@ -853,6 +861,11 @@ object Crafting {
         Recipe(
             Items.MOSSY_STAIRS, 4,
             mapOf(Items.MOSSY_STONE_BRICK to 6)
+        ),
+        // Blue-pattern stairs (v1.63.0), original ratio.
+        Recipe(
+            Items.BLUE_PATTERN_STAIRS, 4,
+            mapOf(Items.BLUE_PATTERN_BRICK to 6)
         )
     )
 
