@@ -3544,6 +3544,13 @@ class World(
         val corners = FloatArray(128 * 4)
         var hits = 0L
         var misses = 0L
+        // Generation early-out counters (v1.95.0):
+        // river gradient-probe skips and plateau
+        // second-noise skips, for tests/counting.
+        var riverEarly = 0L
+        var riverTotal = 0L
+        var plateauSkip = 0L
+        var plateauTotal = 0L
     }
 
     /** Hit/miss counts of this thread's noise
@@ -3551,6 +3558,59 @@ class World(
     internal fun noiseCacheStats(): LongArray {
         val cache = noiseCache.get()
         return longArrayOf(cache.hits, cache.misses)
+    }
+
+    /** Early-out counts of this thread (v1.95.0):
+     *  riverEarly, riverTotal, plateauSkip,
+     *  plateauTotal. For tests and counting. */
+    internal fun genEarlyOutStats(): LongArray {
+        val cache = noiseCache.get()
+        return longArrayOf(
+            cache.riverEarly, cache.riverTotal,
+            cache.plateauSkip, cache.plateauTotal
+        )
+    }
+
+    /**
+     * Largest raw 24-bit hash value whose float
+     * quotient raw / 0xFFFFFF is below [t]
+     * (v1.95.0), or -1 when none is: comparing
+     * raw <= hashRawCutoffBelow(t) decides the
+     * same as hash3FromBase(...) < t for every
+     * raw value, without the per-cell float
+     * conversion and division. The estimate is
+     * corrected against the exact float quotient,
+     * so the boundary is exact, not approximate.
+     */
+    internal fun hashRawCutoffBelow(t: Float): Int {
+        if (t <= 0f) return -1
+        if (t > 1f) return 0xFFFFFF
+        var c = (t * 16777215f).toInt()
+            .coerceIn(0, 0xFFFFFF)
+        while (c < 0xFFFFFF &&
+            (c + 1).toFloat() / 16777215f < t
+        ) c++
+        while (c >= 0 &&
+            c.toFloat() / 16777215f >= t
+        ) c--
+        return c
+    }
+
+    /** Largest raw value whose quotient is at
+     *  most [t] (v1.95.0): raw > this decides
+     *  the same as the float quotient > t. */
+    internal fun hashRawCutoffAbove(t: Float): Int {
+        if (t < 0f) return -1
+        if (t >= 1f) return 0xFFFFFF
+        var c = (t * 16777215f).toInt()
+            .coerceIn(0, 0xFFFFFF)
+        while (c < 0xFFFFFF &&
+            (c + 1).toFloat() / 16777215f <= t
+        ) c++
+        while (c >= 0 &&
+            c.toFloat() / 16777215f > t
+        ) c--
+        return c
     }
 
     internal fun valueNoise(xIn: Float, zIn: Float): Float {
@@ -3853,13 +3913,35 @@ class World(
     private fun plateauMask(x: Int, z: Int, fade: Float): Float {
         if (generatorVersion < 2) return 0f
         if (generatorVersion >= 4) {
+            // Fade-zero skip (v1.95.0): the result is
+            // multiplied by fade, and near spawn the
+            // fade is exactly zero for whole districts
+            // -- the four noises below were computed
+            // only to be multiplied away. Noise values
+            // are finite, so the product is exactly 0.
+            if (fade == 0f) return 0f
             // Warped two-octave mask: irregular plateau shapes with
             // natural edges instead of round blobs (v1.13.0).
             val wx = x + (valueNoise(x * 0.003f + 3100f, z * 0.003f + 3100f) - 0.5f) * 90f
             val wz = z + (valueNoise(x * 0.003f + 3700f, z * 0.003f + 3700f) - 0.5f) * 90f
-            val p = valueNoise(wx * 0.0016f + 2000f, wz * 0.0016f + 2000f) * 0.72f +
-                valueNoise(wx * 0.0042f + 2400f, wz * 0.0042f + 2400f) * 0.28f
             val edge = 0.64f - 0.06f * exK().coerceAtMost(1.5f)
+            val a = valueNoise(
+                wx * 0.0016f + 2000f, wz * 0.0016f + 2000f
+            )
+            // Second-noise bound (v1.95.0): p is
+            // 0.72a + 0.28b with b in [0, 1], so a
+            // below (edge - 0.28 - margin) / 0.72
+            // keeps p below edge whatever b is and
+            // the smoothstep is exactly 0. The margin
+            // covers float rounding in p.
+            val stats = noiseCache.get()
+            stats.plateauTotal++
+            if (a < (edge - 0.282f) / 0.72f) {
+                stats.plateauSkip++
+                return 0f
+            }
+            val p = a * 0.72f +
+                valueNoise(wx * 0.0042f + 2400f, wz * 0.0042f + 2400f) * 0.28f
             return smoothstep(edge, edge + 0.18f, p) * fade
         }
         return if (generatorVersion >= 3) {
@@ -3905,6 +3987,8 @@ class World(
 
     private fun mountainMask(x: Int, z: Int, fade: Float): Float {
         if (generatorVersion < 3) return 0f
+        // Fade-zero skip (v1.95.0, see plateauMask).
+        if (fade == 0f) return 0f
         val m = valueNoise(x * 0.002f + 4200f, z * 0.002f + 4200f)
         return smoothstep(0.55f, 0.75f, m) * fade
     }
@@ -3915,6 +3999,8 @@ class World(
 
     private fun valleyMask(x: Int, z: Int, fade: Float): Float {
         if (generatorVersion < 3) return 0f
+        // Fade-zero skip (v1.95.0, see plateauMask).
+        if (fade == 0f) return 0f
         val v = valueNoise(x * 0.0022f + 6100f, z * 0.0022f + 6100f)
         val band = 1f - abs(v - 0.5f) * 2f
         return smoothstep(0.75f, 0.97f, band) * fade
@@ -3944,6 +4030,31 @@ class World(
         // steady few blocks wide along its whole course.
         val freq = 0.0045f
         val v = valueNoise(wx * freq + 10300f, wz * freq + 10300f)
+        val halfWidth = 3.2f + 2.3f * exK().coerceAtMost(2f)
+        // Gradient-probe early-out (v1.95.0):
+        // valueNoise is a convex combination of its
+        // corners with smooth interpolation, so its
+        // partial derivatives are at most 1.5 in
+        // magnitude (interpolation slope 6u(1-u)
+        // <= 1.5, corner differences <= 1). The
+        // probes step 4 * freq = 0.018 in noise
+        // space, so |gx| and |gz| are at most
+        // 1.5 * 0.018 / 4 = 0.00675 and grad at
+        // most 0.00955. When |v - 0.5| reaches
+        // halfWidth * 0.0098 (bound plus float
+        // margin), dist = |v - 0.5| / grad is at
+        // least halfWidth -- or grad is under the
+        // 1e-6 floor below -- and either way the
+        // mask is exactly 0, so the two probe
+        // noises and the square root are skipped.
+        // Most sampled cells are far from the
+        // contour and take this exit.
+        val stats = noiseCache.get()
+        stats.riverTotal++
+        if (abs(v - 0.5f) >= halfWidth * 0.0098f) {
+            stats.riverEarly++
+            return 0f
+        }
         val gx = (valueNoise(
             (wx + 4f) * freq + 10300f, wz * freq + 10300f
         ) - v) / 4f
@@ -3953,7 +4064,6 @@ class World(
         val grad = sqrt(gx * gx + gz * gz)
         if (grad < 1e-6f) return 0f
         val dist = abs(v - 0.5f) / grad
-        val halfWidth = 3.2f + 2.3f * exK().coerceAtMost(2f)
         return 1f - smoothstep(halfWidth * 0.35f, halfWidth, dist)
     }
 
@@ -4550,6 +4660,11 @@ class World(
         val deepDistricts = FloatArray(64)
         val deepLayerByY = IntArray(320)
         val deepCum = FloatArray(320 * 4)
+        // Integer ore cutoffs per y (v1.95.0):
+        // five below-thresholds (cumulative four
+        // plus coal) and two above-thresholds
+        // (0.82 / 0.86 flecks), stride 7.
+        val deepRawCut = IntArray(320 * 7)
         val sample =
             ColumnSample(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
     }
@@ -5620,6 +5735,7 @@ class World(
         // bit-identical.
         val layerByY = scratch.deepLayerByY
         val cum = scratch.deepCum
+        val rawCut = scratch.deepRawCut
         for (y in 0..top) {
             val li = Underground.layerIndex(depth, y)
             layerByY[y] = li
@@ -5631,6 +5747,25 @@ class World(
                 layer.gold
             cum[at + 3] = layer.crystal + layer.ember +
                 layer.gold + layer.iron
+            // Integer cutoffs for the same thresholds
+            // (v1.95.0): the ore loop compares the
+            // raw 24-bit hash against these instead
+            // of converting and dividing per cell.
+            // The coal bound keeps the old sum order
+            // (iron cumulative plus coal).
+            val cutAt = y * 7
+            rawCut[cutAt] = hashRawCutoffBelow(cum[at])
+            rawCut[cutAt + 1] =
+                hashRawCutoffBelow(cum[at + 1])
+            rawCut[cutAt + 2] =
+                hashRawCutoffBelow(cum[at + 2])
+            rawCut[cutAt + 3] =
+                hashRawCutoffBelow(cum[at + 3])
+            rawCut[cutAt + 4] = hashRawCutoffBelow(
+                cum[at + 3] + layer.coal
+            )
+            rawCut[cutAt + 5] = hashRawCutoffAbove(0.82f)
+            rawCut[cutAt + 6] = hashRawCutoffAbove(0.86f)
         }
         // Strata fills + bedrock floor.
         for (lz in 0 until CHUNK) {
@@ -5669,20 +5804,25 @@ class World(
                     // bound is the iron bound plus coal,
                     // the old sum's last addition.
                     val layer = layers[layerByY[y]]
-                    val at = y * 4
-                    val r = hash3FromBase(hashBase, y)
+                    val cutAt = y * 7
+                    // Raw integer compare (v1.95.0):
+                    // same decisions as the old float
+                    // quotient against the cumulative
+                    // thresholds, no division per cell.
+                    val r = hash3RawFromBase(hashBase, y)
                     val ore = when {
-                        r < cum[at] -> Blocks.CRYSTAL
-                        r < cum[at + 1] ->
+                        r <= rawCut[cutAt] -> Blocks.CRYSTAL
+                        r <= rawCut[cutAt + 1] ->
                             Blocks.EMBER_ORE
-                        r < cum[at + 2] -> Blocks.GOLD
-                        r < cum[at + 3] ->
+                        r <= rawCut[cutAt + 2] -> Blocks.GOLD
+                        r <= rawCut[cutAt + 3] ->
                             Blocks.IRON_ORE
-                        r < cum[at + 3] + layer.coal ->
+                        r <= rawCut[cutAt + 4] ->
                             Blocks.COAL
-                        layer.lava && r > 0.82f ->
+                        layer.lava && r > rawCut[cutAt + 5] ->
                             Blocks.EMBER_ROCK
-                        layer.name == "深层矿层" && r > 0.86f ->
+                        layer.name == "深层矿层" &&
+                            r > rawCut[cutAt + 6] ->
                             Blocks.STONE
                         else -> -1
                     }
