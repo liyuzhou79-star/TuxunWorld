@@ -167,6 +167,8 @@ object Blocks {
     const val SNOW_LAYER = 119
     const val MUSHROOM_CAP = 120
     const val MYCELIUM = 121
+    // Giant ground pattern (v1.86.0): carved obsidian band.
+    const val OBSIDIAN = 309
 
     fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -235,7 +237,7 @@ object Blocks {
         STALACTITE to "钟乳石", MAPLE_LEAVES to "枫叶",
         MANGROVE_ROOT to "红树根", BASALT to "玄武岩",
         SNOW_LAYER to "积雪", MUSHROOM_CAP to "菌盖",
-        MYCELIUM to "菌丝土"
+        MYCELIUM to "菌丝土", OBSIDIAN to "黑曜石"
     ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
         Rail.allIds().associateWith { Rail.nameOf(it) } +
         Building.allIds().associateWith { Building.nameOf(it) }
@@ -346,8 +348,22 @@ object Blocks {
     }
 
     fun stairsId(stone: Boolean, facing: Int): Int {
-        val base = if (stone) STONE_STAIRS else STAIRS
-        return (base + facing.coerceIn(0, 3))
+        // Wood stair variants are not contiguous with the
+        // base id (26, then 32..34; 27..29 are slab/fence/
+        // door), so map explicitly (v1.86.0: placing wood
+        // stairs facing east/north/west used to produce a
+        // slab, fence or door).
+        val f = facing.coerceIn(0, 3)
+        return if (stone) {
+            STONE_STAIRS + f
+        } else {
+            when (f) {
+                0 -> STAIRS
+                1 -> STAIRS_E
+                2 -> STAIRS_N
+                else -> STAIRS_W
+            }
+        }
     }
 
     fun doorId(open: Boolean, top: Boolean, facing: Int): Int {
@@ -445,6 +461,7 @@ object Blocks {
         MANGROVE_ROOT, MUSHROOM_CAP -> 1.6f
         COAL, GOLD, IRON_ORE -> 3.6f
         CRYSTAL -> 5.0f
+        OBSIDIAN -> 5.0f
         BEDROCK -> Float.MAX_VALUE
         else -> 1.2f
     }
@@ -868,6 +885,7 @@ object Blocks {
         SNOW_LAYER -> 0xFFF4F8FA.toInt()
         MUSHROOM_CAP -> 0xFFC83A3A.toInt()
         MYCELIUM -> 0xFF8A7A9A.toInt()
+        OBSIDIAN -> 0xFF1E1430.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -1725,7 +1743,11 @@ class World(
      *  12 = deep underground (v1.75.0; surface formula
      *  identical to v11, shifted up by the depth);
      *  13 = spaced stone-forest spires (v1.77.0; surface
-     *  and depth identical to v12).
+     *  and depth identical to v12);
+     *  14 = forest mansions + giant ground pattern
+     *  (v1.86.0; surface formula identical to v13, the
+     *  pattern carves its band and mansions stamp like
+     *  villages, old saves never change).
      *  Each version is only for saves created with it; older
      *  formulas never change. */
     val generatorVersion: Int = 1,
@@ -2109,6 +2131,31 @@ class World(
     fun isChunkLoaded(cx: Int, cz: Int): Boolean =
         columnAt(cx, cz) != null
     fun loadedChunkCount(): Int = chunks.size
+
+    /**
+     * Resident voxel bytes estimate (v1.86.0 heap
+     * composition diagnostics): allocated sections
+     * across resident columns. Once-a-second
+     * diagnostic walk, never per frame.
+     */
+    fun residentVoxelBytes(): Long {
+        var sections = 0L
+        for (column in chunks.values) {
+            sections += column.sectionCount()
+        }
+        return sections * SECTION * 16L * 16L * 2L
+    }
+
+    /** Player-edit entries retained (diagnostics). */
+    fun editEntryCount(): Int {
+        var n = 0
+        synchronized(editsLock) {
+            for (perChunk in editsByChunk.values) {
+                n += perChunk.size
+            }
+        }
+        return n
+    }
     fun loadedChunkKeys(): Set<Long> = HashSet(chunks.keys)
 
     /** Generate (or return) the chunk at chunk coordinates [cx], [cz]. */
@@ -2486,6 +2533,11 @@ class World(
                 h >= SEA + 12 -> Blocks.EMBER_ROCK
                 else -> Blocks.STAR_SAND
             }
+        }
+        if (generatorVersion >= 14 && !isDimension &&
+            inPatternBand(x, z)
+        ) {
+            return Blocks.OBSIDIAN
         }
         if (h < SEA) return Blocks.WATER
         // Exact early returns (v1.35.0): shore columns always
@@ -3286,8 +3338,12 @@ class World(
      * Generation internals use [terrainHeightRaw] so every
      * older formula stays bit-identical.
      */
-    fun terrainHeight(x: Int, z: Int): Int =
-        terrainHeightRaw(x, z) + yOffset
+    fun terrainHeight(x: Int, z: Int): Int {
+        if (generatorVersion >= 14 && !isDimension) {
+            patternBaseAt(x, z)?.let { return it + yOffset }
+        }
+        return terrainHeightRaw(x, z) + yOffset
+    }
 
     private fun terrainHeightRaw(x: Int, z: Int): Int =
         terrainHeightSampled(x, z, null)
@@ -4788,6 +4844,10 @@ class World(
         stampEco(data, baseX, baseZ, sampler, spawn)
         stampWaterfalls(data, baseX, baseZ)
         stampVillages(data, baseX, baseZ)
+        if (generatorVersion >= 14) {
+            stampMansions(data, baseX, baseZ)
+            stampGiantPattern(data, baseX, baseZ)
+        }
         if (yOffset > 0) {
             // Deep underground (v1.75.0): the whole surface
             // column above was generated in legacy
@@ -5306,6 +5366,22 @@ class World(
             abs(terrainHeightRaw(cx, cz - 12) - h)
         )
         if (slope > 9) return null
+        if (generatorVersion >= 14) {
+            // Villages never sit in the carved pattern band
+            // or inside a mansion footprint (v1.86.0).
+            val pc = patternCenterRaw(
+                Math.floorDiv(cx, GiantPattern.REGION),
+                Math.floorDiv(cz, GiantPattern.REGION)
+            )
+            if (GiantPattern.inBandPadded(
+                    cx - pc[0], cz - pc[1], 40
+                )
+            ) {
+                return null
+            }
+            val mansion = mansionNearRaw(cx, cz, 72)
+            if (mansion != null) return null
+        }
         return intArrayOf(cx, h, cz)
     }
 
@@ -6153,11 +6229,480 @@ class World(
         }
     }
 
+    // ---- forest mansions + giant ground pattern (v1.86.0) ----
+    // Generator v14 new saves only. Both are pure functions
+    // of the seed: centres come from region hashes, stamps
+    // write block-by-block into whichever chunk generates,
+    // and player edits overlay at install time and always
+    // win. Old saves keep their exact terrain.
+
+    private val patternCenterCache = HashMap<Long, IntArray>()
+    private val mansionCenterCache = HashMap<Long, IntArray>()
+
+    /**
+     * Pattern centre (x, baseY raw, z) for a 16384 region.
+     * Every region has exactly one; the base height is the
+     * centre terrain clamped to sea+2..snowline-6 so the
+     * carved band is one smooth level across the whole
+     * 4950-wide figure.
+     */
+    fun patternCenterRaw(rx: Int, rz: Int): IntArray {
+        val key = (rx.toLong() shl 32) or
+            (rz.toLong() and 0xFFFFFFFFL)
+        synchronized(patternCenterCache) {
+            patternCenterCache[key]?.let { return it }
+        }
+        val spawn = spawnCenterCache
+        val c = GiantPattern.center(
+            rx, rz,
+            hash2(rx * 911 + 50021, rz * 911 - 30011),
+            hash2(rx * 613 - 40009, rz * 613 + 20029),
+            spawn[0], spawn[1]
+        )
+        val baseY = terrainHeightRaw(c[0], c[1]).coerceIn(
+            SEA + 2, maxOf(SEA + 2, snowLine() - 6)
+        )
+        val found = intArrayOf(c[0], baseY, c[1])
+        synchronized(patternCenterCache) {
+            trimCacheHalf(patternCenterCache)
+            patternCenterCache[key] = found
+        }
+        return found
+    }
+
+    /** Pattern centre in world coordinates (map markers). */
+    fun patternCenter(rx: Int, rz: Int): IntArray {
+        val raw = patternCenterRaw(rx, rz)
+        return intArrayOf(raw[0], raw[1] + yOffset, raw[2])
+    }
+
+    /** True when (x, z) lies in a carved pattern band. */
+    fun inPatternBand(x: Int, z: Int): Boolean {
+        if (generatorVersion < 14 || isDimension) return false
+        val c = patternCenterRaw(
+            Math.floorDiv(x, GiantPattern.REGION),
+            Math.floorDiv(z, GiantPattern.REGION)
+        )
+        return GiantPattern.inBand(x - c[0], z - c[2])
+    }
+
+    /** Carved base height (raw) at a band column, or null. */
+    private fun patternBaseAt(x: Int, z: Int): Int? {
+        val c = patternCenterRaw(
+            Math.floorDiv(x, GiantPattern.REGION),
+            Math.floorDiv(z, GiantPattern.REGION)
+        )
+        return if (GiantPattern.inBand(x - c[0], z - c[2])) {
+            c[1]
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Carve the pattern band into a generating chunk
+     * (raw coordinates, before the deep-underground shift):
+     * mountains are sliced open, water drained, the band
+     * floor paved with obsidian at one level, fill stone
+     * below where the land falls away, and an 8-block skirt
+     * clears vegetation with a gravel edge. Chunks whose
+     * rectangle cannot reach the band skip after one
+     * distance check.
+     */
+    private fun stampGiantPattern(
+        data: ChunkColumn, baseX: Int, baseZ: Int
+    ) {
+        val rx0 = Math.floorDiv(baseX, GiantPattern.REGION)
+        val rx1 = Math.floorDiv(
+            baseX + CHUNK - 1, GiantPattern.REGION
+        )
+        val rz0 = Math.floorDiv(baseZ, GiantPattern.REGION)
+        val rz1 = Math.floorDiv(
+            baseZ + CHUNK - 1, GiantPattern.REGION
+        )
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val c = patternCenterRaw(rx, rz)
+            // Bounding-circle early exit (band + skirt).
+            val nearX = c[0].coerceIn(baseX, baseX + CHUNK - 1)
+            val nearZ = c[2].coerceIn(baseZ, baseZ + CHUNK - 1)
+            val dx = (nearX - c[0]).toLong()
+            val dz = (nearZ - c[2]).toLong()
+            val reach = (GiantPattern.OUTER_R +
+                GiantPattern.SKIRT).toLong()
+            if (dx * dx + dz * dz > reach * reach) continue
+            val baseY = c[1]
+            for (lz in 0 until CHUNK) {
+                for (lx in 0 until CHUNK) {
+                    val x = baseX + lx
+                    val z = baseZ + lz
+                    if (Math.floorDiv(x, GiantPattern.REGION) != rx ||
+                        Math.floorDiv(z, GiantPattern.REGION) != rz
+                    ) {
+                        continue
+                    }
+                    val ox = x - c[0]
+                    val oz = z - c[2]
+                    if (GiantPattern.inBand(ox, oz)) {
+                        val top = data.columnTopY(lx, lz)
+                        for (y in baseY + 1..top) {
+                            data.setLocal(lx, y, lz, Blocks.AIR)
+                        }
+                        data.setLocal(
+                            lx, baseY, lz, Blocks.OBSIDIAN
+                        )
+                        // Fill below where land falls away
+                        // (ocean/cliff becomes an obsidian
+                        // causeway with a stone cut face).
+                        var y = baseY - 1
+                        while (y > 1 && y > baseY - 48) {
+                            val b = data.getLocal(lx, y, lz)
+                            if (b != Blocks.AIR &&
+                                b != Blocks.WATER &&
+                                !WaterFlow.isFlowing(b)
+                            ) {
+                                break
+                            }
+                            data.setLocal(lx, y, lz, Blocks.STONE)
+                            y--
+                        }
+                    } else if (GiantPattern.inBandPadded(
+                            ox, oz, GiantPattern.SKIRT
+                        )
+                    ) {
+                        // Skirt: clear vegetation/water above
+                        // the surface, gravel the cut edge.
+                        val ground = terrainHeightRaw(x, z)
+                        val top = data.columnTopY(lx, lz)
+                        for (y in ground + 1..top) {
+                            val b = data.getLocal(lx, y, lz)
+                            if (b == Blocks.LEAVES ||
+                                b == Blocks.LEAVES_DARK ||
+                                b == Blocks.LEAVES_LIGHT ||
+                                b == Blocks.CHERRY_LEAVES ||
+                                b == Blocks.MAPLE_LEAVES ||
+                                b == Blocks.LOG ||
+                                b == Blocks.WATER ||
+                                WaterFlow.isFlowing(b) ||
+                                Blocks.isGroundCover(b)
+                            ) {
+                                data.setLocal(
+                                    lx, y, lz, Blocks.AIR
+                                )
+                            }
+                        }
+                        if (GiantPattern.inBandPadded(ox, oz, 1)) {
+                            val surf = data.getLocal(
+                                lx, ground, lz
+                            )
+                            if (Blocks.isSolid(surf) &&
+                                surf != Blocks.OBSIDIAN
+                            ) {
+                                data.setLocal(
+                                    lx, ground, lz, Blocks.GRAVEL
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Mansion centre (x, baseY raw, z, facing, variant)
+     * for a 640x640 region, or null. Hash pass ~40%, then
+     * forest biome (centre + four corners, at least 3 of
+     * 5), gentle slope, no river, away from spawn and out
+     * of the pattern band. No retry: same seed, same
+     * answer forever.
+     */
+    fun mansionCenterRaw(rx: Int, rz: Int): IntArray? {
+        if (generatorVersion < 14 || isDimension) return null
+        val key = (rx.toLong() shl 32) or
+            (rz.toLong() and 0xFFFFFFFFL)
+        synchronized(mansionCenterCache) {
+            mansionCenterCache[key]?.let {
+                return if (it.isEmpty()) null else it
+            }
+        }
+        val found = computeMansionCenter(rx, rz)
+        synchronized(mansionCenterCache) {
+            trimCacheHalf(mansionCenterCache)
+            mansionCenterCache[key] = found ?: IntArray(0)
+        }
+        return found
+    }
+
+    private fun computeMansionCenter(
+        rx: Int, rz: Int
+    ): IntArray? {
+        if (hash2(rx * 733 + 61001, rz * 733 - 51007) > 0.40f) {
+            return null
+        }
+        val cx = rx * 640 + 80 +
+            (hash2(rx * 389 + 7, rz * 389 + 3) * 480).toInt()
+        val cz = rz * 640 + 80 +
+            (hash2(rx * 271 - 5, rz * 271 + 11) * 480).toInt()
+        val spawn = spawnBlock()
+        val sdx = (cx - spawn[0]).toLong()
+        val sdz = (cz - spawn[2]).toLong()
+        if (sdx * sdx + sdz * sdz < 192L * 192L) return null
+        val h = terrainHeightRaw(cx, cz)
+        if (h < SEA + 2 || h > snowLine() - 6) return null
+        if (riverMask(cx, cz) > 0.25f) return null
+        val slope = maxOf(
+            abs(terrainHeightRaw(cx + 24, cz) - h),
+            abs(terrainHeightRaw(cx - 24, cz) - h),
+            abs(terrainHeightRaw(cx, cz + 24) - h),
+            abs(terrainHeightRaw(cx, cz - 24) - h)
+        )
+        if (slope > 14) return null
+        var forest = 0
+        for ((ox, oz) in listOf(
+            0 to 0, -30 to -30, 30 to -30, -30 to 30, 30 to 30
+        )) {
+            when (biomeAt(cx + ox, cz + oz)) {
+                Survival.Biome.JUNGLE,
+                Survival.Biome.RAINFOREST,
+                Survival.Biome.CHERRY,
+                Survival.Biome.MAPLE -> forest++
+                else -> Unit
+            }
+        }
+        if (forest < 3) return null
+        // Never inside the carved pattern band.
+        val pc = patternCenterRaw(
+            Math.floorDiv(cx, GiantPattern.REGION),
+            Math.floorDiv(cz, GiantPattern.REGION)
+        )
+        if (GiantPattern.inBandPadded(cx - pc[0], cz - pc[2], 64)) {
+            return null
+        }
+        val facing = (hash2(cx * 3 + 17, cz * 3 - 19) * 4f)
+            .toInt().coerceIn(0, 3)
+        val variant = (hash2(cx * 5 - 23, cz * 5 + 29) * 3f)
+            .toInt().coerceIn(0, 2)
+        return intArrayOf(cx, h, cz, facing, variant)
+    }
+
+    /** Mansion centre in world coordinates (map/HUD). */
+    fun mansionCenter(rx: Int, rz: Int): IntArray? {
+        val raw = mansionCenterRaw(rx, rz) ?: return null
+        return intArrayOf(
+            raw[0], raw[1] + yOffset, raw[2], raw[3], raw[4]
+        )
+    }
+
+    /**
+     * Nearest mansion centre within [radius] of (x, z) in
+     * raw coordinates, or null. Scans the 640-regions the
+     * radius touches (bounded).
+     */
+    fun mansionNearRaw(
+        x: Int, z: Int, radius: Int
+    ): IntArray? {
+        if (generatorVersion < 14 || isDimension) return null
+        val rx0 = Math.floorDiv(x - radius, 640)
+        val rx1 = Math.floorDiv(x + radius, 640)
+        val rz0 = Math.floorDiv(z - radius, 640)
+        val rz1 = Math.floorDiv(z + radius, 640)
+        var best: IntArray? = null
+        var bestDist = Long.MAX_VALUE
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val c = mansionCenterRaw(rx, rz) ?: continue
+            val dx = (c[0] - x).toLong()
+            val dz = (c[2] - z).toLong()
+            val d = dx * dx + dz * dz
+            if (d <= radius.toLong() * radius && d < bestDist) {
+                bestDist = d
+                best = c
+            }
+        }
+        return best
+    }
+
+    /** Nearest mansion within [radius], world coordinates. */
+    fun mansionNear(x: Int, z: Int, radius: Int): IntArray? {
+        val raw = mansionNearRaw(x, z, radius) ?: return null
+        return intArrayOf(
+            raw[0], raw[1] + yOffset, raw[2], raw[3], raw[4]
+        )
+    }
+
+    /**
+     * Stamp mansions into a generating chunk (raw
+     * coordinates). Only columns of this chunk are
+     * written, through the plan's pure [Mansion.blockAt],
+     * so the 73x53 footprint crossing 5x4 chunks is
+     * identical from every side. Foundation columns fill
+     * down to the local terrain so the manor never floats
+     * or buries its door on a slope.
+     */
+    private fun stampMansions(
+        data: ChunkColumn, baseX: Int, baseZ: Int
+    ) {
+        val rx0 = Math.floorDiv(baseX - 56, 640)
+        val rx1 = Math.floorDiv(baseX + CHUNK + 56, 640)
+        val rz0 = Math.floorDiv(baseZ - 56, 640)
+        val rz1 = Math.floorDiv(baseZ + CHUNK + 56, 640)
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val center = mansionCenterRaw(rx, rz) ?: continue
+            if (!stampReaches(
+                    center[0], center[2], baseX, baseZ, 52
+                )
+            ) {
+                continue
+            }
+            val plan = Mansion.plan(center[4])
+            val facing = center[3]
+            val baseY = center[1]
+            for (lz in 0 until CHUNK) {
+                for (lx in 0 until CHUNK) {
+                    val x = baseX + lx
+                    val z = baseZ + lz
+                    val local = Mansion.offsetToLocal(
+                        x - center[0], z - center[2], facing
+                    )
+                    val u = local[0]
+                    val v = local[1]
+                    if (u !in -2..Mansion.W + 2 ||
+                        v !in -2..Mansion.D + 6
+                    ) {
+                        continue
+                    }
+                    val ground = terrainHeightRaw(x, z)
+                    // Foundation: fill under the basement /
+                    // porch down to local terrain (bounded).
+                    if ((u in 0 until Mansion.W &&
+                            v in 0 until Mansion.D) ||
+                        (u in 28..44 && v in 53..56)
+                    ) {
+                        val perimeter = u == 0 ||
+                            u == Mansion.W - 1 || v == 0 ||
+                            v >= Mansion.D - 1
+                        var y = if (v >= Mansion.D) {
+                            baseY - 3
+                        } else {
+                            baseY - 9
+                        }
+                        val floorY = maxOf(ground - 2, baseY - 32)
+                        while (y >= floorY && y >= 1) {
+                            data.setLocal(
+                                lx, y, lz,
+                                if (perimeter) {
+                                    Blocks.STONE_BRICK
+                                } else {
+                                    Blocks.STONE
+                                }
+                            )
+                            y--
+                        }
+                    }
+                    for (dy in -8..Mansion.TOWER_HEIGHT + 4) {
+                        val b = Mansion.blockAt(plan, u, v, dy)
+                        if (b == Mansion.LEAVE) continue
+                        val y = baseY + dy
+                        if (y !in 1 until HEIGHT) continue
+                        data.setLocal(lx, y, lz, b)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Loot tier of a mansion chest at world (x, y, z):
+     * 0 = not a mansion chest, 1 common, 2 rare, 3 grand.
+     */
+    fun mansionChestTier(x: Int, y: Int, z: Int): Int {
+        val center = mansionNearRaw(x, z, 56) ?: return 0
+        val plan = Mansion.plan(center[4])
+        val local = Mansion.offsetToLocal(
+            x - center[0], z - center[2], center[3]
+        )
+        val dy = y - yOffset - center[1]
+        for (chest in plan.chests) {
+            if (chest.u == local[0] && chest.v == local[1] &&
+                chest.dy == dy
+            ) {
+                return chest.tier
+            }
+        }
+        return 0
+    }
+
+    /** Generous deterministic mansion loot by tier. */
+    fun mansionLoot(
+        x: Int, y: Int, z: Int, tier: Int
+    ): List<Pair<Int, Int>> {
+        val loot = ArrayList<Pair<Int, Int>>()
+        val r1 = hash3(x * 3 + 101, y, z * 3 - 57)
+        val r2 = hash3(x * 5 - 71, y + 7, z * 5 + 43)
+        val r3 = hash3(x * 7 + 83, y - 3, z * 7 + 61)
+        when (tier) {
+            1 -> {
+                loot.add(Items.BREAD to 3 + (r1 * 5).toInt())
+                loot.add(Items.BERRY_BREAD to 2 + (r2 * 4).toInt())
+                loot.add(
+                    Blocks.TORCH.toInt() to 6 + (r3 * 10).toInt()
+                )
+                loot.add(
+                    (if (r1 < 0.5f) Blocks.COAL else
+                        Blocks.IRON_ORE).toInt() to
+                        4 + (r1 * 8).toInt()
+                )
+                loot.add(
+                    Blocks.PLANKS.toInt() to 8 + (r2 * 16).toInt()
+                )
+                if (r3 < 0.6f) {
+                    loot.add(Items.COOKED_FISH to 2 + (r3 * 4).toInt())
+                }
+            }
+            2 -> {
+                loot.add(Items.BREAD to 4 + (r1 * 6).toInt())
+                loot.add(Blocks.GOLD.toInt() to 3 + (r2 * 6).toInt())
+                loot.add(
+                    Blocks.CRYSTAL.toInt() to 1 + (r3 * 3).toInt()
+                )
+                loot.add(
+                    Items.IRON_INGOT to 3 + (r1 * 5).toInt()
+                )
+                loot.add(
+                    Building.placedId(Items.LANTERN, 0) to
+                        2 + (r2 * 4).toInt()
+                )
+                if (r3 < 0.7f) {
+                    loot.add(Items.EMBER_CRYSTAL to 1)
+                }
+            }
+            else -> {
+                loot.add(
+                    Blocks.CRYSTAL.toInt() to 3 + (r1 * 5).toInt()
+                )
+                loot.add(Blocks.GOLD.toInt() to 6 + (r2 * 10).toInt())
+                loot.add(
+                    Items.IRON_INGOT to 6 + (r3 * 10).toInt()
+                )
+                loot.add(Items.EMBER_CRYSTAL to 1 + (r1 * 2).toInt())
+                loot.add(Items.BERRY_BREAD to 6 + (r2 * 8).toInt())
+                loot.add(
+                    Blocks.OBSIDIAN.toInt() to 4 + (r3 * 8).toInt()
+                )
+                if (r2 < 0.8f) {
+                    loot.add(Blocks.ENCHANT_TABLE.toInt() to 1)
+                }
+            }
+        }
+        return loot
+    }
+
     /**
      * Deterministic chest loot for a chest at (x, y, z): item id to count.
      * Same seed and position always give the same loot.
      */
     fun lootFor(x: Int, y: Int, z: Int): List<Pair<Int, Int>> {
+        val tier = mansionChestTier(x, y, z)
+        if (tier > 0) return mansionLoot(x, y, z, tier)
         val loot = ArrayList<Pair<Int, Int>>()
         val r1 = hash3(x * 3 + 17, y, z * 3 - 9)
         val r2 = hash3(x * 5 - 3, y + 7, z * 5 + 21)
@@ -6242,6 +6787,35 @@ class World(
                         lamp[2] + 0.5f, 1f
                     )
                 )
+            }
+        }
+        // Mansion torches/lanterns (v1.86.0): same spots
+        // the stamp places, only for chunks the manor can
+        // reach; the mesher's near-filter caps the rest.
+        if (generatorVersion >= 14) {
+            val mansion = mansionNearRaw(
+                baseX + CHUNK / 2, baseZ + CHUNK / 2, 72
+            )
+            if (mansion != null) {
+                val plan = Mansion.plan(mansion[4])
+                for (light in plan.lights) {
+                    val off = Mansion.localToOffset(
+                        light[0], light[1], mansion[3]
+                    )
+                    val lx = mansion[0] + off[0]
+                    val lz = mansion[2] + off[1]
+                    if (lx in baseX - 16 until baseX + CHUNK + 16 &&
+                        lz in baseZ - 16 until baseZ + CHUNK + 16
+                    ) {
+                        lights.add(
+                            floatArrayOf(
+                                lx + 0.5f,
+                                mansion[1] + yOffset + light[2] + 0.5f,
+                                lz + 0.5f, 1f
+                            )
+                        )
+                    }
+                }
             }
         }
         return lights

@@ -479,7 +479,24 @@ class HudView(
                     }
                 }
             }
-            val name = RegionLabel.nameAt(
+            // Forest mansion (v1.86.0): inside the manor
+            // the region label names it; the change toast
+            // fires on first entry only (visited centres
+            // persist in the save).
+            val mansion = if (w.generatorVersion >= 14 &&
+                !w.isDimension
+            ) {
+                w.mansionNear(bx, bz, 56)
+            } else {
+                null
+            }
+            val inMansion = mansion != null &&
+                state.py >= mansion[1] - 8f &&
+                state.py <= mansion[1] + Mansion.TOWER_HEIGHT
+            val name = if (inMansion) {
+                "林间大宅"
+            } else {
+                RegionLabel.nameAt(
                 w.biomeAt(bx, bz), height, w.seaLevel,
                 playerY = state.py,
                 inWater = inWater,
@@ -487,9 +504,31 @@ class HudView(
                 nearLava = nearLava,
                 surfaceBlock = w.get(bx, height, bz),
                 inDimension = w.isDimension
-            )
+                )
+            }
             if (name != regionName) {
-                if (regionName.isNotEmpty()) {
+                var toast = regionName.isNotEmpty()
+                if (inMansion && mansion != null) {
+                    val key = MansionState.key(
+                        mansion[0], mansion[2]
+                    )
+                    synchronized(state.mansionLock) {
+                        if (key !in state.mansionEntries) {
+                            state.mansionEntries[key] = 0
+                            while (state.mansionEntries.size >
+                                MansionState.MAX_ENTRIES
+                            ) {
+                                state.mansionEntries.remove(
+                                    state.mansionEntries.keys
+                                        .first()
+                                )
+                            }
+                        } else {
+                            toast = false
+                        }
+                    }
+                }
+                if (toast) {
                     regionToastName = name
                     regionToastAtMs = now
                 }

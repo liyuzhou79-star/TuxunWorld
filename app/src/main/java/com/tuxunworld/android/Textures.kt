@@ -241,6 +241,10 @@ object Textures {
     // no new row), original drawing in both art styles
     // (tools/paint_v178_tiles.py).
     private const val T_ARCH_DECK = 137
+    // Obsidian tile (v1.86.0); atlas slot 138 (8x18, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v186_tiles.py).
+    private const val T_OBSIDIAN = 138
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -446,6 +450,7 @@ object Textures {
         Blocks.DOOR_TOP_OPEN_W -> T_DOOR
         Blocks.TORCH -> T_TORCH
         Blocks.CHEST, Blocks.CHEST_EMPTY -> T_CHEST
+        Blocks.OBSIDIAN -> T_OBSIDIAN
         Blocks.CAMPFIRE -> T_CAMPFIRE
         Blocks.FARMLAND_DRY -> if (dir == 2) T_FARMLAND_DRY else T_DIRT
         Blocks.FARMLAND_WET -> if (dir == 2) T_FARMLAND_WET else T_DIRT

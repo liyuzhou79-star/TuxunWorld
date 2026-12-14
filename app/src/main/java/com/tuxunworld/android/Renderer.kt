@@ -126,6 +126,14 @@ class GameState(var world: World) {
         java.util.Collections.synchronizedSet(
             java.util.LinkedHashSet()
         )
+    /**
+     * Mansion visited/killed-guard state (v1.86.0):
+     * centre key -> killed guard mask. Guarded by its own
+     * lock; encoded into the save meta.
+     */
+    val mansionEntries: LinkedHashMap<Long, Int> =
+        LinkedHashMap()
+    val mansionLock = Any()
     /** Sleep black-fade 0..1, decays after waking. */
     @Volatile var sleepFade = 0f
     /** Hunger 0..20 (v1.0.0); old saves load full. */
@@ -263,6 +271,12 @@ private class ChunkMesh {
     /** Chunk coordinates (v1.35.0 snapshot draw, no key decode). */
     var cx = 0
     var cz = 0
+    /** When the voxel snapshot behind this mesh was
+     *  captured (v1.86.0): a neighbour installing
+     *  after this time invalidates border faces;
+     *  installing before it does not, so the
+     *  neighbour remesh can be skipped entirely. */
+    var snapshotAtMs = 0L
 }
 
 /** Simplified far-terrain mesh for one chunk (v1.16.0). */
@@ -1186,6 +1200,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var flash = 0f
         var facing = 0f
         var onGround = false
+        // Mansion guard (v1.86.0): anchor patrol point and
+        // identity for the persisted killed-mask. Guards do
+        // not burn in daylight and count into the cap.
+        var guard = false
+        var guardKey = 0L
+        var guardIndex = -1
+        var anchorX = 0f
+        var anchorY = 0f
+        var anchorZ = 0f
     }
 
     private val monsters = ArrayList<Monster>()
@@ -1723,7 +1746,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val transFaces: Int = 0,
         /** Packed group plan (v1.85.0); null = float
          *  fallback for this chunk. */
-        val plan: ChunkMesher.PackedPlan? = null
+        val plan: ChunkMesher.PackedPlan? = null,
+        /** Snapshot capture time (v1.86.0), see
+         *  ChunkMesh.snapshotAtMs. */
+        val snapshotAtMs: Long = 0L
     ) {
         // Sliced-upload progress (v1.81.0): band index,
         // pass (0 opaque, 1 trans), float offset in the
@@ -1760,6 +1786,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // entry every frame of the 600ms window.
     private var neighbourEarliestDueMs = Long.MAX_VALUE
     private val neighbourRetry = ArrayList<Long>()
+    private val neighbourDueScratch = ArrayList<Long>()
     // Per-second stream sub-counters for the perf line
     // (v1.81.0); plain ints, reset in diagTick.
     private var cntGenInstall = 0
@@ -1781,6 +1808,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // GL thread up to budget.submits times a frame;
     // refreshed once a second in diagTick.
     @Volatile private var heapRatioCache = 0f
+    private var heapRatioAtMs = 0L
+    private var gcHintAtMs = 0L
+    private var cntGcHints = 0
     // Snapshot copy counters from mesh workers
     // (v1.84.0): bytes, worst single copy, retries.
     private val cntSnapBytesK =
@@ -1999,6 +2029,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      */
     private fun markMeshedNeighboursDirty(cx: Int, cz: Int) {
         val nowMs = System.currentTimeMillis()
+        // Only neighbours whose mesh snapshot predates
+        // this install can have border faces culled
+        // against the previously missing chunk
+        // (v1.86.0). The old shape remeshed every
+        // meshed neighbour on every install, so a
+        // loading ring rebuilt each chunk several
+        // times (device log: repeated meshUpload with
+        // dupSkip/coalesced near zero, because each
+        // remesh was a fresh submit, not a duplicate).
+        // A neighbour still building is covered by
+        // meshDirtyAgain via submitMesh's in-flight
+        // path, so it is marked too; a neighbour
+        // whose snapshot is newer already saw this
+        // chunk's data and needs nothing.
         val offsets = intArrayOf(1, 0, -1, 0, 0, 1, 0, -1)
         var i = 0
         while (i < offsets.size) {
@@ -2007,7 +2051,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val k = key(nx, nz)
             val mesh = chunks[k]
             if (mesh != null &&
-                (mesh.drawable || mesh.meshedEmpty)
+                (mesh.drawable || mesh.meshedEmpty) &&
+                (mesh.snapshotAtMs < nowMs ||
+                    meshGate.isInFlight(k))
             ) {
                 val dist = ChunkPipeline.distance(
                     nx, nz, streamCenterX, streamCenterZ
@@ -2948,10 +2994,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // tool, kept whole, but sampled every 5s
         // unless detailed logging or an anomaly
         // asks for the full rate.
+        // Synchronous GL readbacks stall the pipeline
+        // (drawMax spikes); non-detailed logging only
+        // needs them rarely (v1.86.0: 5s -> 30s).
         val texIntervalMs = if (DiagLog.detailed) {
             1000L
         } else {
-            5000L
+            30000L
         }
         if (nowMs - snapLastMs >= texIntervalMs) {
             snapLastMs = nowMs
@@ -3057,6 +3106,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             watchdogLastResetMs = nowMs
             watchdogResets++
             resetStreamingState()
+        }
+        // Heap ratio refresh (v1.86.0) runs whether
+        // or not diagnostics are on: the heap guard
+        // reads this cache, and the old shape only
+        // refreshed it inside the log block, so with
+        // logging off the guard judged a stale 0.
+        // Under sustained pressure a bounded GC hint
+        // (at most once per 10s, on a worker) drops
+        // uncollected garbage out of the ratio; if
+        // the ratio stays high afterwards the live
+        // set really is large and the heapParts line
+        // says what it is made of.
+        if (nowMs - heapRatioAtMs >= 1000L) {
+            heapRatioAtMs = nowMs
+            val runtime = Runtime.getRuntime()
+            heapRatioCache =
+                ((runtime.totalMemory() -
+                    runtime.freeMemory()) / 1048576L)
+                    .toFloat() /
+                    (runtime.maxMemory() / 1048576L)
+                        .coerceAtLeast(1L)
+            if (ChunkPipeline.heapGuardBlocks(
+                    heapRatioCache
+                ) && nowMs - gcHintAtMs >= 10_000L
+            ) {
+                gcHintAtMs = nowMs
+                cntGcHints++
+                submitChunkTask(999) { System.gc() }
+            }
         }
         if (!DiagLog.enabled) return
         if (nowMs - diagLastLogMs < 1000L && !anomaly) return
@@ -3210,6 +3288,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
         )
         if (texLine != null) DiagLog.add(texLine)
+        if (texDue) {
+            // Heap composition (v1.86.0): which
+            // resident structure owns the heap when
+            // it pins near the cap. Voxel sections,
+            // edit entries, pending mesh bytes,
+            // snapshot pool, explored set, tables.
+            DiagLog.add(
+                "heapParts voxelMB=" +
+                    state.world.residentVoxelBytes() /
+                    1048576L +
+                    " voxelChunks=" +
+                    state.world.loadedChunkCount() +
+                    " edits=" +
+                    state.world.editEntryCount() +
+                    " pending=" + pendingMeshUploads.size +
+                    " pendingMB=" +
+                    pendingMeshUploads.sumOf {
+                        (it.plan?.totalBytes?.toLong()
+                            ?: (it.uploadFloats * 4L))
+                    } / 1048576L +
+                    " snapPool=" + SnapshotPool.pooledCount() +
+                    " explored=" + state.exploredChunks.size +
+                    " meshTable=" + chunks.size +
+                    " farTable=" + farChunks.size +
+                    " neighbourDue=" +
+                    neighbourRemeshDue.size +
+                    " gcHints=" + cntGcHints
+            )
+        }
         cntGenInstall = 0
         cntMeshUpload = 0
         cntUploadFloats = 0
@@ -3494,6 +3601,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // programs were set before the pass.
         var currentPacked: Boolean? = null
         var bandBaseYCache = Float.NaN
+        // VAO bind cache (v1.86.0): packed bands of
+        // one chunk share a group VAO and sit
+        // adjacent in the sorted list, so most binds
+        // re-bound the VAO already bound -- a fixed
+        // per-band cost inside the 5.4ms draw mean
+        // at low face counts.
+        var boundVao = -1
         // Own list only (v1.80.0): opaque and
         // translucent bands were split at cull time.
         val bandTotal = if (trans) {
@@ -3573,8 +3687,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 GLES30.glUniform1f(cuChunkFade, fade)
                 bandFadeCache = fade
             }
-            GLES30.glBindVertexArray(vao)
-            cntVaoBinds++
+            if (vao != boundVao) {
+                boundVao = vao
+                GLES30.glBindVertexArray(vao)
+                cntVaoBinds++
+            }
             GLES30.glDrawElements(
                 GLES30.GL_TRIANGLES, count,
                 if (packed) {
@@ -4405,6 +4522,75 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         tickMonsters(dt)
     }
 
+    private var guardSpawnTimer = 0f
+
+    /**
+     * Mansion guards (v1.86.0): when the player is within
+     * 72 blocks of a manor, its living guards spawn at
+     * their floor anchors (bounded by the monster cap,
+     * killed guards stay dead via the persisted mask).
+     * Anchors inside unloaded chunks or on top of the
+     * player wait for a later pass.
+     */
+    private fun tickMansionGuards(dt: Float) {
+        val w = state.world
+        if (w.isDimension || w.generatorVersion < 14) return
+        guardSpawnTimer -= dt
+        if (guardSpawnTimer > 0f) return
+        guardSpawnTimer = 1.5f
+        val mansion = w.mansionNear(
+            floor(state.px).toInt(), floor(state.pz).toInt(), 72
+        ) ?: return
+        val key = MansionState.key(mansion[0], mansion[2])
+        val killed = synchronized(state.mansionLock) {
+            state.mansionEntries[key] ?: 0
+        }
+        val plan = Mansion.plan(mansion[4])
+        for ((index, anchor) in plan.guards.withIndex()) {
+            if (monsters.size >= Survival.MAX_MONSTERS) return
+            if (killed and (1 shl index) != 0) continue
+            if (monsters.any {
+                    it.guard && it.guardKey == key &&
+                        it.guardIndex == index
+                }
+            ) {
+                continue
+            }
+            val off = Mansion.localToOffset(
+                anchor[0], anchor[1], mansion[3]
+            )
+            val ax = mansion[0] + off[0]
+            val az = mansion[2] + off[1]
+            val ay = mansion[1] + anchor[2]
+            if (!w.isChunkLoaded(
+                    w.chunkXOf(ax), w.chunkZOf(az)
+                )
+            ) {
+                continue
+            }
+            val pdx = ax + 0.5f - state.px
+            val pdz = az + 0.5f - state.pz
+            if (pdx * pdx + pdz * pdz < 64f) continue
+            if (Blocks.isSolid(w.get(ax, ay, az)) ||
+                Blocks.isSolid(w.get(ax, ay + 1, az)) ||
+                !Blocks.isSolid(w.get(ax, ay - 1, az))
+            ) {
+                continue
+            }
+            val guard = Monster(
+                ax + 0.5f, ay + 0.01f, az + 0.5f,
+                if (index % 3 == 2) 1 else 0
+            )
+            guard.guard = true
+            guard.guardKey = key
+            guard.guardIndex = index
+            guard.anchorX = ax + 0.5f
+            guard.anchorY = ay.toFloat()
+            guard.anchorZ = az + 0.5f
+            monsters.add(guard)
+        }
+    }
+
     private fun tickMonsters(dt: Float) {
         val w = state.world
         // Creative mode: no monsters at all (v1.9.0).
@@ -4415,6 +4601,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Spawn at night on the surface, in the player's front half so
         // a monster is seen coming instead of hitting from behind.
         monsterSpawnTimer -= dt
+        tickMansionGuards(dt)
         val spawnWindow = if (w.isDimension) {
             true // ember beasts roam the dusk all day (v1.20.0)
         } else {
@@ -4472,11 +4659,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val dx = state.px - m.x
             val dz = state.pz - m.z
             val distSq = dx * dx + dz * dz
-            if (distSq > 56f * 56f) {
+            val despawn = if (m.guard) 96f else 56f
+            if (distSq > despawn * despawn) {
                 it.remove()
                 continue
             }
-            if (!w.isDimension && Survival.isDaytime(state.timeOfDay)) {
+            if (!m.guard && !w.isDimension &&
+                Survival.isDaytime(state.timeOfDay)
+            ) {
                 // Daylight burns night monsters away.
                 m.health -= (dt * 6f).toInt().coerceAtLeast(0)
                 if (rnd.nextFloat() < dt * 8f) {
@@ -4496,6 +4686,43 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             val dist = kotlin.math.sqrt(distSq).coerceAtLeast(0.01f)
             m.facing = kotlin.math.atan2(dx, dz)
+            if (m.guard && dist > 24f) {
+                // Patrol: drift back to the anchor point
+                // instead of chasing across the manor.
+                val ax = m.anchorX - m.x
+                val az = m.anchorZ - m.z
+                val ad = kotlin.math.sqrt(ax * ax + az * az)
+                if (ad > 1.2f) {
+                    var gx = ax / ad * Survival.MONSTER_SPEED *
+                        0.6f * dt
+                    var gz = az / ad * Survival.MONSTER_SPEED *
+                        0.6f * dt
+                    val ox = m.xD
+                    val oz = m.zD
+                    m.xD += gx.toDouble()
+                    if (monsterCollides(m)) {
+                        m.xD = ox
+                        if (m.onGround) m.vy = 8.6f
+                    }
+                    m.zD += gz.toDouble()
+                    if (monsterCollides(m)) {
+                        m.zD = oz
+                        if (m.onGround) m.vy = 8.6f
+                    }
+                    m.walkPhase += dt * 6f
+                }
+                m.vy -= 26f * dt
+                if (m.vy < -40f) m.vy = -40f
+                val oy = m.y
+                m.y += m.vy * dt
+                m.onGround = false
+                if (monsterCollides(m)) {
+                    m.y = oy
+                    if (m.vy < 0f) m.onGround = true
+                    m.vy = 0f
+                }
+                continue
+            }
             var moveX = 0f
             var moveZ = 0f
             if (m.kind == 1) {
@@ -4655,6 +4882,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         )
         if (m.health <= 0) {
             monsters.remove(m)
+            if (m.guard && m.guardIndex >= 0) {
+                synchronized(state.mansionLock) {
+                    val mask = state.mansionEntries[m.guardKey]
+                        ?: 0
+                    state.mansionEntries[m.guardKey] =
+                        mask or (1 shl m.guardIndex)
+                }
+            }
             spawnParticles(
                 floor(m.x).toInt(), floor(m.y + 1f).toInt(),
                 floor(m.z).toInt(), Blocks.CRYSTAL, 26
@@ -10419,6 +10654,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             neighbourRetry.clear()
             var nextEarliest = Long.MAX_VALUE
             var neighbourSubmitted = 0
+            // Snapshot the due keys first (v1.86.0 CME
+            // root fix): submitMesh's duplicate-pending
+            // intercept writes back into
+            // neighbourRemeshDue, so submitting while
+            // iterating the map threw
+            // ConcurrentModificationException in
+            // streamChunks (seen in v1.81/83/84 logs).
+            // Collect due keys, remove them, then
+            // submit outside the iteration; requeues
+            // land in the map safely.
+            neighbourDueScratch.clear()
             val dueIt = neighbourRemeshDue.entries.iterator()
             while (dueIt.hasNext()) {
                 val entry = dueIt.next()
@@ -10428,26 +10674,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     }
                     continue
                 }
-                if (submits >= budget.submits) {
-                    if (entry.value < nextEarliest) {
-                        nextEarliest = entry.value
-                    }
-                    continue
-                }
-                // Slice deadline (v1.83.0), same rule
-                // as the dirty path: first submit
-                // always runs, then the slice binds.
-                if (neighbourSubmitted > 0 &&
-                    System.nanoTime() >= sliceDeadlineNs
-                ) {
-                    if (entry.value < nextEarliest) {
-                        nextEarliest = entry.value
-                    }
-                    continue
-                }
+                neighbourDueScratch.add(entry.key)
                 dueIt.remove()
-                val nx = (entry.key shr 32).toInt()
-                val nz = entry.key.toInt()
+            }
+            for (dueKey in neighbourDueScratch) {
+                if (submits >= budget.submits ||
+                    (neighbourSubmitted > 0 &&
+                        System.nanoTime() >=
+                        sliceDeadlineNs)
+                ) {
+                    // Budget/slice spent: requeue the
+                    // remainder for the next window.
+                    neighbourRetry.add(dueKey)
+                    continue
+                }
+                val nx = (dueKey shr 32).toInt()
+                val nz = dueKey.toInt()
                 val dist = ChunkPipeline.distance(
                     nx, nz, ccx, ccz
                 )
@@ -10461,9 +10703,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     neighbourSubmitted++
                 } else {
                     // Gate/backpressure: retry next
-                    // window (collected, not put back
-                    // during iteration).
-                    neighbourRetry.add(entry.key)
+                    // window.
+                    neighbourRetry.add(dueKey)
                 }
             }
             for (retryKey in neighbourRetry) {
@@ -10512,6 +10753,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // nearest-first order holds within a pass. Centre
         // or radius changes restart the pass at the nearest
         // candidate.
+        var guardGenThisFrame = 0
         if (nowMs < missingScanCooldownUntilMs) {
             // Cooling down (v1.84.0 time-based).
         } else {
@@ -10579,8 +10821,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     continue
                 }
                 if (ChunkPipeline.heapGuardBlocks(
-                        heapRatioCache
-                    ) && dist > 1
+                        heapRatioCache, dist,
+                        guardGenThisFrame
+                    )
                 ) {
                     cntGuardHits++
                     continue
@@ -10588,6 +10831,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (!genGate.tryAcquire(k, nowMs)) continue
                 submits++
                 missingCycleSubmitted = true
+                if (ChunkPipeline.heapGuardBlocks(
+                        heapRatioCache
+                    )
+                ) {
+                    guardGenThisFrame++
+                }
                 val worldRef = w
                 val token = worldToken
                 submitChunkTask(
@@ -11103,6 +11352,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // stream-spike source) now runs in the task
         // below with editStamp validation.
         val source = w.snapshotSource(cx, cz) ?: return false
+        val snapshotAtMs = System.currentTimeMillis()
         val torches = collectTorches(w, cx, cz)
         if (!meshGate.tryAcquire(k, System.currentTimeMillis())) {
             return false
@@ -11184,6 +11434,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                                 ChunkMesher.FACE_FLOATS,
                             transFaces = mesh.trans.size /
                                 ChunkMesher.FACE_FLOATS,
+                            snapshotAtMs = snapshotAtMs,
                             plan = plan
                         )
                     )
@@ -11549,6 +11800,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         mesh.topY = result.topY
+            mesh.snapshotAtMs = result.snapshotAtMs
         if (mesh.uploadedAtMs == 0L) {
             mesh.uploadedAtMs = System.nanoTime() / 1_000_000L
         }
@@ -11772,6 +12024,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         mesh.topY = result.topY
+            mesh.snapshotAtMs = result.snapshotAtMs
         if (mesh.uploadedAtMs == 0L) {
             mesh.uploadedAtMs = System.nanoTime() / 1_000_000L
         }

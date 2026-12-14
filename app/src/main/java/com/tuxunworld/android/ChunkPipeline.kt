@@ -400,6 +400,35 @@ object ChunkPipeline {
     fun heapGuardBlocks(heapUsedRatio: Float): Boolean =
         heapUsedRatio > HEAP_GUARD_RATIO
 
+    /**
+     * Heap guard as a rate limit, not a wall
+     * (v1.86.0): the v1.85 device log showed heap
+     * pinned at 242-255/256MB (used/max counts
+     * uncollected garbage, so the ratio can sit
+     * above the guard with a modest live set),
+     * guardHits in the hundreds per second and
+     * detail loading stuck at 64/293 with far
+     * placeholders covering the render radius
+     * indefinitely -- the guard itself broke the
+     * render-distance promise. Under pressure the
+     * nearest missing chunks still generate, at
+     * [HEAP_GUARD_GEN_PER_FRAME] per frame (the
+     * scan is nearest-first), so detail always
+     * completes and far placeholders are always
+     * temporary; allocation stays bounded and a
+     * periodic GC hint (Renderer) separates
+     * garbage from live set.
+     */
+    const val HEAP_GUARD_GEN_PER_FRAME = 1
+
+    fun heapGuardBlocks(
+        heapUsedRatio: Float,
+        distance: Int,
+        guardGenThisFrame: Int
+    ): Boolean = heapUsedRatio > HEAP_GUARD_RATIO &&
+        distance > 1 &&
+        guardGenThisFrame >= HEAP_GUARD_GEN_PER_FRAME
+
     fun gpuGuardBlocks(
         residentBytes: Long, urgent: Boolean
     ): Boolean = !urgent &&

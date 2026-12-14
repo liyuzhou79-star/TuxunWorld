@@ -317,7 +317,7 @@ class MapView(context: Context, private val state: GameState) :
                 val z = z0 + r * cell + cell / 2
                 for (c in 0 until cols) {
                     val x = x0 + c * cell + cell / 2
-                    var color = colorAt(w, x, z)
+                    var color = colorAt(w, x, z, cell)
                     val key = (w.chunkXOf(x).toLong() shl 32) or
                         (w.chunkZOf(z).toLong() and 0xFFFFFFFFL)
                     if (key !in explored) {
@@ -355,7 +355,25 @@ class MapView(context: Context, private val state: GameState) :
         return Color.rgb(r, g, b)
     }
 
-    private fun colorAt(w: World, x: Int, z: Int): Int {
+    private fun colorAt(
+        w: World, x: Int, z: Int, cell: Int = 1
+    ): Int {
+        // Giant ground pattern (v1.86.0): coloured from the
+        // pure geometry function, so the ring and bars read
+        // at minimum zoom even before chunks generate;
+        // unexplored cells are still dimmed by the caller.
+        if (w.generatorVersion >= 14 && !w.isDimension) {
+            val pc = w.patternCenter(
+                Math.floorDiv(x, GiantPattern.REGION),
+                Math.floorDiv(z, GiantPattern.REGION)
+            )
+            if (GiantPattern.mapCoverage(
+                    x, z, cell, pc[0], pc[2]
+                )
+            ) {
+                return Blocks.color(Blocks.OBSIDIAN)
+            }
+        }
         // Height/slope shading (v1.73.0) makes ridges and
         // valleys read clearly at every zoom.
         val h = w.terrainHeight(x, z)
@@ -420,6 +438,7 @@ class MapView(context: Context, private val state: GameState) :
             }
         }
         drawVillageMarkers(canvas, w)
+        drawMansionMarkers(canvas, w)
         val homeX = if (state.hasRespawn) state.respawnX else w.spawnX()
         val homeZ = if (state.hasRespawn) state.respawnZ else w.spawnZ()
         drawMarker(canvas, homeX, homeZ, 0xFF7AE08A.toInt(), "家")
@@ -482,6 +501,63 @@ class MapView(context: Context, private val state: GameState) :
                         )
                     }
                     drawn++
+                }
+                rx += stride
+            }
+            rz += stride
+        }
+    }
+
+    /**
+     * Forest mansion markers (v1.86.0): shown within 128
+     * blocks of the player, and permanently once the
+     * mansion's centre chunk has been explored.
+     */
+    private fun drawMansionMarkers(canvas: Canvas, w: World) {
+        if (w.isDimension || w.generatorVersion < 14) return
+        val halfW = width / 2f / scale
+        val halfH = height / 2f / scale
+        val x0 = floor(centerX - halfW).toInt()
+        val x1 = floor(centerX + halfW).toInt()
+        val z0 = floor(centerZ - halfH).toInt()
+        val z1 = floor(centerZ + halfH).toInt()
+        val rx0 = Math.floorDiv(x0, 640)
+        val rx1 = Math.floorDiv(x1, 640)
+        val rz0 = Math.floorDiv(z0, 640)
+        val rz1 = Math.floorDiv(z1, 640)
+        val regions = (rx1 - rx0 + 1).toLong() * (rz1 - rz0 + 1)
+        var stride = 1
+        while (regions / (stride * stride) > 64) stride++
+        var drawn = 0
+        var rz = rz0
+        while (rz <= rz1 && drawn < MAX_VILLAGE_MARKERS) {
+            var rx = rx0
+            while (rx <= rx1 && drawn < MAX_VILLAGE_MARKERS) {
+                val c = w.mansionCenter(rx, rz)
+                if (c != null) {
+                    val dist = hypot(
+                        c[0] - state.pxD, c[2] - state.pzD
+                    )
+                    val key = (w.chunkXOf(c[0]).toLong() shl 32) or
+                        (w.chunkZOf(c[2]).toLong() and 0xFFFFFFFFL)
+                    val explored = synchronized(
+                        state.exploredChunks
+                    ) {
+                        key in state.exploredChunks
+                    }
+                    if (dist <= 128.0 || explored) {
+                        drawMarker(
+                            canvas, c[0].toFloat(), c[2].toFloat(),
+                            0xFFB48AE8.toInt(), "宅"
+                        )
+                        if (scale >= 0.25f) {
+                            drawMarkerInfo(
+                                canvas, w, c[0].toFloat(),
+                                c[2].toFloat(), "林间大宅"
+                            )
+                        }
+                        drawn++
+                    }
                 }
                 rx += stride
             }

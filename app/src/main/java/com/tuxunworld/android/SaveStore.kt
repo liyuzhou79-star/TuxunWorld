@@ -98,7 +98,9 @@ data class SaveMeta(
     var mainXD: Double = Double.NaN,
     var mainZD: Double = Double.NaN,
     var dimXD: Double = Double.NaN,
-    var dimZD: Double = Double.NaN
+    var dimZD: Double = Double.NaN,
+    /** Mansion visited/killed-guard state (v1.86.0). */
+    var mansionState: String = ""
 )
 
 /**
@@ -306,6 +308,7 @@ class SaveStore(private val dir: File) {
             appendLine("dimZ=${meta.dimZ}")
             appendLine("carts=${meta.carts}")
             appendLine("explored=${meta.explored}")
+            appendLine("mansionState=${meta.mansionState}")
             appendLine("undergroundDepth=${meta.undergroundDepth}")
             // Double positions (v1.81.0): only written
             // when present, old readers ignore them.
@@ -375,7 +378,7 @@ class SaveStore(private val dir: File) {
                 .coerceIn(-1e7f, 1e7f)
             meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
-                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 13)
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 14)
             meta.exaggerated = map["exaggerated"] == "true"
             meta.exaggeratedLevel = TerrainScale.clampLevel(
                 map["exaggeratedLevel"]?.toFloatOrNull()
@@ -400,6 +403,8 @@ class SaveStore(private val dir: File) {
             // unexplored. Cap corrupt data; ExploredMap drops
             // bad entries.
             meta.explored = (map["explored"] ?: "").take(120000)
+            meta.mansionState =
+                (map["mansionState"] ?: "").take(8192)
             // Underground depth (v1.75.0): missing or corrupt
             // values clamp to a legal depth; pre-v12 saves
             // keep the legacy 15 and their exact terrain.

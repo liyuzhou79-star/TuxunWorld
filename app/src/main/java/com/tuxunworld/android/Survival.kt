@@ -30,7 +30,7 @@ object Survival {
     /** Attack telegraph: arms raise + warning sound before damage. */
     const val MONSTER_WINDUP_SECONDS = 0.45f
     const val MONSTER_SPEED = 2.6f
-    const val MAX_MONSTERS = 10
+    const val MAX_MONSTERS = 14
     const val MONSTER_SPAWN_INTERVAL = 2.2f
     const val MONSTER_SPAWN_CANDIDATES = 4
 
