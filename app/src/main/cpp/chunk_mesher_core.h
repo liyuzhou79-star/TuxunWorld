@@ -31,7 +31,7 @@ namespace tuxun_mesher {
 
 constexpr int kChunk = 16;
 constexpr int kBorder = 18;
-constexpr int kMaxTopY = 511;
+constexpr int kMaxTopY = 1023;
 
 // Per-block flag bits, built by Kotlin (see ChunkMesher.nativeTables).
 constexpr uint8_t kFlagTransparent = 1;
@@ -614,9 +614,12 @@ inline bool build(int cx, int cz, int topY,
                                                                   (topY +
                                                                    1) +
                                                               plane;
+                        // Packed pos (v1.75.0): dir 3 bits,
+                        // plane/b 10 bits for the 1024-tall
+                        // world, a 4 bits; mirrors Kotlin.
                         records.push_back(Record{
-                            (dir << 24) | (plane << 15) | (a << 11) |
-                                (bb << 2),
+                            (dir << 27) | (plane << 17) |
+                                (a << 13) | (bb << 3),
                             bucket,
                             (static_cast<int64_t>(shadeBits) << 20) |
                                 (static_cast<int64_t>(b) << 8) |
@@ -647,8 +650,8 @@ inline bool build(int cx, int cz, int topY,
         thread_local std::vector<int> grid;
         counts.assign(static_cast<size_t>(bucketCount), 0);
         order.resize(records.size());
-        if (grid.size() < static_cast<size_t>(16 * 512)) {
-            grid.assign(16 * 512, -1);
+        if (grid.size() < static_cast<size_t>(16 * 1024)) {
+            grid.assign(16 * 1024, -1);
         }
         for (const Record& r : records) counts[r.bucket]++;
         int sum = 0;
@@ -668,8 +671,8 @@ inline bool build(int cx, int cz, int topY,
                 const int32_t firstPos =
                     records[order[bucketStart]].pos;
                 const int dir =
-                    static_cast<uint32_t>(firstPos) >> 24;
-                const int plane = (firstPos >> 15) & 0x1FF;
+                    static_cast<uint32_t>(firstPos) >> 27;
+                const int plane = (firstPos >> 17) & 0x3FF;
                 const int aSize = kChunk;
                 const int bSize = (dir == 2 || dir == 3)
                                       ? kChunk
@@ -678,8 +681,8 @@ inline bool build(int cx, int cz, int topY,
                 int bMax = -1;
                 for (int oi = bucketStart; oi < bucketEnd; oi++) {
                     const int32_t pos = records[order[oi]].pos;
-                    const int a = (pos >> 11) & 0xF;
-                    const int b = (pos >> 2) & 0x1FF;
+                    const int a = (pos >> 13) & 0xF;
+                    const int b = (pos >> 3) & 0x3FF;
                     grid[b * aSize + a] = order[oi];
                     if (b < bMin) bMin = b;
                     if (b > bMax) bMax = b;

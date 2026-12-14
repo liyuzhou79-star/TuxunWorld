@@ -588,3 +588,224 @@ object MapTeleport {
         return max(surface, sea) + 1.01f
     }
 }
+
+/**
+* Exaggerated-terrain guide text for the slider "?" window
+* (v1.75.0). Order is player-first: what this band feels
+* like and how likely the rare landforms are, then how the
+* generator works, then the full number table. Depth,
+* layer bounds, ore rates and the snow line are read from
+* the generator's own constants; land shares, biome shares
+* and peak heights are fixed-seed grid sampling (4 seeds,
+* 16-block grid over +-1600 blocks, 161604 samples per
+* row, measured on the v11 surface formula that v12 keeps)
+* and the text says so.
+*/
+object TerrainGuide {
+/** One sampled row: level label + measured shares. */
+class Sample(
+val level: Float,
+val landPct: Float,
+val h50: Int,
+val h90: Int,
+val h99: Int,
+val hMax: Int,
+/** Rare-biome shares %, in [RARE_NAMES] order. */
+val rare: FloatArray,
+/** Top biome shares as display text. */
+val topBiomes: String
+)
+
+val RARE_NAMES = arrayOf(
+"火山", "峡谷", "石林", "蘑菇岛", "绿洲",
+"珊瑚礁", "冰川", "热带雨林"
+)
+
+// Sampled 2026-12-14, method in the class doc. Heights
+// are legacy-formula surface y (sea 15); display adds
+// the depth shift. Level -1 = exaggeration off.
+val SAMPLES = listOf(
+Sample(-1f, 62.1f, 17, 53, 71, 82,
+floatArrayOf(1.6f, 1.3f, 1.5f, 0.6f, 0.6f,
+7.3f, 3.1f, 1.3f),
+"平原38% 雪原11% 珊瑚礁7% 樱花林7% 芦苇荡6%"),
+Sample(0.1f, 69.8f, 18, 74, 103, 124,
+floatArrayOf(1.6f, 1.9f, 2.0f, 0.6f, 0.9f,
+6.5f, 4.4f, 2.3f),
+"平原33% 雪原13% 草甸7% 珊瑚礁7% 芦苇荡6%"),
+Sample(0.3f, 76.8f, 21, 112, 160, 186,
+floatArrayOf(1.7f, 3.7f, 2.4f, 0.5f, 1.4f,
+5.1f, 7.1f, 4.2f),
+"平原26% 雪原15% 沙漠8% 冰川7% 草甸7%"),
+Sample(0.6f, 80.0f, 25, 151, 220, 257,
+floatArrayOf(1.8f, 5.6f, 2.5f, 0.3f, 1.7f,
+4.4f, 9.8f, 5.6f),
+"平原21% 雪原17% 冰川10% 沙漠9% 草甸7%"),
+Sample(1f, 81.6f, 29, 186, 273, 319,
+floatArrayOf(1.9f, 7.1f, 2.6f, 0.3f, 1.7f,
+4.1f, 11.6f, 6.4f),
+"平原19% 雪原18% 冰川12% 沙漠9% 峡谷7%"),
+Sample(2f, 84.1f, 35, 240, 349, 408,
+floatArrayOf(2.1f, 9.3f, 2.7f, 0.3f, 1.7f,
+3.6f, 13.5f, 7.3f),
+"雪原19% 平原16% 冰川14% 沙漠9% 峡谷9%"),
+Sample(3f, 85.5f, 38, 274, 397, 462,
+floatArrayOf(2.2f, 10.1f, 2.6f, 0.2f, 1.6f,
+3.3f, 14.6f, 7.6f),
+"雪原20% 冰川15% 平原14% 峡谷10% 沙漠9%"),
+Sample(4.5f, 86.8f, 42, 307, 445, 496,
+floatArrayOf(2.1f, 9.1f, 2.3f, 0.2f, 1.4f,
+3.1f, 15.4f, 7.3f),
+"雪原23% 冰川15% 平原13% 草甸9% 峡谷9%"),
+Sample(6f, 87.6f, 45, 332, 480, 496,
+floatArrayOf(2.1f, 8.8f, 2.2f, 0.2f, 1.4f,
+2.9f, 15.9f, 7.5f),
+"雪原24% 冰川16% 平原12% 草甸10% 峡谷9%"),
+Sample(8f, 88.3f, 47, 357, 496, 496,
+floatArrayOf(2.0f, 8.6f, 2.0f, 0.2f, 1.3f,
+2.7f, 16.3f, 7.7f),
+"雪原25% 冰川16% 平原11% 草甸10% 峡谷9%"),
+Sample(10f, 88.8f, 49, 376, 496, 496,
+floatArrayOf(2.0f, 8.4f, 1.9f, 0.2f, 1.3f,
+2.6f, 16.6f, 7.9f),
+"雪原25% 冰川17% 草甸10% 平原10% 沙漠9%")
+)
+
+/** Nearest sampled row for a slider state. */
+fun sampleFor(exaggerated: Boolean, level: Float): Sample {
+if (!exaggerated) return SAMPLES[0]
+val l = TerrainScale.clampLevel(level)
+return SAMPLES.drop(1).minByOrNull {
+kotlin.math.abs(
+kotlin.math.ln(it.level / l)
+)
+}?: SAMPLES[2]
+}
+
+/** One-line character of a depth band. */
+fun bandCharacter(band: Int): String = when (band) {
+0 -> "平缓好走、山水秀气，地下 128 格够挖很久，" +
+"适合安家种田、慢慢探索。"
+1 -> "山明显高起来，峡谷和瀑布变多，地下 160 格，" +
+"溶洞层开始有规模。"
+2 -> "高山雪峰成片、峡谷深切，地下 208 格，" +
+"深层矿和大溶洞都值得专门下矿。"
+3 -> "群山压顶、雪线之上连成片，地下 256 格，" +
+"挖到熔岩层是一次真正的远征。"
+else -> "最夸张的一档：巨峰、深峡、宽瀑布，地下 " +
+"312 格到底，帧率吃紧时会自动降细节保流畅。"
+}
+
+private fun pct(v: Float): String =
+String.format(java.util.Locale.US, "%.1f%%", v)
+
+private fun orePct(v: Float): String =
+if (v <= 0f) "—" else String.format(
+java.util.Locale.US, "%.1f%%", v * 100f
+)
+
+/**
+* Full guide text for the current slider state; the
+* window re-renders this on every slider move so the
+* numbers always match the thumb position.
+*/
+fun text(exaggerated: Boolean, level: Float): String {
+val depth = TerrainScale.depthFor(exaggerated, level)
+val band = TerrainScale.depthBand(exaggerated, level)
+val sample = sampleFor(exaggerated, level)
+val shift = depth - World.SEA
+val k = if (!exaggerated) {
+0f
+} else {
+TerrainScale.factorV9(level)
+}
+val snowLine = (42f + 46f * k).toInt()
+.coerceAtMost(190) + shift
+val levelLabel = if (!exaggerated) {
+"夸张关"
+} else {
+"夸张 ×" + TerrainScale.label(level)
+}
+val sb = StringBuilder()
+sb.appendLine("这一档什么样")
+sb.appendLine(
+"$levelLabel · 地下深 $depth 格（海平面到基岩）"
+)
+sb.appendLine(bandCharacter(band))
+sb.appendLine()
+sb.appendLine("稀有地貌出现概率")
+sb.appendLine(
+"（固定种子采样：4 颗种子、每 16 格取一点、" +
+"共 161604 个采样点，下同）"
+)
+for (i in RARE_NAMES.indices) {
+sb.appendLine(
+" ${RARE_NAMES[i]} ${pct(sample.rare[i])}"
+)
+}
+sb.appendLine(" 陆地占比 ${pct(sample.landPct)}")
+sb.appendLine()
+sb.appendLine("生成器怎么工作")
+sb.appendLine(
+"同一颗种子生成的世界完全一样。地形由大陆、" +
+"丘陵、山脉区、高原、谷地、河流几层噪声" +
+"叠出来，温度和湿度决定生态，稀有生态" +
+"由另外三层大区噪声决定位置，所以樱花林、" +
+"冰川这类都是一大片而不是碎点。夸张程度" +
+"放大山高、峡谷深度、瀑布宽度和巨树大小，" +
+"也按档位定地下深度；只对这个新存档生效，" +
+"老存档地形和深度都不变。"
+)
+sb.appendLine(
+"地下分四层：浅层煤铁多、溶洞层大洞加钟乳石、" +
+"深层矿层水晶和金富集、最底熔岩层有熔岩湖" +
+"和熔晶。越往下矿越值钱，基岩在最底一层，" +
+"倒数第二层是斑驳基岩，绕着挖能到底。"
+)
+sb.appendLine()
+sb.appendLine("详细数值")
+sb.appendLine("  程度档位：$levelLabel")
+sb.appendLine("  地下深度：$depth 格")
+sb.appendLine("  海平面：y=$depth")
+sb.appendLine("  雪线：y=$snowLine")
+sb.appendLine(
+"  典型地面：y=${sample.h50 + shift}" +
+"（采样中位数）"
+)
+sb.appendLine(
+  "高山：采样 90% 的点低于 " +
+"y=${sample.h90 + shift}，" +
+"99% 低于 y=${sample.h99 + shift}"
+)
+sb.appendLine(
+"  采样最高峰：y=${sample.hMax + shift}" +
+"（海平面上 ${sample.hMax - World.SEA} 格）"
+)
+sb.appendLine("  主要生态：${sample.topBiomes}")
+sb.appendLine()
+sb.appendLine("  地下分层（y 从低到高）：")
+for (layer in Underground.layers(depth)) {
+sb.appendLine(
+"  ${layer.name}：y=${layer.fromY}~" +
+"${layer.toY}" +
+if (layer.stalactite) " · 钟乳石" else "" +
+if (layer.lava) " · 熔岩湖" else ""
+)
+sb.appendLine(
+" 煤${orePct(layer.coal)} " +
+"铁${orePct(layer.iron)} " +
+"金${orePct(layer.gold)} " +
+"水晶${orePct(layer.crystal)} " +
+"熔晶${orePct(layer.ember)}"
+)
+}
+sb.appendLine()
+sb.appendLine(
+"矿率是每格岩石出矿的概率，实际挖到多少还看" +
+"溶洞挖空了多少。程度越高山越高、地下越深，" +
+"生成和绘制越吃性能；帧率低时游戏会自动" +
+"缩小细节半径保流畅，设置里的视距不变。"
+)
+return sb.toString().trimEnd()
+}
+}

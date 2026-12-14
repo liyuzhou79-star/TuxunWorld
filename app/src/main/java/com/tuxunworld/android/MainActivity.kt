@@ -740,7 +740,7 @@ class MainActivity : Activity() {
             准星对准方块，按住「挖」把它挖掉（石头类要按久一点，看准星下面的进度条）；点「放」放方块，按住连放。
             挖掉的方块掉在地上，走过去自动捡进背包；生存模式放方块消耗数量，创造模式不消耗（背包或暂停里都能切换，即时生效并存档；联机客人不能切换）。
             右上角「合成」做木板、木棍、工作台和工具；选中镐挖石头矿石更快，选中斧砍木头更快。
-            世界无限大：一直往前走，地形一直生成，没有边界；往上能盖到 512 格高，摩天楼随便盖。地下有煤、金和水晶矿石，挖开岸边水会往低处流。
+            世界无限大：一直往前走，地形一直生成，没有边界；往上能盖到 1024 格高，摩天楼随便盖。新建世界的地下有 128 到 312 格深（看夸张程度），分浅层、溶洞层、深层矿层和熔岩层，越往下矿越值钱、洞越大，还有钟乳石和熔岩湖；老存档地下深度不变。挖开岸边水会往低处流。
             往远处走有沙漠（仙人掌、砂岩）和雪原（雪地、松树、结冰的湖面），高山上也是雪。
             生存模式有血量（左上角红心）：从高处摔下来会扣血，头没在水里太久会溺水扣血（看气泡），安静一会儿会慢慢回血；血扣完回到出生点重生。创造模式不扣血。
             夜里会刷出夜影怪追着你打，准星对准它按住「挖」就能打它，工具打得更疼；打倒有掉落，天亮它们会自己消散。
@@ -767,7 +767,7 @@ class MainActivity : Activity() {
             活塞机关：合成活塞（木板×3+石头×2+铁锭×1+星辉线×1）和黏性活塞（活塞×1+树叶×2+浆果×1）。放置时活塞朝你看的方向推：平视推向东南西北，抬头看天放置朝上推、低头看地朝下推，放下时有飘字报朝向。把星辉线接到活塞边上，通电就伸出、把前方一列方块（最多 8 格）整体推走一格，站在前面的人和怪物也会被推开；断电缩回。黏性活塞缩回时还会把正前方一格方块拉回来，适合做暗门。推不动的时候（前面是基岩、门、床、星门、另一个活塞，或方块排太长）活塞不会硬伸、也不会吞方块，把障碍挖掉它就会自己伸出来。活塞状态会存档，联机时推方块对方同步看得见（建议双方同版本）。
             下水游泳：按住「降」潜下去、按住「跳」浮上来，不按会慢慢漂浮；水是半透明的，水下有蓝色雾。水会真的流动：挖开堤坝水往低处扩散、堵住后水面慢慢退回去，瀑布水帘挖断源头也会塌下来。
             背包：上方分类页签、中间格子阵列滑动查看、下面固定显示选中物品说明和快捷栏；单击物品选中（说明立刻跟随该格子），再点下方快捷栏格子就换进去；长按物品直接丢出一组。创造模式在全屏地图点任意处还能确认传送过去，生存模式不能传送。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
-            新建世界能调夸张程度（0.1 到 10，默认 0.3 就是以前的程度）：程度越高山越高、谷越深；热带雨林也来了，高大乔木、多层树冠、垂着藤蔓，雨下得勤，还有鹦鹉和林蛙。
+            新建世界能调夸张程度（0.1 到 10，默认 0.3 就是以前的程度）：程度越高山越高、谷越深、地下越深（128/160/208/256/312 格五档），滑杆右边的圆形问号能看每一档的概率和数值；热带雨林也来了，高大乔木、多层树冠、垂着藤蔓，雨下得勤，还有鹦鹉和林蛙。
             设置里多了抗锯齿（关/2x/4x，重启生效）和光影（关/基础/精美）：基础档有角落阴影、水面反光和昼夜光色，精美档更浓郁但吃性能。
             新建世界多了十五种生态：红树林沼泽、樱花林、竹林、蘑菇岛、冰川、火山、峡谷、地下溶洞、珊瑚礁、沙漠绿洲遗迹、枫叶林、高山草甸、湿地芦苇荡、石林和钟乳石洞（多在山林与峡谷之间）。夸张程度越高，火山、峡谷、石林越大越多，瀑布也更宽更多；山崖破面有碎石岩层过渡，不再光滑直切。
             下雪时地面和树冠会慢慢积雪、越积越厚，雪停后保留，天晴慢慢融化。花草蘑菇都做了立体造型，不再是贴图方块。白天画面提亮了，设置里还有亮度（标准/明亮/更亮）。
@@ -1358,7 +1358,8 @@ class MainActivity : Activity() {
             tx - state.px, tz - state.pz
         ).toInt()
         val terrain = MapView.biomeName(
-            w.biomeAt(tx, tz), w.terrainHeight(tx, tz)
+            w.biomeAt(tx, tz), w.terrainHeight(tx, tz),
+            w.seaLevel
         )
         AlertDialog.Builder(this)
             .setTitle("传送到标记点？")
@@ -1377,7 +1378,7 @@ class MainActivity : Activity() {
                 state.px = tx + 0.5f
                 state.pz = tz + 0.5f
                 state.py = MapTeleport.landingY(
-                    w.terrainHeight(tx, tz), topSolid, World.SEA
+                    w.terrainHeight(tx, tz), topSolid, w.seaLevel
                 )
                 state.vx = 0f; state.vy = 0f; state.vz = 0f
                 state.digHeld = false
@@ -2016,6 +2017,7 @@ class MainActivity : Activity() {
                         generatorVersion = main.generatorVersion,
                         exaggerated = main.exaggerated,
                         exaggeratedLevel = main.exaggeratedLevel,
+                        undergroundDepth = main.undergroundDepth,
                         dimension = dimension,
                         px = state.px, py = state.py, pz = state.pz,
                         editsB64 = LanProtocol.encodeBytes(
@@ -2153,7 +2155,8 @@ class MainActivity : Activity() {
         }
         val main = World(
             world.seed, world.generatorVersion, world.exaggerated,
-            exaggeratedLevel = world.exaggeratedLevel
+            exaggeratedLevel = world.exaggeratedLevel,
+            undergroundDepth = world.undergroundDepth
         )
         if (edits != null) main.applyEncoded(edits)
         mainWorld = main
@@ -2289,12 +2292,18 @@ class MainActivity : Activity() {
         exaggeratedCheck.text = "夸张的地形生成器"
         exaggeratedCheck.isChecked = settingExaggerated
         layout.addView(exaggeratedCheck)
+        // Guide window state (v1.75.0): while open, slider
+        // and checkbox moves re-render its text live.
+        var guideText: TextView? = null
         // Exaggerated level slider (v1.24.0): 0.1 gentlest (still
         // exaggerated) .. 10 wildest, default 0.3 = previous terrain.
         val levelLabel = TextView(this)
         var levelValue = settingExaggeratedLevel
         fun levelText(): String =
             "夸张程度：" + TerrainScale.label(levelValue) +
+                " · 地下深 " + TerrainScale.depthFor(
+                    exaggeratedCheck.isChecked, levelValue
+                ) + " 格" +
                 "（0.1 最平缓，0.3 是原来的程度，10 最夸张）"
         levelLabel.text = levelText()
         levelLabel.textSize = fs(15f)
@@ -2310,16 +2319,57 @@ class MainActivity : Activity() {
                 ) {
                     levelValue = TerrainScale.sliderToLevel(value / 100f)
                     levelLabel.text = levelText()
+                    guideText?.text = TerrainGuide.text(
+                        exaggeratedCheck.isChecked, levelValue
+                    )
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
             }
         )
-        layout.addView(levelSeek)
+        // Slider row with the circular "?" guide button on
+        // its right (v1.75.0), 48dp touch target.
+        val sliderRow = LinearLayout(this)
+        sliderRow.orientation = LinearLayout.HORIZONTAL
+        sliderRow.gravity = Gravity.CENTER_VERTICAL
+        sliderRow.addView(
+            levelSeek,
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        val guideButton = Button(this)
+        guideButton.text = "?"
+        guideButton.isAllCaps = false
+        guideButton.textSize = fs(18f)
+        guideButton.setTextColor(Color.WHITE)
+        guideButton.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFF2E7DA8.toInt())
+            setStroke(dp(2), 0xFFBFE3F2.toInt())
+        }
+        guideButton.contentDescription = "夸张程度说明"
+        guideButton.setOnClickListener {
+            guideText = showTerrainGuide(
+                exaggeratedCheck.isChecked, levelValue
+            ) { guideText = null }
+        }
+        sliderRow.addView(
+            guideButton,
+            LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                leftMargin = dp(8)
+            }
+        )
+        layout.addView(sliderRow)
+        exaggeratedCheck.setOnCheckedChangeListener { _, _ ->
+            levelLabel.text = levelText()
+            guideText?.text = TerrainGuide.text(
+                exaggeratedCheck.isChecked, levelValue
+            )
+        }
         val note = TextView(this)
-        note.text = "夸张地形：程度越高山越高、谷越深、瀑布越宽、巨树越大；" +
-            "程度低则平缓小巧，夸张元素都还在。只对这个新存档生效，" +
-            "老存档地形不变。同一种子生成的世界完全一样。"
+        note.text = "夸张地形：程度越高山越高、谷越深、瀑布越宽、巨树越大、" +
+            "地下越深（128 到 312 格）；程度低则平缓小巧，夸张元素都还在。" +
+            "只对这个新存档生效，老存档地形和地下深度不变。" +
+            "同一种子生成的世界完全一样。点滑杆右边的问号看每一档的概率和数值。"
         note.textSize = fs(14f)
         layout.addView(note)
         AlertDialog.Builder(this)
@@ -2339,6 +2389,78 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    /**
+     * Terrain guide floating window (v1.75.0): scrollable
+     * text, round close button top-right, tapping outside
+     * dismisses without touching the slider behind it.
+     * Returns the text view so the dialog can refresh it
+     * live while the slider moves; [onClose] clears that
+     * reference.
+     */
+    private fun showTerrainGuide(
+        exaggerated: Boolean,
+        level: Float,
+        onClose: () -> Unit
+    ): TextView {
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setPadding(dp(20), dp(12), dp(12), dp(12))
+        val header = LinearLayout(this)
+        header.orientation = LinearLayout.HORIZONTAL
+        header.gravity = Gravity.CENTER_VERTICAL
+        val title = TextView(this)
+        title.text = "夸张程度说明"
+        title.textSize = fs(19f)
+        title.setTextColor(Color.WHITE)
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        header.addView(
+            title, LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        val closeButton = Button(this)
+        closeButton.text = "×"
+        closeButton.isAllCaps = false
+        closeButton.textSize = fs(20f)
+        closeButton.setTextColor(Color.WHITE)
+        closeButton.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFF44586A.toInt())
+            setStroke(dp(2), 0xFFBFE3F2.toInt())
+        }
+        closeButton.contentDescription = "关闭说明"
+        header.addView(
+            closeButton, LinearLayout.LayoutParams(dp(48), dp(48))
+        )
+        root.addView(header)
+        val body = TextView(this)
+        body.text = TerrainGuide.text(exaggerated, level)
+        body.textSize = fs(15f)
+        body.setTextColor(Color.WHITE)
+        body.setLineSpacing(0f, 1.3f)
+        body.typeface = android.graphics.Typeface.MONOSPACE
+        val scroll = ScrollView(this)
+        scroll.addView(body)
+        root.addView(
+            scroll,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        )
+        val dialog = AlertDialog.Builder(this)
+            .setView(root)
+            .create()
+        closeButton.setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener { onClose() }
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        // Near-full width, tall enough to read the table;
+        // the body scrolls to the bottom on any screen.
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.86f).toInt()
+        )
+        return body
     }
 
     private var seedCounter = 0L
@@ -2375,11 +2497,16 @@ class MainActivity : Activity() {
         // system entropy, never equal to an existing save seed
         // or the menu backdrop seed.
         val seed = SeedParse.parse(seedText) { freshSeed() }
-        // Generator v11 (v1.36.0): village square; old saves
-        // keep their own generator version and formula.
+        // Generator v12 (v1.75.0): deep underground by
+        // slider band; surface formula is v11 shifted up.
+        // Old saves keep their own version, depth and
+        // terrain exactly.
         val world = World(
-            seed, generatorVersion = 11, exaggerated = exaggerated,
-            exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel)
+            seed, generatorVersion = 12, exaggerated = exaggerated,
+            exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel),
+            undergroundDepth = TerrainScale.depthFor(
+                exaggerated, exaggeratedLevel
+            )
         )
         mainWorld = world
         dimWorld = null
@@ -2465,6 +2592,7 @@ class MainActivity : Activity() {
                 generatorVersion = main.generatorVersion,
                 exaggerated = main.exaggerated,
                 exaggeratedLevel = main.exaggeratedLevel,
+                undergroundDepth = main.undergroundDepth,
                 villagers = state.villagerBook.encode(),
                 experience = state.experience.encode(),
                 dimension = dimension,
@@ -2522,7 +2650,8 @@ class MainActivity : Activity() {
             val meta = saveStore.readMeta(entry.id) ?: SaveMeta()
             val world = World(
                 seed, meta.generatorVersion, meta.exaggerated,
-                exaggeratedLevel = meta.exaggeratedLevel
+                exaggeratedLevel = meta.exaggeratedLevel,
+                undergroundDepth = meta.undergroundDepth
             )
             if (!world.applyEncoded(bytes)) return false
             mainWorld = world
@@ -3769,6 +3898,7 @@ class MainActivity : Activity() {
                         } else {
                             ""
                         }) +
+                " · 地下深 " + entry.undergroundDepth + " 格" +
                 " · 大小 " + SaveStore.formatSize(entry.sizeBytes) +
                 " · 上次游玩 " + date
             detailView.textSize = fs(14f)
@@ -4234,7 +4364,9 @@ class MainActivity : Activity() {
                         } else {
                             ""
                         }) +
-                        " · 大小 " + SaveStore.formatSize(entry.sizeBytes) +
+                        " · 地下深 " + entry.undergroundDepth +
+                        " 格 · 大小 " +
+                        SaveStore.formatSize(entry.sizeBytes) +
                         " · 上次游玩 " + dateFormat.format(Date(entry.updatedAt))
                     rows.add(
                         NativeUi.PanelRow(

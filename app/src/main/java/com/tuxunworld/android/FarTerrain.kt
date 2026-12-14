@@ -68,8 +68,8 @@ object FarTerrain {
                 val h = world.terrainHeight(
                     x0 + gx * quadStep, z0 + gz * quadStep
                 )
-                val y = if (h < World.SEA) {
-                    World.SEA + 0.88f
+                val y = if (h < world.seaLevel) {
+                    world.seaLevel + 0.88f
                 } else {
                     h + 1f
                 }

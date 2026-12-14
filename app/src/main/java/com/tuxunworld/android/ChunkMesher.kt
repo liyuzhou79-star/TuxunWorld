@@ -50,7 +50,7 @@ object ChunkMesher {
      * lowest vertex sits in [minY, maxY). Bands draw with their
      * own frustum test, so high-altitude views skip low bands
      * and ground views skip high bands instead of drawing the
-     * whole 512-tall column. Partitioning runs on the meshing
+     * whole 1024-tall column. Partitioning runs on the meshing
      * worker; face count is conserved exactly.
      *
      * Band arrays are indexed-ready (v1.28.0): 4 vertices per
@@ -266,7 +266,7 @@ object ChunkMesher {
         // (v1.62.0): the counting sort derived it twice.
         var bucket = IntArray(8192)
         var counts = IntArray(1088)
-        val grid = IntArray(16 * 512) { -1 }
+        val grid = IntArray(16 * World.HEIGHT) { -1 }
         var size = 0
         fun reset() { size = 0 }
         fun add(p: Int, k: Long) {
@@ -808,9 +808,12 @@ object ChunkMesher {
                             // Greedy key (v1.47.0): shade bits |
                             // block id (12 bits, ids past 255) |
                             // tile (8 bits). C++ mirrors this.
+                            // Packed pos (v1.75.0): dir 3 bits,
+                            // plane/b 10 bits each for the
+                            // 1024-tall world, a 4 bits.
                             records.add(
-                                (dir shl 24) or (plane shl 15) or
-                                    (a shl 11) or (bb shl 2),
+                                (dir shl 27) or (plane shl 17) or
+                                    (a shl 13) or (bb shl 3),
                                 (shade.toRawBits().toLong() shl 20) or
                                     (b.toLong() shl 8) or
                                     tile.toLong()
@@ -863,8 +866,8 @@ object ChunkMesher {
         // Bucket by (dir, plane): side dirs have 16 planes,
         // top/bottom have topY+1. Counting sort, stable.
         fun bucketOf(pos: Int): Int {
-            val dir = pos ushr 24
-            val plane = (pos ushr 15) and 0x1FF
+            val dir = pos ushr 27
+            val plane = (pos ushr 17) and 0x3FF
             return when (dir) {
                 0 -> plane
                 1 -> 16 + plane
@@ -904,15 +907,15 @@ object ChunkMesher {
             val bucketEnd = counts[bucket]
             if (bucketEnd > bucketStart) {
                 val firstPos = records.pos[records.order[bucketStart]]
-                val dir = firstPos ushr 24
-                val plane = (firstPos ushr 15) and 0x1FF
+                val dir = firstPos ushr 27
+                val plane = (firstPos ushr 17) and 0x3FF
                 val aSize = World.CHUNK
                 var bMin = Int.MAX_VALUE
                 var bMax = -1
                 for (oi in bucketStart until bucketEnd) {
                     val pos = records.pos[records.order[oi]]
-                    val a = (pos ushr 11) and 0xF
-                    val b = (pos ushr 2) and 0x1FF
+                    val a = (pos ushr 13) and 0xF
+                    val b = (pos ushr 3) and 0x3FF
                     grid[b * aSize + a] = records.order[oi]
                     if (b < bMin) bMin = b
                     if (b > bMax) bMax = b

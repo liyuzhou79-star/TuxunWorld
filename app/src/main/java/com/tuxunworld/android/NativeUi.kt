@@ -175,6 +175,12 @@ object NativeUi {
 
     fun initOnGlThread(atlasTex: Int) {
         if (!loaded) return
+        // Dynamic label handle belongs to the old surface
+        // generation (v1.75.0): reusing it in a fresh context
+        // can name the world atlas texture, and uploading the
+        // mostly-transparent label atlas into it turns every
+        // block transparent. Force a fresh handle.
+        dynTexId = 0
         try {
             val labelTex = uploadLabelTexture()
             nativeInit(atlasTex, labelTex)

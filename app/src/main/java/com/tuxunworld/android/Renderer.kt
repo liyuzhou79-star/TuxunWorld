@@ -983,6 +983,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var lineProgram = 0
     private var textureId = 0
     private var uploadedStyleVersion = -1
+    /** Atlas lifecycle (v1.75.0): surface generation and the
+     *  generation/style the atlas image was uploaded for. */
+    private var surfaceGen = 0
+    private var uploadedSurfaceGen = -1
+    @Volatile private var atlasWorldEntryPending = false
+    private var cuOpaqueFallback = -1
     private val chunks = HashMap<Long, ChunkMesh>()
     private val dirty = HashSet<Long>()
     private val dirtyScratch = ArrayList<Long>()
@@ -1492,6 +1498,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     fun markAllDirty() {
         worldToken++
         pendingReset = true
+        // World entry re-uploads the atlas (v1.75.0): exit /
+        // re-enter and new-world paths must never inherit a
+        // transparent or parameter-corrupted atlas image.
+        atlasWorldEntryPending = true
     }
 
     /** GL-thread world reset: frees VBOs instead of leaking them. */
@@ -1660,6 +1670,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         cuAtlas = GLES30.glGetUniformLocation(chunkProgram, "uAtlas")
         cuTileInset =
             GLES30.glGetUniformLocation(chunkProgram, "uTileInset")
+        cuOpaqueFallback = GLES30.glGetUniformLocation(
+            chunkProgram, "uOpaqueFallback"
+        )
         aTileLoc = GLES30.glGetAttribLocation(chunkProgram, "aTile")
         // v1.9.0 fix: these were self-assignments, leaving both locations
         // at -1; every line/point draw (rain, drops, monsters, particles,
@@ -1668,8 +1681,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         lineUAlpha = GLES30.glGetUniformLocation(lineProgram, "uAlpha")
         lineAPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
         lineAColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
+        surfaceGen++
+        // Name-plate handles belong to the old surface
+        // generation (v1.75.0): drop them without deleting,
+        // the context may be new and the ids may now name
+        // the atlas or other live textures.
+        nameTextures.clear()
         textureId = uploadTexture()
         uploadedStyleVersion = Textures.styleVersion
+        uploadedSurfaceGen = surfaceGen
+        atlasWorldEntryPending = false
         NativeUi.initOnGlThread(textureId)
         // Surface recreated: old VBO ids are dead. Drop mesh records;
         // streaming remeshes loaded chunks in the background.
@@ -1787,16 +1808,26 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         applyPendingReset()
-        if (uploadedStyleVersion != Textures.styleVersion &&
-            textureId != 0
-        ) {
-            // Art-style hot swap (v1.13.0): re-upload the atlas into
-            // the same texture; icons read the same cache.
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
-            GLUtils.texImage2D(
-                GLES30.GL_TEXTURE_2D, 0, Textures.atlas(), 0
+        if (AtlasTextureState.needsUpload(
+                surfaceGen, uploadedSurfaceGen,
+                Textures.styleVersion, uploadedStyleVersion,
+                textureId, atlasWorldEntryPending
             )
+        ) {
+            // Atlas lifecycle (v1.75.0): art-style swap, world
+            // entry and surface recreate all re-upload the
+            // image AND re-assert parameters/mipmaps into the
+            // same handle the native UI shares. A missing
+            // handle is recreated instead of drawing with 0.
+            if (textureId == 0) {
+                textureId = uploadTexture()
+                NativeUi.initOnGlThread(textureId)
+            } else {
+                uploadAtlasImage(textureId)
+            }
             uploadedStyleVersion = Textures.styleVersion
+            uploadedSurfaceGen = surfaceGen
+            atlasWorldEntryPending = false
         }
         lastFrameStartNs = System.nanoTime()
         val now = System.nanoTime()
@@ -1879,16 +1910,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Fog window synced to view distance (v1.16.0) hides the
         // ungenerated ring beyond the loaded edge at any setting.
         val weatherShrink = weather.fogShrink()
-        val fogStart = if (eyeInWater) {
-            4f
-        } else {
-            ChunkPipeline.fogStart(viewRadius) * weatherShrink
-        }
-        val fogEnd = if (eyeInWater) {
-            26f
-        } else {
-            ChunkPipeline.fogEnd(viewRadius) * weatherShrink
-        }
+        val fogStart = AtlasTextureState.fogStart(
+            if (eyeInWater) {
+                4f
+            } else {
+                ChunkPipeline.fogStart(viewRadius) * weatherShrink
+            }
+        )
+        val fogEnd = AtlasTextureState.fogEnd(
+            fogStart,
+            if (eyeInWater) {
+                26f
+            } else {
+                ChunkPipeline.fogEnd(viewRadius) * weatherShrink
+            }
+        )
         val timeSec =
             (System.nanoTime() / 1_000_000_000.0 % 3600.0).toFloat()
         val eye = cameraPos()
@@ -1915,40 +1951,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         // Texture binds once, after the horizon disc (v1.31.0);
         // no textured draw happens before that point.
-        GLES30.glUseProgram(program)
-        GLES30.glUniform1i(uTex, 0)
-        GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
-        GLES30.glUniform1f(uBright, bright)
-        GLES30.glUniform3f(uFogColor, fogR, fogG, fogB)
-        GLES30.glUniform1f(uFogDensity, fogDensity)
-        GLES30.glUniform1f(uFogStart, fogStart)
-        GLES30.glUniform1f(uFogEnd, fogEnd)
-        GLES30.glUniform1f(uTime, timeSec)
-        GLES30.glUniform3f(uCam, eye[0], eye[1], eye[2])
-        GLES30.glUniform1f(uQuality, quality)
-        GLES30.glUniform3f(uSunTint, sunR, sunG, sunB)
-        GLES30.glUseProgram(chunkProgram)
-        GLES30.glUniform1i(cuTex, 0)
-        GLES30.glUniformMatrix4fv(cuMvp, 1, false, mvp, 0)
-        GLES30.glUniform1f(cuBright, bright)
-        GLES30.glUniform3f(cuFogColor, fogR, fogG, fogB)
-        GLES30.glUniform1f(cuFogDensity, fogDensity)
-        GLES30.glUniform1f(cuFogStart, fogStart)
-        GLES30.glUniform1f(cuFogEnd, fogEnd)
-        GLES30.glUniform1f(cuTime, timeSec)
-        GLES30.glUniform3f(cuCam, eye[0], eye[1], eye[2])
-        GLES30.glUniform1f(cuQuality, quality)
-        GLES30.glUniform3f(cuSunTint, sunR, sunG, sunB)
-        GLES30.glUniform2f(
-            cuAtlas, Textures.COLS.toFloat(), Textures.ROWS.toFloat()
-        )
-        // Half-texel inset fractions matching Textures.uv().
-        GLES30.glUniform2f(
-            cuTileInset,
-            0.5f / Textures.TILE,
-            Textures.ROWS.toFloat() / (Textures.COLS * Textures.TILE)
-        )
-
         // True frustum culling (v1.16.0): MVP planes against each
         // chunk's bounding box. The old sphere test (radius 40,
         // centre at player height) kept almost everything, so the
@@ -2043,17 +2045,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             }
         }
+        // Draw order (v1.75.0): horizon disc first, then the
+        // atlas bind + parameter re-assert, then each textured
+        // program's uniforms immediately before its own draws.
+        // No other program runs between a uniform set and the
+        // draw that consumes it.
         drawHorizonDisc(sky)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
+        bindAtlasForWorld()
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDepthMask(true)
-        // Indexed VAO draws (v1.28.0): each band pass is one VAO
-        // bind + one indexed draw, vertices 4 per face. Chunk
-        // bands use the tile-local-UV program (v1.29.0); far
-        // terrain keeps the atlas-UV program.
-        // Member drawBandPass (v1.35.0): the capturing local
-        // fun allocated a closure object every frame.
+        GLES30.glUseProgram(program)
+        GLES30.glUniform1i(uTex, 0)
+        GLES30.glUniformMatrix4fv(uMvp, 1, false, mvp, 0)
+        GLES30.glUniform1f(uBright, bright)
+        GLES30.glUniform3f(uFogColor, fogR, fogG, fogB)
+        GLES30.glUniform1f(uFogDensity, fogDensity)
+        GLES30.glUniform1f(uFogStart, fogStart)
+        GLES30.glUniform1f(uFogEnd, fogEnd)
+        GLES30.glUniform1f(uTime, timeSec)
+        GLES30.glUniform3f(uCam, eye[0], eye[1], eye[2])
+        GLES30.glUniform1f(uQuality, quality)
+        GLES30.glUniform3f(uSunTint, sunR, sunG, sunB)
         bandFadeCache = -1f
         val nowMs = System.currentTimeMillis()
         // Far simplified terrain first (depth-tested, no fade).
@@ -2112,8 +2124,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         GLES30.glUseProgram(chunkProgram)
+        GLES30.glUniform1i(cuTex, 0)
+        GLES30.glUniformMatrix4fv(cuMvp, 1, false, mvp, 0)
+        GLES30.glUniform1f(cuBright, bright)
+        GLES30.glUniform3f(cuFogColor, fogR, fogG, fogB)
+        GLES30.glUniform1f(cuFogDensity, fogDensity)
+        GLES30.glUniform1f(cuFogStart, fogStart)
+        GLES30.glUniform1f(cuFogEnd, fogEnd)
+        GLES30.glUniform1f(cuTime, timeSec)
+        GLES30.glUniform3f(cuCam, eye[0], eye[1], eye[2])
+        GLES30.glUniform1f(cuQuality, quality)
+        GLES30.glUniform3f(cuSunTint, sunR, sunG, sunB)
+        GLES30.glUniform2f(
+            cuAtlas, Textures.COLS.toFloat(), Textures.ROWS.toFloat()
+        )
+        // Half-texel inset fractions matching Textures.uv().
+        GLES30.glUniform2f(
+            cuTileInset,
+            0.5f / Textures.TILE,
+            Textures.ROWS.toFloat() / (Textures.COLS * Textures.TILE)
+        )
+        bandFadeCache = -1f
+        // Opaque faces must never discard (v1.75.0): if the
+        // atlas sample comes back transparent the shader
+        // falls back to a shaded grey instead of making the
+        // whole world invisible. Translucent pass keeps the
+        // cutout discard for glass/leaves.
+        GLES30.glUniform1f(cuOpaqueFallback, 1f)
         drawBandPass(trans = false, nowMs)
-
+        GLES30.glUniform1f(cuOpaqueFallback, 0f)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
@@ -2316,7 +2355,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      */
     private fun drawHorizonDisc(sky: FloatArray) {
         val eye = cameraPos()
-        val cy = World.SEA - 0.6f
+        val cy = state.world.seaLevel - 0.6f
         val radius = max(
             260f,
             state.viewChunks.coerceIn(
@@ -3094,7 +3133,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     (mz - spawn[2]) * (mz - spawn[2]) <
                     Survival.EMBER_BEAST_SAFE_RADIUS *
                     Survival.EMBER_BEAST_SAFE_RADIUS
-                if (groundY > World.SEA && Blocks.isSolid(surface) &&
+                if (groundY > w.seaLevel && Blocks.isSolid(surface) &&
                     surface != Blocks.WATER && !nearPlatform &&
                     abs(groundY - state.py) < 7f
                 ) {
@@ -3604,7 +3643,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // Reef fish (v1.38.0): spawn as a school in open
                 // water just under the surface, never on land.
                 if (biome == Survival.Biome.REEF) {
-                    val fishY = World.SEA - 1
+                    val fishY = w.seaLevel - 1
                     if (!Animals.fishWaterOk(
                             w.get(mx, fishY, mz),
                             w.get(mx, fishY - 1, mz)
@@ -3642,7 +3681,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 val groundY = w.heightAt(mx, mz)
                 val surface = w.get(mx, groundY, mz)
-                val groundOk = groundY >= World.SEA && (
+                val groundOk = groundY >= w.seaLevel && (
                     surface == Blocks.GRASS ||
                         surface == Blocks.JUNGLE_GRASS ||
                         surface == Blocks.RAIN_GRASS ||
@@ -3669,7 +3708,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     } else {
                         w.heightAt(hx, hz)
                     }
-                    if (hy < World.SEA) continue
+                    if (hy < w.seaLevel) continue
                     animals.add(
                         Animal(hx + 0.5f, hy + 1.01f, hz + 0.5f, kind)
                     )
@@ -3768,7 +3807,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val bob = sin(a.walkPhase * 0.45f) * 0.55f
                 a.vy += (bob - a.vy) * min(1f, adt * 3.5f)
                 // Keep the school below the surface skin.
-                if (a.y > World.SEA - 0.25f && a.vy > 0f) a.vy = 0f
+                if (a.y > state.world.seaLevel - 0.25f && a.vy > 0f) a.vy = 0f
             } else {
                 a.vy -= 26f * adt
                 if (a.vy < -40f) a.vy = -40f
@@ -4176,13 +4215,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val poolX = site[0] + site[3] * 2
         val poolZ = site[2] + site[4] * 2
-        val poolY = max(site[5] + 1, World.SEA)
+        val poolY = max(site[5] + 1, state.world.seaLevel)
         val dx = poolX + 0.5f - state.px
         val dz = poolZ + 0.5f - state.pz
         val dist = kotlin.math.sqrt(dx * dx + dz * dz)
         val curtainX = site[0] + site[3]
         val curtainZ = site[2] + site[4]
-        val curtainY = (site[1] + max(site[5], World.SEA)) / 2
+        val curtainY = (site[1] + max(site[5], state.world.seaLevel)) / 2
         val standing = state.world.get(curtainX, curtainY, curtainZ) ==
             Blocks.WATERFALL
         if (!standing || dist >= WaterfallFx.AUDIBLE_RADIUS) {
@@ -6283,8 +6322,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val h = w.terrainHeight(x, z)
         // Height already known (v1.35.0): biomeAt recomputed it.
         val estimate = when {
-            h < World.SEA -> Blocks.color(Blocks.WATER)
-            h <= World.SEA + 1 -> Blocks.color(Blocks.SAND)
+            h < w.seaLevel -> Blocks.color(Blocks.WATER)
+            h <= w.seaLevel + 1 -> Blocks.color(Blocks.SAND)
             else -> when (w.biomeAtHeight(x, z, h)) {
                 Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
                 Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
@@ -8026,7 +8065,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         Matrix.setIdentityM(model, 0)
         val snapX = floor(eye[0] / 96f) * 96f
         val snapZ = floor(eye[2] / 96f) * 96f
-        Matrix.translateM(model, 0, cloudOffset - 64f + snapX, 0f, snapZ - 48f)
+        // Cloud deck shifts with sea level (v1.75.0);
+        // legacy worlds translate by 0 exactly.
+        Matrix.translateM(
+            model, 0, cloudOffset - 64f + snapX,
+            (state.world.seaLevel - World.SEA).toFloat(),
+            snapZ - 48f
+        )
         val vm = cloudVm
         Matrix.multiplyMM(vm, 0, view, 0, model, 0)
         Matrix.multiplyMM(cloudMvp, 0, proj, 0, vm, 0)
@@ -8108,7 +8153,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val bx = state.px + weather.boltX
         val bz = state.pz + weather.boltZ
         val topY = eye[1] + 55f
-        val groundY = max(World.SEA.toFloat(), eye[1] - 24f)
+        val groundY = max(
+            state.world.seaLevel.toFloat(), eye[1] - 24f
+        )
         var seed = weather.boltSeed
         var o = 0
         var prevX = bx
@@ -9350,22 +9397,70 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return p
     }
 
-    private fun uploadTexture(): Int {
-        val ids = IntArray(1)
-        GLES30.glGenTextures(1, ids, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
-        // Pixel style wants crisp nearest; realistic reads better linear.
-        val filter = if (Textures.style == 1) {
+    /** Atlas parameters, re-asserted on every upload and
+     *  every world draw (v1.75.0): panels/HUD share this
+     *  context and must not be able to leave the atlas with
+     *  a mipmap filter it has no mipmaps for, or a wrap mode
+     *  that samples outside the atlas. */
+    private fun atlasTexParams() {
+        // Pixel style wants crisp nearest; realistic reads
+        // better linear. Mipmaps are generated on upload, so
+        // the min filter names a mipmap mode explicitly.
+        val minFilter = if (Textures.style == 1) {
+            GLES30.GL_LINEAR_MIPMAP_LINEAR
+        } else {
+            GLES30.GL_NEAREST_MIPMAP_NEAREST
+        }
+        val magFilter = if (Textures.style == 1) {
             GLES30.GL_LINEAR
         } else {
             GLES30.GL_NEAREST
         }
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, filter)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, filter)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
-        // Cached atlas is shared with the isometric block icons; do not recycle.
-        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, Textures.atlas(), 0)
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MIN_FILTER, minFilter
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MAG_FILTER, magFilter
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE
+        )
+    }
+
+    /** Upload the atlas image into [id] with parameters and
+     *  mipmaps (v1.75.0). Cached atlas bitmap is shared with
+     *  the isometric block icons; do not recycle it. */
+    private fun uploadAtlasImage(id: Int) {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+        atlasTexParams()
+        GLUtils.texImage2D(
+            GLES30.GL_TEXTURE_2D, 0, Textures.atlas(), 0
+        )
+        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+    }
+
+    /** Bind the atlas for the world passes and re-assert its
+     *  parameters (v1.75.0): four cheap calls per frame so no
+     *  earlier draw in this context can leave chunk faces
+     *  sampling a transparent or incomplete texture. */
+    private fun bindAtlasForWorld() {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
+        atlasTexParams()
+    }
+
+    private fun uploadTexture(): Int {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        if (ids[0] != 0) uploadAtlasImage(ids[0])
         return ids[0]
     }
 
@@ -9557,6 +9652,7 @@ uniform float uQuality;
 uniform vec3 uSunTint;
 uniform vec2 uAtlas;
 uniform vec2 uTileInset;
+uniform float uOpaqueFallback;
 in highp vec2 vLocal;
 in highp float vTile;
 in float vShade;
@@ -9584,7 +9680,16 @@ void main() {
         alphaMul = 0.55;
     }
     vec4 c = textureGrad(uTex, uv, gradX, gradY);
-    if (c.a < 0.05) discard;
+    if (c.a < 0.05) {
+        // Opaque pass (v1.75.0): a transparent sample here
+        // means the atlas binding/image is broken, not a
+        // cutout texel; shaded grey keeps the world visible.
+        if (uOpaqueFallback > 0.5) {
+            c = vec4(0.55, 0.55, 0.55, 1.0);
+        } else {
+            discard;
+        }
+    }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
     if (uQuality >= 1.0 && alphaMul < 1.0) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *

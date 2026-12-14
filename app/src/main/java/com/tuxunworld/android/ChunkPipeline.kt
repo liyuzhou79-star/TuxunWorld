@@ -725,3 +725,48 @@ object GlWorldState {
         return fov.coerceIn(50f, 95f)
     }
 }
+
+/**
+ * Atlas texture lifecycle (v1.75.0): blocks rendered fully
+ * transparent while collision/drops/water stayed normal and
+ * draw calls were issued, i.e. chunk fragments sampled a
+ * transparent atlas and were discarded. The atlas image,
+ * its parameters and every handle derived from the GL
+ * context must therefore be re-established on each surface
+ * generation, world entry and art-style switch instead of
+ * trusting a cached texture id across those transitions.
+ * Pure decisions, unit tested; Renderer/NativeUi apply them.
+ */
+object AtlasTextureState {
+    /** Re-upload when the surface, style or handle changed,
+     *  or when a world entry explicitly requests it. */
+    fun needsUpload(
+        surfaceGen: Int, uploadedGen: Int,
+        styleVersion: Int, uploadedStyleVersion: Int,
+        textureId: Int, worldEntryPending: Boolean
+    ): Boolean =
+        textureId == 0 || worldEntryPending ||
+            surfaceGen != uploadedGen ||
+            styleVersion != uploadedStyleVersion
+
+    /** Handles minted in an older surface generation (dynamic
+     *  label atlas, name plates) must be dropped, never
+     *  reused: in a fresh context the same id can name the
+     *  world atlas, and uploading labels into it turns every
+     *  block transparent. */
+    fun dropStaleHandles(
+        handleGen: Int, surfaceGen: Int
+    ): Boolean = handleGen != surfaceGen
+
+    /** Fog window always ordered, so smoothstep can never
+     *  wash the whole world to fog colour. */
+    fun fogEnd(start: Float, end: Float): Float =
+        if (end.isFinite() && start.isFinite()) {
+            maxOf(end, start + 1f)
+        } else {
+            96f
+        }
+
+    fun fogStart(start: Float): Float =
+        if (start.isFinite()) start.coerceAtLeast(1f) else 48f
+}

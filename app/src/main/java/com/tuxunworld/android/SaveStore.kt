@@ -17,7 +17,9 @@ data class SaveEntry(
     /** Exaggerated level 0.1..10 (v1.24.0); old saves default 0.3. */
     var exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL,
     /** Minecarts "dim,x,y,z,vx,vz;..." (v1.27.0); old saves empty. */
-    var carts: String = ""
+    var carts: String = "",
+    /** Underground depth (v1.75.0); old saves keep 15. */
+    var undergroundDepth: Int = TerrainScale.LEGACY_DEPTH
 )
 
 /** Player + inventory state stored alongside a world's block edits. */
@@ -78,7 +80,9 @@ data class SaveMeta(
     /** Minecarts "dim,x,y,z,vx,vz;..." (v1.27.0); old saves empty. */
     var carts: String = "",
     /** Explored chunks "cx,cz;..." per save (v1.27.0). */
-    var explored: String = ""
+    var explored: String = "",
+    /** Underground depth (v1.75.0); old saves keep 15. */
+    var undergroundDepth: Int = TerrainScale.LEGACY_DEPTH
 )
 
 /**
@@ -127,7 +131,8 @@ class SaveStore(private val dir: File) {
                 SaveEntry(
                     id, parsed.name, parsed.seed, parsed.updatedAt,
                     entrySize(id), parsed.exaggerated, parsed.generatorVersion,
-                    parsed.exaggeratedLevel
+                    parsed.exaggeratedLevel,
+                    undergroundDepth = parsed.undergroundDepth
                 )
             )
         }
@@ -285,6 +290,7 @@ class SaveStore(private val dir: File) {
             appendLine("dimZ=${meta.dimZ}")
             appendLine("carts=${meta.carts}")
             appendLine("explored=${meta.explored}")
+            appendLine("undergroundDepth=${meta.undergroundDepth}")
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -333,7 +339,7 @@ class SaveStore(private val dir: File) {
                 .coerceIn(-1e7f, 1e7f)
             meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
-                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 11)
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 12)
             meta.exaggerated = map["exaggerated"] == "true"
             meta.exaggeratedLevel = TerrainScale.clampLevel(
                 map["exaggeratedLevel"]?.toFloatOrNull()
@@ -358,6 +364,17 @@ class SaveStore(private val dir: File) {
             // unexplored. Cap corrupt data; ExploredMap drops
             // bad entries.
             meta.explored = (map["explored"] ?: "").take(120000)
+            // Underground depth (v1.75.0): missing or corrupt
+            // values clamp to a legal depth; pre-v12 saves
+            // keep the legacy 15 and their exact terrain.
+            meta.undergroundDepth = TerrainScale.clampDepth(
+                map["undergroundDepth"]?.toIntOrNull()
+                    ?: TerrainScale.LEGACY_DEPTH
+            )
+            if (meta.generatorVersion < 12) {
+                meta.undergroundDepth =
+                    TerrainScale.LEGACY_DEPTH
+            }
             return meta
         }
     }

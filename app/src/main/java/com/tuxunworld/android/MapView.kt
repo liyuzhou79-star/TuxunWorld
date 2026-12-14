@@ -347,7 +347,7 @@ class MapView(context: Context, private val state: GameState) :
             abs(h - w.terrainHeight(x + 2, z)),
             abs(h - w.terrainHeight(x, z + 2))
         )
-        val shade = MapZoom.shade(h, slope, World.SEA)
+        val shade = MapZoom.shade(h, slope, w.seaLevel)
         if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
             val b = w.topBlockAt(x, z)
             if (b != Blocks.AIR) {
@@ -355,8 +355,8 @@ class MapView(context: Context, private val state: GameState) :
             }
             return Blocks.color(Blocks.WATER)
         }
-        if (h < World.SEA) return Blocks.color(Blocks.WATER)
-        if (h <= World.SEA + 1) {
+        if (h < w.seaLevel) return Blocks.color(Blocks.WATER)
+        if (h <= w.seaLevel + 1) {
             return shadeColor(Blocks.color(Blocks.SAND), shade)
         }
         return shadeColor(when (w.biomeAt(x, z)) {
@@ -517,7 +517,10 @@ class MapView(context: Context, private val state: GameState) :
         val tz = tapZ ?: return
         val d = density()
         val dist = hypot(tx - state.px, tz - state.pz).toInt()
-        val biome = biomeName(w.biomeAt(tx, tz), w.terrainHeight(tx, tz))
+        val biome = biomeName(
+            w.biomeAt(tx, tz), w.terrainHeight(tx, tz),
+            w.seaLevel
+        )
         val creative = MapTeleport.canTeleport(state.inventory.creative)
         val lines = listOf(
             "坐标 $tx, $tz",
@@ -597,7 +600,7 @@ class MapView(context: Context, private val state: GameState) :
         val bx = floor(worldX).toInt()
         val bz = floor(worldZ).toInt()
         val terrain = RegionLabel.name(
-            w.biomeAt(bx, bz), w.terrainHeight(bx, bz), World.SEA,
+            w.biomeAt(bx, bz), w.terrainHeight(bx, bz), w.seaLevel,
             inDimension = w.isDimension
         )
         val dist = hypot(worldX - state.px, worldZ - state.pz).toInt()
@@ -672,7 +675,10 @@ class MapView(context: Context, private val state: GameState) :
             abs(spanBlocks(widthPx, scale)) > 0
 
         /** Terrain/biome display name (shared RegionLabel). */
-        fun biomeName(biome: Survival.Biome, height: Int): String =
-            RegionLabel.name(biome, height, World.SEA)
+        fun biomeName(
+            biome: Survival.Biome, height: Int,
+            seaLevel: Int = World.SEA
+        ): String =
+            RegionLabel.name(biome, height, seaLevel)
     }
 }

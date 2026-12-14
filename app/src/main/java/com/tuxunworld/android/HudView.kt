@@ -480,7 +480,7 @@ class HudView(
                 }
             }
             val name = RegionLabel.nameAt(
-                w.biomeAt(bx, bz), height, World.SEA,
+                w.biomeAt(bx, bz), height, w.seaLevel,
                 playerY = state.py,
                 inWater = inWater,
                 nearStalactite = nearStalactite,
@@ -633,7 +633,7 @@ class HudView(
                 if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
                     val b = w.topBlockAt(x, z)
                     if (b != Blocks.AIR) color = Blocks.color(b)
-                } else if (w.terrainHeight(x, z) < World.SEA) {
+                } else if (w.terrainHeight(x, z) < w.seaLevel) {
                     color = Blocks.color(Blocks.WATER)
                 }
                 paint.color = color

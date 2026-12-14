@@ -47,7 +47,10 @@ object LanProtocol {
             val editsB64: String,
             val dimEditsB64: String,
             /** Exaggerated level (v1.24.0); old peers omit it. */
-            val exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL
+            val exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL,
+            /** Underground depth (v1.75.0); old peers omit it. */
+            val undergroundDepth: Int =
+                TerrainScale.LEGACY_DEPTH
         ) : Msg()
         data class Pos(
             val id: Int, val dimension: Int,
@@ -91,7 +94,8 @@ object LanProtocol {
             "${msg.px} ${msg.py} ${msg.pz} " +
             "${msg.editsB64.ifEmpty { "-" }} " +
             "${msg.dimEditsB64.ifEmpty { "-" }} " +
-            msg.exaggeratedLevel.toString()
+            msg.exaggeratedLevel.toString() + " " +
+            msg.undergroundDepth.toString()
         is Msg.Pos -> "TW1 POS ${msg.id} ${msg.dimension} " +
             "${msg.x} ${msg.y} ${msg.z} ${msg.yaw}"
         is Msg.Edit -> "TW1 EDIT ${msg.dimension} " +
@@ -147,7 +151,7 @@ object LanProtocol {
                 "LEAVE" -> Msg.Leave(parts[2].toInt())
                 "WORLD" -> Msg.WorldMsg(
                     seed = parts[2].toLong(),
-                    generatorVersion = parts[3].toInt().coerceIn(1, 11),
+                    generatorVersion = parts[3].toInt().coerceIn(1, 12),
                     exaggerated = parts[4] == "1",
                     dimension = parts[5].toInt().coerceIn(0, 1),
                     px = finiteFloat(parts[6]),
@@ -159,6 +163,10 @@ object LanProtocol {
                     exaggeratedLevel = TerrainScale.clampLevel(
                         parts.getOrNull(11)?.toFloatOrNull()
                             ?: TerrainScale.DEFAULT_LEVEL
+                    ),
+                    undergroundDepth = TerrainScale.clampDepth(
+                        parts.getOrNull(12)?.toIntOrNull()
+                            ?: TerrainScale.LEGACY_DEPTH
                     )
                 )
                 "POS" -> Msg.Pos(

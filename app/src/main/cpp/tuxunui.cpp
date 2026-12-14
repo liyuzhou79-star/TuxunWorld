@@ -2146,6 +2146,7 @@ Java_com_tuxunworld_android_NativeUi_nativeInit(JNIEnv *, jobject,
                                                 jint atlasTex, jint labelTex) {
     gAtlasTex = (GLuint) atlasTex;
     gLabelTex = (GLuint) labelTex;
+    gDynTex = 0;  // Stale across contexts; panel re-sets it.
     gProgram = 0;  // GL context may be new; rebuild lazily.
 }
 

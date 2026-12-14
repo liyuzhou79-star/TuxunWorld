@@ -4,7 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** v1.2.0 vertical-section height system (512 tall). */
+/** v1.2.0 vertical-section height system (512 tall;
+ *  1024 since v1.75.0 deep underground). */
 class V12Test {
 
     @Test
@@ -16,7 +17,7 @@ class V12Test {
         assertEquals(Blocks.STONE, world.get(spawn[0], 300, spawn[2]))
         assertEquals(Blocks.CRYSTAL, world.get(spawn[0], 511, spawn[2]))
         assertEquals(511, world.heightAt(spawn[0], spawn[2]))
-        assertEquals(512, World.HEIGHT)
+        assertEquals(1024, World.HEIGHT)
     }
 
     @Test

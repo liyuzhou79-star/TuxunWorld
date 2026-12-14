@@ -165,7 +165,7 @@ class V156Test {
                 val d = w.generateChunkData(
                     (c[0] shr 4) + dx, (c[2] shr 4) + dz
                 )
-                for (y in 0 until World.HEIGHT) {
+                for (y in 0 until 512) { // legacy height: goldens predate v1.75.0
                     for (lz in 0 until 16) for (lx in 0 until 16) {
                         val b = d[(y * 16 + lz) * 16 + lx]
                         if (b == Blocks.CAMPFIRE) campfires++
@@ -201,7 +201,7 @@ class V156Test {
         fun chunkHash(w: World, cx: Int, cz: Int): Long {
             val d = w.generateChunkData(cx, cz)
             var h = 1469598103934665603L
-            for (y in 0 until World.HEIGHT) {
+            for (y in 0 until 512) { // legacy height: goldens predate v1.75.0
                 for (lz in 0 until World.CHUNK) {
                     for (lx in 0 until World.CHUNK) {
                         val b = d[(y * World.CHUNK + lz) *

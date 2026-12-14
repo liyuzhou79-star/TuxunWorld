@@ -881,7 +881,7 @@ class Hit(
 
 /**
  * One chunk column stored as vertical 16x16x16 sections (v1.2.0).
- * Only sections containing blocks are allocated, so a 512-tall world
+ * Only sections containing blocks are allocated, so a 1024-tall world
  * costs no more memory than the old 48-tall one for normal terrain.
  * Index formula (y*16+lz)*16+lx matches the pre-v1.2 save format.
  */
@@ -1146,6 +1146,84 @@ class ChunkColumn {
         out.highestSection = highestSection
         return out
     }
+
+    /**
+     * Shift every cell up by [offset] rows in place (v1.75.0
+     * deep-underground worlds): whole sections move by
+     * reference when the offset is section-aligned, otherwise
+     * rows copy with arraycopy — never cell by cell. Cells
+     * pushed past the world top drop. Counts and column tops
+     * end exactly as repeated writes would leave them.
+     */
+    fun shiftUp(offset: Int) {
+        if (offset <= 0) return
+        val secShift = offset shr 4
+        val rowShift = offset and 15
+        val old = sections.copyOf()
+        sections.fill(null)
+        sectionCounts.fill(0)
+        highestSection = -1
+        for (i in old.indices) {
+            val src = old[i] ?: continue
+            val dstIndex = i + secShift
+            if (dstIndex >= sections.size) continue
+            if (rowShift == 0) {
+                sections[dstIndex] = src
+            } else {
+                val dst = sections[dstIndex]
+                    ?: ShortArray(World.SECTION * 16 * 16).also {
+                        sections[dstIndex] = it
+                    }
+                // Rows rowShift..15 of dst = rows
+                // 0..15-rowShift of src.
+                src.copyInto(
+                    dst, rowShift * 256, 0,
+                    (16 - rowShift) * 256
+                )
+                val nextIndex = dstIndex + 1
+                if (nextIndex < sections.size) {
+                    val next = sections[nextIndex]
+                        ?: ShortArray(
+                            World.SECTION * 16 * 16
+                        ).also { sections[nextIndex] = it }
+                    src.copyInto(
+                        next, 0, (16 - rowShift) * 256,
+                        16 * 256
+                    )
+                }
+            }
+            if (dstIndex > highestSection) {
+                highestSection = dstIndex
+            }
+            if (rowShift != 0 && dstIndex + 1 <
+                sections.size && dstIndex + 1 > highestSection
+            ) {
+                highestSection = dstIndex + 1
+            }
+        }
+        // Settle counts / highest section exactly.
+        var hi = -1
+        for (i in sections.indices) {
+            val sec = sections[i] ?: continue
+            var n = 0
+            for (v in sec) if (v.toInt() != Blocks.AIR) n++
+            if (n == 0) {
+                sections[i] = null
+            } else {
+                sectionCounts[i] = n
+                hi = i
+            }
+        }
+        highestSection = hi
+        for (i in columnTops.indices) {
+            val t = columnTops[i]
+            columnTops[i] = if (t < 0) {
+                -1
+            } else {
+                minOf(World.HEIGHT - 1, t + offset)
+            }
+        }
+    }
 }
 
 /**
@@ -1385,6 +1463,117 @@ object TerrainScale {
         return if (l < 1f) String.format(java.util.Locale.US, "%.1f", l)
         else String.format(java.util.Locale.US, "%.1f", l)
     }
+
+    /** Underground depths by slider band (v1.75.0). */
+    val DEPTHS = intArrayOf(128, 160, 208, 256, 312)
+
+    /** Legacy worlds: sea level 15 over bedrock at y=0. */
+    const val LEGACY_DEPTH = 15
+
+    /**
+     * Underground depth for a new save (v1.75.0): depth is
+     * sea level to bedrock in blocks. Exaggeration off or
+     * level <= 0.3 (the default) -> 128, then 160 / 208 /
+     * 256, and past 6 -> 312.
+     */
+    fun depthFor(exaggerated: Boolean, level: Float): Int {
+        if (!exaggerated) return DEPTHS[0]
+        val l = clampLevel(level)
+        return when {
+            l <= 0.3f -> DEPTHS[0]
+            l <= 1f -> DEPTHS[1]
+            l <= 3f -> DEPTHS[2]
+            l <= 6f -> DEPTHS[3]
+            else -> DEPTHS[4]
+        }
+    }
+
+    /** Slider band index 0..4 for [depthFor]'s table. */
+    fun depthBand(exaggerated: Boolean, level: Float): Int =
+        DEPTHS.indexOf(depthFor(exaggerated, level))
+
+    /** Clamp a stored depth to a legal value (v1.75.0). */
+    fun clampDepth(depth: Int): Int = when {
+        depth <= LEGACY_DEPTH -> LEGACY_DEPTH
+        depth in DEPTHS -> depth
+        else -> DEPTHS.minByOrNull {
+            kotlin.math.abs(it - depth)
+        } ?: DEPTHS[0]
+    }
+}
+
+/**
+ * Deep underground strata (v1.75.0, generator v12): four
+ * layers scaled by the save's underground depth. Layer
+ * bounds, ore rates and cave thresholds live here once;
+ * generation and the slider help window both read this
+ * table, so displayed numbers are the real parameters.
+ * y runs 1 (above bedrock) to depth (sea level).
+ */
+object Underground {
+    /** One stratum: [fromY]..[toY] inclusive at a depth. */
+    class Layer(
+        val name: String,
+        val fromY: Int,
+        val toY: Int,
+        /** Ore chances per solid cell, 0..1. */
+        val coal: Float,
+        val iron: Float,
+        val gold: Float,
+        val crystal: Float,
+        val ember: Float,
+        /** Cave noise threshold; lower = more cave. */
+        val caveThreshold: Float,
+        val stalactite: Boolean,
+        val lava: Boolean
+    )
+
+    /** Lava layer top (bottom sixteenth of the depth). */
+    fun lavaTop(depth: Int): Int = maxOf(2, depth / 16)
+    /** Deep-ore layer top (three eighths). */
+    fun deepTop(depth: Int): Int = depth * 3 / 8
+    /** Cavern layer top (three quarters). */
+    fun cavernTop(depth: Int): Int = depth * 3 / 4
+
+    /** The four layers at [depth], bottom first. */
+    fun layers(depth: Int): List<Layer> = listOf(
+        Layer(
+            "熔岩层", 1, lavaTop(depth),
+            coal = 0f, iron = 0.004f, gold = 0.004f,
+            crystal = 0.008f, ember = 0.010f,
+            caveThreshold = 0.84f,
+            stalactite = false, lava = true
+        ),
+        Layer(
+            "深层矿层", lavaTop(depth) + 1, deepTop(depth),
+            coal = 0.006f, iron = 0.010f, gold = 0.008f,
+            crystal = 0.007f, ember = 0f,
+            caveThreshold = 0.82f,
+            stalactite = true, lava = false
+        ),
+        Layer(
+            "溶洞层", deepTop(depth) + 1, cavernTop(depth),
+            coal = 0.012f, iron = 0.012f, gold = 0.004f,
+            crystal = 0.002f, ember = 0f,
+            caveThreshold = 0.80f,
+            stalactite = true, lava = false
+        ),
+        Layer(
+            "浅层", cavernTop(depth) + 1, depth,
+            coal = 0.020f, iron = 0.010f, gold = 0.001f,
+            crystal = 0f, ember = 0f,
+            caveThreshold = 0.845f,
+            stalactite = false, lava = false
+        )
+    )
+
+    /** Layer index 0..3 for a y at [depth]. */
+    fun layerIndex(depth: Int, y: Int): Int = when {
+        y <= lavaTop(depth) -> 0
+        y <= deepTop(depth) -> 1
+        y <= cavernTop(depth) -> 2
+        else -> 3
+    }
 }
 
 class World(
@@ -1400,7 +1589,9 @@ class World(
      *  9 = fifteen ecosystems (v1.25.0);
      *  10 = wider ecosystem patches (v1.27.0);
      *  11 = village square: plaza, market stall, well and lamp
-     *  posts (v1.36.0; terrain formula identical to v10).
+     *  posts (v1.36.0; terrain formula identical to v10);
+     *  12 = deep underground (v1.75.0; surface formula
+     *  identical to v11, shifted up by the depth).
      *  Each version is only for saves created with it; older
      *  formulas never change. */
     val generatorVersion: Int = 1,
@@ -1411,9 +1602,27 @@ class World(
     /** 0 = main world, 1 = star-sand dimension (v1.20.0). The
      *  dimension is a separate World instance with its own seed and
      *  edits, so chunk pipeline and save data never mix. */
-    val dimension: Int = 0
+    val dimension: Int = 0,
+    /** Underground depth, sea to bedrock (v1.75.0, generator
+     *  v12 new saves: 128/160/208/256/312 by slider band).
+     *  Older generators and the dimension ignore it and keep
+     *  sea level 15 exactly. */
+    val undergroundDepth: Int = TerrainScale.LEGACY_DEPTH
 ) {
     val isDimension: Boolean get() = dimension == 1
+
+    /** Sea level y of this world (v1.75.0). */
+    val seaLevel: Int = if (
+        generatorVersion >= 12 && dimension == 0
+    ) {
+        TerrainScale.clampDepth(undergroundDepth)
+            .coerceAtLeast(TerrainScale.DEPTHS[0])
+    } else {
+        SEA
+    }
+
+    /** Surface shift over the legacy formula (v1.75.0). */
+    val yOffset: Int = seaLevel - SEA
 
     /**
      * Exaggeration factor k: 0 = normal terrain, 1 = the classic
@@ -1992,7 +2201,10 @@ class World(
      * estimate returned was allocated per far cell and thrown
      * away. Same decision as [surfaceEstimate], value for value.
      */
-    fun surfaceBlockAt(x: Int, z: Int, h: Int): Int {
+    fun surfaceBlockAt(x: Int, z: Int, height: Int): Int {
+        // Callers pass world height (v1.75.0); the material
+        // decision is the legacy one on the raw height.
+        val h = height - yOffset
         if (isDimension) {
             return when {
                 h < SEA -> Blocks.LAVA
@@ -2137,12 +2349,12 @@ class World(
                     if (max(abs(dx), abs(dz)) != radius && radius > 0) continue
                     val x = center[0] + dx
                     val z = center[1] + dz
-                    val h = terrainHeight(x, z)
+                    val h = terrainHeightRaw(x, z)
                     if (h <= SEA + 1) continue
                     // Never spawn in a river channel (v1.15.0).
                     if (riverMask(x, z) > 0.30f) continue
-                    val slope = abs(terrainHeight(x + 3, z) - h) +
-                        abs(terrainHeight(x, z + 3) - h)
+                    val slope = abs(terrainHeightRaw(x + 3, z) - h) +
+                        abs(terrainHeightRaw(x, z + 3) - h)
                     // v10 also prefers lowland spawns so a
                     // seed centre in high mountains still walks
                     // down to gentle ground nearby.
@@ -2183,7 +2395,7 @@ class World(
                     }
                     if (score < bestScore) {
                         bestScore = score
-                        best = intArrayOf(x, h, z)
+                        best = intArrayOf(x, h + yOffset, z)
                     }
                 }
             }
@@ -2192,7 +2404,10 @@ class World(
         }
         val result = best ?: intArrayOf(
             center[0],
-            max(SEA + 2, terrainHeight(center[0], center[1])),
+            max(
+                seaLevel + 2,
+                terrainHeight(center[0], center[1])
+            ),
             center[1]
         )
         spawnCache = result
@@ -2555,7 +2770,14 @@ class World(
     fun snowLine(): Int = snowLineCached
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
-        biomeAtHeight(x, z, terrainHeight(x, z))
+        if (isDimension) {
+            Survival.Biome.DESERT
+        } else {
+            biomeForGen(
+                x, z, temperatureAt(x, z), humidityAt(x, z),
+                terrainHeightRaw(x, z)
+            )
+        }
 
     /**
      * [biomeAt] with the column height already known (v1.35.0):
@@ -2569,7 +2791,10 @@ class World(
         if (isDimension) {
             Survival.Biome.DESERT
         } else biomeForGen(
-            x, z, temperatureAt(x, z), humidityAt(x, z), height
+            x, z, temperatureAt(x, z), humidityAt(x, z),
+            // World height in, legacy height decides
+            // (v1.75.0).
+            height - yOffset
         )
 
     /** Plateau mask 0..1: flat-topped highland regions. Generator v3
@@ -2619,7 +2844,7 @@ class World(
 
     fun isPlateau(x: Int, z: Int): Boolean =
         plateauMask(x, z) > 0.55f &&
-            terrainHeight(x, z) >= (29f + 23f * exK()).toInt()
+            terrainHeightRaw(x, z) >= (29f + 23f * exK()).toInt()
 
     /**
      * Smoothstep with saturated early-out (v1.68.0): the
@@ -2713,10 +2938,10 @@ class World(
             // Stricter in v4: ordinary plateaus stay green; only truly
             // cold or high plateau country holds snow.
             temperatureAt(x, z) < 0.34f ||
-                terrainHeight(x, z) >= snowLine() - 2
+                terrainHeightRaw(x, z) >= snowLine() - 2
         } else {
             temperatureAt(x, z) < 0.42f ||
-                terrainHeight(x, z) >= snowLine() - 6
+                terrainHeightRaw(x, z) >= snowLine() - 6
         }
     }
 
@@ -2745,7 +2970,7 @@ class World(
         if (isPlateau(x, z)) return TerrainZone.PLATEAU
         if (isValley(x, z)) return TerrainZone.VALLEY
         if (mountainMask(x, z) > 0.55f &&
-            terrainHeight(x, z) > SEA + 10
+            terrainHeightRaw(x, z) > SEA + 10
         ) {
             return TerrainZone.MOUNTAIN
         }
@@ -2755,7 +2980,7 @@ class World(
             Survival.Biome.JUNGLE -> TerrainZone.JUNGLE
             Survival.Biome.RAINFOREST -> TerrainZone.RAINFOREST
             else ->
-                if (terrainHeight(x, z) > SEA + 7) {
+                if (terrainHeightRaw(x, z) > SEA + 7) {
                     TerrainZone.HILLS
                 } else {
                     TerrainZone.PLAINS
@@ -2763,7 +2988,16 @@ class World(
         }
     }
 
+    /**
+     * Surface height in world coordinates (v1.75.0): the
+     * legacy formula value plus this world's surface shift.
+     * Generation internals use [terrainHeightRaw] so every
+     * older formula stays bit-identical.
+     */
     fun terrainHeight(x: Int, z: Int): Int =
+        terrainHeightRaw(x, z) + yOffset
+
+    private fun terrainHeightRaw(x: Int, z: Int): Int =
         terrainHeightSampled(x, z, null)
 
     private fun terrainHeightSampled(
@@ -3448,7 +3682,7 @@ class World(
                         }
                     terrainHeightSampled(x, z, sample)
                 } else {
-                    terrainHeight(x, z)
+                    terrainHeightRaw(x, z)
                 }
             }
         }
@@ -4233,7 +4467,7 @@ class World(
                     val hi = if (inGrid) {
                         gridHeight(gx, gz)
                     } else {
-                        terrainHeight(gx, gz)
+                        terrainHeightRaw(gx, gz)
                     }
                     if (hi <= SEA + 1 || hi >= treeTop) continue
                     val biome = if (inGrid) {
@@ -4242,7 +4476,7 @@ class World(
                         // Height already known (v1.58.0):
                         // biomeAt recomputed the whole height
                         // formula for these candidates.
-                        biomeAtHeight(gx, gz, hi)
+                        biomeAtHeight(gx, gz, hi + yOffset)
                     }
                     if (biome != Survival.Biome.PLAINS &&
                         biome != Survival.Biome.JUNGLE &&
@@ -4262,7 +4496,225 @@ class World(
         stampEco(data, baseX, baseZ, sampler, spawn)
         stampWaterfalls(data, baseX, baseZ)
         stampVillages(data, baseX, baseZ)
+        if (yOffset > 0) {
+            // Deep underground (v1.75.0): the whole surface
+            // column above was generated in legacy
+            // coordinates, bit-identical to generator v11;
+            // shift it up and fill the strata below. The
+            // legacy bedrock row becomes plain stone so no
+            // bedrock sheet floats mid-world.
+            data.shiftUp(yOffset)
+            for (lz in 0 until CHUNK) {
+                for (lx in 0 until CHUNK) {
+                    if (data.getLocal(lx, yOffset, lz) ==
+                        Blocks.BEDROCK
+                    ) {
+                        data.setLocal(
+                            lx, yOffset, lz, Blocks.STONE
+                        )
+                    }
+                }
+            }
+            fillDeepUnderground(data, baseX, baseZ, scratch)
+        }
         return data
+    }
+
+    /**
+     * Fill the deep strata below the shifted surface column
+     * (v1.75.0): y=0 bedrock, patchy bedrock at y=1, then
+     * the four [Underground] layers up to the legacy column
+     * base. Budget shape: strata go in as whole-column
+     * fills, ores are one hash per cell with sparse writes,
+     * caves evaluate one noise per 2x2x2 block (an eighth
+     * of the per-cell cost), stalactites scan only the
+     * carved-cell list. All of it runs on generation
+     * workers inside the existing time-sliced pipeline.
+     */
+    private fun fillDeepUnderground(
+        data: ChunkColumn, baseX: Int, baseZ: Int,
+        scratch: GenScratch
+    ) {
+        val depth = seaLevel
+        val top = yOffset - 1
+        if (top < 1) return
+        val layers = Underground.layers(depth)
+        // Strata fills + bedrock floor.
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                data.setLocal(lx, 0, lz, Blocks.BEDROCK)
+                for (layer in layers) {
+                    val from = maxOf(1, layer.fromY)
+                    val to = minOf(top, layer.toY)
+                    if (from > to) continue
+                    val base = when {
+                        layer.lava -> Blocks.BASALT
+                        layer.name == "深层矿层" -> Blocks.BASALT
+                        else -> Blocks.STONE
+                    }
+                    data.fillColumn(lx, lz, from, to, base)
+                }
+                // Patchy bedrock at y=1: diggable around,
+                // never a sealed sheet.
+                val x = baseX + lx
+                val z = baseZ + lz
+                if (hash2(x * 61 + 7, z * 61 + 13) < 0.35f) {
+                    data.setLocal(lx, 1, lz, Blocks.BEDROCK)
+                }
+            }
+        }
+        // Ores + ember rock flecks: one hash per cell,
+        // writes only where an ore lands.
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                val x = baseX + lx
+                val z = baseZ + lz
+                val hashBase = hash3ColumnBase(x, z)
+                for (y in 2..top) {
+                    val layer = layers[
+                        Underground.layerIndex(depth, y)
+                    ]
+                    val r = hash3FromBase(hashBase, y)
+                    val ore = when {
+                        r < layer.crystal -> Blocks.CRYSTAL
+                        r < layer.crystal + layer.ember ->
+                            Blocks.EMBER_ORE
+                        r < layer.crystal + layer.ember +
+                            layer.gold -> Blocks.GOLD
+                        r < layer.crystal + layer.ember +
+                            layer.gold + layer.iron ->
+                            Blocks.IRON_ORE
+                        r < layer.crystal + layer.ember +
+                            layer.gold + layer.iron +
+                            layer.coal -> Blocks.COAL
+                        layer.lava && r > 0.82f ->
+                            Blocks.EMBER_ROCK
+                        layer.name == "深层矿层" && r > 0.86f ->
+                            Blocks.STONE
+                        else -> -1
+                    }
+                    if (ore >= 0) data.setLocal(lx, y, lz, ore)
+                }
+            }
+        }
+        // Caves: one noise per 2x2x2 block. The district
+        // term keeps big caverns under mountain/canyon
+        // country, with a floor everywhere so deep mining
+        // always finds cave systems.
+        scratch.caveCellCount = 0
+        // District per 2x2 column pair, once (v1.75.0):
+        // caveDistrict runs two mask noises and the cave
+        // loop would otherwise pay it per height block.
+        val districts = FloatArray(64)
+        for (bz in 0 until CHUNK step 2) {
+            for (bx in 0 until CHUNK step 2) {
+                districts[(bz / 2) * 8 + bx / 2] =
+                    caveDistrict(baseX + bx, baseZ + bz)
+            }
+        }
+        var by = 2
+        while (by <= top) {
+            for (bz in 0 until CHUNK step 2) {
+                for (bx in 0 until CHUNK step 2) {
+                    val gx = baseX + bx
+                    val gz = baseZ + bz
+                    val layer = layers[
+                        Underground.layerIndex(depth, by)
+                    ]
+                    val district =
+                        districts[(bz / 2) * 8 + bx / 2]
+                    val threshold = layer.caveThreshold -
+                        0.04f * district
+                    val carved = valueNoiseAbove(
+                        gx * 0.055f + by * 0.185f,
+                        gz * 0.055f - by * 0.115f,
+                        threshold
+                    ) || (layer.lava && valueNoiseAbove(
+                        gx * 0.04f - by * 0.13f,
+                        gz * 0.04f + by * 0.09f,
+                        threshold + 0.03f
+                    ))
+                    if (!carved) continue
+                    for (dy in 0..1) {
+                        val y = by + dy
+                        if (y > top) continue
+                        for (dz in 0..1) {
+                            for (dx in 0..1) {
+                                val lx = bx + dx
+                                val lz = bz + dz
+                                if (data.getLocal(lx, y, lz) ==
+                                    Blocks.BEDROCK
+                                ) {
+                                    continue
+                                }
+                                // Lava lakes pool in the
+                                // lower half of lava-layer
+                                // caverns.
+                                val fill = if (
+                                    layer.lava &&
+                                    y <= Underground
+                                        .lavaTop(depth) / 2 + 1
+                                ) {
+                                    Blocks.LAVA
+                                } else {
+                                    Blocks.AIR
+                                }
+                                data.setLocal(lx, y, lz, fill)
+                                if (fill == Blocks.AIR &&
+                                    layer.stalactite
+                                ) {
+                                    if (scratch.caveCellCount ==
+                                        scratch.caveCells.size
+                                    ) {
+                                        scratch.caveCells =
+                                            scratch.caveCells
+                                                .copyOf(
+                                                    scratch
+                                                        .caveCells
+                                                        .size * 2
+                                                )
+                                    }
+                                    scratch.caveCells[
+                                        scratch.caveCellCount++
+                                    ] = (y shl 8) or
+                                        (lz shl 4) or lx
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            by += 2
+        }
+        // Stalactite cones from cavern roofs (deep layers).
+        for (ci in 0 until scratch.caveCellCount) {
+            val packed = scratch.caveCells[ci]
+            val lx = packed and 15
+            val lz = (packed shr 4) and 15
+            val y = packed shr 8
+            val x = baseX + lx
+            val z = baseZ + lz
+            if (data.getLocal(lx, y, lz) != Blocks.AIR) {
+                continue
+            }
+            val ceiling = data.getLocal(lx, y + 1, lz)
+            if (ceiling != Blocks.STONE &&
+                ceiling != Blocks.BASALT
+            ) {
+                continue
+            }
+            if (hash3(x * 3 + 1, y, z * 3 + 7) > 0.72f) {
+                data.setLocal(lx, y, lz, Blocks.STALACTITE)
+                if (hash3(x, y * 3, z) > 0.6f &&
+                    data.getLocal(lx, y - 1, lz) ==
+                    Blocks.AIR
+                ) {
+                    data.setLocal(
+                        lx, y - 1, lz, Blocks.STALACTITE
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -4517,7 +4969,7 @@ class World(
     private val villageHousesCache = HashMap<Long, List<IntArray>>()
 
     /** Village centre for a region, or null when the region has none. */
-    fun villageCenter(rx: Int, rz: Int): IntArray? {
+    private fun villageCenterRaw(rx: Int, rz: Int): IntArray? {
         if (isDimension) return null
         val key = (rx.toLong() shl 32) or (rz.toLong() and 0xFFFFFFFFL)
         synchronized(villageCenterCache) {
@@ -4541,21 +4993,21 @@ class World(
         val cx = rx * 160 + 36 + (hash2(rx * 31 + 7, rz * 31 + 3) * 88).toInt()
         val cz = rz * 160 + 36 + (hash2(rx * 13 - 5, rz * 13 + 11) * 88).toInt()
         if (abs(cx) < 56 && abs(cz) < 56) return null
-        val h = terrainHeight(cx, cz)
+        val h = terrainHeightRaw(cx, cz)
         if (h <= SEA + 1 || h >= snowLine() - 4) return null
         if (riverMask(cx, cz) > 0.25f) return null
         val slope = maxOf(
-            abs(terrainHeight(cx + 12, cz) - h),
-            abs(terrainHeight(cx - 12, cz) - h),
-            abs(terrainHeight(cx, cz + 12) - h),
-            abs(terrainHeight(cx, cz - 12) - h)
+            abs(terrainHeightRaw(cx + 12, cz) - h),
+            abs(terrainHeightRaw(cx - 12, cz) - h),
+            abs(terrainHeightRaw(cx, cz + 12) - h),
+            abs(terrainHeightRaw(cx, cz - 12) - h)
         )
         if (slope > 9) return null
         return intArrayOf(cx, h, cz)
     }
 
     /** House origins of a village (also where its villagers live). */
-    fun villageHouses(center: IntArray): List<IntArray> {
+    private fun villageHousesRaw(center: IntArray): List<IntArray> {
         val key = (center[0].toLong() shl 32) or
             (center[2].toLong() and 0xFFFFFFFFL)
         synchronized(villageHousesCache) {
@@ -4581,9 +5033,31 @@ class World(
             val radius = 10f + hash2(center[0] - i * 11, center[2] + i * 11) * 6f
             val hx = center[0] + (kotlin.math.cos(angle) * radius).toInt()
             val hz = center[2] + (kotlin.math.sin(angle) * radius).toInt()
-            houses.add(intArrayOf(hx, terrainHeight(hx, hz), hz))
+            houses.add(intArrayOf(hx, terrainHeightRaw(hx, hz), hz))
         }
         return houses
+    }
+
+    /**
+     * Village centre in world coordinates (v1.75.0): the
+     * cached raw centre shifted by this world's surface
+     * offset; generation stamps keep using the raw form.
+     */
+    fun villageCenter(rx: Int, rz: Int): IntArray? {
+        val raw = villageCenterRaw(rx, rz) ?: return null
+        if (yOffset == 0) return raw
+        return intArrayOf(raw[0], raw[1] + yOffset, raw[2])
+    }
+
+    /** House origins in world coordinates (v1.75.0). */
+    fun villageHouses(center: IntArray): List<IntArray> {
+        // Callers hand back the shifted centre; the cache is
+        // keyed by x/z only, so raw lookup is exact.
+        val raw = villageHousesRaw(center)
+        if (yOffset == 0) return raw
+        return raw.map {
+            intArrayOf(it[0], it[1] + yOffset, it[2])
+        }
     }
 
     /**
@@ -4725,7 +5199,7 @@ class World(
             val px = hx + doorDx + outDx * 2 + sideDx * side
             val pz = hz + doorDz + outDz * 2 + sideDz * side
             if (!inChunkColumn(px, pz, baseX, baseZ)) continue
-            val py = terrainHeight(px, pz)
+            val py = terrainHeightRaw(px, pz)
             put(px, py + 1, pz, Blocks.FENCE)
             put(px, py + 2, pz, Blocks.FENCE)
             put(px, base + 3, pz, Blocks.SLAB)
@@ -4745,7 +5219,7 @@ class World(
                 (outDz != 0 && dz == outDz * yardD && dx == 0)
             if (isGate) continue
             if (!inChunkColumn(x, z, baseX, baseZ)) continue
-            val gy = terrainHeight(x, z)
+            val gy = terrainHeightRaw(x, z)
             if (gy <= SEA) continue
             val corner = abs(dx) == yardW && abs(dz) == yardD
             put(x, gy + 1, z, if (corner) Blocks.LOG else Blocks.FENCE)
@@ -4775,7 +5249,7 @@ class World(
                 abs(pz - center[2]) <= 2
             ) return@repeat
             if (inChunkColumn(px, pz, baseX, baseZ)) {
-                val py = terrainHeight(px, pz)
+                val py = terrainHeightRaw(px, pz)
                 if (py > SEA) {
                     put(
                         px, py, pz,
@@ -4811,7 +5285,7 @@ class World(
      * hangs in the column one step along (dirX, dirZ) from the edge;
      * the pool sits at bottomY+1. Null for older generators.
      */
-    fun waterfallSite(rx: Int, rz: Int): IntArray? {
+    private fun waterfallSiteRaw(rx: Int, rz: Int): IntArray? {
         if (generatorVersion < 7) return null
         val key = (rx.toLong() shl 32) or (rz.toLong() and 0xFFFFFFFFL)
         synchronized(waterfallCache) {
@@ -4851,7 +5325,7 @@ class World(
         while (gz < rz * 128 + 118) {
             var gx = rx * 128 + 10
             while (gx < rx * 128 + 118) {
-                val top = terrainHeight(gx, gz)
+                val top = terrainHeightRaw(gx, gz)
                 if (top >= SEA + 11 && top <= snowLine() + 26) {
                     val sdx = gx - spawn[0]
                     val sdz = gz - spawn[2]
@@ -4871,10 +5345,10 @@ class World(
                         riverMask(gx, gz) < 0.6f
                     ) {
                         for (dir in dirs) {
-                            val bottom = terrainHeight(
+                            val bottom = terrainHeightRaw(
                                 gx + dir[0] * 4, gz + dir[1] * 4
                             )
-                            val behind = terrainHeight(
+                            val behind = terrainHeightRaw(
                                 gx - dir[0] * 2, gz - dir[1] * 2
                             )
                             val drop = top - bottom
@@ -4905,12 +5379,22 @@ class World(
         val rz0 = Math.floorDiv(z - radius, 160)
         val rz1 = Math.floorDiv(z + radius, 160)
         for (rz in rz0..rz1) for (rx in rx0..rx1) {
-            val center = villageCenter(rx, rz) ?: continue
+            val center = villageCenterRaw(rx, rz) ?: continue
             val dx = center[0] - x
             val dz = center[2] - z
             if (dx * dx + dz * dz <= radius * radius) return true
         }
         return false
+    }
+
+    /** Waterfall site in world coordinates (v1.75.0). */
+    fun waterfallSite(rx: Int, rz: Int): IntArray? {
+        val raw = waterfallSiteRaw(rx, rz) ?: return null
+        if (yOffset == 0) return raw
+        val out = raw.copyOf()
+        out[1] += yOffset
+        out[5] += yOffset
+        return out
     }
 
     /** Waterfall sites whose pool is within [radius] of (x, z). */
@@ -4944,7 +5428,7 @@ class World(
         val rz0 = Math.floorDiv(baseZ - 16, 128)
         val rz1 = Math.floorDiv(baseZ + CHUNK + 16, 128)
         for (rz in rz0..rz1) for (rx in rx0..rx1) {
-            val site = waterfallSite(rx, rz) ?: continue
+            val site = waterfallSiteRaw(rx, rz) ?: continue
             if (!stampReaches(site[0], site[2], baseX, baseZ, 7)) {
                 continue
             }
@@ -4980,8 +5464,8 @@ class World(
                 ) {
                     continue
                 }
-                val edgeH = terrainHeight(edgeX, edgeZ)
-                val landH = terrainHeight(landX, landZ)
+                val edgeH = terrainHeightRaw(edgeX, edgeZ)
+                val landH = terrainHeightRaw(landX, landZ)
                 if (off != 0 && (edgeH < top - 4 || edgeH - landH < 5)) {
                     continue
                 }
@@ -4997,7 +5481,7 @@ class World(
                 }
                 val slotX = edgeX + dirX * 2
                 val slotZ = edgeZ + dirZ * 2
-                val slotH = terrainHeight(slotX, slotZ)
+                val slotH = terrainHeightRaw(slotX, slotZ)
                 for (y in max(bottom + 2, SEA + 1)..min(slotH, sheetTop)) {
                     put(slotX, y, slotZ, Blocks.AIR)
                 }
@@ -5014,7 +5498,7 @@ class World(
                         if (!inChunkColumn(px, pz, baseX, baseZ)) {
                             continue
                         }
-                        val ph = terrainHeight(px, pz)
+                        val ph = terrainHeightRaw(px, pz)
                         if (ph in bottom - 2..bottom + 2) {
                             put(px, bottom, pz, Blocks.GRAVEL)
                             put(px, bottom + 1, pz, Blocks.WATER)
@@ -5069,7 +5553,7 @@ class World(
     ) {
         val cx = center[0]
         val cz = center[2]
-        val houses = villageHouses(center)
+        val houses = villageHousesRaw(center)
         fun clearOfHouses(x: Int, z: Int, radius: Int): Boolean {
             for (house in houses) {
                 val dx = house[0] - x
@@ -5078,7 +5562,7 @@ class World(
             }
             return true
         }
-        fun ground(x: Int, z: Int): Int = terrainHeight(x, z)
+        fun ground(x: Int, z: Int): Int = terrainHeightRaw(x, z)
         // Plaza: paved disc around the campfire (seats stay).
         val pave = if (biome == Survival.Biome.DESERT) {
             Blocks.SANDSTONE
@@ -5191,7 +5675,7 @@ class World(
      */
     fun villageLampPositions(center: IntArray): List<IntArray> {
         if (generatorVersion < 11 || isDimension) return emptyList()
-        val houses = villageHouses(center)
+        val houses = villageHousesRaw(center)
         val out = ArrayList<IntArray>()
         for ((dx, dz) in listOf(5 to -5, -5 to 5, 4 to 0, 0 to -4)) {
             val x = center[0] + dx
@@ -5206,7 +5690,7 @@ class World(
                 }
             }
             if (!clear) continue
-            val gy = terrainHeight(x, z)
+            val gy = terrainHeightRaw(x, z)
             if (gy <= SEA) continue
             out.add(intArrayOf(x, gy + 3, z))
         }
@@ -5246,7 +5730,7 @@ class World(
         val rz0 = Math.floorDiv(baseZ - 32, 160)
         val rz1 = Math.floorDiv(baseZ + CHUNK + 32, 160)
         for (rz in rz0..rz1) for (rx in rx0..rx1) {
-            val center = villageCenter(rx, rz) ?: continue
+            val center = villageCenterRaw(rx, rz) ?: continue
             if (!stampReaches(center[0], center[2], baseX, baseZ, 22)) {
                 continue
             }
@@ -5273,14 +5757,14 @@ class World(
                 val sx = center[0] + dx
                 val sz = center[2] + dz
                 if (!inChunkColumn(sx, sz, baseX, baseZ)) continue
-                put(sx, terrainHeight(sx, sz) + 1, sz, Blocks.LOG)
+                put(sx, terrainHeightRaw(sx, sz) + 1, sz, Blocks.LOG)
             }
             // Village square (v1.36.0, generator v11 new saves
             // only; older villages keep their exact shape).
             if (generatorVersion >= 11) {
                 stampVillageSquare(::put, center, biome, baseX, baseZ)
             }
-            for (house in villageHouses(center)) {
+            for (house in villageHousesRaw(center)) {
                 val hx = house[0]
                 val hz = house[2]
                 val base = house[1]
@@ -5346,7 +5830,7 @@ class World(
                         abs(pz - center[2]) <= 2
                     ) return@repeat
                     if (inChunkColumn(px, pz, baseX, baseZ)) {
-                        val py = terrainHeight(px, pz)
+                        val py = terrainHeightRaw(px, pz)
                         if (py > SEA) {
                             put(
                                 px, py, pz,
@@ -5422,7 +5906,7 @@ class World(
         val rz0 = Math.floorDiv(baseZ - 32, 160)
         val rz1 = Math.floorDiv(baseZ + CHUNK + 32, 160)
         for (rz in rz0..rz1) for (rx in rx0..rx1) {
-            val center = villageCenter(rx, rz) ?: continue
+            val center = villageCenterRaw(rx, rz) ?: continue
             // No village light can reach this chunk from farther
             // than 30 blocks out (house lights sit <=16.5 from
             // the centre, torch reach <=11.5); the mesher's
@@ -5432,14 +5916,17 @@ class World(
             }
             lights.add(
                 floatArrayOf(
-                    center[0] + 0.5f, center[1] + 1.5f, center[2] + 0.5f, 1.5f
+                    center[0] + 0.5f,
+                    center[1] + yOffset + 1.5f,
+                    center[2] + 0.5f, 1.5f
                 )
             )
-            for (house in villageHouses(center)) {
+            for (house in villageHousesRaw(center)) {
                 if (house[1] <= SEA + 1) continue
                 lights.add(
                     floatArrayOf(
-                        house[0] + 1.5f, house[1] + 1.5f,
+                        house[0] + 1.5f,
+                        house[1] + yOffset + 1.5f,
                         house[2] + 1.5f, 1f
                     )
                 )
@@ -5449,7 +5936,8 @@ class World(
             for (lamp in villageLampPositions(center)) {
                 lights.add(
                     floatArrayOf(
-                        lamp[0] + 0.5f, lamp[1] + 0.5f,
+                        lamp[0] + 0.5f,
+                        lamp[1] + yOffset + 0.5f,
                         lamp[2] + 0.5f, 1f
                     )
                 )
@@ -6016,10 +6504,13 @@ class World(
     }
 
     companion object {
-        /** World height in blocks (v1.2.0; was 48). Sections of
-         *  [SECTION] stack to this height; raising it later needs no
-         *  save-format change. */
-        const val HEIGHT = 512
+        /** World height in blocks (v1.2.0: 512; v1.75.0:
+         *  1024 so a 312-deep underground keeps the full
+         *  mountain height above it). Sections of [SECTION]
+         *  stack to this height; edit indices are plain
+         *  ints, so raising it needs no save-format change
+         *  and old worlds keep their exact terrain. */
+        const val HEIGHT = 1024
         const val SECTION = 16
         /** Legacy alias kept for older call sites. */
         const val SY = HEIGHT
