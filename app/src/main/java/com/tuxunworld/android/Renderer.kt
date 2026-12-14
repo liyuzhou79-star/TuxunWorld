@@ -1899,6 +1899,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var farCandidates: IntArray = IntArray(0)
     /** Structure light cache per chunk (v1.16.0). */
     private val structureLightCache = HashMap<Long, List<FloatArray>>()
+    // Kept-verdict scratch (v1.93.0): collectTorches
+    // judged every structure light twice per mesh
+    // submission (count pass + fill pass, each a
+    // chunk-loaded lookup plus a world get). GL
+    // thread only, grown on demand, verdicts are
+    // rewritten for the whole list every call.
+    private var structureKeptScratch = BooleanArray(128)
     private val genGate = ChunkTaskGate(ChunkPipeline.MAX_GENERATING)
     private val meshGate = ChunkTaskGate(ChunkPipeline.MAX_MESHING)
     /** Chunks edited again while a mesh build was already running. */
@@ -11771,9 +11778,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             w.structureLights(cx, cz)
         }
+        if (structureKeptScratch.size < structureLights.size) {
+            structureKeptScratch = BooleanArray(
+                maxOf(
+                    structureLights.size,
+                    structureKeptScratch.size * 2
+                )
+            )
+        }
         var kept = 0
-        for (light in structureLights) {
-            if (structureLightKept(w, light)) kept++
+        for (li in structureLights.indices) {
+            val verdict =
+                structureLightKept(w, structureLights[li])
+            structureKeptScratch[li] = verdict
+            if (verdict) kept++
         }
         if (placed + kept == 0) return ChunkMesher.EMPTY_TORCHES
         val torches = FloatArray((placed + kept) * 4)
@@ -11789,9 +11807,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 cx + dx, cz + dz, placedScale, torches, count
             )
         }
-        for (light in structureLights) {
-            if (!structureLightKept(w, light)) continue
+        for (li in structureLights.indices) {
+            if (!structureKeptScratch[li]) continue
             if (count + 4 > torches.size) break
+            val light = structureLights[li]
             torches[count++] = light[0]
             torches[count++] = light[1]
             torches[count++] = light[2]

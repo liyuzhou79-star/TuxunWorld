@@ -92,9 +92,10 @@ object FarTerrain {
                 // the vertex array below was allocated per cell.
                 val cx = x0 + gx * quadStep + quadStep / 2
                 val cz = z0 + gz * quadStep + quadStep / 2
-                val block = world.surfaceBlockAt(
-                    cx, cz, world.terrainHeight(cx, cz)
-                )
+                // One pattern verdict (v1.93.0): the
+                // old height+block pair judged the
+                // carved band twice per cell.
+                val block = world.farSurfaceBlock(cx, cz)
                 if (block.toInt() != lastBlock) {
                     lastBlock = block.toInt()
                     Textures.uvInto(Textures.tileFor(block, 2), uv)

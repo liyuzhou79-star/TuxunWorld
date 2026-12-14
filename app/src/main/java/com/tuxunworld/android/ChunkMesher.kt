@@ -256,6 +256,21 @@ object ChunkMesher {
     private class PartitionScratch {
         var opaqueSlots = IntArray(8192)
         var transSlots = IntArray(1024)
+        // Count/cursor/band tables (v1.93.0): six
+        // small arrays were allocated per chunk mesh
+        // (two counts, two band tables, two fill
+        // cursors, 18 slots each). Reused here; counts
+        // and cursors are re-zeroed over the slot
+        // range and band references cleared after
+        // each partition so nothing is retained.
+        var opaqueCounts = IntArray(18)
+        var transCounts = IntArray(18)
+        var opaqueBands = arrayOfNulls<FloatArray>(18)
+        var transBands = arrayOfNulls<FloatArray>(18)
+        var opaqueCursors = IntArray(18)
+        var transCursors = IntArray(18)
+        // nearTorches verdicts (v1.93.0), see there.
+        var torchKept = BooleanArray(128)
     }
     private val partitionScratch =
         ThreadLocal.withInitial { PartitionScratch() }
@@ -326,9 +341,10 @@ object ChunkMesher {
         data: FloatArray,
         bands: Array<FloatArray?>,
         slots: IntArray,
+        cursors: IntArray,
         slotCount: Int
     ) {
-        val cursors = IntArray(slotCount)
+        cursors.fill(0, 0, slotCount)
         var at = 0
         var face = 0
         while (at + FACE_FLOATS <= data.size) {
@@ -372,9 +388,21 @@ object ChunkMesher {
         // draw per chunk for the complete interior.
         val maxBands = World.HEIGHT / BAND_HEIGHT + 1
         val slots = maxBands * 2
-        val opaqueCounts = IntArray(slots)
-        val transCounts = IntArray(slots)
         val scratch = partitionScratch.get()
+        if (scratch.opaqueCounts.size < slots) {
+            scratch.opaqueCounts = IntArray(slots)
+            scratch.transCounts = IntArray(slots)
+            scratch.opaqueBands =
+                arrayOfNulls<FloatArray>(slots)
+            scratch.transBands =
+                arrayOfNulls<FloatArray>(slots)
+            scratch.opaqueCursors = IntArray(slots)
+            scratch.transCursors = IntArray(slots)
+        }
+        val opaqueCounts = scratch.opaqueCounts
+        val transCounts = scratch.transCounts
+        opaqueCounts.fill(0, 0, slots)
+        transCounts.fill(0, 0, slots)
         val opaqueFaces = mesh.opaque.size / FACE_FLOATS
         val transFaces = mesh.trans.size / FACE_FLOATS
         if (scratch.opaqueSlots.size < opaqueFaces) {
@@ -395,9 +423,11 @@ object ChunkMesher {
             mesh.trans, transCounts, maxBands,
             surfaceMinY, scratch.transSlots
         )
-        val opaqueBands = arrayOfNulls<FloatArray>(slots)
-        val transBands = arrayOfNulls<FloatArray>(slots)
+        val opaqueBands = scratch.opaqueBands
+        val transBands = scratch.transBands
         for (i in 0 until slots) {
+            opaqueBands[i] = null
+            transBands[i] = null
             if (opaqueCounts[i] > 0) {
                 opaqueBands[i] =
                     FloatArray(opaqueCounts[i] * INDEXED_FACE_FLOATS)
@@ -409,11 +439,13 @@ object ChunkMesher {
         }
         fillBands(
             mesh.opaque, opaqueBands,
-            scratch.opaqueSlots, slots
+            scratch.opaqueSlots,
+            scratch.opaqueCursors, slots
         )
         fillBands(
             mesh.trans, transBands,
-            scratch.transSlots, slots
+            scratch.transSlots,
+            scratch.transCursors, slots
         )
         val result = ArrayList<BandData>()
         for (i in 0 until slots) {
@@ -449,6 +481,11 @@ object ChunkMesher {
                 )
             )
         }
+        // Drop table references (v1.93.0): the band
+        // arrays live on in the result; the scratch
+        // tables must not retain them between meshes.
+        opaqueBands.fill(null, 0, slots)
+        transBands.fill(null, 0, slots)
         return result
     }
 
@@ -1139,21 +1176,40 @@ object ChunkMesher {
         if (torches.isEmpty()) return torches
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
+        // Verdicts recorded once (v1.93.0): the count
+        // pass judged reach and the copy pass judged
+        // it again for every light. The thread-local
+        // verdict scratch halves the reach tests when
+        // any light is dropped; kept lights, order
+        // and values are unchanged.
+        val scratch = partitionScratch.get()
+        val lights = torches.size / 4
+        if (scratch.torchKept.size < lights) {
+            scratch.torchKept = BooleanArray(
+                maxOf(lights, scratch.torchKept.size * 2)
+            )
+        }
+        val verdicts = scratch.torchKept
         var kept = 0
         var at = 0
+        var li = 0
         while (at + 4 <= torches.size) {
-            if (torchNear(torches, at, x0, z0, topY)) kept++
+            val near = torchNear(torches, at, x0, z0, topY)
+            verdicts[li++] = near
+            if (near) kept++
             at += 4
         }
         if (kept * 4 == torches.size) return torches
         val out = FloatArray(kept * 4)
         var dst = 0
         at = 0
+        li = 0
         while (at + 4 <= torches.size) {
-            if (torchNear(torches, at, x0, z0, topY)) {
+            if (verdicts[li]) {
                 torches.copyInto(out, dst, at, at + 4)
                 dst += 4
             }
+            li++
             at += 4
         }
         return out

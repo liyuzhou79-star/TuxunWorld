@@ -18,6 +18,18 @@ import kotlin.math.sqrt
  */
 object GiantPattern {
     const val REGION = 16384
+
+    /**
+     * Region index of one coordinate (v1.93.0):
+     * REGION is 2^14, so the arithmetic shift is
+     * Math.floorDiv(coord, REGION) exactly for every
+     * Int, negatives and extremes included. The
+     * pattern lookup runs per terrain column on
+     * generator v14, where two floorDiv calls plus a
+     * synchronized cache lookup per column added up
+     * over a 576-cell generation grid.
+     */
+    fun regionOf(coord: Int): Int = coord shr 14
     const val EDGE_MARGIN = 2900
     const val OUTER_R = 2475
     const val INNER_R = 2310

@@ -3090,6 +3090,42 @@ class World(
      * away. Same decision as [surfaceEstimate], value for value.
      */
     fun surfaceBlockAt(x: Int, z: Int, height: Int): Int {
+        if (generatorVersion >= 14 && !isDimension &&
+            inPatternBand(x, z)
+        ) {
+            return Blocks.OBSIDIAN
+        }
+        return surfaceBlockCore(x, z, height)
+    }
+
+    /**
+     * Far-terrain surface block (v1.93.0): the old
+     * two-step asked terrainHeight (pattern-band
+     * verdict inside) and then surfaceBlockAt, which
+     * judged the same band a second time -- 64
+     * duplicate verdicts per far chunk. Here the
+     * band is judged once; outside it the height and
+     * the material decision are the exact old ones.
+     */
+    fun farSurfaceBlock(x: Int, z: Int): Int {
+        if (generatorVersion >= 14 && !isDimension) {
+            val c = patternCenterRaw(
+                GiantPattern.regionOf(x),
+                GiantPattern.regionOf(z)
+            )
+            if (GiantPattern.inBand(x - c[0], z - c[2])) {
+                return Blocks.OBSIDIAN
+            }
+            return surfaceBlockCore(
+                x, z, terrainHeightRaw(x, z) + yOffset
+            )
+        }
+        return surfaceBlockAt(x, z, terrainHeight(x, z))
+    }
+
+    private fun surfaceBlockCore(
+        x: Int, z: Int, height: Int
+    ): Int {
         // Callers pass world height (v1.75.0); the material
         // decision is the legacy one on the raw height.
         val h = height - yOffset
@@ -3099,11 +3135,6 @@ class World(
                 h >= SEA + 12 -> Blocks.EMBER_ROCK
                 else -> Blocks.STAR_SAND
             }
-        }
-        if (generatorVersion >= 14 && !isDimension &&
-            inPatternBand(x, z)
-        ) {
-            return Blocks.OBSIDIAN
         }
         if (h < SEA) return Blocks.WATER
         // Exact early returns (v1.35.0): shore columns always
@@ -6805,6 +6836,32 @@ class World(
     private val patternCenterCache = HashMap<Long, IntArray>()
     private val mansionCenterCache = HashMap<Long, IntArray>()
 
+    // Last-region pattern centre (v1.93.0): on
+    // generator v14 every terrainHeight column paid
+    // synchronized(patternCenterCache) plus a
+    // HashMap<Long> lookup -- 576 per generation
+    // grid, 209 per far chunk, with every worker
+    // queueing on the same lock. A chunk's columns
+    // sit in one 16384 region almost always, and the
+    // centre is a pure function of the seed, so a
+    // per-thread last-region memo never goes stale:
+    // same region is one Long compare, a region
+    // change falls through to the shared cache.
+    private class PatternLast {
+        var key: Long = 0L
+        var center: IntArray? = null
+        var hits: Long = 0L
+        var misses: Long = 0L
+    }
+    private val patternLast =
+        ThreadLocal.withInitial { PatternLast() }
+
+    /** This thread's pattern memo hits/misses (tests). */
+    internal fun patternMemoStats(): LongArray {
+        val last = patternLast.get()
+        return longArrayOf(last.hits, last.misses)
+    }
+
     /**
      * Pattern centre (x, baseY raw, z) for a 16384 region.
      * Every region has exactly one; the base height is the
@@ -6815,8 +6872,19 @@ class World(
     fun patternCenterRaw(rx: Int, rz: Int): IntArray {
         val key = (rx.toLong() shl 32) or
             (rz.toLong() and 0xFFFFFFFFL)
+        val last = patternLast.get()
+        val memo = last.center
+        if (memo != null && last.key == key) {
+            last.hits++
+            return memo
+        }
+        last.misses++
         synchronized(patternCenterCache) {
-            patternCenterCache[key]?.let { return it }
+            patternCenterCache[key]?.let {
+                last.key = key
+                last.center = it
+                return it
+            }
         }
         val spawn = spawnCenterCache
         val c = GiantPattern.center(
@@ -6833,6 +6901,8 @@ class World(
             trimCacheHalf(patternCenterCache)
             patternCenterCache[key] = found
         }
+        last.key = key
+        last.center = found
         return found
     }
 
@@ -6846,8 +6916,8 @@ class World(
     fun inPatternBand(x: Int, z: Int): Boolean {
         if (generatorVersion < 14 || isDimension) return false
         val c = patternCenterRaw(
-            Math.floorDiv(x, GiantPattern.REGION),
-            Math.floorDiv(z, GiantPattern.REGION)
+            GiantPattern.regionOf(x),
+            GiantPattern.regionOf(z)
         )
         return GiantPattern.inBand(x - c[0], z - c[2])
     }
@@ -6855,8 +6925,8 @@ class World(
     /** Carved base height (raw) at a band column, or null. */
     private fun patternBaseAt(x: Int, z: Int): Int? {
         val c = patternCenterRaw(
-            Math.floorDiv(x, GiantPattern.REGION),
-            Math.floorDiv(z, GiantPattern.REGION)
+            GiantPattern.regionOf(x),
+            GiantPattern.regionOf(z)
         )
         return if (GiantPattern.inBand(x - c[0], z - c[2])) {
             c[1]
