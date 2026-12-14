@@ -20,7 +20,10 @@ object NativeMesher {
     /**
      * Build one chunk mesh natively. Returns [opaque, trans] vertex
      * arrays, or null when the library is unavailable or rejects the
-     * input. Never throws.
+     * input. Never throws. [tablesPrevalidated] may only be true
+     * for the exact cached tables [ChunkMesher] built once and
+     * never mutates (v1.54.0); it skips revalidating them per
+     * chunk, nothing else.
      */
     fun build(
         cx: Int,
@@ -29,14 +32,16 @@ object NativeMesher {
         blocks: ShortArray,
         torches: FloatArray,
         tables: ChunkMesher.NativeTables,
-        aoStrength: Float
+        aoStrength: Float,
+        tablesPrevalidated: Boolean = false
     ): Array<FloatArray>? {
         if (!loaded) return null
         return try {
             nativeBuildMesh(
                 cx, cz, topY, blocks, torches,
                 tables.tiles, tables.flags, tables.shapeOffsets,
-                tables.shapeBoxes, tables.uv, aoStrength
+                tables.shapeBoxes, tables.uv, aoStrength,
+                tablesPrevalidated
             )
         } catch (e: Throwable) {
             null
@@ -54,6 +59,7 @@ object NativeMesher {
         shapeOffsets: IntArray,
         shapeBoxes: FloatArray,
         uv: FloatArray,
-        aoStrength: Float
+        aoStrength: Float,
+        tablesPrevalidated: Boolean
     ): Array<FloatArray>?
 }

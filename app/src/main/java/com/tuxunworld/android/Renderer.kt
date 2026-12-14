@@ -1230,6 +1230,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var minimapRow = Minimap.SIZE
     private var minimapCenterX = 0
     private var minimapCenterZ = 0
+    // Unloaded-cell estimate colours (v1.54.0): the estimate
+    // is a pure seed-formula function of the sample point,
+    // yet every 0.3s refresh recomputed terrain height and
+    // biome for the same points (standing still included).
+    // Loaded cells never enter the cache, so edits and
+    // chunk loading still show on the next refresh.
+    private val minimapEstimateCache = MinimapEstimateCache()
+    private var minimapEstimateWorld: World? = null
     private val eyeScratch = FloatArray(3)
     private val sunDirScratch = FloatArray(3)
     private val dirScratch = FloatArray(3)
@@ -5202,22 +5210,33 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 Blocks.color(b)
             }
         }
-        val h = w.terrainHeight(x, z)
-        if (h < World.SEA) return Blocks.color(Blocks.WATER)
-        if (h <= World.SEA + 1) return Blocks.color(Blocks.SAND)
-        // Height already known (v1.35.0): biomeAt recomputed it.
-        return when (w.biomeAtHeight(x, z, h)) {
-            Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
-            Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
-            Survival.Biome.RAINFOREST -> Blocks.color(Blocks.RAIN_GRASS)
-            Survival.Biome.MUSHROOM_ISLE -> Blocks.color(Blocks.MYCELIUM)
-            Survival.Biome.VOLCANO -> Blocks.color(Blocks.BASALT)
-            Survival.Biome.GLACIER -> Blocks.color(Blocks.ICE)
-            Survival.Biome.CHERRY -> Blocks.color(Blocks.CHERRY_LEAVES)
-            Survival.Biome.MAPLE -> Blocks.color(Blocks.MAPLE_LEAVES)
-            Survival.Biome.CANYON -> Blocks.color(Blocks.SANDSTONE)
-            else -> Blocks.color(Blocks.GRASS)
+        if (minimapEstimateWorld !== w) {
+            minimapEstimateWorld = w
+            minimapEstimateCache.clear()
         }
+        val cached = minimapEstimateCache.get(x, z)
+        if (cached != MinimapEstimateCache.MISS) return cached
+        val h = w.terrainHeight(x, z)
+        // Height already known (v1.35.0): biomeAt recomputed it.
+        val estimate = when {
+            h < World.SEA -> Blocks.color(Blocks.WATER)
+            h <= World.SEA + 1 -> Blocks.color(Blocks.SAND)
+            else -> when (w.biomeAtHeight(x, z, h)) {
+                Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
+                Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
+                Survival.Biome.RAINFOREST -> Blocks.color(Blocks.RAIN_GRASS)
+                Survival.Biome.MUSHROOM_ISLE -> Blocks.color(Blocks.MYCELIUM)
+                Survival.Biome.VOLCANO -> Blocks.color(Blocks.BASALT)
+                Survival.Biome.GLACIER -> Blocks.color(Blocks.ICE)
+                Survival.Biome.CHERRY -> Blocks.color(Blocks.CHERRY_LEAVES)
+                Survival.Biome.MAPLE -> Blocks.color(Blocks.MAPLE_LEAVES)
+                Survival.Biome.CANYON ->
+                    Blocks.color(Blocks.SANDSTONE)
+                else -> Blocks.color(Blocks.GRASS)
+            }
+        }
+        minimapEstimateCache.put(x, z, estimate)
+        return estimate
     }
 
     /** Wear the held tool; on break remove one and notify. */
@@ -5389,25 +5408,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var changed = false
         // Collect target positions first: world.set below
         // mutates edit maps. Only farmland/crop positions are
-        // copied into a reused scratch array (v1.45.0) — the
-        // old code deep-copied the whole edit table (every
-        // chunk, every edit) once a second just to find them,
-        // a per-second allocation spike that grew with the
-        // save. Iteration order is the edit table's own;
-        // growth rolls may land on different crops than the
-        // copied table's order gave, probabilities unchanged.
+        // copied into a reused scratch array (v1.45.0), and
+        // since v1.54.0 they come from the world's farm-edit
+        // index instead of scanning every player edit in
+        // every chunk once a second — a big build taxed
+        // every second even with no farm planted. The index
+        // holds exactly the cells the old scan matched and
+        // unloaded chunks are still skipped; iteration
+        // order is the index's own, so growth rolls may
+        // land on different crops than the old order gave,
+        // probabilities unchanged.
         var targetCount = 0
         synchronized(w.editsLock) {
-            for ((key, edits) in w.editsByChunk) {
+            for ((key, indices) in w.farmEditsByChunk) {
                 val cx = (key shr 32).toInt()
                 val cz = key.toInt()
                 if (!w.isChunkLoaded(cx, cz)) continue
-                for ((index, block) in edits) {
-                    if (!Blocks.isFarmland(block) &&
-                        !Blocks.isCrop(block)
-                    ) {
-                        continue
-                    }
+                for (index in indices) {
                     if ((targetCount + 1) * 3 > farmTargets.size) {
                         farmTargets = farmTargets.copyOf(
                             farmTargets.size * 2

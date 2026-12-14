@@ -237,6 +237,17 @@ int main() {
     check(noTorch.trans.size() == result.trans.size(),
           "torch light leaves trans faces unchanged");
 
+    // Prevalidated-tables path (v1.54.0): identical output
+    // to the fully validated build on the same tables.
+    tuxun_mesher::Result prevalidated;
+    check(tuxun_mesher::build(0, 0, 3, flat.data(), flat.size(),
+                              torches, 4, tables, prevalidated,
+                              0.0f, true, true),
+          "prevalidated build succeeds");
+    check(prevalidated.opaque == result.opaque &&
+              prevalidated.trans == result.trans,
+          "prevalidated output identical");
+
     // Malformed input is rejected, never crashes.
     tuxun_mesher::Result bad;
     check(!tuxun_mesher::build(0, 0, 3, flat.data(), flat.size() - 1,

@@ -144,7 +144,17 @@ inline bool allFinite(const float* values, size_t count) {
 
 inline bool isPow2(size_t v) { return v != 0 && (v & (v - 1)) == 0; }
 
-inline bool tablesValid(const Tables& t) {
+// [prevalidated] (v1.54.0): the caller declares these are
+// the exact rule tables it built once and never mutates
+// (Kotlin's cached nativeTables, identity-checked there),
+// so the per-chunk revalidation loops — shape-offset
+// monotonicity over 1024 ids, tile range over 6144
+// entries, finite checks over every shape/uv float —
+// are skipped. Pointer/count sanity still runs, block-id
+// range validation in build() still runs per chunk, and
+// every other caller keeps the full checks by default.
+inline bool tablesValid(const Tables& t,
+                        bool prevalidated = false) {
     if (t.tiles == nullptr || t.flags == nullptr ||
         t.shapeOffsets == nullptr || t.uv == nullptr) {
         return false;
@@ -157,6 +167,7 @@ inline bool tablesValid(const Tables& t) {
         return false;
     }
     if (t.shapeOffsets[0] != 0) return false;
+    if (prevalidated) return true;
     for (size_t i = 0; i < ids; i++) {
         if (t.shapeOffsets[i + 1] < t.shapeOffsets[i]) return false;
     }
@@ -211,7 +222,8 @@ inline bool build(int cx, int cz, int topY,
                   const uint16_t* blocks, size_t blockCount,
                   const float* torches, size_t torchFloats,
                   const Tables& tables, Result& out,
-                  float aoStrength = 0.0f, bool greedy = true) {
+                  float aoStrength = 0.0f, bool greedy = true,
+                  bool tablesPrevalidated = false) {
     if (blocks == nullptr || topY < -1 || topY > kMaxTopY) {
         return false;
     }
@@ -222,7 +234,7 @@ inline bool build(int cx, int cz, int topY,
     for (size_t i = 0; i < torchFloats; i++) {
         if (!std::isfinite(torches[i])) return false;
     }
-    if (!tablesValid(tables)) return false;
+    if (!tablesValid(tables, tablesPrevalidated)) return false;
     // Every cell must name a table row (v1.47.0): a malformed
     // snapshot rejects whole instead of reading past the tables.
     // Word-parallel when the table size allows (v1.48.0, the

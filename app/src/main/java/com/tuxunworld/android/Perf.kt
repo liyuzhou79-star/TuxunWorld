@@ -260,3 +260,56 @@ object Perf {
         return dot > -radius
     }
 }
+
+/**
+ * Direct-mapped cache for minimap unloaded-cell estimate
+ * colours (v1.54.0). The estimate is a pure function of
+ * the world seed formula and the sample point, so a hit
+ * returns exactly what recomputing would; a slot collision
+ * simply recomputes and overwrites. Keys are the full
+ * sample coordinates, never a hash alone. The owner
+ * clears the cache when the world instance changes.
+ * Colours are opaque ARGB ints, so [MISS] (0) can never
+ * be a stored colour.
+ */
+class MinimapEstimateCache {
+    private val keys = LongArray(SLOTS)
+    private val occupied = BooleanArray(SLOTS)
+    private val colors = IntArray(SLOTS)
+
+    private fun slot(x: Int, z: Int): Int {
+        var h = x * 73856093 xor (z * 83492791)
+        h = h xor (h ushr 13)
+        return h and (SLOTS - 1)
+    }
+
+    private fun key(x: Int, z: Int): Long =
+        (x.toLong() shl 32) or (z.toLong() and 0xFFFFFFFFL)
+
+    /** Cached colour for ([x], [z]), or [MISS]. */
+    fun get(x: Int, z: Int): Int {
+        val slot = slot(x, z)
+        return if (occupied[slot] && keys[slot] == key(x, z)) {
+            colors[slot]
+        } else {
+            MISS
+        }
+    }
+
+    fun put(x: Int, z: Int, color: Int) {
+        if (color == MISS) return
+        val slot = slot(x, z)
+        keys[slot] = key(x, z)
+        occupied[slot] = true
+        colors[slot] = color
+    }
+
+    fun clear() {
+        occupied.fill(false)
+    }
+
+    companion object {
+        const val MISS = 0
+        const val SLOTS = 32768
+    }
+}

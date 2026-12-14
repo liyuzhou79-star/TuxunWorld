@@ -73,7 +73,8 @@ Java_com_tuxunworld_android_NativeMesher_nativeBuildMesh(
     JNIEnv* env, jobject, jint cx, jint cz, jint topY,
     jshortArray blocks, jfloatArray torches, jintArray tiles,
     jbyteArray flags, jintArray shapeOffsets, jfloatArray shapeBoxes,
-    jfloatArray uv, jfloat aoStrength) {
+    jfloatArray uv, jfloat aoStrength,
+    jboolean tablesPrevalidated) {
     if (blocks == nullptr || torches == nullptr || tiles == nullptr ||
         flags == nullptr || shapeOffsets == nullptr ||
         shapeBoxes == nullptr || uv == nullptr) {
@@ -118,7 +119,7 @@ Java_com_tuxunworld_android_NativeMesher_nativeBuildMesh(
             reinterpret_cast<const uint16_t*>(blockData.data),
             static_cast<size_t>(blockData.length), torchData.data,
             static_cast<size_t>(torchData.length), tables, result,
-            aoStrength);
+            aoStrength, true, tablesPrevalidated == JNI_TRUE);
     }
     if (!ok) return nullptr;
     jclass floatArrayClass = env->FindClass("[F");

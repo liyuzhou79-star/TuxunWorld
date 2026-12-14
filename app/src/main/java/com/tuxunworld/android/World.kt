@@ -1603,6 +1603,51 @@ class World(
             }
         }
 
+    /**
+     * Derived index of farmland/crop edits per chunk
+     * (v1.54.0), same shape as the light index above: the
+     * once-a-second farm scan used to walk every player
+     * edit in every chunk to find the few planted cells,
+     * so a big build taxed every second even with no farm.
+     * Maintained at the same two entry points under
+     * [editsLock]; never persisted. The block set is
+     * exactly the old scan's (farmland or crop).
+     */
+    val farmEditsByChunk = HashMap<Long, HashSet<Int>>()
+
+    /** True for edit blocks the farm scan processes. */
+    fun isFarmEdit(block: Int): Boolean =
+        Blocks.isFarmland(block) || Blocks.isCrop(block)
+
+    /** Record one edit in the farm index. Caller holds
+     *  [editsLock]. */
+    private fun noteFarmEdit(key: Long, index: Int, block: Int) {
+        if (isFarmEdit(block)) {
+            farmEditsByChunk.getOrPut(key) { HashSet() }
+                .add(index)
+        } else {
+            val farm = farmEditsByChunk[key] ?: return
+            farm.remove(index)
+            if (farm.isEmpty()) farmEditsByChunk.remove(key)
+        }
+    }
+
+    /**
+     * Snapshot of the farm-edit local indices in one chunk
+     * (v1.54.0), empty when the chunk has no planted cells.
+     * Equivalent to scanning the chunk's whole edit table
+     * for [isFarmEdit] blocks.
+     */
+    fun farmEditIndices(cx: Int, cz: Int): IntArray =
+        synchronized(editsLock) {
+            val farm = farmEditsByChunk[chunkKey(cx, cz)]
+            if (farm.isNullOrEmpty()) {
+                EMPTY_INDICES
+            } else {
+                farm.toIntArray()
+            }
+        }
+
     fun chunkKey(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
@@ -1890,6 +1935,7 @@ class World(
             val key = chunkKey(cx, cz)
             editsByChunk.getOrPut(key) { HashMap() }[index] = b
             noteLightEdit(key, index, b)
+            noteFarmEdit(key, index, b)
         }
     }
 
@@ -2915,8 +2961,14 @@ class World(
         val valleyGrid = FloatArray(GEN_GRID_CELLS)
         val mountainGrid = FloatArray(GEN_GRID_CELLS)
         val spawnDistGrid = FloatArray(GEN_GRID_CELLS)
-        val caveDistrictGrid = FloatArray(CHUNK * CHUNK)
         val heights = IntArray(CHUNK * CHUNK)
+        // Cave-air cells carved this chunk that the
+        // stalactite pass may hang cones in (v1.54.0),
+        // packed (y shl 8) or (lz shl 4) or lx, in the
+        // old scan's column-then-y order. Grows on demand,
+        // count reset per chunk.
+        var caveCells = IntArray(4096)
+        var caveCellCount = 0
         /** Star-dimension 17x17 height grid (v1.52.0). */
         val starHeights = IntArray((CHUNK + 1) * (CHUNK + 1))
         val sample =
@@ -3133,13 +3185,13 @@ class World(
             }
         // Cave district per chunk column (v1.28.0): was
         // recomputed for every voxel row of the ore/cave loop.
-        val caveDistrictGrid = scratch.caveDistrictGrid
         // Per-chunk constants (v1.41.0): snowLineLocal/exK() were
         // re-read several times per column below.
         val snowLineLocal = snowLine()
         val plateauMinY = (29f + 23f * exK()).toInt()
         val spawn = spawnBlock()
         val heights = scratch.heights
+        scratch.caveCellCount = 0
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
@@ -3550,7 +3602,6 @@ class World(
                 } else {
                     0f
                 }
-                caveDistrictGrid[lz * CHUNK + lx] = district
                 // Thresholds are per-column constants (v1.39.0):
                 // the cave when-branch used to recompute them
                 // for every underground row.
@@ -3585,6 +3636,7 @@ class World(
                     // Cave noise only inside its y range (v1.37.0):
                     // rows outside 4 until hi-5 computed the full
                     // 4-hash valueNoise and discarded it.
+                    var carved = false
                     if (y in 4 until hi - 5) {
                         // Early-rejecting exact compare
                         // (v1.48.0): most rows never reach the
@@ -3597,6 +3649,7 @@ class World(
                             )
                         ) {
                             data.setLocal(lx, y, lz, Blocks.AIR)
+                            carved = true
                         }
                     }
                     // Large caverns deep under exaggerated terrain.
@@ -3608,45 +3661,75 @@ class World(
                             )
                         ) {
                             data.setLocal(lx, y, lz, Blocks.AIR)
+                            carved = true
                         }
+                    }
+                    // Stalactite candidate (v1.54.0): record
+                    // carved air cells the stalactite pass
+                    // could hang a cone in (v9+, district
+                    // column, its exact y range) instead of
+                    // rescanning every underground row of
+                    // every district column afterwards. The
+                    // only air in that range is carved here:
+                    // rows below the surface loop are stone
+                    // or ore until this loop runs.
+                    if (carved && generatorVersion >= 9 &&
+                        district >= 0.45f &&
+                        y in 6 until max(7, hi - 4)
+                    ) {
+                        if (scratch.caveCellCount ==
+                            scratch.caveCells.size
+                        ) {
+                            scratch.caveCells =
+                                scratch.caveCells.copyOf(
+                                    scratch.caveCells.size * 2
+                                )
+                        }
+                        scratch.caveCells[scratch.caveCellCount++] =
+                            (y shl 8) or (lz shl 4) or lx
                     }
                 }
             }
         }
         // Stalactite cones (v9): hang from cavern roofs in cave
         // districts (between ranges / in rifts), deterministic.
+        // Candidates recorded while carving (v1.54.0) replace
+        // the old per-row rescan of every district column;
+        // order is the old scan's (column, then y ascending)
+        // and every check below is the old one, so the
+        // stamped cones are cell-for-cell identical. A cone
+        // written at y/y-1 never changes a later candidate's
+        // air/ceiling reads (its ceiling is y+1 of a higher
+        // candidate only when that candidate's own cell was
+        // air, which already rejected it).
         if (generatorVersion >= 9) {
-            for (lz in 0 until CHUNK) {
-                for (lx in 0 until CHUNK) {
-                    val x = baseX + lx
-                    val z = baseZ + lz
-                    if (caveDistrictGrid[lz * CHUNK + lx] < 0.45f) {
-                        continue
-                    }
-                    val hi = heights[lz * CHUNK + lx]
-                    for (y in 6 until max(7, hi - 4)) {
-                        if (data.getLocal(lx, y, lz) != Blocks.AIR) {
-                            continue
-                        }
-                        val ceiling = data.getLocal(lx, y + 1, lz)
-                        if (ceiling != Blocks.STONE &&
-                            ceiling != Blocks.BASALT
-                        ) {
-                            continue
-                        }
-                        if (hash3(x * 3 + 1, y, z * 3 + 7) > 0.72f) {
-                            data.setLocal(
-                                lx, y, lz, Blocks.STALACTITE
-                            )
-                            if (hash3(x, y * 3, z) > 0.6f &&
-                                data.getLocal(lx, y - 1, lz) ==
-                                Blocks.AIR
-                            ) {
-                                data.setLocal(
-                                    lx, y - 1, lz, Blocks.STALACTITE
-                                )
-                            }
-                        }
+            for (ci in 0 until scratch.caveCellCount) {
+                val packed = scratch.caveCells[ci]
+                val lx = packed and 15
+                val lz = (packed shr 4) and 15
+                val y = packed shr 8
+                val x = baseX + lx
+                val z = baseZ + lz
+                if (data.getLocal(lx, y, lz) != Blocks.AIR) {
+                    continue
+                }
+                val ceiling = data.getLocal(lx, y + 1, lz)
+                if (ceiling != Blocks.STONE &&
+                    ceiling != Blocks.BASALT
+                ) {
+                    continue
+                }
+                if (hash3(x * 3 + 1, y, z * 3 + 7) > 0.72f) {
+                    data.setLocal(
+                        lx, y, lz, Blocks.STALACTITE
+                    )
+                    if (hash3(x, y * 3, z) > 0.6f &&
+                        data.getLocal(lx, y - 1, lz) ==
+                        Blocks.AIR
+                    ) {
+                        data.setLocal(
+                            lx, y - 1, lz, Blocks.STALACTITE
+                        )
                     }
                 }
             }
@@ -5391,6 +5474,9 @@ class World(
                     synchronized(editsLock) {
                         edits[index] = block
                         noteLightEdit(
+                            chunkKey(cx, cz), index, block
+                        )
+                        noteFarmEdit(
                             chunkKey(cx, cz), index, block
                         )
                     }

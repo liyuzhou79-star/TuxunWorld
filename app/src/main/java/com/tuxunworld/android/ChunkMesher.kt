@@ -342,6 +342,16 @@ object ChunkMesher {
     /** Rule tables for every block id, built once and cached. */
     val nativeTables: NativeTables by lazy { buildNativeTables() }
 
+    /**
+     * True only for the cached [nativeTables] instance
+     * (v1.54.0): those arrays are built once and never
+     * mutated anywhere, so the native mesher may skip
+     * revalidating them on every chunk. Any other tables
+     * object gets the full native validation.
+     */
+    fun isCachedTables(tables: NativeTables): Boolean =
+        tables === nativeTables
+
     fun buildNativeTables(): NativeTables {
         val ids = Blocks.MAX_ID + 1
         val tiles = IntArray(ids * 6)
@@ -455,10 +465,12 @@ object ChunkMesher {
         )
         if (useNative && !nativeFailed && NativeMesher.loaded) {
             val flatTorches = flattenTorches(torches)
+            val tables = nativeTables
             val result = NativeMesher.build(
                 snapshot.cx, snapshot.cz, snapshot.topY,
-                snapshot.exportFlat(), flatTorches, nativeTables,
-                aoStrength
+                snapshot.exportFlat(), flatTorches, tables,
+                aoStrength,
+                tablesPrevalidated = isCachedTables(tables)
             )
             if (result != null && result.size == 2 &&
                 result[0].size % FACE_FLOATS == 0 &&
@@ -492,9 +504,11 @@ object ChunkMesher {
         )
         if (useNative && !nativeFailed && NativeMesher.loaded) {
             val flatTorches = flattenTorches(torches)
+            val tables = nativeTables
             val result = NativeMesher.build(
                 snapshot.cx, snapshot.cz, snapshot.topY,
-                snapshot.blocks, flatTorches, nativeTables, aoStrength
+                snapshot.blocks, flatTorches, tables, aoStrength,
+                tablesPrevalidated = isCachedTables(tables)
             )
             if (result != null && result.size == 2 &&
                 result[0].size % FACE_FLOATS == 0 &&
