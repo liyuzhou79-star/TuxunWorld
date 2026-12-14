@@ -1581,6 +1581,26 @@ class World(
     val editsLock = Any()
 
     /**
+     * Incremental save-snapshot cache (v1.58.0): the debounced
+     * save captured a full deep copy of every edit on the main
+     * thread even when one cell had changed since the last
+     * save. Chunks edited since the last snapshot are marked
+     * dirty at the two edit-table entry points ([set] and save
+     * loading); a snapshot recopies only those and reuses the
+     * previous copy for the rest. Cached copies are never
+     * mutated after capture (a later edit replaces the cache
+     * entry), so a snapshot already handed to the save worker
+     * stays detached exactly as the full copy did. Guarded by
+     * [editsLock]; never persisted.
+     */
+    private val snapshotCache = HashMap<Long, Map<Int, Int>>()
+    private val snapshotDirty = HashSet<Long>()
+
+    /** Entries recopied by the latest [editsSnapshot] (tests). */
+    internal var lastSnapshotCopiedEntries = 0
+        private set
+
+    /**
      * Derived index of player-placed light edits per chunk
      * (v1.52.0): chunkKey -> local indices whose edit block
      * emits baked torch light. Mesh submission used to scan
@@ -1961,6 +1981,7 @@ class World(
         synchronized(editsLock) {
             val key = chunkKey(cx, cz)
             editsByChunk.getOrPut(key) { HashMap() }[index] = b
+            snapshotDirty.add(key)
             noteLightEdit(key, index, b)
             noteFarmEdit(key, index, b)
         }
@@ -3351,6 +3372,20 @@ class World(
                 if (hi >= 5) {
                     data.fillColumn(lx, lz, 1, hi - 4, Blocks.STONE)
                 }
+                // Slope-gravel hash once per column (v1.58.0):
+                // the two sequential surface conditions below
+                // hashed the same (x, z) twice whenever the
+                // first missed. Computed only where a branch
+                // can read it; same value, same branches.
+                val slopeHash = if (
+                    biome != Survival.Biome.DESERT &&
+                    ((generatorVersion >= 9 && slope >= 2) ||
+                        (generatorVersion >= 4 && slope >= 3))
+                ) {
+                    hash2(x * 29 + 13, z * 29 + 7)
+                } else {
+                    0f
+                }
                 for (y in maxOf(1, hi - 3)..hi) {
                     val b: Int = when {
                         y == hi -> when {
@@ -3483,11 +3518,11 @@ class World(
                             // moderate slopes before bare rock (v4).
                             generatorVersion >= 9 && slope >= 2 &&
                                 biome != Survival.Biome.DESERT &&
-                                hash2(x * 29 + 13, z * 29 + 7) <
+                                slopeHash <
                                 (slope - 1) * 0.30f -> Blocks.GRAVEL
                             generatorVersion >= 4 && slope >= 3 &&
                                 biome != Survival.Biome.DESERT &&
-                                hash2(x * 29 + 13, z * 29 + 7) <
+                                slopeHash <
                                 (slope - 2) * 0.22f -> Blocks.GRAVEL
                             biome == Survival.Biome.DESERT -> Blocks.SAND
                             biome == Survival.Biome.SNOW && snowHere ->
@@ -3672,6 +3707,15 @@ class World(
                 // Column hash base once (v1.56.0): the x/z
                 // terms are constant down the column.
                 val hashBase = hash3ColumnBase(x, z)
+                // Cave-noise column bases (v1.58.0): the x/z
+                // terms are constant down the column, yet every
+                // underground row remultiplied them. Cached
+                // bases keep the exact float expression
+                // (base + y * step), so carving is unchanged.
+                val caveXBase = x * 0.11f
+                val caveZBase = z * 0.11f
+                val cavernXBase = x * 0.045f
+                val cavernZBase = z * 0.045f
                 for (y in 2 until max(3, hi - 3)) {
                     val r = hash3FromBase(hashBase, y)
                     when {
@@ -3694,8 +3738,8 @@ class World(
                         // high cave threshold and skip most of
                         // the four corner hashes.
                         if (valueNoiseAbove(
-                                x * 0.11f + y * 0.37f,
-                                z * 0.11f - y * 0.23f,
+                                caveXBase + y * 0.37f,
+                                caveZBase - y * 0.23f,
                                 caveThreshold
                             )
                         ) {
@@ -3706,8 +3750,8 @@ class World(
                     // Large caverns deep under exaggerated terrain.
                     if (exaggerated && y in 4 until hi - 10) {
                         if (valueNoiseAbove(
-                                x * 0.045f + y * 0.16f,
-                                z * 0.045f - y * 0.11f,
+                                cavernXBase + y * 0.16f,
+                                cavernZBase - y * 0.11f,
                                 cavernThreshold
                             )
                         ) {
@@ -3918,7 +3962,10 @@ class World(
                     val biome = if (inGrid) {
                         gridBiome(gx, gz)
                     } else {
-                        biomeAt(gx, gz)
+                        // Height already known (v1.58.0):
+                        // biomeAt recomputed the whole height
+                        // formula for these candidates.
+                        biomeAtHeight(gx, gz, hi)
                     }
                     if (biome != Survival.Biome.PLAINS &&
                         biome != Survival.Biome.JUNGLE &&
@@ -3973,17 +4020,35 @@ class World(
                 val roll = hash2(gx * 53 + 19, gz * 53 + 23)
                 // Independent roll for v5 ecology so v4 decoration
                 // distribution in older worlds is untouched.
-                val roll2 = hash2(gx * 61 + 7, gz * 61 + 13)
+                // Every roll2 branch is v5+ gated (v1.58.0), so
+                // v4 worlds skip the second hash; the early
+                // reject below reads the same either way.
+                val roll2 = if (generatorVersion >= 5) {
+                    hash2(gx * 61 + 7, gz * 61 + 13)
+                } else {
+                    0f
+                }
                 if (roll < 0.972f && roll2 <= 0.90f) continue
                 val hi = sampler.height(gx, gz)
                 if (hi <= SEA + 1) continue
                 if (abs(gx - spawn[0]) < 3 && abs(gz - spawn[2]) < 3) continue
                 val biome = sampler.biome(gx, gz)
                 val v5 = generatorVersion >= 5
-                val slope = maxOf(
-                    abs(sampler.height(gx + 1, gz) - hi),
-                    abs(sampler.height(gx, gz + 1) - hi)
-                )
+                // Slope is only read by the flower/gravel
+                // bands (v1.58.0): the roll bands below and
+                // the v5 roll2 flower-patch band. Other
+                // survivors skip the neighbour height reads.
+                val slope = if (
+                    roll in 0.972f..0.9885f ||
+                    roll2 in 0.958f..0.982f
+                ) {
+                    maxOf(
+                        abs(sampler.height(gx + 1, gz) - hi),
+                        abs(sampler.height(gx, gz + 1) - hi)
+                    )
+                } else {
+                    0
+                }
                 when {
                     // Rainforest undergrowth (v8): big leaves, rain
                     // flowers and hanging vines on the ground layer.
@@ -5530,9 +5595,27 @@ class World(
             val copy = LinkedHashMap<Long, Map<Int, Int>>(
                 editsByChunk.size
             )
+            var copied = 0
             for ((key, edits) in editsByChunk) {
-                copy[key] = LinkedHashMap(edits)
+                val cached = if (key in snapshotDirty) {
+                    null
+                } else {
+                    snapshotCache[key]
+                }
+                if (cached != null) {
+                    copy[key] = cached
+                } else {
+                    val fresh = LinkedHashMap(edits)
+                    snapshotCache[key] = fresh
+                    copy[key] = fresh
+                    copied += edits.size
+                }
             }
+            snapshotDirty.clear()
+            if (snapshotCache.size > editsByChunk.size) {
+                snapshotCache.keys.retainAll(editsByChunk.keys)
+            }
+            lastSnapshotCopiedEntries = copied
             copy
         }
 
@@ -5576,6 +5659,7 @@ class World(
             val cz = readInt(bytes, p); p += 4
             val count = readInt(bytes, p); p += 4
             val edits = synchronized(editsLock) {
+                snapshotDirty.add(chunkKey(cx, cz))
                 editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }
             }
             repeat(count) {

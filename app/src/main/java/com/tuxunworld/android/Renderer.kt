@@ -3212,6 +3212,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Camera right vector for billboarding each streak/flake.
         val rx = cos(state.yaw)
         val rz = sin(state.yaw)
+        // Frame-constant particle shape (v1.58.0): size,
+        // colour, slant and the four corner offsets are the
+        // same for every drop, yet the loop recomputed them
+        // per particle (1600 at full rain). Values identical.
+        val halfRange = range / 2f
+        val halfW = if (snow) 0.055f else 0.022f
+        val halfH = if (snow) 0.055f else 0.42f
+        val pr = if (snow) 0.98f else 0.72f
+        val pg = if (snow) 0.99f else 0.82f
+        val slant = if (snow) 0f else -0.08f
+        val cornerX0 = QUAD_X_SIGN[0] * halfW
+        val cornerX1 = QUAD_X_SIGN[1] * halfW
+        val cornerX2 = QUAD_X_SIGN[2] * halfW + slant
+        val cornerX3 = QUAD_X_SIGN[3] * halfW + slant
+        val cornerY0 = QUAD_Y_SIGN[0] * halfH
+        val cornerY1 = QUAD_Y_SIGN[1] * halfH
+        val cornerY2 = QUAD_Y_SIGN[2] * halfH
+        val cornerY3 = QUAD_Y_SIGN[3] * halfH
         var o = 0
         for (i in 0 until count) {
             var y = precip[i * 4 + 1] - fall * precip[i * 4 + 3] * dt
@@ -3222,41 +3240,44 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 x = (rnd.nextFloat() - 0.5f) * range
                 z = (rnd.nextFloat() - 0.5f) * range
             }
-            if (x > range / 2f) x = -range / 2f
-            if (x < -range / 2f) x = range / 2f
-            if (z > range / 2f) z = -range / 2f
-            if (z < -range / 2f) z = range / 2f
+            if (x > halfRange) x = -halfRange
+            if (x < -halfRange) x = halfRange
+            if (z > halfRange) z = -halfRange
+            if (z < -halfRange) z = halfRange
             precip[i * 4] = x
             precip[i * 4 + 1] = y
             precip[i * 4 + 2] = z
             val wx = state.px + x
             val wy = state.py + y
             val wz = state.pz + z
-            val halfW = if (snow) 0.055f else 0.022f
-            val halfH = if (snow) 0.055f else 0.42f
-            val r = if (snow) 0.98f else 0.72f
-            val g = if (snow) 0.99f else 0.82f
-            val b = 1f
-            // Two triangles: bottom-left, bottom-right, top-right,
-            // bottom-left, top-right, top-left (slight slant for
-            // rain). Corners inline (v1.28.0): was 7 arrays per
-            // drop, ~11k allocations/frame at full rain.
-            val slant = if (snow) 0f else -0.08f
             // Four indexed corners (v1.43.0): BL, BR, TR, TL;
             // the shared index pattern expands them to the
             // exact two triangles the six-corner form drew.
-            // Top corners take the rain slant.
-            for (ci in 0 until 4) {
-                val cornerX = QUAD_X_SIGN[ci] * halfW +
-                    if (ci >= 2) slant else 0f
-                val cornerY = QUAD_Y_SIGN[ci] * halfH
-                precipData[o++] = wx + rx * cornerX
-                precipData[o++] = wy + cornerY
-                precipData[o++] = wz + rz * cornerX
-                precipData[o++] = r
-                precipData[o++] = g
-                precipData[o++] = b
-            }
+            // Top corners take the rain slant (in cornerX2/3).
+            precipData[o++] = wx + rx * cornerX0
+            precipData[o++] = wy + cornerY0
+            precipData[o++] = wz + rz * cornerX0
+            precipData[o++] = pr
+            precipData[o++] = pg
+            precipData[o++] = 1f
+            precipData[o++] = wx + rx * cornerX1
+            precipData[o++] = wy + cornerY1
+            precipData[o++] = wz + rz * cornerX1
+            precipData[o++] = pr
+            precipData[o++] = pg
+            precipData[o++] = 1f
+            precipData[o++] = wx + rx * cornerX2
+            precipData[o++] = wy + cornerY2
+            precipData[o++] = wz + rz * cornerX2
+            precipData[o++] = pr
+            precipData[o++] = pg
+            precipData[o++] = 1f
+            precipData[o++] = wx + rx * cornerX3
+            precipData[o++] = wy + cornerY3
+            precipData[o++] = wz + rz * cornerX3
+            precipData[o++] = pr
+            precipData[o++] = pg
+            precipData[o++] = 1f
         }
         GLES30.glUseProgram(lineProgram)
         GLES30.glEnable(GLES30.GL_BLEND)
@@ -5265,34 +5286,145 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val sinF = boxSinF
         val cosF = boxCosF
+        // Rotate the eight unique corners once into
+        // locals (v1.58.0): the 24 face vertices reuse
+        // them, so two thirds of the rotation
+        // multiplies were repeats (a scratch-array
+        // form measured slower on the host; locals
+        // measured faster and bit-identical). Corner
+        // expressions match the old per-face form:
+        // cx - hx is cx + (-1f) * hx exactly, and so
+        // on, so written floats are bit-identical.
+        val lx0 = cx - hx
+        val lx1 = cx + hx
+        val lz0 = cz - hz
+        val lz1 = cz + hz
+        val y0 = my + cy - hy
+        val y1 = my + cy + hy
+        val x0 = mx + lx0 * cosF + lz0 * sinF
+        val z0 = mz - lx0 * sinF + lz0 * cosF
+        val x1 = mx + lx1 * cosF + lz0 * sinF
+        val z1 = mz - lx1 * sinF + lz0 * cosF
+        val x2 = mx + lx1 * cosF + lz1 * sinF
+        val z2 = mz - lx1 * sinF + lz1 * cosF
+        val x3 = mx + lx0 * cosF + lz1 * sinF
+        val z3 = mz - lx0 * sinF + lz1 * cosF
         out.ensure(24 * 6)
         val arr = out.arr
         var at = out.size
-        // Static corner/face tables (v1.28.0): this allocated
-        // ~11 arrays per box, hundreds of boxes per frame with
-        // animals/monsters/villagers/carts on screen.
-        for (f in 0 until 6) {
-            val shade = BOX_SHADES[f]
+        // Four indexed corners per face (v1.43.0),
+        // face order as the old BOX_FACES table
+        // (4,5,6,7 / 1,0,3,2 / 3,2,6,7 / 1,0,4,5 /
+        // 2,1,5,6 / 0,3,7,4), shades BOX_SHADES:
+        // top, bottom, front, back,
+        // right, left.
+        run {
+            val shade = BOX_SHADES[0]
             val sr = r * shade
             val sg = g * shade
             val sb = b * shade
-            // Four indexed corners per face (v1.43.0):
-            // BOX_ORDER was 0,1,2,0,2,3, exactly the shared
-            // quad index pattern, so writing each corner once
-            // and drawing indexed reproduces the same
-            // triangles for a third less vertex data written
-            // and copied per box (216 -> 144 floats).
-            for (oi in 0 until 4) {
-                val c = BOX_FACES[f * 4 + oi]
-                val lx = cx + BOX_SIGN_X[c] * hx
-                val lz = cz + BOX_SIGN_Z[c] * hz
-                arr[at++] = mx + lx * cosF + lz * sinF
-                arr[at++] = my + cy + BOX_SIGN_Y[c] * hy
-                arr[at++] = mz - lx * sinF + lz * cosF
-                arr[at++] = sr
-                arr[at++] = sg
-                arr[at++] = sb
-            }
+            arr[at++] = x0; arr[at++] = y1
+            arr[at++] = z0; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x1; arr[at++] = y1
+            arr[at++] = z1; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x2; arr[at++] = y1
+            arr[at++] = z2; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x3; arr[at++] = y1
+            arr[at++] = z3; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+        }
+        run {
+            val shade = BOX_SHADES[1]
+            val sr = r * shade
+            val sg = g * shade
+            val sb = b * shade
+            arr[at++] = x1; arr[at++] = y0
+            arr[at++] = z1; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x0; arr[at++] = y0
+            arr[at++] = z0; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x3; arr[at++] = y0
+            arr[at++] = z3; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x2; arr[at++] = y0
+            arr[at++] = z2; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+        }
+        run {
+            val shade = BOX_SHADES[2]
+            val sr = r * shade
+            val sg = g * shade
+            val sb = b * shade
+            arr[at++] = x3; arr[at++] = y0
+            arr[at++] = z3; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x2; arr[at++] = y0
+            arr[at++] = z2; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x2; arr[at++] = y1
+            arr[at++] = z2; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x3; arr[at++] = y1
+            arr[at++] = z3; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+        }
+        run {
+            val shade = BOX_SHADES[3]
+            val sr = r * shade
+            val sg = g * shade
+            val sb = b * shade
+            arr[at++] = x1; arr[at++] = y0
+            arr[at++] = z1; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x0; arr[at++] = y0
+            arr[at++] = z0; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x0; arr[at++] = y1
+            arr[at++] = z0; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x1; arr[at++] = y1
+            arr[at++] = z1; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+        }
+        run {
+            val shade = BOX_SHADES[4]
+            val sr = r * shade
+            val sg = g * shade
+            val sb = b * shade
+            arr[at++] = x2; arr[at++] = y0
+            arr[at++] = z2; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x1; arr[at++] = y0
+            arr[at++] = z1; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x1; arr[at++] = y1
+            arr[at++] = z1; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x2; arr[at++] = y1
+            arr[at++] = z2; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+        }
+        run {
+            val shade = BOX_SHADES[5]
+            val sr = r * shade
+            val sg = g * shade
+            val sb = b * shade
+            arr[at++] = x0; arr[at++] = y0
+            arr[at++] = z0; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x3; arr[at++] = y0
+            arr[at++] = z3; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x3; arr[at++] = y1
+            arr[at++] = z3; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
+            arr[at++] = x0; arr[at++] = y1
+            arr[at++] = z0; arr[at++] = sr
+            arr[at++] = sg; arr[at++] = sb
         }
         out.size = at
     }
@@ -8581,14 +8713,6 @@ void main() {
         )
         private val BOX_SIGN_Z = floatArrayOf(
             -1f, -1f, 1f, 1f, -1f, -1f, 1f, 1f
-        )
-        private val BOX_FACES = intArrayOf(
-            4, 5, 6, 7,
-            1, 0, 3, 2,
-            3, 2, 6, 7,
-            1, 0, 4, 5,
-            2, 1, 5, 6,
-            0, 3, 7, 4
         )
         private val BOX_ORDER = intArrayOf(0, 1, 2, 0, 2, 3)
         private val BOX_SHADES = floatArrayOf(
