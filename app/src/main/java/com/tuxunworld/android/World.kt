@@ -3258,12 +3258,26 @@ class World(
             (x.toLong() * x + z.toLong() * z).toFloat()
         )
 
-    /** Distance from the spawn centre (origin pre-v10). */
-    private fun spawnDist(x: Int, z: Int): Float {
+    /**
+     * Distance from the spawn centre (origin pre-v10),
+     * capped at 280 (v1.94.0): every caller feeds a
+     * smoothstep that saturates at or below 280
+     * (60..280 mask fade, 80..280 ecosystem fade,
+     * 24..180 spawn flattening), so past the cap the
+     * exact distance cannot change any result and
+     * the sqrt -- 576 per generated chunk, nearly
+     * all far from spawn -- is skipped. Inside the
+     * cap the old sqrt value is returned bit for
+     * bit; extreme coordinates overflow the square
+     * to Inf and land on the cap, same saturated
+     * verdicts as before. Internal for tests.
+     */
+    internal fun spawnDist(x: Int, z: Int): Float {
         val c = spawnCenterCache
         val dx = (x - c[0]).toFloat()
         val dz = (z - c[1]).toFloat()
-        return sqrt(dx * dx + dz * dz)
+        val d2 = dx * dx + dz * dz
+        return if (d2 >= 78400f) 280f else sqrt(d2)
     }
 
     fun spawnBlock(): IntArray {
@@ -3497,6 +3511,48 @@ class World(
         return floor(v).toInt()
     }
 
+    /**
+     * Per-thread lattice-corner cache for
+     * [valueNoise] (v1.94.0): the generation fields
+     * are low-frequency (temperature base lattice
+     * ~357 blocks, its top octave ~38, ecosystem
+     * and mask lattices hundreds), so a 24x24
+     * sampling grid asks for the same lattice cell
+     * hundreds of times -- about 20.7k valueNoise
+     * calls and 83k corner hashes per chunk,
+     * nearly all repeats. 128 direct-mapped slots
+     * keyed by the exact lattice cell (xi, zi) hold
+     * the four corner floats; a hit runs the same
+     * interpolation on the same values, bit for
+     * bit. The owner key is the only input the
+     * corners depend on (seedMix for v10+, seed
+     * below), so switching worlds or seeds on one
+     * thread invalidates the table instead of
+     * serving another world's corners, and two
+     * worlds with the same key legitimately share.
+     * Thread-confined, no locking. valueNoiseAbove
+     * stays uncached: its early rejection already
+     * skips most corner hashes, and filling a whole
+     * cell would compute corners it avoids.
+     */
+    private class NoiseCache {
+        var ownerKey = 0L
+        var ownerStrong = false
+        var primed = false
+        val keys = LongArray(128)
+        val valid = BooleanArray(128)
+        val corners = FloatArray(128 * 4)
+        var hits = 0L
+        var misses = 0L
+    }
+
+    /** Hit/miss counts of this thread's noise
+     *  cache (v1.94.0), for tests and counting. */
+    internal fun noiseCacheStats(): LongArray {
+        val cache = noiseCache.get()
+        return longArrayOf(cache.hits, cache.misses)
+    }
+
     internal fun valueNoise(xIn: Float, zIn: Float): Float {
         // v10: every noise field is domain-shifted by a
         // seed-derived offset, so continents, temperature,
@@ -3508,6 +3564,34 @@ class World(
         val zi = floorToInt(z)
         val xf = smooth(x - xi)
         val zf = smooth(z - zi)
+        val cache = noiseCache.get()
+        val strong = generatorVersion >= 10
+        val owner = if (strong) seedMix else seed
+        if (!cache.primed || cache.ownerKey != owner ||
+            cache.ownerStrong != strong
+        ) {
+            cache.primed = true
+            cache.ownerKey = owner
+            cache.ownerStrong = strong
+            cache.valid.fill(false)
+        }
+        val key = (xi.toLong() shl 32) or
+            (zi.toLong() and 0xFFFFFFFFL)
+        var slotHash = xi * -1640531527
+        slotHash = slotHash xor (zi * -2048144789)
+        slotHash = slotHash xor (slotHash ushr 13)
+        val slot = slotHash and 127
+        val at = slot * 4
+        if (cache.valid[slot] && cache.keys[slot] == key) {
+            cache.hits++
+            val a = cache.corners[at]
+            val b = cache.corners[at + 1]
+            val c = cache.corners[at + 2]
+            val d = cache.corners[at + 3]
+            return a + (b - a) * xf + (c - a) * zf +
+                (a - b - c + d) * xf * zf
+        }
+        cache.misses++
         // Shared corner terms (v1.66.0): four coordinate
         // multiplies instead of eight, same corner hashes.
         val xTerm0 = hash2XTerm(xi)
@@ -3518,6 +3602,12 @@ class World(
         val b = hash2FromTerms(xTerm1, zTerm0)
         val c = hash2FromTerms(xTerm0, zTerm1)
         val d = hash2FromTerms(xTerm1, zTerm1)
+        cache.keys[slot] = key
+        cache.valid[slot] = true
+        cache.corners[at] = a
+        cache.corners[at + 1] = b
+        cache.corners[at + 2] = c
+        cache.corners[at + 3] = d
         return a + (b - a) * xf + (c - a) * zf + (a - b - c + d) * xf * zf
     }
 
@@ -4076,8 +4166,26 @@ class World(
      */
     fun caveDistrict(x: Int, z: Int): Float {
         if (generatorVersion < 9) return 0f
-        val mountain = mountainMask(x, z)
-        val canyon = 1f - abs(ecoNoise2(x, z) - 0.5f) * 2f
+        return caveDistrictFrom(
+            mountainMask(x, z), ecoNoise2(x, z)
+        )
+    }
+
+    /**
+     * [caveDistrict] from pre-sampled fields
+     * (v1.94.0): deep-underground fill already holds
+     * the mountain mask and ecosystem noise for
+     * every column in the generation sampling grids
+     * (same floats, v12+ is always the v10+ fade
+     * formula), so it composes the district from
+     * those instead of re-running two noises and a
+     * spawn-distance sqrt for each of 64 column
+     * pairs per chunk. Internal for tests.
+     */
+    internal fun caveDistrictFrom(
+        mountain: Float, eco2: Float
+    ): Float {
+        val canyon = 1f - abs(eco2 - 0.5f) * 2f
         return max(mountain, smoothstep(0.82f, 0.98f, canyon))
     }
 
@@ -4433,6 +4541,15 @@ class World(
         var caveCellCount = 0
         /** Star-dimension 17x17 height grid (v1.52.0). */
         val starHeights = IntArray((CHUNK + 1) * (CHUNK + 1))
+        // Deep-underground tables (v1.94.0): district
+        // per 2x2 column pair and the per-y layer /
+        // cumulative ore thresholds, rewritten in
+        // full for every deep chunk that reads them.
+        // top is at most 296 (depth 312), so 320
+        // slots cover every y the fill can ask.
+        val deepDistricts = FloatArray(64)
+        val deepLayerByY = IntArray(320)
+        val deepCum = FloatArray(320 * 4)
         val sample =
             ColumnSample(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
     }
@@ -5488,6 +5605,33 @@ class World(
         val top = yOffset - 1
         if (top < 1) return
         val layers = Underground.layers(depth)
+        // Per-y layer table (v1.94.0): the ore loop
+        // below runs per cell (depth 128: about
+        // 28.7k cells a chunk) and re-derived the
+        // layer -- three divisions in layerIndex,
+        // a list read, four cumulative-threshold
+        // additions -- for every cell, though the
+        // answer depends only on y. Precompute the
+        // layer index and the exact cumulative
+        // thresholds once per y into the scratch;
+        // the cave loop reads the same table.
+        // Threshold sums keep the old left-to-right
+        // float additions, so every comparison is
+        // bit-identical.
+        val layerByY = scratch.deepLayerByY
+        val cum = scratch.deepCum
+        for (y in 0..top) {
+            val li = Underground.layerIndex(depth, y)
+            layerByY[y] = li
+            val layer = layers[li]
+            val at = y * 4
+            cum[at] = layer.crystal
+            cum[at + 1] = layer.crystal + layer.ember
+            cum[at + 2] = layer.crystal + layer.ember +
+                layer.gold
+            cum[at + 3] = layer.crystal + layer.ember +
+                layer.gold + layer.iron
+        }
         // Strata fills + bedrock floor.
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
@@ -5520,22 +5664,22 @@ class World(
                 val z = baseZ + lz
                 val hashBase = hash3ColumnBase(x, z)
                 for (y in 2..top) {
-                    val layer = layers[
-                        Underground.layerIndex(depth, y)
-                    ]
+                    // Layer and thresholds from the
+                    // per-y table (v1.94.0); the coal
+                    // bound is the iron bound plus coal,
+                    // the old sum's last addition.
+                    val layer = layers[layerByY[y]]
+                    val at = y * 4
                     val r = hash3FromBase(hashBase, y)
                     val ore = when {
-                        r < layer.crystal -> Blocks.CRYSTAL
-                        r < layer.crystal + layer.ember ->
+                        r < cum[at] -> Blocks.CRYSTAL
+                        r < cum[at + 1] ->
                             Blocks.EMBER_ORE
-                        r < layer.crystal + layer.ember +
-                            layer.gold -> Blocks.GOLD
-                        r < layer.crystal + layer.ember +
-                            layer.gold + layer.iron ->
+                        r < cum[at + 2] -> Blocks.GOLD
+                        r < cum[at + 3] ->
                             Blocks.IRON_ORE
-                        r < layer.crystal + layer.ember +
-                            layer.gold + layer.iron +
-                            layer.coal -> Blocks.COAL
+                        r < cum[at + 3] + layer.coal ->
+                            Blocks.COAL
                         layer.lava && r > 0.82f ->
                             Blocks.EMBER_ROCK
                         layer.name == "深层矿层" && r > 0.86f ->
@@ -5554,11 +5698,24 @@ class World(
         // District per 2x2 column pair, once (v1.75.0):
         // caveDistrict runs two mask noises and the cave
         // loop would otherwise pay it per height block.
-        val districts = FloatArray(64)
+        // From the sampling grids (v1.94.0): this fill
+        // only runs for v12+ worlds, where the grids
+        // hold the exact mountain-mask and ecosystem
+        // floats caveDistrict would recompute (128
+        // noises and 64 spawn-distance roots a chunk),
+        // and the district array is scratch now, not a
+        // per-chunk allocation.
+        val districts = scratch.deepDistricts
+        val gridSize = CHUNK + GEN_MARGIN * 2
         for (bz in 0 until CHUNK step 2) {
             for (bx in 0 until CHUNK step 2) {
+                val cell = (bz + GEN_MARGIN) * gridSize +
+                    (bx + GEN_MARGIN)
                 districts[(bz / 2) * 8 + bx / 2] =
-                    caveDistrict(baseX + bx, baseZ + bz)
+                    caveDistrictFrom(
+                        scratch.mountainGrid[cell],
+                        scratch.eco2Grid[cell]
+                    )
             }
         }
         var by = 2
@@ -5567,9 +5724,7 @@ class World(
                 for (bx in 0 until CHUNK step 2) {
                     val gx = baseX + bx
                     val gz = baseZ + bz
-                    val layer = layers[
-                        Underground.layerIndex(depth, by)
-                    ]
+                    val layer = layers[layerByY[by]]
                     val district =
                         districts[(bz / 2) * 8 + bx / 2]
                     val threshold = layer.caveThreshold -
@@ -8281,6 +8436,9 @@ class World(
         /** Per-thread generation scratch (v1.43.0). */
         private val genScratch =
             ThreadLocal.withInitial { GenScratch() }
+        /** Per-thread noise corner cache (v1.94.0). */
+        private val noiseCache =
+            ThreadLocal.withInitial { NoiseCache() }
         private const val LEGACY_SX = 96
         private const val LEGACY_SZ = 96
 
