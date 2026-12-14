@@ -114,21 +114,49 @@ Java_com_tuxunworld_android_NativeMesher_nativeBuildMesh(
         tables.uv = uvData.data;
         tables.uvCount =
             static_cast<size_t>(uvData.length) / 4;
-        ok = tuxun_mesher::build(
-            cx, cz, topY,
-            reinterpret_cast<const uint16_t*>(blockData.data),
-            static_cast<size_t>(blockData.length), torchData.data,
-            static_cast<size_t>(torchData.length), tables, result,
-            aoStrength, true, tablesPrevalidated == JNI_TRUE);
+        // Allocation failure inside the core must
+        // never escape as a C++ exception across JNI
+        // (v1.85.0 large-radius crash hardening): an
+        // uncaught bad_alloc terminates the process,
+        // while returning null lets Kotlin rebuild
+        // the chunk and the gate retry with delay.
+        try {
+            ok = tuxun_mesher::build(
+                cx, cz, topY,
+                reinterpret_cast<const uint16_t*>(blockData.data),
+                static_cast<size_t>(blockData.length),
+                torchData.data,
+                static_cast<size_t>(torchData.length), tables,
+                result, aoStrength, true,
+                tablesPrevalidated == JNI_TRUE);
+        } catch (...) {
+            ok = false;
+        }
     }
-    if (!ok) return nullptr;
+    if (!ok) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return nullptr;
+    }
     jclass floatArrayClass = env->FindClass("[F");
-    if (floatArrayClass == nullptr) return nullptr;
+    if (floatArrayClass == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return nullptr;
+    }
     jobjectArray out = env->NewObjectArray(2, floatArrayClass, nullptr);
-    if (out == nullptr) return nullptr;
+    if (out == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return nullptr;
+    }
     jfloatArray opaque = toJavaFloatArray(env, result.opaque);
     jfloatArray trans = toJavaFloatArray(env, result.trans);
-    if (opaque == nullptr || trans == nullptr) return nullptr;
+    if (opaque == nullptr || trans == nullptr) {
+        // Heap OOM while copying out: clear the
+        // pending exception so the Kotlin fallback
+        // decides, instead of the VM raising it at
+        // an arbitrary later JNI call.
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return nullptr;
+    }
     env->SetObjectArrayElement(out, 0, opaque);
     env->SetObjectArrayElement(out, 1, trans);
     return out;

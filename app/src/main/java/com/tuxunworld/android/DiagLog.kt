@@ -400,11 +400,19 @@ class FrameStats {
         // snapshot bytes/worst copy/retries, scan
         // passes, tex readback cost. faceBytes and
         // packedPath pin the vertex format in every
-        // log (112 = 28 floats, packed next version).
+        // log (44 packed, 112 float fallback).
         upBytesK: Int = 0, uploadUs: Long = 0,
         upSliceMax: Int = 0, snapBytesK: Long = 0,
         snapMaxUs: Long = 0, snapRetry: Int = 0,
-        scanPasses: Int = 0, texReadUs: Long = 0
+        scanPasses: Int = 0, texReadUs: Long = 0,
+        // Packed vertex format (v1.85.0): pending
+        // off-heap / heap mesh MB, VAO binds last
+        // frame, float-fallback uploads this second.
+        directMeshMB: Long = 0, meshAllocMB: Long = 0,
+        vaoBinds: Int = 0, packedFallback: Int = 0,
+        gpuMeshMB: Long = 0, guardHits: Int = 0,
+        packedOom: Int = 0,
+        packedPath: Int = 1
     ): String {
         val means = drainPhaseMeansMs()
         val maxes = drainPhaseMaxMs()
@@ -449,9 +457,20 @@ class FrameStats {
             " saves=" + saves +
             " panel=" + panelKind +
             " heapDelta=" + heapDeltaMb +
-            " faceBytes=112 packedPath=0" +
+            " faceBytes=" +
+            (if (packedPath == 1) 44 else 112) +
+            " packedPath=" + packedPath +
             " vtxFetchMB=" +
-            (drawnFaces.toLong() * 112L / 1048576L) +
+            (drawnFaces.toLong() *
+                (if (packedPath == 1) 44L else 112L) /
+                1048576L) +
+            " directMeshMB=" + directMeshMB +
+            " meshAllocMB=" + meshAllocMB +
+            " vaoBinds=" + vaoBinds +
+            " packedFallback=" + packedFallback +
+            " gpuMeshMB=" + gpuMeshMB +
+            " guardHits=" + guardHits +
+            " packedOom=" + packedOom +
             " upBytesK=" + upBytesK +
             " uploadUs=" + uploadUs +
             " upSliceMax=" + upSliceMax +

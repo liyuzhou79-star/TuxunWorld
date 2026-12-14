@@ -217,7 +217,26 @@ private class ChunkMesh {
         var transVaoIbo = 0
         /** Wholly below chunk surface (v1.82.0). */
         var deep = false
+        /** Packed group + index byte offsets (v1.85.0);
+         *  counts above stay index counts on both paths. */
+        var group = 0
+        var opaqueIndexOffset = 0
+        var transIndexOffset = 0
     }
+
+    /** One packed buffer group (v1.85.0): single VBO +
+     *  u16 EBO + VAO for the whole chunk normally. */
+    class Group {
+        var vbo = 0
+        var ebo = 0
+        var vao = 0
+    }
+
+    val groups = ArrayList<Group>()
+    /** True when bands draw from [groups] (v1.85.0). */
+    var packed = false
+    /** Resident GPU bytes accounted (v1.85.0). */
+    var gpuAccountedBytes = 0L
 
     val bands = ArrayList<Band>()
     var opaqueCount = 0
@@ -1036,6 +1055,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      *  terrain, drop cubes and name plates keep [program] and
      *  the old atlas-UV format. */
     private var chunkProgram = 0
+    private var packedProgram = 0
+    private var packedProgramLink = 0
     private var lineProgram = 0
     private var textureId = 0
     private var uploadedStyleVersion = -1
@@ -1355,6 +1376,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var cuAtlas = -1
     private var cuTileInset = -1
     private var aTileLoc = -1
+    // Packed chunk program locations (v1.85.0).
+    private var puTex = -1
+    private var puMvp = -1
+    private var puBright = -1
+    private var puFogColor = -1
+    private var puFogDensity = -1
+    private var puFogStart = -1
+    private var puFogEnd = -1
+    private var puTime = -1
+    private var puQuality = -1
+    private var puSunTint = -1
+    private var puChunkFade = -1
+    private var puCam = -1
+    private var puAtlas = -1
+    private var puTileInset = -1
+    private var puOpaqueFallback = -1
+    private var puOrigin = -1
+    private var puBandBaseY = -1
     private var lineUMvp = -1
     private var uOrigin = -1
     private var cuOrigin = -1
@@ -1681,7 +1720,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // pending mesh 1823KB -> 729KB; 32 pending
         // saves ~34MB of the 256MB heap.
         val opaqueFaces: Int = 0,
-        val transFaces: Int = 0
+        val transFaces: Int = 0,
+        /** Packed group plan (v1.85.0); null = float
+         *  fallback for this chunk. */
+        val plan: ChunkMesher.PackedPlan? = null
     ) {
         // Sliced-upload progress (v1.81.0): band index,
         // pass (0 opaque, 1 trans), float offset in the
@@ -1693,6 +1735,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var upStarted = false
         var upOk = true
         val uploadDone: Boolean get() = upBand >= bands.size
+        // Packed sliced-upload progress (v1.85.0):
+        // segment cursor over (group, band, pass)
+        // vertex segments then group index segments,
+        // byte offset inside the current segment, and
+        // the freshly allocated groups awaiting the
+        // atomic swap. GL thread only.
+        var upSeg = 0
+        var upByteOffset = 0
+        var upPackedDone = false
+        val newGroups = ArrayList<ChunkMesh.Group>()
     }
     private val genResults = ConcurrentLinkedQueue<GenResult>()
     private val meshResults = ConcurrentLinkedQueue<MeshResult>()
@@ -1739,6 +1791,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         java.util.concurrent.atomic.AtomicInteger(0)
     // Upload calibration counters (v1.84.0).
     private var cntUploadUs = 0L
+    // Packed-format counters (v1.85.0): fallback
+    // uploads this second, VAO binds last frame.
+    private var cntPackedFallback = 0
+    private var cntVaoBinds = 0
+    private var lastVaoBinds = 0
+    // Crash-guard counters (v1.85.0): guard hits
+    // this second and resident GPU mesh bytes
+    // (packed groups exact, float bands by face
+    // account), maintained on swap/delete.
+    private var cntGuardHits = 0
+    private var gpuMeshBytes = 0L
     private var cntUpSliceMax = 0
     private var cntScanPasses = 0
     private var texDiagCounter = 0
@@ -2006,6 +2069,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             chunkProgramLink = linkStatus(chunkProgram)
             chunkProgramSimple = true
         }
+        // Packed chunk program (v1.85.0): uvec2 vertex
+        // decode, same fragment shader as the float
+        // chunk program (including the simple retry).
+        // A link failure here only disables packing:
+        // packBands still runs, but upload falls back
+        // per chunk when this program is unusable.
+        packedProgram = buildProgram(
+            VERT_CHUNK_PACKED, FRAG_CHUNK, "chunk-packed"
+        )
+        packedProgramLink = linkStatus(packedProgram)
+        if (packedProgramLink != 1) {
+            DiagLog.add(
+                "texevent packedProgram link failed, " +
+                    "retrying simple shader"
+            )
+            packedProgram = buildProgram(
+                VERT_CHUNK_PACKED, FRAG_CHUNK_SIMPLE,
+                "chunk-packed-simple"
+            )
+            packedProgramLink = linkStatus(packedProgram)
+        }
         lineProgram = buildProgram(LINE_VERT, LINE_FRAG, "line")
         uTex = GLES30.glGetUniformLocation(program, "uTex")
         uMvp = GLES30.glGetUniformLocation(program, "uMvp")
@@ -2056,6 +2140,49 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         lineUMvp = GLES30.glGetUniformLocation(lineProgram, "uMvp")
         uOrigin = GLES30.glGetUniformLocation(program, "uOrigin")
         cuOrigin = GLES30.glGetUniformLocation(chunkProgram, "uOrigin")
+        puTex = GLES30.glGetUniformLocation(packedProgram, "uTex")
+        puMvp = GLES30.glGetUniformLocation(packedProgram, "uMvp")
+        puBright = GLES30.glGetUniformLocation(
+            packedProgram, "uBright"
+        )
+        puFogColor = GLES30.glGetUniformLocation(
+            packedProgram, "uFogColor"
+        )
+        puFogDensity = GLES30.glGetUniformLocation(
+            packedProgram, "uFogDensity"
+        )
+        puFogStart = GLES30.glGetUniformLocation(
+            packedProgram, "uFogStart"
+        )
+        puFogEnd = GLES30.glGetUniformLocation(
+            packedProgram, "uFogEnd"
+        )
+        puTime = GLES30.glGetUniformLocation(packedProgram, "uTime")
+        puQuality = GLES30.glGetUniformLocation(
+            packedProgram, "uQuality"
+        )
+        puSunTint = GLES30.glGetUniformLocation(
+            packedProgram, "uSunTint"
+        )
+        puChunkFade = GLES30.glGetUniformLocation(
+            packedProgram, "uChunkFade"
+        )
+        puCam = GLES30.glGetUniformLocation(packedProgram, "uCam")
+        puAtlas = GLES30.glGetUniformLocation(
+            packedProgram, "uAtlas"
+        )
+        puTileInset = GLES30.glGetUniformLocation(
+            packedProgram, "uTileInset"
+        )
+        puOpaqueFallback = GLES30.glGetUniformLocation(
+            packedProgram, "uOpaqueFallback"
+        )
+        puOrigin = GLES30.glGetUniformLocation(
+            packedProgram, "uOrigin"
+        )
+        puBandBaseY = GLES30.glGetUniformLocation(
+            packedProgram, "uBandBaseY"
+        )
         lineUOrigin = GLES30.glGetUniformLocation(lineProgram, "uOrigin")
         lineUAlpha = GLES30.glGetUniformLocation(lineProgram, "uAlpha")
         lineAPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
@@ -2099,6 +2226,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Surface recreated: old VBO ids are dead. Drop mesh records;
         // streaming remeshes loaded chunks in the background.
         chunks.clear()
+        gpuMeshBytes = 0L
         farChunks.clear()
         chunkSnapshotDirty = true
         farSnapshotDirty = true
@@ -2427,6 +2555,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         Perf.frustumPlanes(mvp, frustumPlanes)
         refreshSnapshots()
         diagDrawCalls = 0
+        cntVaoBinds = 0
         diagDrawnFaces = 0
         diagFogCulled = 0
         diagFrustumCulled = 0
@@ -2727,6 +2856,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     )
                 )
                 GLES30.glBindVertexArray(far.vao)
+                cntVaoBinds++
                 GLES30.glDrawElements(
                     GLES30.GL_TRIANGLES, far.count,
                     GLES30.GL_UNSIGNED_INT, 0
@@ -2775,6 +2905,44 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // cutout discard for glass/leaves.
         GLES30.glUniform1f(cuOpaqueFallback, 1f)
         lastFallbackChunk = 1f
+        // Same uniforms on the packed program
+        // (v1.85.0), set while it is active, then
+        // back to the float chunk program; the band
+        // pass switches per chunk format.
+        if (packedProgramLink == 1) {
+            GLES30.glUseProgram(packedProgram)
+            GLES30.glUniform1i(puTex, 0)
+            GLES30.glUniformMatrix4fv(puMvp, 1, false, mvp, 0)
+            GLES30.glUniform1f(puBright, bright)
+            GLES30.glUniform3f(puFogColor, fogR, fogG, fogB)
+            GLES30.glUniform1f(puFogDensity, fogDensity)
+            GLES30.glUniform1f(puFogStart, fogStart)
+            GLES30.glUniform1f(puFogEnd, fogEnd)
+            GLES30.glUniform1f(puTime, timeSec)
+            GLES30.glUniform3f(
+                puCam, eye[0] - originX.toFloat(), eye[1],
+                eye[2] - originZ.toFloat()
+            )
+            GLES30.glUniform3f(
+                puOrigin, originX.toFloat(), 0f,
+                originZ.toFloat()
+            )
+            GLES30.glUniform1f(puQuality, quality)
+            GLES30.glUniform3f(puSunTint, sunR, sunG, sunB)
+            GLES30.glUniform2f(
+                puAtlas, Textures.COLS.toFloat(),
+                Textures.ROWS.toFloat()
+            )
+            GLES30.glUniform2f(
+                puTileInset,
+                0.5f / Textures.TILE,
+                Textures.ROWS.toFloat() /
+                    (Textures.COLS * Textures.TILE)
+            )
+            GLES30.glUniform1f(puOpaqueFallback, 1f)
+            bandFadeCachePacked = -1f
+            GLES30.glUseProgram(chunkProgram)
+        }
         // Tex readback downsample (v1.84.0): the
         // synchronous GL queries are a diagnostic
         // tool, kept whole, but sampled every 5s
@@ -2790,7 +2958,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             captureGlSnapshot()
         }
         drawBandPass(trans = false, nowMs)
+        GLES30.glUseProgram(chunkProgram)
         GLES30.glUniform1f(cuOpaqueFallback, 0f)
+        if (packedProgramLink == 1) {
+            GLES30.glUseProgram(packedProgram)
+            GLES30.glUniform1f(puOpaqueFallback, 0f)
+        }
         lastFallbackChunk = 0f
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -2868,6 +3041,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * string per second: no frame-rate cost.
      */
     private fun diagTick(eye: FloatArray) {
+        lastVaoBinds = cntVaoBinds
         val nowMs = System.currentTimeMillis()
         if (state.playing && diagDrawnFaces == 0) {
             if (diagEmptySinceMs < 0L) diagEmptySinceMs = nowMs
@@ -3012,7 +3186,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 cntSnapBytesK.getAndSet(0),
                 cntSnapMaxUs.getAndSet(0),
                 cntSnapRetry.getAndSet(0),
-                cntScanPasses, lastTexReadUs
+                cntScanPasses, lastTexReadUs,
+                pendingMeshUploads.sumOf {
+                    it.plan?.totalBytes?.toLong() ?: 0L
+                } / 1048576L,
+                pendingMeshUploads.sumOf {
+                    if (it.plan == null) {
+                        it.uploadFloats.toLong() * 4L
+                    } else {
+                        0L
+                    }
+                } / 1048576L,
+                lastVaoBinds, cntPackedFallback,
+                gpuMeshBytes / 1048576L, cntGuardHits,
+                ChunkMesher.packedOomLatches,
+                if (ChunkMesher.PACKED_VERTICES &&
+                    packedProgramLink == 1
+                ) {
+                    1
+                } else {
+                    0
+                }
             )
         )
         if (texLine != null) DiagLog.add(texLine)
@@ -3030,6 +3224,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         cntUploadUs = 0L
         cntUpSliceMax = 0
         cntScanPasses = 0
+        cntPackedFallback = 0
+        cntGuardHits = 0
         if (DiagLog.detailed) {
             DiagLog.detail(
                 "entities",
@@ -3218,6 +3414,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     /** Last chunk fade uniform sent this frame (v1.35.0). */
     private var bandFadeCache = -1f
+    private var bandFadeCachePacked = -1f
 
     /**
      * Bucket-sort visible bands by chunk distance
@@ -3289,6 +3486,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // grouped by mesh, so the per-chunk origin
         // uniform is set once per mesh, not per band.
         var originMesh: ChunkMesh? = null
+        // Packed vs float chunks (v1.85.0) draw with
+        // different programs; switch only on change.
+        // Fallback chunks are rare (oversize band or
+        // packing disabled), so switches stay near
+        // zero in the common case. Uniforms for both
+        // programs were set before the pass.
+        var currentPacked: Boolean? = null
+        var bandBaseYCache = Float.NaN
         // Own list only (v1.80.0): opaque and
         // translucent bands were split at cull time.
         val bandTotal = if (trans) {
@@ -3302,17 +3507,40 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             } else {
                 visibleBandList[i]!!
             }
-            val vao = if (trans) band.transVao else band.opaqueVao
             val count = if (trans) {
                 band.transCount
             } else {
                 band.opaqueCount
             }
-            if (vao == 0 || count == 0) continue
+            if (count == 0) continue
             val mesh = if (trans) {
                 visibleTransMeshes[i]!!
             } else {
                 visibleBandMeshes[i]!!
+            }
+            val packed = mesh.packed
+            val vao: Int
+            val indexOffset: Int
+            if (packed) {
+                if (band.group >= mesh.groups.size) continue
+                vao = mesh.groups[band.group].vao
+                indexOffset = if (trans) {
+                    band.transIndexOffset
+                } else {
+                    band.opaqueIndexOffset
+                }
+            } else {
+                vao = if (trans) band.transVao else band.opaqueVao
+                indexOffset = 0
+            }
+            if (vao == 0) continue
+            if (currentPacked != packed) {
+                currentPacked = packed
+                GLES30.glUseProgram(
+                    if (packed) packedProgram else chunkProgram
+                )
+                // Origin/fade caches are per program.
+                originMesh = null
             }
             if (mesh !== fadeMesh) {
                 fadeMesh = mesh
@@ -3321,7 +3549,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (mesh !== originMesh) {
                 originMesh = mesh
                 GLES30.glUniform3f(
-                    cuOrigin,
+                    if (packed) puOrigin else cuOrigin,
                     ChunkPipeline.chunkOriginUniform(
                         originX, mesh.cx
                     ),
@@ -3332,14 +3560,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 )
             }
             val fade = fadeValue
-            if (fade != bandFadeCache) {
+            if (packed) {
+                if (fade != bandFadeCachePacked) {
+                    GLES30.glUniform1f(puChunkFade, fade)
+                    bandFadeCachePacked = fade
+                }
+                if (band.minY != bandBaseYCache) {
+                    bandBaseYCache = band.minY
+                    GLES30.glUniform1f(puBandBaseY, band.minY)
+                }
+            } else if (fade != bandFadeCache) {
                 GLES30.glUniform1f(cuChunkFade, fade)
                 bandFadeCache = fade
             }
             GLES30.glBindVertexArray(vao)
+            cntVaoBinds++
             GLES30.glDrawElements(
                 GLES30.GL_TRIANGLES, count,
-                GLES30.GL_UNSIGNED_INT, 0
+                if (packed) {
+                    GLES30.GL_UNSIGNED_SHORT
+                } else {
+                    GLES30.GL_UNSIGNED_INT
+                },
+                indexOffset
             )
             diagDrawCalls++
             diagDrawnFaces += count / 6
@@ -10070,6 +10313,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     iterator.remove()
                     continue
                 }
+                if (ChunkPipeline.gpuGuardBlocks(
+                        gpuMeshBytes, result.urgent
+                    ) && !result.upStarted
+                ) {
+                    cntGuardHits++
+                    continue
+                }
                 val uploadStartNs = System.nanoTime()
                 val used = uploadMeshSlice(
                     result, budget.uploadFloats - floats,
@@ -10326,6 +10576,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         submits++
                         missingCycleSubmitted = true
                     }
+                    continue
+                }
+                if (ChunkPipeline.heapGuardBlocks(
+                        heapRatioCache
+                    ) && dist > 1
+                ) {
+                    cntGuardHits++
                     continue
                 }
                 if (!genGate.tryAcquire(k, nowMs)) continue
@@ -10708,7 +10965,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
+    /** Resident GPU bytes of one mesh (v1.85.0). */
+    private fun meshGpuBytes(mesh: ChunkMesh): Long =
+        if (mesh.packed) {
+            ((mesh.opaqueCount + mesh.transCount) / 6)
+                .toLong() * ChunkMesher.PACKED_FACE_BYTES
+        } else {
+            ((mesh.opaqueCount + mesh.transCount) / 6)
+                .toLong() * ChunkMesher.FLOAT_FACE_BYTES
+        }
+
     private fun deleteMeshBuffers(mesh: ChunkMesh) {
+        gpuMeshBytes -= mesh.gpuAccountedBytes
+        if (gpuMeshBytes < 0L) gpuMeshBytes = 0L
+        mesh.gpuAccountedBytes = 0L
         // Reused id list (v1.60.0): was an ArrayList plus
         // a toIntArray copy per unloaded chunk.
         var idCount = 0
@@ -10737,7 +11007,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         if (idCount > 0) {
             GLES30.glDeleteBuffers(idCount, glIdListScratch, 0)
+            idCount = 0
         }
+        for (gi in mesh.groups.indices) {
+            val group = mesh.groups[gi]
+            deleteVao(group.vao)
+            group.vao = 0
+            if (group.vbo != 0) {
+                if (idCount == glIdListScratch.size) {
+                    glIdListScratch =
+                        glIdListScratch.copyOf(idCount * 2)
+                }
+                glIdListScratch[idCount++] = group.vbo
+                group.vbo = 0
+            }
+            if (group.ebo != 0) {
+                if (idCount == glIdListScratch.size) {
+                    glIdListScratch =
+                        glIdListScratch.copyOf(idCount * 2)
+                }
+                glIdListScratch[idCount++] = group.ebo
+                group.ebo = 0
+            }
+        }
+        if (idCount > 0) {
+            GLES30.glDeleteBuffers(idCount, glIdListScratch, 0)
+            idCount = 0
+        }
+        mesh.groups.clear()
+        mesh.packed = false
         mesh.bands.clear()
         mesh.opaqueCount = 0
         mesh.transCount = 0
@@ -10872,6 +11170,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         mesh,
                         ChunkMesher.surfaceMinY(snapshot)
                     )
+                    // Pack on the worker (v1.85.0):
+                    // direct buffers travel to the GL
+                    // thread, float arrays are released
+                    // here. Null plan = float fallback.
+                    val plan = ChunkMesher.packBands(bands)
                     meshResults.add(
                         MeshResult(
                             w, token, cx, cz, urgent,
@@ -10880,7 +11183,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                             opaqueFaces = mesh.opaque.size /
                                 ChunkMesher.FACE_FLOATS,
                             transFaces = mesh.trans.size /
-                                ChunkMesher.FACE_FLOATS
+                                ChunkMesher.FACE_FLOATS,
+                            plan = plan
                         )
                     )
                 } catch (e: Throwable) {
@@ -11000,6 +11304,261 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * than the budget is split with glBufferSubData
      * offsets; allocation happens on its first slice.
      */
+    /**
+     * Sliced packed upload (v1.85.0): vertex segments
+     * (per band/pass, straight from the worker's
+     * direct buffers, zero copy) then group index
+     * segments, under the same byte budget, 64KB
+     * slice step and time deadline as the float
+     * path. Fresh group buffers are allocated beside
+     * the live mesh; only when every byte has landed
+     * are bands/groups swapped in atomically and the
+     * old buffers deleted, so a half-uploaded chunk
+     * never draws and the old mesh keeps drawing
+     * meanwhile. Returns budget floats used
+     * (bytes / 4).
+     */
+    private fun uploadPackedSlice(
+        result: MeshResult, mesh: ChunkMesh,
+        floatBudget: Int, deadlineNs: Long
+    ): Int {
+        val plan = result.plan ?: return 0
+        // Segment table, rebuilt deterministically
+        // each call from bands + plan (bands are few):
+        // kind 0 = vertex segment of (band, pass),
+        // kind 1 = index segment of a group.
+        val segKind = ArrayList<Int>()
+        val segGroup = ArrayList<Int>()
+        val segBand = ArrayList<Int>()
+        val segPass = ArrayList<Int>()
+        val segDst = ArrayList<Int>()
+        val segBytes = ArrayList<Int>()
+        val groupDst = IntArray(plan.groups.size)
+        for (bi in result.bands.indices) {
+            val band = result.bands[bi]
+            if (band.opaqueFaces > 0) {
+                segKind.add(0); segGroup.add(band.group)
+                segBand.add(bi); segPass.add(0)
+                segDst.add(groupDst[band.group])
+                segBytes.add(band.opaqueFaces * 32)
+                groupDst[band.group] += band.opaqueFaces * 32
+            }
+            if (band.transFaces > 0) {
+                segKind.add(0); segGroup.add(band.group)
+                segBand.add(bi); segPass.add(1)
+                segDst.add(groupDst[band.group])
+                segBytes.add(band.transFaces * 32)
+                groupDst[band.group] += band.transFaces * 32
+            }
+        }
+        for (g in plan.groups.indices) {
+            segKind.add(1); segGroup.add(g)
+            segBand.add(-1); segPass.add(0)
+            segDst.add(0)
+            segBytes.add(plan.groups[g].indexBytes)
+        }
+        while (result.newGroups.size < plan.groups.size) {
+            result.newGroups.add(ChunkMesh.Group())
+        }
+        var byteBudget = floatBudget * 4
+        var usedBytes = 0
+        while (result.upSeg < segKind.size && byteBudget > 0) {
+            if (usedBytes > 0 &&
+                System.nanoTime() >= deadlineNs
+            ) {
+                break
+            }
+            val seg = result.upSeg
+            val group = result.newGroups[segGroup[seg]]
+            val isIndex = segKind[seg] == 1
+            // Allocate the group buffer on first touch.
+            if (result.upByteOffset == 0) {
+                val existing = if (isIndex) group.ebo else group.vbo
+                if (existing == 0) {
+                    val ids = IntArray(1)
+                    GLES30.glGenBuffers(1, ids, 0)
+                    if (ids[0] == 0) {
+                        result.upOk = false
+                    } else {
+                        val target = if (isIndex) {
+                            GLES30.GL_ELEMENT_ARRAY_BUFFER
+                        } else {
+                            GLES30.GL_ARRAY_BUFFER
+                        }
+                        GLES30.glBindBuffer(target, ids[0])
+                        GLES30.glBufferData(
+                            target,
+                            if (isIndex) {
+                                plan.groups[segGroup[seg]]
+                                    .indexBytes
+                            } else {
+                                plan.groups[segGroup[seg]]
+                                    .vertexBytes
+                            },
+                            null, GLES30.GL_STATIC_DRAW
+                        )
+                        GLES30.glBindBuffer(target, 0)
+                        if (isIndex) {
+                            group.ebo = ids[0]
+                        } else {
+                            group.vbo = ids[0]
+                        }
+                    }
+                }
+            }
+            val remaining = segBytes[seg] - result.upByteOffset
+            val slice = minOf(
+                remaining, byteBudget,
+                ChunkPipeline.MAX_UPLOAD_SLICE_FLOATS * 4
+            )
+            if (slice <= 0) break
+            val sliceFloats = (slice + 3) / 4
+            if (sliceFloats > cntUpSliceMax) {
+                cntUpSliceMax = sliceFloats
+            }
+            result.upStarted = true
+            val bufferId = if (isIndex) group.ebo else group.vbo
+            if (bufferId != 0) {
+                val src = if (isIndex) {
+                    plan.groups[segGroup[seg]].indexData
+                } else if (segPass[seg] == 0) {
+                    result.bands[segBand[seg]].packedOpaque
+                } else {
+                    result.bands[segBand[seg]].packedTrans
+                }
+                if (src == null) {
+                    result.upOk = false
+                } else {
+                    // Zero copy: the worker's direct
+                    // buffer is handed to GL as-is,
+                    // windowed to this slice.
+                    val view = src.duplicate()
+                    view.position(result.upByteOffset)
+                    view.limit(result.upByteOffset + slice)
+                    val target = if (isIndex) {
+                        GLES30.GL_ELEMENT_ARRAY_BUFFER
+                    } else {
+                        GLES30.GL_ARRAY_BUFFER
+                    }
+                    GLES30.glBindBuffer(target, bufferId)
+                    GLES30.glBufferSubData(
+                        target,
+                        segDst[seg] + result.upByteOffset,
+                        slice, view
+                    )
+                    GLES30.glBindBuffer(target, 0)
+                }
+            } else {
+                result.upOk = false
+            }
+            result.upByteOffset += slice
+            byteBudget -= slice
+            usedBytes += slice
+            if (result.upByteOffset >= segBytes[seg]) {
+                result.upSeg++
+                result.upByteOffset = 0
+            }
+        }
+        if (result.upSeg < segKind.size) {
+            return (usedBytes + 3) / 4
+        }
+        // All bytes landed: build VAOs, then swap.
+        result.upPackedDone = true
+        result.upBand = result.bands.size
+        if (result.upOk) {
+            for (g in result.newGroups.indices) {
+                val group = result.newGroups[g]
+                val ids = IntArray(1)
+                GLES30.glGenVertexArrays(1, ids, 0)
+                if (ids[0] == 0 || group.vbo == 0 ||
+                    group.ebo == 0
+                ) {
+                    result.upOk = false
+                    break
+                }
+                group.vao = ids[0]
+                GLES30.glBindVertexArray(group.vao)
+                GLES30.glBindBuffer(
+                    GLES30.GL_ARRAY_BUFFER, group.vbo
+                )
+                GLES30.glEnableVertexAttribArray(0)
+                GLES30.glVertexAttribIPointer(
+                    0, 2, GLES30.GL_UNSIGNED_INT,
+                    ChunkMesher.PACKED_VERTEX_BYTES, 0
+                )
+                GLES30.glBindBuffer(
+                    GLES30.GL_ELEMENT_ARRAY_BUFFER, group.ebo
+                )
+                GLES30.glBindVertexArray(0)
+                GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            }
+        }
+        val meshKey = key(result.cx, result.cz)
+        if (!result.upOk) {
+            // Drop the fresh groups, keep the old mesh
+            // drawing, queue the self-heal remesh.
+            for (g in result.newGroups.indices) {
+                val group = result.newGroups[g]
+                deleteVao(group.vao)
+                val ids = IntArray(2)
+                var n = 0
+                if (group.vbo != 0) ids[n++] = group.vbo
+                if (group.ebo != 0) ids[n++] = group.ebo
+                if (n > 0) GLES30.glDeleteBuffers(n, ids, 0)
+            }
+            result.newGroups.clear()
+            mesh.drawable = mesh.bands.isNotEmpty() &&
+                mesh.drawable
+            mesh.needsRemesh = true
+            synchronized(dirty) { dirty.add(meshKey) }
+            return (usedBytes + 3) / 4
+        }
+        val uploadedAt = mesh.uploadedAtMs
+        deleteMeshBuffers(mesh)
+        mesh.uploadedAtMs = uploadedAt
+        mesh.bands.clear()
+        for (bi in result.bands.indices) {
+            val data = result.bands[bi]
+            val band = ChunkMesh.Band()
+            band.minY = data.minY
+            band.maxY = data.maxY
+            band.deep = data.deep
+            band.group = data.group
+            band.opaqueCount = data.opaqueFaces * 6
+            band.transCount = data.transFaces * 6
+            band.opaqueIndexOffset = data.opaqueIndexOffset
+            band.transIndexOffset = data.transIndexOffset
+            mesh.bands.add(band)
+        }
+        mesh.groups.clear()
+        mesh.groups.addAll(result.newGroups)
+        result.newGroups.clear()
+        mesh.packed = true
+        mesh.opaqueCount = result.opaqueFaces * 6
+        mesh.transCount = result.transFaces * 6
+        mesh.gpuAccountedBytes = meshGpuBytes(mesh)
+        gpuMeshBytes += mesh.gpuAccountedBytes
+        mesh.meshedEmpty = result.bands.isEmpty()
+        mesh.drawable = mesh.bands.isNotEmpty()
+        mesh.needsRemesh = false
+        if (mesh.drawable || mesh.meshedEmpty) {
+            val placeholder = farChunks.remove(meshKey)
+            if (placeholder != null) {
+                deleteFarBuffers(placeholder)
+                farSnapshotDirty = true
+            }
+        }
+        mesh.topY = result.topY
+        if (mesh.uploadedAtMs == 0L) {
+            mesh.uploadedAtMs = System.nanoTime() / 1_000_000L
+        }
+        val again = synchronized(meshDirtyAgain) {
+            meshDirtyAgain.remove(meshKey)
+        }
+        if (again) synchronized(dirty) { dirty.add(meshKey) }
+        return (usedBytes + 3) / 4
+    }
+
     private fun uploadMeshSlice(
         result: MeshResult, floatBudget: Int,
         deadlineNs: Long = Long.MAX_VALUE
@@ -11012,6 +11571,37 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         mesh.cx = result.cx
         mesh.cz = result.cz
+        if (result.plan != null) {
+            if (packedProgramLink != 1) {
+                // Packed shader unusable on this
+                // driver and the float arrays are
+                // already released: latch packing off
+                // for the session and remesh this
+                // chunk through the float path.
+                ChunkMesher.PACKED_VERTICES = false
+                result.upBand = result.bands.size
+                mesh.needsRemesh = true
+                synchronized(dirty) { dirty.add(meshKey) }
+                DiagLog.add(
+                    "texevent packed program unusable, " +
+                        "packing latched off"
+                )
+                return 0
+            }
+            return uploadPackedSlice(
+                result, mesh, floatBudget, deadlineNs
+            )
+        }
+        if (mesh.packed && !result.upStarted) {
+            // Format switch packed -> float (oversize
+            // band): old packed bands share Band
+            // objects with the float upload, so drop
+            // them first rather than draw new counts
+            // against old index offsets.
+            val uploadedAt = mesh.uploadedAtMs
+            deleteMeshBuffers(mesh)
+            mesh.uploadedAtMs = uploadedAt
+        }
         var budgetLeft = floatBudget
         var used = 0
         while (result.upBand < result.bands.size &&
@@ -11152,6 +11742,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         mesh.opaqueCount = result.opaqueFaces * 6
         mesh.transCount = result.transFaces * 6
+        gpuMeshBytes -= mesh.gpuAccountedBytes
+        mesh.gpuAccountedBytes = meshGpuBytes(mesh)
+        gpuMeshBytes += mesh.gpuAccountedBytes
+        if (gpuMeshBytes < 0L) gpuMeshBytes = 0L
+        if (result.bands.isNotEmpty()) cntPackedFallback++
         // Bands partition empty exactly when the raw
         // mesh was empty (v1.83.0).
         mesh.meshedEmpty = result.bands.isEmpty()
@@ -11710,6 +12305,39 @@ void main() {
     vTile = aTile;
     vShade = aShade;
     vec3 rel = aPos - uOrigin;
+    vDist = distance(rel, uCam);
+    gl_Position = uMvp * vec4(rel, 1.0);
+}
+"""
+        // Packed chunk vertices (v1.85.0): two u32
+        // words per vertex decoded in-shader; layout
+        // mirrors ChunkMesher.packVertex exactly.
+        // Fragment stage is FRAG_CHUNK unchanged.
+        private const val VERT_CHUNK_PACKED = """#version 300 es
+layout(location = 0) in uvec2 aPacked;
+uniform mat4 uMvp;
+uniform vec3 uCam;
+uniform vec3 uOrigin;
+uniform float uBandBaseY;
+out highp vec2 vLocal;
+out highp float vTile;
+out float vShade;
+out float vDist;
+void main() {
+    uint w0 = aPacked.x;
+    uint w1 = aPacked.y;
+    vec3 pos = vec3(
+        float(w0 & 0x7FFu) / 64.0,
+        uBandBaseY + float((w0 >> 11) & 0x1FFFu) / 32.0,
+        float(w1 & 0x7FFu) / 64.0);
+    uint qu = (w1 >> 11) & 0x1Fu;
+    uint qv = (w1 >> 16) & 0xFFu;
+    vLocal = vec2(
+        qu == 0u ? 0.0 : float(qu) - 1.0 / 512.0,
+        qv == 0u ? 0.0 : float(qv) - 1.0 / 512.0);
+    vTile = float(w1 >> 24);
+    vShade = float(w0 >> 24) / 64.0;
+    vec3 rel = pos - uOrigin;
     vDist = distance(rel, uCam);
     gl_Position = uMvp * vec4(rel, 1.0);
 }

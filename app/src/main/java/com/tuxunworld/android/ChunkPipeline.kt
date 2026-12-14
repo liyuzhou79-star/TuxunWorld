@@ -375,6 +375,36 @@ object ChunkPipeline {
         pendingUploads + meshInFlight <
             pendingMeshCap(detailRadius, heapUsedRatio)
 
+    /**
+     * Crash guards (v1.85.0, large-radius flash-exit
+     * hardening; crash log still pending, so these
+     * bound every known unbounded growth instead of
+     * guessing one cause). Above [HEAP_GUARD_RATIO]
+     * non-urgent generation/far submission pauses
+     * (urgent near work continues); above
+     * [GPU_MESH_CAP_BYTES] resident mesh bytes,
+     * non-urgent uploads wait in queue with the far
+     * placeholder covering and loaded progress
+     * honestly stalled. Neither shrinks the target
+     * radius: work resumes as soon as pressure
+     * drops. Packed resident estimate: radius 26
+     * full circle at the depth-128 local count
+     * (6669 faces/chunk) is about 657MB, radius 32
+     * about 944MB, against 1.67GB/2.4GB before
+     * packing; the cap sits between as a driver-
+     * kill guard, not a quality setting.
+     */
+    const val HEAP_GUARD_RATIO = 0.92f
+    const val GPU_MESH_CAP_BYTES = 768L * 1048576L
+
+    fun heapGuardBlocks(heapUsedRatio: Float): Boolean =
+        heapUsedRatio > HEAP_GUARD_RATIO
+
+    fun gpuGuardBlocks(
+        residentBytes: Long, urgent: Boolean
+    ): Boolean = !urgent &&
+        residentBytes > GPU_MESH_CAP_BYTES
+
     /** Background generation tasks allowed in flight at once. */
     const val MAX_GENERATING = 12
 

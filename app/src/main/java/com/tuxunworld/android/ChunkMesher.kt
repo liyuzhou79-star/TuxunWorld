@@ -68,12 +68,67 @@ object ChunkMesher {
     class BandData(
         val minY: Float,
         val maxY: Float,
-        val opaque: FloatArray,
-        val trans: FloatArray,
+        var opaque: FloatArray,
+        var trans: FloatArray,
         /** Wholly below the chunk surface (v1.82.0). */
         val deep: Boolean = false
     ) {
-        val totalFloats: Int get() = opaque.size + trans.size
+        /**
+         * Packed vertex bytes (v1.85.0): direct buffers
+         * of 8 bytes per vertex, filled by [packBands]
+         * on the meshing worker, which then releases
+         * the float arrays above. Null on the float
+         * fallback path. GL uploads read these buffers
+         * directly (zero copy); position/limit are
+         * managed by the uploader per slice.
+         */
+        var packedOpaque: java.nio.ByteBuffer? = null
+        var packedTrans: java.nio.ByteBuffer? = null
+        /** Face counts, valid on both paths. */
+        var opaqueFaces: Int = opaque.size / INDEXED_FACE_FLOATS
+        var transFaces: Int = trans.size / INDEXED_FACE_FLOATS
+        /** Packed group index and index-buffer byte
+         *  offsets of each pass (v1.85.0). */
+        var group: Int = 0
+        var opaqueIndexOffset: Int = 0
+        var transIndexOffset: Int = 0
+        val packed: Boolean get() = packedOpaque != null ||
+            packedTrans != null
+        /**
+         * Upload-budget floats: real floats on the
+         * fallback path, byte-equivalent floats
+         * (44 bytes = 11) when packed.
+         */
+        val totalFloats: Int
+            get() = if (packed) {
+                (opaqueFaces + transFaces) *
+                    PACKED_FACE_BYTES / 4
+            } else {
+                opaque.size + trans.size
+            }
+    }
+
+    /**
+     * One packed buffer group (v1.85.0): a whole chunk
+     * normally fits one group (one VBO + one u16 EBO +
+     * one VAO, bands drawn by index offset); chunks
+     * over 16384 faces split by band into groups of at
+     * most 65536 vertices so u16 indices never wrap.
+     * [indexData] is the worker-built direct index
+     * buffer with segment base vertices baked in.
+     */
+    class PackedGroup(
+        val vertexBytes: Int,
+        val indexData: java.nio.ByteBuffer,
+        val faces: Int
+    ) {
+        val indexBytes: Int get() = faces * 12
+    }
+
+    /** Packed plan for one chunk, or null = fallback. */
+    class PackedPlan(val groups: List<PackedGroup>) {
+        val totalBytes: Int
+            get() = groups.sumOf { it.vertexBytes + it.indexBytes }
     }
 
     /**
@@ -102,6 +157,30 @@ object ChunkMesher {
     const val VERTEX_FLOATS = 7
     const val FACE_FLOATS = 6 * VERTEX_FLOATS
     const val INDEXED_FACE_FLOATS = 4 * VERTEX_FLOATS
+
+    /**
+     * Packed vertices (v1.85.0): 64 bits per vertex
+     * in two u32 words, 44 bytes per indexed face
+     * including u16 indices, against 112 before.
+     * Layout: word0 = px 11 bits (1/64 block,
+     * 0..1024) | band-local py 13 bits (1/32 block,
+     * 0..4096) | shade 8 bits (0..4 in 1/64 steps);
+     * word1 = pz 11 bits | u span 5 bits (0..16) |
+     * v span 8 bits (0..128) | tile 8 bits (atlas
+     * holds 144). Shape-box coordinates are
+     * hundredths, not half blocks, hence 1/64 x/z
+     * (error at most 1/128 block); integer faces and
+     * greedy UV spans round-trip exactly, the shader
+     * re-applies the UV_EPS far-edge shave. Setting
+     * [PACKED_VERTICES] false restores the float
+     * path whole (one-line rollback).
+     */
+    @Volatile var PACKED_VERTICES: Boolean = true
+    const val PACKED_VERTEX_BYTES = 8
+    const val PACKED_FACE_BYTES = 44
+    const val FLOAT_FACE_BYTES = 112
+    /** Faces whose vertices fit one u16 index group. */
+    const val PACKED_GROUP_FACES = 16384
 
     /**
      * Tile-local UV ceiling shave (v1.29.0): merged faces emit
@@ -346,6 +425,209 @@ object ChunkMesher {
             }
         }
         return out
+    }
+
+    /**
+     * Encode one vertex into two u32 words (v1.85.0),
+     * written to [out] at [at]. [bandMinY] is the
+     * band base the packed py is relative to; the
+     * shader adds it back through a uniform. Pure;
+     * the exhaustive field tests pin every range.
+     */
+    fun packVertex(
+        out: IntArray, at: Int, bandMinY: Float,
+        px: Float, py: Float, pz: Float,
+        u: Float, v: Float, shade: Float, tile: Float
+    ) {
+        val qx = (px * 64f + 0.5f).toInt().coerceIn(0, 1024)
+        val qy = ((py - bandMinY) * 32f + 0.5f).toInt()
+            .coerceIn(0, 4096)
+        val qz = (pz * 64f + 0.5f).toInt().coerceIn(0, 1024)
+        // UV far edge is span - UV_EPS, near edge 0:
+        // the integer span is the whole information.
+        val qu = (u + 0.5f).toInt().coerceIn(0, 16)
+        val qv = (v + 0.5f).toInt().coerceIn(0, 128)
+        val qs = (shade * 64f + 0.5f).toInt().coerceIn(0, 255)
+        val qt = tile.toInt().coerceIn(0, 255)
+        out[at] = qx or (qy shl 11) or (qs shl 24)
+        out[at + 1] = qz or (qu shl 11) or (qv shl 16) or
+            (qt shl 24)
+    }
+
+    /**
+     * Decode one packed vertex back to the 7-float
+     * form (v1.85.0), for tests and diagnostics. The
+     * GPU shader performs the identical decode.
+     */
+    fun unpackVertex(
+        w0: Int, w1: Int, bandMinY: Float, out: FloatArray, at: Int
+    ) {
+        out[at] = (w0 and 0x7FF) / 64f
+        out[at + 1] = bandMinY + ((w0 ushr 11) and 0x1FFF) / 32f
+        out[at + 2] = (w1 and 0x7FF) / 64f
+        val qu = (w1 ushr 11) and 0x1F
+        val qv = (w1 ushr 16) and 0xFF
+        out[at + 3] = if (qu == 0) 0f else qu - UV_EPS
+        out[at + 4] = if (qv == 0) 0f else qv - UV_EPS
+        out[at + 5] = (w0 ushr 24) / 64f
+        out[at + 6] = (w1 ushr 24).toFloat()
+    }
+
+    private fun packPass(
+        data: FloatArray, bandMinY: Float
+    ): java.nio.ByteBuffer? {
+        if (data.isEmpty()) return null
+        val verts = data.size / VERTEX_FLOATS
+        val buf = java.nio.ByteBuffer
+            .allocateDirect(verts * PACKED_VERTEX_BYTES)
+            .order(java.nio.ByteOrder.nativeOrder())
+        val words = buf.asIntBuffer()
+        val pair = IntArray(2)
+        var at = 0
+        while (at < data.size) {
+            packVertex(
+                pair, 0, bandMinY,
+                data[at], data[at + 1], data[at + 2],
+                data[at + 3], data[at + 4], data[at + 5],
+                data[at + 6]
+            )
+            words.put(pair[0])
+            words.put(pair[1])
+            at += VERTEX_FLOATS
+        }
+        buf.position(0)
+        return buf
+    }
+
+    /**
+     * Pack partitioned bands (v1.85.0), worker thread.
+     * Both meshers feed this same post-process, so
+     * their byte-identical float output packs
+     * identically. Returns the group plan and
+     * releases the bands' float arrays, or null when
+     * the chunk must use the float fallback:
+     * [PACKED_VERTICES] off, or one band pass over
+     * [PACKED_GROUP_FACES] faces (its vertices alone
+     * would overflow u16 indices). Bands are assigned
+     * to groups in order, opaque then translucent
+     * segment per band; index buffers are built here
+     * with segment base vertices baked in.
+     */
+    /** Direct-buffer OOM latches (v1.85.0 crash
+     *  hardening): counted for the perf line. */
+    @Volatile var packedOomLatches: Int = 0
+        private set
+
+    fun packBands(bands: List<BandData>): PackedPlan? {
+        if (!PACKED_VERTICES || bands.isEmpty()) return null
+        return try {
+            packBandsInner(bands)
+        } catch (e: OutOfMemoryError) {
+            // Direct memory exhausted: latch packing
+            // off for the session and keep this chunk
+            // on the float path (arrays are released
+            // only after every packed buffer exists,
+            // but a half-packed band must be reset).
+            PACKED_VERTICES = false
+            packedOomLatches++
+            for (band in bands) {
+                band.packedOpaque = null
+                band.packedTrans = null
+            }
+            null
+        }
+    }
+
+    private fun packBandsInner(bands: List<BandData>): PackedPlan? {
+        for (band in bands) {
+            if (band.opaqueFaces > PACKED_GROUP_FACES ||
+                band.transFaces > PACKED_GROUP_FACES
+            ) {
+                return null
+            }
+        }
+        // Group assignment: fill each group to the
+        // u16 vertex ceiling before opening the next.
+        val groupFaces = ArrayList<Int>()
+        var group = 0
+        var groupVerts = 0
+        groupFaces.add(0)
+        for (band in bands) {
+            val bandVerts =
+                (band.opaqueFaces + band.transFaces) * 4
+            if (groupVerts > 0 &&
+                groupVerts + bandVerts > 65536
+            ) {
+                group++
+                groupVerts = 0
+                groupFaces.add(0)
+            }
+            band.group = group
+            groupVerts += bandVerts
+            groupFaces[group] +=
+                band.opaqueFaces + band.transFaces
+        }
+        // Index buffers with baked segment bases, and
+        // per-band draw offsets into them.
+        val groups = ArrayList<PackedGroup>()
+        val groupVertBase = IntArray(groupFaces.size)
+        val groupIndexAt = IntArray(groupFaces.size)
+        val indexBufs = Array(groupFaces.size) { g ->
+            java.nio.ByteBuffer
+                .allocateDirect(maxOf(2, groupFaces[g] * 12))
+                .order(java.nio.ByteOrder.nativeOrder())
+        }
+        for (band in bands) {
+            val g = band.group
+            val shorts = indexBufs[g].asShortBuffer()
+            shorts.position(groupIndexAt[g] / 2)
+            band.opaqueIndexOffset = groupIndexAt[g]
+            var base = groupVertBase[g]
+            for (f in 0 until band.opaqueFaces) {
+                val b = base + f * 4
+                shorts.put(b.toShort())
+                shorts.put((b + 1).toShort())
+                shorts.put((b + 2).toShort())
+                shorts.put(b.toShort())
+                shorts.put((b + 2).toShort())
+                shorts.put((b + 3).toShort())
+            }
+            groupIndexAt[g] += band.opaqueFaces * 12
+            base += band.opaqueFaces * 4
+            band.transIndexOffset = groupIndexAt[g]
+            for (f in 0 until band.transFaces) {
+                val b = base + f * 4
+                shorts.put(b.toShort())
+                shorts.put((b + 1).toShort())
+                shorts.put((b + 2).toShort())
+                shorts.put(b.toShort())
+                shorts.put((b + 2).toShort())
+                shorts.put((b + 3).toShort())
+            }
+            groupIndexAt[g] += band.transFaces * 12
+            groupVertBase[g] =
+                base + band.transFaces * 4
+        }
+        for (g in groupFaces.indices) {
+            indexBufs[g].position(0)
+            groups.add(
+                PackedGroup(
+                    vertexBytes = groupVertBase[g] *
+                        PACKED_VERTEX_BYTES,
+                    indexData = indexBufs[g],
+                    faces = groupFaces[g]
+                )
+            )
+        }
+        // Vertex bytes last: only now release floats,
+        // so a failure above leaves the fallback whole.
+        for (band in bands) {
+            band.packedOpaque = packPass(band.opaque, band.minY)
+            band.packedTrans = packPass(band.trans, band.minY)
+            band.opaque = FloatArray(0)
+            band.trans = FloatArray(0)
+        }
+        return PackedPlan(groups)
     }
 
     private class FloatList(initial: Int) {

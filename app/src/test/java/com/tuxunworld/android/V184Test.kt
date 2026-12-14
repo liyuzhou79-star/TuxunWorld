@@ -312,7 +312,7 @@ class V184Test {
         for (field in listOf(
             "drainCap=7", "flowWake=33", "dirty=37",
             "saves=2", "panel=5", "heapDelta=-60",
-            "faceBytes=112", "packedPath=0",
+            "faceBytes=44", "packedPath=1",
             "upBytesK=69000", "uploadUs=4200",
             "upSliceMax=16384", "snapBytesK=512",
             "snapMaxUs=900", "snapRetry=1",
