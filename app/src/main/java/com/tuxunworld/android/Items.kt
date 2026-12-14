@@ -111,6 +111,9 @@ object Items {
     // Building expansion XVII (v1.65.0): sandstone stairs,
     // block ids 289..292 (facing variants, see Building.kt).
     const val SANDSTONE_STAIRS = 174
+    // Building expansion XVIII (v1.67.0): basalt stairs,
+    // block ids 293..296 (facing variants, see Building.kt).
+    const val BASALT_STAIRS = 175
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -129,7 +132,7 @@ object Items {
         MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK, MAPLE_STAIRS,
         DISPLAY_CABINET, BLUESTONE_STAIRS, CHERRY_STAIRS,
         STONE_BRICK_STAIRS, BAMBOO_STAIRS, MOSSY_STAIRS,
-        BLUE_PATTERN_STAIRS, SANDSTONE_STAIRS
+        BLUE_PATTERN_STAIRS, SANDSTONE_STAIRS, BASALT_STAIRS
     )
 
     val NAMES = mapOf(
@@ -200,7 +203,8 @@ object Items {
         BAMBOO_STAIRS to "竹木台阶",
         MOSSY_STAIRS to "苔纹台阶",
         BLUE_PATTERN_STAIRS to "蓝纹台阶",
-        SANDSTONE_STAIRS to "沙岩台阶"
+        SANDSTONE_STAIRS to "沙岩台阶",
+        BASALT_STAIRS to "玄武岩台阶"
     )
 
     fun name(item: Int): String = when {
@@ -276,6 +280,7 @@ object Items {
         MOSSY_STAIRS -> 0xFF6E7D62.toInt()
         BLUE_PATTERN_STAIRS -> 0xFF5E7396.toInt()
         SANDSTONE_STAIRS -> 0xFFD8C49A.toInt()
+        BASALT_STAIRS -> 0xFF3E3E46.toInt()
         else -> Blocks.color(item)
     }
 
@@ -481,6 +486,8 @@ object Items {
                 "方块 · 蓝纹台阶，灰砖描蓝纹，砌门廊楼梯"
             base == SANDSTONE_STAIRS ->
                 "方块 · 沙岩台阶，暖沙色带层理纹，砌门廊楼梯"
+            base == BASALT_STAIRS ->
+                "方块 · 玄武岩台阶，深灰柱状节理纹，砌门廊楼梯"
             base in 1..127 -> {
                 val h = Blocks.hardness(base)
                 when {
@@ -878,6 +885,12 @@ object Crafting {
         Recipe(
             Items.SANDSTONE_STAIRS, 4,
             mapOf(Blocks.SANDSTONE to 6)
+        ),
+        // Basalt stairs (v1.67.0), original ratio: basalt
+        // itself drops stone, so the recipe uses stone+coal.
+        Recipe(
+            Items.BASALT_STAIRS, 4,
+            mapOf(Blocks.STONE to 6, Blocks.COAL to 1)
         )
     )
 

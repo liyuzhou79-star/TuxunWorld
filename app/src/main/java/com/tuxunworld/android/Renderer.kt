@@ -3524,6 +3524,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     a.kind == Animals.MEADOW_PIKA ||
                     a.kind == Animals.GLACIER_SEAL ||
                     a.kind == Animals.OASIS_GERBIL ||
+                    a.kind == Animals.RAINFOREST_TOUCAN ||
                     a.kind == Animals.CANYON_SWIFT) && a.onGround
                 ) {
                     a.hopTimer -= adt
@@ -3543,6 +3544,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                             Animals.MEADOW_PIKA -> 5.4f
                             Animals.GLACIER_SEAL -> 4.2f
                             Animals.OASIS_GERBIL -> 5.8f
+                            Animals.RAINFOREST_TOUCAN -> 6.6f
                             Animals.RABBIT -> 5.8f
                             else -> 5.2f
                         }
@@ -5278,6 +5280,89 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     val ph = if (leg == 0 || leg == 3) swing else -swing
                     emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.06f, lz + ph,
                         0.08f, 0.08f, 0.10f, mixFlash(0.74f, flash), mixFlash(0.60f, flash), mixFlash(0.40f, flash))
+                }
+            } else if (a.kind == Animals.RAINFOREST_TOUCAN) {
+                // Rainforest toucan: ink-black body, cream
+                // throat, huge orange beak with a dark tip,
+                // blue eye rings, long tail; hops about,
+                // dips its head to peck fallen fruit.
+                val dip = graze * 1.1f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, -0.02f,
+                    0.30f, 0.34f, 0.46f, mixFlash(0.13f, flash), mixFlash(0.13f, flash), mixFlash(0.17f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, 0.16f,
+                    0.22f, 0.24f, 0.16f, mixFlash(0.97f, flash), mixFlash(0.93f, flash), mixFlash(0.78f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.17f, 0.38f, -0.06f,
+                    0.06f, 0.26f, 0.34f, mixFlash(0.20f, flash), mixFlash(0.22f, flash), mixFlash(0.30f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.17f, 0.38f, -0.06f,
+                    0.06f, 0.26f, 0.34f, mixFlash(0.20f, flash), mixFlash(0.22f, flash), mixFlash(0.30f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.56f - dip, 0.26f,
+                    0.26f, 0.26f, 0.24f, mixFlash(0.15f, flash), mixFlash(0.15f, flash), mixFlash(0.20f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.47f - dip, 0.36f,
+                    0.18f, 0.16f, 0.12f, mixFlash(0.97f, flash), mixFlash(0.93f, flash), mixFlash(0.78f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.58f - dip, 0.52f,
+                    0.13f, 0.17f, 0.30f, mixFlash(0.98f, flash), mixFlash(0.58f, flash), mixFlash(0.14f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.55f - dip, 0.70f,
+                    0.10f, 0.12f, 0.10f, mixFlash(0.85f, flash), mixFlash(0.30f, flash), mixFlash(0.12f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.50f - dip, 0.52f,
+                    0.11f, 0.06f, 0.28f, mixFlash(0.92f, flash), mixFlash(0.72f, flash), mixFlash(0.24f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.12f, 0.62f - dip, 0.34f,
+                    0.05f, 0.09f, 0.09f, mixFlash(0.25f, flash), mixFlash(0.55f, flash), mixFlash(0.85f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.12f, 0.62f - dip, 0.34f,
+                    0.05f, 0.09f, 0.09f, mixFlash(0.25f, flash), mixFlash(0.55f, flash), mixFlash(0.85f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.13f, 0.62f - dip, 0.36f,
+                    0.04f, 0.045f, 0.04f, 0.06f, 0.06f, 0.08f)
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.13f, 0.62f - dip, 0.36f,
+                    0.04f, 0.045f, 0.04f, 0.06f, 0.06f, 0.08f)
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, -0.44f,
+                    0.16f, 0.08f, 0.42f, mixFlash(0.16f, flash), mixFlash(0.17f, flash), mixFlash(0.24f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.09f, 0.08f, swing,
+                    0.04f, 0.10f, 0.04f, mixFlash(0.45f, flash), mixFlash(0.50f, flash), mixFlash(0.55f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.09f, 0.08f, -swing,
+                    0.04f, 0.10f, 0.04f, mixFlash(0.45f, flash), mixFlash(0.50f, flash), mixFlash(0.55f, flash))
+            } else if (a.kind == Animals.DESERT_CAMEL) {
+                // Desert camel: sand-brown body, cream
+                // belly, two humps, long neck and small
+                // head, slim legs, short tufted tail;
+                // ambles, dips its head to crop dry brush.
+                val dip = graze * 1.6f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.78f, -0.04f,
+                    0.42f, 0.44f, 0.86f, mixFlash(0.78f, flash), mixFlash(0.62f, flash), mixFlash(0.42f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.60f, -0.02f,
+                    0.34f, 0.18f, 0.70f, mixFlash(0.94f, flash), mixFlash(0.86f, flash), mixFlash(0.68f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.08f, 0.16f,
+                    0.30f, 0.24f, 0.30f, mixFlash(0.72f, flash), mixFlash(0.56f, flash), mixFlash(0.37f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.08f, -0.28f,
+                    0.30f, 0.24f, 0.30f, mixFlash(0.72f, flash), mixFlash(0.56f, flash), mixFlash(0.37f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.22f, 0.16f,
+                    0.20f, 0.08f, 0.20f, mixFlash(0.60f, flash), mixFlash(0.45f, flash), mixFlash(0.29f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.22f, -0.28f,
+                    0.20f, 0.08f, 0.20f, mixFlash(0.60f, flash), mixFlash(0.45f, flash), mixFlash(0.29f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.02f - dip * 0.5f, 0.52f,
+                    0.20f, 0.56f, 0.22f, mixFlash(0.78f, flash), mixFlash(0.62f, flash), mixFlash(0.42f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.38f - dip, 0.62f,
+                    0.24f, 0.24f, 0.30f, mixFlash(0.81f, flash), mixFlash(0.65f, flash), mixFlash(0.45f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.30f - dip, 0.82f,
+                    0.17f, 0.15f, 0.16f, mixFlash(0.94f, flash), mixFlash(0.86f, flash), mixFlash(0.68f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 1.34f - dip, 0.92f,
+                    0.08f, 0.06f, 0.05f, mixFlash(0.42f, flash), mixFlash(0.31f, flash), mixFlash(0.22f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.11f, 1.54f - dip, 0.54f,
+                    0.08f, 0.10f, 0.05f, mixFlash(0.72f, flash), mixFlash(0.56f, flash), mixFlash(0.37f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.11f, 1.54f - dip, 0.54f,
+                    0.08f, 0.10f, 0.05f, mixFlash(0.72f, flash), mixFlash(0.56f, flash), mixFlash(0.37f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.10f, 1.43f - dip, 0.74f,
+                    0.045f, 0.045f, 0.04f, 0.10f, 0.08f, 0.06f)
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.10f, 1.43f - dip, 0.74f,
+                    0.045f, 0.045f, 0.04f, 0.10f, 0.08f, 0.06f)
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.72f, -0.56f,
+                    0.06f, 0.34f, 0.06f, mixFlash(0.72f, flash), mixFlash(0.56f, flash), mixFlash(0.37f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.50f, -0.58f,
+                    0.10f, 0.14f, 0.10f, mixFlash(0.42f, flash), mixFlash(0.31f, flash), mixFlash(0.22f, flash))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.14f else 0.14f
+                    val lz = if (leg < 2) 0.30f else -0.34f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.28f, lz + ph,
+                        0.11f, 0.56f, 0.13f, mixFlash(0.74f, flash), mixFlash(0.58f, flash), mixFlash(0.39f, flash))
                 }
             } else {
                 // Chicken: white body, orange beak, red comb, tail up.

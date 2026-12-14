@@ -225,6 +225,10 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v165_tiles.py).
     private const val T_SANDSTONE_STAIRS = 133
+    // Building tile XVIII (v1.67.0); atlas slot 134 (8x17, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v167_tiles.py).
+    private const val T_BASALT_STAIRS = 134
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -319,6 +323,8 @@ object Textures {
                     T_BLUE_PATTERN_STAIRS
                 Building.SANDSTONE_STAIRS ->
                     T_SANDSTONE_STAIRS
+                Building.BASALT_STAIRS ->
+                    T_BASALT_STAIRS
                 Building.DISPLAY_CABINET -> {
                     // Glass doors on the facing side only;
                     // plank sides, top and back.
@@ -2598,6 +2604,29 @@ object Textures {
             }
             c.speckle(r, 36, argb(232, 216, 178), 1)
             c.speckle(r, 20, argb(188, 162, 118), 1)
+        }
+        // Basalt stairs (v1.67.0), procedural
+        // fallback: dark grey columnar jointing with
+        // worn tread bands.
+        tile(T_BASALT_STAIRS) { c, r ->
+            c.noisy(62, 62, 70, 7, r)
+            for (x in intArrayOf(3, 11, 19, 27)) {
+                for (y in 0 until PTILE) {
+                    c.set(x, y, argb(40, 40, 48))
+                    c.set(x + 1, y, argb(84, 84, 94))
+                }
+            }
+            for (y in intArrayOf(7, 15, 23)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(48, 48, 56))
+                }
+            }
+            for (x in 0 until PTILE) {
+                c.set(x, 13, argb(104, 104, 114))
+                c.set(x, 29, argb(96, 96, 106))
+            }
+            c.speckle(r, 36, argb(90, 90, 100), 1)
+            c.speckle(r, 20, argb(34, 34, 42), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

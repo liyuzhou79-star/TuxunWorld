@@ -17,8 +17,8 @@ class V165Test {
 
     @Test
     fun sandstoneStairsEncodingAndRules() {
-        assertEquals(94, Building.COUNT)
-        assertEquals(94, Building.allIds().size)
+        assertEquals(98, Building.COUNT)
+        assertEquals(98, Building.allIds().size)
         assertEquals(
             listOf(289, 290, 291, 292),
             Building.allIds().subList(90, 94)
@@ -95,7 +95,7 @@ class V165Test {
         assertEquals(
             mapOf(Blocks.SANDSTONE to 6), recipe.cost
         )
-        assertEquals(82, Crafting.RECIPES.size)
+        assertEquals(83, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.SANDSTONE, 6)
         assertTrue(Crafting.craft(inv, recipe))
@@ -104,7 +104,7 @@ class V165Test {
         assertEquals(17, Textures.ROWS)
         // Label atlas grew a row: 199 labels, old indices
         // unchanged (blue-pattern stairs still 197).
-        assertEquals(199, NativeUi.LABELS.size)
+        assertEquals(200, NativeUi.LABELS.size)
         assertEquals("蓝纹台阶", NativeUi.LABELS[197])
         assertEquals("沙岩台阶", NativeUi.LABELS[198])
         for (name in Building.KIND_NAMES) {
@@ -203,7 +203,7 @@ class V165Test {
             Animals.kindFor(Survival.Biome.SNOW, 0.2f)
         )
         assertEquals(
-            Animals.DUNE_FENNEC,
+            Animals.DESERT_CAMEL, // camel v1.67.0
             Animals.kindFor(Survival.Biome.DESERT, 0.2f)
         )
         assertFalse(Animals.canSpawnIn(Survival.Biome.CAVE))
@@ -213,7 +213,7 @@ class V165Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.OASIS_GERBIL
+                    kind in Animals.SHEEP..Animals.DESERT_CAMEL
                 )
                 roll += 0.01f
             }

@@ -188,7 +188,7 @@ class V132Test {
             Animals.MAPLE_DEER, Animals.kindFor(Survival.Biome.MAPLE, 0.6f) // v1.59.0
         )
         assertEquals(
-            Animals.LIZARD, Animals.kindFor(Survival.Biome.DESERT, 0.8f) // v1.53.0
+            Animals.RABBIT, Animals.kindFor(Survival.Biome.DESERT, 0.8f) // v1.67.0
         )
         assertEquals(
             Animals.OASIS_GERBIL, // gerbil took <0.35 in v1.65.0
@@ -206,13 +206,13 @@ class V132Test {
         )
         // Old residents keep their places.
         assertEquals(
-            Animals.RABBIT, Animals.kindFor(Survival.Biome.DESERT, 0.55f) // v1.53.0 fennec took <0.40
+            Animals.DUNE_FENNEC, Animals.kindFor(Survival.Biome.DESERT, 0.55f) // v1.67.0 camel took <0.35
         )
         assertEquals(
             Animals.MARMOT, Animals.kindFor(Survival.Biome.MEADOW, 0.5f) // marmot, pika took <0.35 in v1.63.0
         )
         assertEquals(
-            Animals.PARROT, // v1.53.0 sloth took <0.40
+            Animals.MOSS_SLOTH, // v1.67.0 toucan took <0.35
             Animals.kindFor(Survival.Biome.RAINFOREST, 0.6f)
         )
         // Every biome roll lands on a real kind.
@@ -220,7 +220,7 @@ class V132Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.OASIS_GERBIL)
+                assertTrue(kind in Animals.SHEEP..Animals.DESERT_CAMEL)
                 roll += 0.01f
             }
         }

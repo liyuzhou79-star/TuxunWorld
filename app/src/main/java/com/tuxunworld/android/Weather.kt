@@ -420,6 +420,9 @@ object Animals {
     // v1.65.0 ecosystem additions.
     const val GLACIER_SEAL = 35
     const val OASIS_GERBIL = 36
+    // v1.67.0 ecosystem additions.
+    const val RAINFOREST_TOUCAN = 37
+    const val DESERT_CAMEL = 38
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -462,10 +465,12 @@ object Animals {
 
     /** Biome fauna table: which kind a [roll] in 0..1 produces. */
     fun kindFor(biome: Survival.Biome, roll: Float): Int = when (biome) {
-        // Moss sloth (v1.53.0) shuffles the rainforest floor.
+        // Rainforest toucan (v1.67.0) hops the forest floor;
+        // moss sloth (v1.53.0) keeps a share.
         Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE -> when {
-            roll < 0.40f -> MOSS_SLOTH
-            roll < 0.75f -> PARROT
+            roll < 0.35f -> RAINFOREST_TOUCAN
+            roll < 0.70f -> MOSS_SLOTH
+            roll < 0.90f -> PARROT
             else -> FROG
         }
         // Mangrove mudskipper (v1.61.0) hops the mudflats;
@@ -484,11 +489,13 @@ object Animals {
             roll < 0.85f -> CRAB
             else -> FROG
         }
-        // Dune fennec (v1.53.0) sniffs the desert sand.
+        // Desert camel (v1.67.0) ambles the dunes;
+        // dune fennec (v1.53.0) keeps a share.
         Survival.Biome.DESERT -> when {
-            roll < 0.40f -> DUNE_FENNEC
-            roll < 0.65f -> RABBIT
-            roll < 0.90f -> LIZARD
+            roll < 0.35f -> DESERT_CAMEL
+            roll < 0.70f -> DUNE_FENNEC
+            roll < 0.85f -> RABBIT
+            roll < 0.95f -> LIZARD
             else -> CHICKEN
         }
         // Oasis gerbil (v1.65.0) hops the spring grass;
@@ -663,6 +670,8 @@ object Animals {
             roll < 0.65f -> 3
             else -> 2
         }
+        RAINFOREST_TOUCAN -> if (roll < 0.35f) 3 else 2
+        DESERT_CAMEL -> if (roll < 0.40f) 2 else 1
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -731,6 +740,8 @@ object Animals {
         MEADOW_PIKA -> Items.BERRY_SEEDS
         GLACIER_SEAL -> Items.RAW_FISH
         OASIS_GERBIL -> Items.BERRY_SEEDS
+        RAINFOREST_TOUCAN -> Items.BERRY_SEEDS
+        DESERT_CAMEL -> Blocks.WOOL.toInt()
         else -> Items.BERRY
     }
 
@@ -765,6 +776,8 @@ object Animals {
         MEADOW_PIKA -> 4
         GLACIER_SEAL -> 7
         OASIS_GERBIL -> 4
+        RAINFOREST_TOUCAN -> 4
+        DESERT_CAMEL -> 9
         else -> CHICKEN_HEALTH
     }
 
@@ -800,6 +813,8 @@ object Animals {
         MEADOW_PIKA -> 1.4f
         GLACIER_SEAL -> 0.8f
         OASIS_GERBIL -> 1.5f
+        RAINFOREST_TOUCAN -> 1.4f
+        DESERT_CAMEL -> 0.9f
         else -> WANDER_SPEED
     }
 
@@ -835,6 +850,8 @@ object Animals {
         MEADOW_PIKA -> 4.8f
         GLACIER_SEAL -> 3.8f
         OASIS_GERBIL -> 4.8f
+        RAINFOREST_TOUCAN -> 4.6f
+        DESERT_CAMEL -> 3.6f
         else -> FLEE_SPEED
     }
 }

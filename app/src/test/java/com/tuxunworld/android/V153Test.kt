@@ -16,8 +16,8 @@ class V153Test {
 
     @Test
     fun bluestoneStairsEncodingAndRules() {
-        assertEquals(94, Building.COUNT)
-        assertEquals(94, Building.allIds().size)
+        assertEquals(98, Building.COUNT)
+        assertEquals(98, Building.allIds().size)
         assertEquals(
             listOf(265, 266, 267, 268),
             Building.allIds().subList(66, 70)
@@ -94,14 +94,14 @@ class V153Test {
         assertEquals(
             mapOf(Blocks.STONE_BRICK to 6), recipe.cost
         )
-        assertEquals(82, Crafting.RECIPES.size)
+        assertEquals(83, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.STONE_BRICK, 6)
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.BLUESTONE_STAIRS))
         assertEquals(0, inv.count(Blocks.STONE_BRICK))
         assertEquals(17, Textures.ROWS)
-        assertEquals(199, NativeUi.LABELS.size)
+        assertEquals(200, NativeUi.LABELS.size)
         assertEquals("青石台阶", NativeUi.LABELS[192])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -162,15 +162,15 @@ class V153Test {
     @Test
     fun newFaunaBiomesAndTables() {
         assertEquals(
-            Animals.DUNE_FENNEC,
+            Animals.DESERT_CAMEL, // camel v1.67.0
             Animals.kindFor(Survival.Biome.DESERT, 0.2f)
         )
         assertEquals(
-            Animals.RABBIT,
+            Animals.DUNE_FENNEC,
             Animals.kindFor(Survival.Biome.DESERT, 0.55f)
         )
         assertEquals(
-            Animals.LIZARD,
+            Animals.RABBIT,
             Animals.kindFor(Survival.Biome.DESERT, 0.8f)
         )
         assertEquals(
@@ -178,15 +178,15 @@ class V153Test {
             Animals.kindFor(Survival.Biome.DESERT, 0.95f)
         )
         assertEquals(
-            Animals.MOSS_SLOTH,
+            Animals.RAINFOREST_TOUCAN, // toucan v1.67.0
             Animals.kindFor(Survival.Biome.RAINFOREST, 0.2f)
         )
         assertEquals(
-            Animals.MOSS_SLOTH,
+            Animals.RAINFOREST_TOUCAN,
             Animals.kindFor(Survival.Biome.JUNGLE, 0.2f)
         )
         assertEquals(
-            Animals.PARROT,
+            Animals.MOSS_SLOTH,
             Animals.kindFor(Survival.Biome.RAINFOREST, 0.6f)
         )
         assertEquals(
@@ -209,7 +209,7 @@ class V153Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.OASIS_GERBIL
+                    kind in Animals.SHEEP..Animals.DESERT_CAMEL
                 )
                 roll += 0.01f
             }
