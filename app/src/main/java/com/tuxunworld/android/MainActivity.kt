@@ -125,6 +125,9 @@ class MainActivity : Activity() {
     private var ignoreNextPanelClick = false
     private val handler = Handler(Looper.getMainLooper())
     private var saveScheduled = false
+    // Background encode+write for saves (v1.50.0); the main
+    // thread only captures an immutable snapshot.
+    private val saveWriter = SaveWriteQueue()
     private var hasSave = false
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -462,12 +465,16 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         if (state.playing) saveGame()
+        // Backgrounding can end in a kill: the save must be on
+        // disk before we return (v1.50.0).
+        saveWriter.flush()
         // Rain loop must not keep playing in the background.
         SoundFx.pauseWaterLoop()
         glView.onPause()
     }
 
     override fun onDestroy() {
+        saveWriter.flush()
         // Stop the info ticker and pending saves with the activity
         // (v1.22.0 audit: callbacks outlived the destroyed screen).
         handler.removeCallbacksAndMessages(null)
@@ -2344,21 +2351,46 @@ class MainActivity : Activity() {
                 dimX = dimPos?.get(0) ?: 0f,
                 dimY = dimPos?.get(1) ?: 0f,
                 dimZ = dimPos?.get(2) ?: 0f,
-                carts = renderer.cartsSnapshot(),
-                explored = ExploredMap.encode(
-                    synchronized(state.exploredChunks) {
-                        ArrayList(state.exploredChunks)
-                    }
-                )
+                carts = renderer.cartsSnapshot()
             )
-            saveStore.write(id, main.encodeEdits(), meta)
-            saveStore.writeDim(id, dimWorld?.encodeEdits())
+            // Capture on the main thread, encode + write on the
+            // save worker (v1.50.0): the debounced save used to
+            // spike the main thread with three edit-table scans
+            // plus fsync'd atomic writes. Snapshots are
+            // order-preserving, so the bytes on disk are exactly
+            // what the synchronous save wrote. flush points
+            // (pause/destroy/load/delete/rename) restore the
+            // synchronous guarantee where it matters.
+            val mainSeed = main.seed
+            val mainEdits = main.editsSnapshot()
+            val dim = dimWorld
+            val dimSeed = dim?.seed ?: 0L
+            val dimEdits = dim?.editsSnapshot()
+            val exploredCopy = synchronized(state.exploredChunks) {
+                ArrayList(state.exploredChunks)
+            }
+            val store = saveStore
+            saveWriter.enqueue(id) {
+                meta.explored = ExploredMap.encode(exploredCopy)
+                store.write(
+                    id, World.encodeEditsFrom(mainSeed, mainEdits),
+                    meta
+                )
+                if (dimEdits != null) {
+                    store.writeDim(
+                        id, World.encodeEditsFrom(dimSeed, dimEdits)
+                    )
+                }
+            }
         } catch (e: Exception) {
             // Saving must never crash the game.
         }
     }
 
     private fun loadSave(entry: SaveEntry): Boolean {
+        // A queued save for this world must land before we read
+        // it back (v1.50.0).
+        saveWriter.flush()
         return try {
             val bytes = saveStore.readWorldBytes(entry.id) ?: return false
             val seed = World.seedFromEncoded(bytes) ?: entry.seed
@@ -2686,6 +2718,9 @@ class MainActivity : Activity() {
     }
 
     private fun refreshSaveEntries() {
+        // The list reads disk state; a queued save must land
+        // first or the menu shows stale time/size (v1.50.0).
+        saveWriter.flush()
         // Listing stats file lengths only; run it off the UI thread so a
         // huge save collection never stalls the menu.
         Thread {
@@ -3476,6 +3511,7 @@ class MainActivity : Activity() {
             .setView(input)
             .setPositiveButton("保存") { _, _ ->
                 val newName = SaveStore.sanitizeName(input.text.toString())
+                saveWriter.flush()
                 if (saveStore.rename(entry.id, newName)) {
                     if (entry.id == currentSaveId) currentSaveName = newName
                     refreshSaveEntries()
@@ -3493,6 +3529,7 @@ class MainActivity : Activity() {
                     "，删掉就找不回来了。确定删除吗？"
             )
             .setPositiveButton("确定删除") { _, _ ->
+                saveWriter.flush()
                 if (saveStore.delete(entry.id)) {
                     if (entry.id == currentSaveId) currentSaveId = null
                     refreshSaveEntries()

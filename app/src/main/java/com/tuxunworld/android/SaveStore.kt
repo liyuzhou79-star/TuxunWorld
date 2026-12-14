@@ -362,3 +362,89 @@ class SaveStore(private val dir: File) {
         }
     }
 }
+
+/**
+ * Serial background save writer (v1.50.0). Encoding a world's
+ * edits plus two or three atomic writes with fsync used to run
+ * on the main thread inside the debounced save, a visible
+ * spike that grew with every block the player placed. The
+ * main thread now captures an immutable snapshot and enqueues
+ * the encode+write here; one daemon worker runs tasks in
+ * order. A still-queued task for the same save id is replaced
+ * by the newer one (only the latest state is worth writing),
+ * while tasks for different saves queue up and are never
+ * dropped, so switching worlds cannot lose the old world's
+ * pending save. [flush] blocks until the queue drains and is
+ * called before pause/destroy/load/delete/rename, restoring
+ * the old synchronous guarantee exactly where it matters.
+ * A failing task never wedges the queue.
+ */
+class SaveWriteQueue {
+    private class Task(val id: String, val run: () -> Unit)
+
+    private val lock = Object()
+    private val queue = ArrayDeque<Task>()
+    private var running = false
+    private var worker: Thread? = null
+
+    /** Enqueue [run] for save [id], replacing a queued older
+     *  task for the same id. Returns immediately. */
+    fun enqueue(id: String, run: () -> Unit) {
+        synchronized(lock) {
+            val existing = queue.indexOfFirst { it.id == id }
+            if (existing >= 0) {
+                queue[existing] = Task(id, run)
+            } else {
+                queue.addLast(Task(id, run))
+            }
+            if (worker == null) {
+                worker = Thread({ loop() }, "tuxunworld-save")
+                    .apply { isDaemon = true; start() }
+            }
+            lock.notifyAll()
+        }
+    }
+
+    /** Block until every queued and running task finished. */
+    fun flush() {
+        synchronized(lock) {
+            while (queue.isNotEmpty() || running) {
+                try {
+                    lock.wait()
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
+            }
+        }
+    }
+
+    /** Queued (not yet running) task count; tests/diagnostics. */
+    fun pendingCount(): Int = synchronized(lock) { queue.size }
+
+    private fun loop() {
+        while (true) {
+            val task: Task
+            synchronized(lock) {
+                while (queue.isEmpty()) {
+                    try {
+                        lock.wait()
+                    } catch (e: InterruptedException) {
+                        // Daemon worker: keep waiting for work.
+                    }
+                }
+                task = queue.removeFirst()
+                running = true
+            }
+            try {
+                task.run()
+            } catch (e: Throwable) {
+                // Saving must never crash the game or the queue.
+            }
+            synchronized(lock) {
+                running = false
+                lock.notifyAll()
+            }
+        }
+    }
+}

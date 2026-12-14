@@ -7661,12 +7661,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val snapshot = w.chunkFlatSnapshot(cx, cz) ?: return false
         val torches = collectTorches(w, cx, cz)
         if (!meshGate.tryAcquire(k, System.currentTimeMillis())) {
+            // Pooled snapshot array back to the pool (v1.50.0):
+            // every exit path releases exactly once.
+            snapshot.release()
             return false
         }
         val token = worldToken
         submitChunkTask(ChunkPipeline.priority(dist, urgent)) {
             if (token != worldToken) {
                 meshGate.release(k)
+                snapshot.release()
             } else if (!urgent &&
                 ChunkPipeline.distance(
                     cx, cz, streamCenterX, streamCenterZ
@@ -7676,6 +7680,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // re-queues it if the player comes back.
                 meshGate.release(k)
                 synchronized(dirty) { dirty.add(k) }
+                snapshot.release()
             } else {
                 try {
                     val mesh = ChunkMesher.buildFlat(
@@ -7691,6 +7696,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 } catch (e: Throwable) {
                     meshGate.fail(k, System.currentTimeMillis())
                     synchronized(dirty) { dirty.add(k) }
+                } finally {
+                    // The mesh holds its own vertex arrays; the
+                    // snapshot blocks are dead after buildFlat.
+                    snapshot.release()
                 }
             }
         }

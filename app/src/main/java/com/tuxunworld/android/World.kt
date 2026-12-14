@@ -1,5 +1,9 @@
 package com.tuxunworld.android
 
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -1202,12 +1206,95 @@ class FlatChunkSnapshot(
     val topY: Int,
     val blocks: ShortArray
 ) {
+    private val released = AtomicBoolean(false)
+
     /** Block at chunk-local [lx]/[lz] (-1..16) and world [y]. */
     fun getLocal(lx: Int, y: Int, lz: Int): Int {
         if (y < -1 || y > topY + 1) return Blocks.AIR
         return blocks[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)]
             .toInt()
     }
+
+    /**
+     * Return the backing array to [SnapshotPool] (v1.50.0).
+     * Idempotent: a double release must never hand the same
+     * array to two borrowers at once. After release the
+     * snapshot must not be read again.
+     */
+    fun release() {
+        if (released.compareAndSet(false, true)) {
+            SnapshotPool.giveBack(blocks)
+        }
+    }
+}
+
+/**
+ * Exact-size bucket pool for flat snapshot arrays (v1.50.0).
+ * Every mesh submission used to allocate a fresh
+ * 18x(topY+3)x18 ShortArray on the GL thread and drop it
+ * after the worker meshed it — tens of KB per submission,
+ * dozens of submissions a second while streaming, all of it
+ * GC churn on the frame path. Buckets are keyed by layer
+ * count (topY + 3) and only same-size arrays are reused, so
+ * the native mesher's length checks see exactly the array
+ * shape they always did. Borrowed arrays are zero-filled
+ * before use: unwritten cells (border corners, the layer
+ * above the centre top, missing sections) must read as air,
+ * exactly as a fresh array does. Caps keep the pool from
+ * pinning memory: at most [MAX_PER_BUCKET] per size and
+ * [MAX_TOTAL] arrays overall; surplus releases are dropped
+ * for the GC. Borrow runs on the GL thread, release on
+ * meshing workers, hence the concurrent queues; the caps
+ * are approximate under races, which only affects how much
+ * is retained, never correctness.
+ */
+object SnapshotPool {
+    const val MAX_PER_BUCKET = 6
+    const val MAX_TOTAL = 48
+
+    private val buckets =
+        ConcurrentHashMap<Int, ConcurrentLinkedQueue<ShortArray>>()
+    private val pooled = AtomicInteger(0)
+    private val borrows = AtomicInteger(0)
+    private val reuses = AtomicInteger(0)
+
+    /** Array of exactly 18 x [layers] x 18, zero-filled. */
+    fun borrow(layers: Int): ShortArray {
+        borrows.incrementAndGet()
+        val queue = buckets[layers]
+        val reused = queue?.poll()
+        if (reused != null) {
+            pooled.decrementAndGet()
+            reuses.incrementAndGet()
+            reused.fill(0)
+            return reused
+        }
+        return ShortArray(18 * layers * 18)
+    }
+
+    /** Offer an array back; dropped when the caps are full. */
+    fun giveBack(blocks: ShortArray) {
+        if (blocks.size % (18 * 18) != 0) return
+        val layers = blocks.size / (18 * 18)
+        val queue = buckets.computeIfAbsent(layers) {
+            ConcurrentLinkedQueue()
+        }
+        if (queue.size >= MAX_PER_BUCKET) return
+        if (pooled.incrementAndGet() > MAX_TOTAL) {
+            pooled.decrementAndGet()
+            return
+        }
+        queue.offer(blocks)
+    }
+
+    /** "borrows/reuses/pooled" counters (tests/diagnostics). */
+    fun stats(): String =
+        borrows.get().toString() + "/" + reuses.get() +
+            "/" + pooled.get()
+
+    fun borrowCount(): Int = borrows.get()
+    fun reuseCount(): Int = reuses.get()
+    fun pooledCount(): Int = pooled.get()
 }
 
 /**
@@ -1559,7 +1646,9 @@ class World(
         // one layer past it, which AO occlusion and top-face
         // neighbours read; the centre itself is air there.
         val topY = centre.actualTopY()
-        val out = ShortArray(18 * (topY + 3) * 18)
+        // Pooled backing array (v1.50.0): the caller
+        // releases the snapshot when meshing is done.
+        val out = SnapshotPool.borrow(topY + 3)
         fun copyColumn(
             column: ChunkColumn, srcLx: Int, srcLz: Int,
             dstLx: Int, dstLz: Int
@@ -5130,42 +5219,28 @@ class World(
     //   centre lands on the new spawn area.
 
     fun encodeEdits(): ByteArray = synchronized(editsLock) {
-        // Wide only when needed (v1.47.0): TW2 stays the default
-        // so old versions can read worlds without wide blocks.
-        var wide = false
-        for ((_, edits) in editsByChunk) {
-            for ((_, block) in edits) {
-                if (block > 255) {
-                    wide = true
-                    break
-                }
-            }
-            if (wide) break
-        }
-        val editBytes = if (wide) 6 else 5
-        var size = 3 + 8 + 4
-        for ((_, edits) in editsByChunk) {
-            size += 12 + edits.size * editBytes
-        }
-        val out = ByteArray(size)
-        var p = 0
-        out[p++] = 'T'.code.toByte()
-        out[p++] = 'W'.code.toByte()
-        out[p++] = (if (wide) '3' else '2').code.toByte()
-        p = writeLong(out, p, seed)
-        p = writeInt(out, p, editsByChunk.size)
-        for ((key, edits) in editsByChunk) {
-            p = writeInt(out, p, (key shr 32).toInt())
-            p = writeInt(out, p, key.toInt())
-            p = writeInt(out, p, edits.size)
-            for ((index, block) in edits) {
-                p = writeInt(out, p, index)
-                out[p++] = block.toByte()
-                if (wide) out[p++] = (block shr 8).toByte()
-            }
-        }
-        out
+        encodeEditsFrom(seed, editsByChunk)
     }
+
+    /**
+     * Order-preserving deep copy of the edit table (v1.50.0):
+     * the main thread captures this, then encoding and disk
+     * writes run on the save worker instead of spiking the
+     * frame that happened to trigger the debounced save.
+     * LinkedHashMap copies keep iteration order, so
+     * [encodeEditsFrom] over the snapshot produces exactly
+     * the bytes [encodeEdits] would have at capture time.
+     */
+    fun editsSnapshot(): Map<Long, Map<Int, Int>> =
+        synchronized(editsLock) {
+            val copy = LinkedHashMap<Long, Map<Int, Int>>(
+                editsByChunk.size
+            )
+            for ((key, edits) in editsByChunk) {
+                copy[key] = LinkedHashMap(edits)
+            }
+            copy
+        }
 
     /** True when [bytes] is a pre-infinite (v1) save needing migration. */
     fun isLegacySave(bytes: ByteArray): Boolean = !hasMagic(bytes)
@@ -5291,6 +5366,75 @@ class World(
             Survival.Biome.PLAINS, Survival.Biome.CHERRY
         )
         const val CHUNK = 16
+
+        /**
+         * Encode an edit table snapshot (v1.50.0): the exact
+         * TW2/TW3 byte layout [encodeEdits] has always
+         * written, callable on the save worker thread over an
+         * [editsSnapshot] copy. Wide only when needed
+         * (v1.47.0): TW2 stays the default so old versions can
+         * read worlds without wide blocks.
+         */
+        fun encodeEditsFrom(
+            seed: Long,
+            editsByChunk: Map<Long, Map<Int, Int>>
+        ): ByteArray {
+            var wide = false
+            for ((_, edits) in editsByChunk) {
+                for ((_, block) in edits) {
+                    if (block > 255) {
+                        wide = true
+                        break
+                    }
+                }
+                if (wide) break
+            }
+            val editBytes = if (wide) 6 else 5
+            var size = 3 + 8 + 4
+            for ((_, edits) in editsByChunk) {
+                size += 12 + edits.size * editBytes
+            }
+            val out = ByteArray(size)
+            var p = 0
+            out[p++] = 'T'.code.toByte()
+            out[p++] = 'W'.code.toByte()
+            out[p++] = (if (wide) '3' else '2').code.toByte()
+            p = writeLongBytes(out, p, seed)
+            p = writeIntBytes(out, p, editsByChunk.size)
+            for ((key, edits) in editsByChunk) {
+                p = writeIntBytes(out, p, (key shr 32).toInt())
+                p = writeIntBytes(out, p, key.toInt())
+                p = writeIntBytes(out, p, edits.size)
+                for ((index, block) in edits) {
+                    p = writeIntBytes(out, p, index)
+                    out[p++] = block.toByte()
+                    if (wide) out[p++] = (block shr 8).toByte()
+                }
+            }
+            return out
+        }
+
+        private fun writeIntBytes(
+            out: ByteArray, start: Int, value: Int
+        ): Int {
+            var p = start
+            var v = value
+            repeat(4) {
+                out[p++] = (v and 0xFF).toByte(); v = v shr 8
+            }
+            return p
+        }
+
+        private fun writeLongBytes(
+            out: ByteArray, start: Int, value: Long
+        ): Int {
+            var p = start
+            var v = value
+            repeat(8) {
+                out[p++] = (v and 0xFF).toByte(); v = v shr 8
+            }
+            return p
+        }
         /** Sampling-grid margin around a chunk while generating
          *  (v1.33.0; see generateChunk for why 4 is enough). */
         const val GEN_MARGIN = 4
