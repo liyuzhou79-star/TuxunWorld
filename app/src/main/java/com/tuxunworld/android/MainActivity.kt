@@ -375,6 +375,7 @@ class MainActivity : Activity() {
         settingsOverlay.visibility = View.GONE
         savesOverlay.visibility = View.GONE
         handler.post(infoTicker)
+        handler.post(logCaptureTicker)
     }
 
     override fun onResume() {
@@ -2291,6 +2292,7 @@ class MainActivity : Activity() {
     }
 
     private fun saveGame() {
+        DiagLog.detail("save", "saveGame")
         // Guests play in the host's world; never write it over the
         // guest's own saves (v1.21.0).
         if (lanGuestMode) return
@@ -2498,6 +2500,7 @@ class MainActivity : Activity() {
 
     /** Append one formatted crash entry; never throws. */
     private fun writeCrashEntry(thread: Thread, error: Throwable) {
+        if (!DiagLog.enabled) return
         try {
             val log = crashLogFile()
             val existing = if (log.exists()) log.readText() else ""
@@ -2551,7 +2554,11 @@ class MainActivity : Activity() {
             val prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
             val seen = prefs.getLong("crashLogSeenBytes", 0L)
             val current = log.length()
-            if (!CrashLog.shouldAutoCopy(seen, current)) return
+            if (!DiagLog.crashCopyAllowed(
+                    DiagLog.enabled, DiagLog.crashAutoCopy,
+                    seen, current
+                )
+            ) return
             val text = CrashLog.viewText(log.readText())
             if (copyToClipboard(text)) {
                 prefs.edit().putLong("crashLogSeenBytes", current).apply()
@@ -2666,6 +2673,102 @@ class MainActivity : Activity() {
         }
         actionButton("关闭") { dialog.dismiss() }
         dialog.show()
+    }
+
+    /** Combined log text for copy/share/capture (v1.73.0). */
+    private fun combinedLogText(): String {
+        val crash = try {
+            val log = crashLogFile()
+            if (log.exists()) log.readText() else ""
+        } catch (e: Throwable) {
+            ""
+        }
+        return "TuxunWorld 日志 版本 " + appVersionName() + "\n" +
+            "== 渲染诊断日志 ==\n" + DiagLog.snapshot() + "\n" +
+            "== 崩溃日志 ==\n" +
+            if (crash.isBlank()) "暂无崩溃日志。" else crash
+    }
+
+    /** Settings -> Log -> render diagnostic log viewer. */
+    private fun showDiagLogDialog() {
+        Breadcrumbs.add("查看渲染诊断日志")
+        val view = TextView(this)
+        view.text = DiagLog.snapshot()
+        view.textSize = fs(12f)
+        view.typeface = android.graphics.Typeface.MONOSPACE
+        view.setTextIsSelectable(true)
+        view.setPadding(dp(18), dp(12), dp(18), dp(12))
+        val scroll = ScrollView(this)
+        scroll.addView(view)
+        scroll.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        val container = LinearLayout(this)
+        container.orientation = LinearLayout.VERTICAL
+        container.addView(scroll)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.setPadding(dp(8), dp(4), dp(8), dp(8))
+        container.addView(row)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("渲染诊断日志（" + DiagLog.lineCount() + " 行）")
+            .setView(container)
+            .create()
+        fun actionButton(label: String, action: () -> Unit) {
+            val b = Button(this)
+            b.text = label
+            b.textSize = fs(14f)
+            b.isAllCaps = false
+            b.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+                .apply {
+                    leftMargin = dp(3)
+                    rightMargin = dp(3)
+                }
+            b.setOnClickListener { action() }
+            row.addView(b)
+        }
+        actionButton("刷新") { view.text = DiagLog.snapshot() }
+        actionButton("复制") {
+            if (copyToClipboard(combinedLogText())) {
+                showPickupToast("日志已复制，可粘贴发送")
+            } else {
+                showPickupToast("复制失败，可用分享")
+            }
+        }
+        actionButton("分享") { shareLog() }
+        actionButton("清空") {
+            DiagLog.clear()
+            view.text = DiagLog.snapshot()
+            showPickupToast("渲染诊断日志已清空")
+        }
+        actionButton("关闭") { dialog.dismiss() }
+        dialog.show()
+    }
+
+    private fun shareLog() {
+        try {
+            val send = Intent(Intent.ACTION_SEND)
+            send.type = "text/plain"
+            send.putExtra(Intent.EXTRA_SUBJECT, "TuxunWorld 日志")
+            send.putExtra(Intent.EXTRA_TEXT, combinedLogText())
+            startActivity(Intent.createChooser(send, "分享日志"))
+        } catch (e: Throwable) {
+            showPickupToast("没有可用的分享应用")
+        }
+    }
+
+    private var logCaptureLastMs = -1L
+    private val logCaptureTicker = object : Runnable {
+        override fun run() {
+            val nowMs = System.currentTimeMillis()
+            if (DiagLog.captureDue(
+                    DiagLog.enabled && DiagLog.capture,
+                    state.playing, logCaptureLastMs, nowMs
+                )
+            ) {
+                logCaptureLastMs = nowMs
+                copyToClipboard(combinedLogText())
+            }
+            handler.postDelayed(this, 1000L)
+        }
     }
 
     /** Migrate the old single save (world_save.bin + player prefs) once. */
@@ -2835,6 +2938,11 @@ class MainActivity : Activity() {
         state.showRegionLabel =
             prefs.getBoolean("showRegionLabel", true)
         state.weatherEnabled = prefs.getBoolean("weatherEnabled", true)
+        DiagLog.enabled = prefs.getBoolean("logEnabled", true)
+        DiagLog.crashAutoCopy =
+            prefs.getBoolean("logCrashCopy", true)
+        DiagLog.capture = prefs.getBoolean("logCapture", false)
+        DiagLog.detailed = prefs.getBoolean("logDetailed", false)
         state.buttonScale = HudLayout.clampButtonScale(
             prefs.getFloat("buttonScale", 1f)
         )
@@ -2871,6 +2979,10 @@ class MainActivity : Activity() {
             .putBoolean("showMinimap", state.showMinimap)
             .putBoolean("showRegionLabel", state.showRegionLabel)
             .putBoolean("weatherEnabled", state.weatherEnabled)
+            .putBoolean("logEnabled", DiagLog.enabled)
+            .putBoolean("logCrashCopy", DiagLog.crashAutoCopy)
+            .putBoolean("logCapture", DiagLog.capture)
+            .putBoolean("logDetailed", DiagLog.detailed)
             .putFloat("buttonScale", state.buttonScale)
             .putString("hudLayout", HudLayout.encodeLayout(state.hudLayout))
             .putFloat("joyScale", hudView.joyScale)
@@ -3262,12 +3374,13 @@ class MainActivity : Activity() {
         }
         layoutButton.setOnClickListener { openLayoutEditor() }
         content.addView(layoutButton)
-        val crashButton = menuButton("崩溃日志")
-        crashButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+        groupHeader("日志")
+        val logButton = menuButton("日志设置")
+        logButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(10)
         }
-        crashButton.setOnClickListener { showCrashLogDialog() }
-        content.addView(crashButton)
+        logButton.setOnClickListener { showLogSettingsDialog() }
+        content.addView(logButton)
 
         val scrollContent = ScrollView(this)
         scrollContent.addView(content)
@@ -3291,6 +3404,69 @@ class MainActivity : Activity() {
         lp.bottomMargin = dp(10)
         overlay.addView(scroll, lp)
         return overlay
+    }
+
+    /** Fallback log submenu (v1.73.0): same switches as native. */
+    private fun showLogSettingsDialog() {
+        val content = LinearLayout(this)
+        content.orientation = LinearLayout.VERTICAL
+        content.setPadding(dp(20), dp(8), dp(20), dp(8))
+        fun logSwitch(
+            label: String, checked: Boolean,
+            onChange: (Boolean) -> Unit
+        ) {
+            val sw = Switch(this)
+            sw.text = label
+            sw.textSize = fs(16f)
+            sw.isChecked = checked
+            sw.setOnCheckedChangeListener { _, value ->
+                onChange(value)
+                persistSettings()
+            }
+            sw.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+            content.addView(sw)
+        }
+        logSwitch("开启日志", DiagLog.enabled) {
+            DiagLog.enabled = it
+        }
+        logSwitch("闪退自动复制日志到剪贴板", DiagLog.crashAutoCopy) {
+            DiagLog.crashAutoCopy = it
+        }
+        logSwitch(
+            "日志捕捉（游戏内每 5 秒复制到剪贴板）",
+            DiagLog.capture
+        ) {
+            DiagLog.capture = it
+            logCaptureLastMs = -1L
+        }
+        logSwitch("详细日志（可能影响帧率）", DiagLog.detailed) {
+            DiagLog.detailed = it
+            if (it) {
+                showPickupToast("详细日志已开，可能影响帧率")
+            }
+        }
+        fun logButton(label: String, action: () -> Unit) {
+            val b = menuButton(label)
+            b.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+                .apply { topMargin = dp(8) }
+            b.setOnClickListener { action() }
+            content.addView(b)
+        }
+        logButton("查看渲染诊断日志") { showDiagLogDialog() }
+        logButton("查看崩溃日志") { showCrashLogDialog() }
+        logButton("复制日志") {
+            if (copyToClipboard(combinedLogText())) {
+                showPickupToast("日志已复制，可粘贴发送")
+            }
+        }
+        logButton("分享日志") { shareLog() }
+        val scroll = ScrollView(this)
+        scroll.addView(content)
+        AlertDialog.Builder(this)
+            .setTitle("日志")
+            .setView(scroll)
+            .setPositiveButton("关闭", null)
+            .show()
     }
 
     private fun openSettings() {
@@ -3709,6 +3885,7 @@ class MainActivity : Activity() {
                         2 -> "操作"
                         3 -> "声音"
                         4 -> "游戏"
+                        5 -> "日志"
                         else -> "点一组进去调"
                     }
                 )
@@ -3852,19 +4029,41 @@ class MainActivity : Activity() {
                             "字体大小",
                             Perf.FONT_SCALE_LABELS[state.fontScaleIndex]
                         )
+                    }
+                    5 -> {
+                        toggle("开启日志", DiagLog.enabled)
+                        toggle(
+                            "闪退自动复制日志到剪贴板",
+                            DiagLog.crashAutoCopy
+                        )
+                        toggle(
+                            "日志捕捉（游戏内每 5 秒复制到剪贴板）",
+                            DiagLog.capture
+                        )
+                        toggle(
+                            "详细日志（可能影响帧率）",
+                            DiagLog.detailed
+                        )
                         button(
-                            "崩溃日志（" + CrashLog.summary(
+                            "查看渲染诊断日志（" +
+                                DiagLog.lineCount() + " 行）"
+                        )
+                        button(
+                            "查看崩溃日志（" + CrashLog.summary(
                                 crashLogFile().let {
                                     if (it.exists()) it.length() else 0L
                                 }
                             ) + "）"
                         )
+                        button("复制日志")
+                        button("分享日志")
                     }
                     else -> {
                         button("画面", "视距 · 帧率 · 抗锯齿 · 光影 · 亮度")
                         button("操作", "灵敏度 · 摇杆 · 按钮 · 挖掘速度")
                         button("声音", "音量 · 静音")
-                        button("游戏", "天气 · 字体 · 崩溃日志")
+                        button("游戏", "天气 · 字体")
+                        button("日志", "诊断 · 崩溃 · 捕捉 · 详细")
                     }
                 }
                 totalRows = rows.size
@@ -4370,7 +4569,7 @@ class MainActivity : Activity() {
                 fun refresh() =
                     queueNativePanel(kind, restoreScroll = panelScroll())
                 when (settingsPage) {
-                    0 -> if (row in 0..3) {
+                    0 -> if (row in 0..4) {
                         settingsPage = row + 1
                         queueNativePanel(kind)
                     }
@@ -4483,7 +4682,51 @@ class MainActivity : Activity() {
                             )
                             refresh()
                         }
-                        3 -> showCrashLogDialog()
+                    }
+                    5 -> when (row) {
+                        0 -> {
+                            DiagLog.enabled = !DiagLog.enabled
+                            persistSettings(); refresh()
+                        }
+                        1 -> {
+                            DiagLog.crashAutoCopy =
+                                !DiagLog.crashAutoCopy
+                            persistSettings(); refresh()
+                        }
+                        2 -> {
+                            DiagLog.capture = !DiagLog.capture
+                            logCaptureLastMs = -1L
+                            persistSettings(); refresh()
+                            showPickupToast(
+                                if (DiagLog.capture) {
+                                    "日志捕捉已开：游戏内每 5 秒" +
+                                        "自动复制日志到剪贴板"
+                                } else {
+                                    "日志捕捉已关"
+                                }
+                            )
+                        }
+                        3 -> {
+                            DiagLog.detailed = !DiagLog.detailed
+                            persistSettings(); refresh()
+                            if (DiagLog.detailed) {
+                                showPickupToast(
+                                    "详细日志已开，可能影响帧率"
+                                )
+                            }
+                        }
+                        4 -> showDiagLogDialog()
+                        5 -> showCrashLogDialog()
+                        6 -> {
+                            if (copyToClipboard(combinedLogText())) {
+                                showPickupToast(
+                                    "日志已复制，可粘贴发送"
+                                )
+                            } else {
+                                showPickupToast("复制失败，可用分享")
+                            }
+                        }
+                        7 -> shareLog()
                     }
                 }
             }

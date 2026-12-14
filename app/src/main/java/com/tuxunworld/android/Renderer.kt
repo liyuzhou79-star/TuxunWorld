@@ -1907,6 +1907,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // GPU drew chunks behind and beside the camera every frame.
         Perf.frustumPlanes(mvp, frustumPlanes)
         refreshSnapshots()
+        diagDrawCalls = 0
+        diagDrawnFaces = 0
+        diagFogCulled = 0
+        diagFrustumCulled = 0
         visibleBandCount = 0
         for (mi in 0 until chunkSnapshotCount) {
             val mesh = chunkSnapshot[mi]!!
@@ -1935,6 +1939,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     fogEnd
                 )
             ) {
+                diagFogCulled++
                 continue
             }
             // Column terms once per mesh (v1.66.0): the
@@ -1952,6 +1957,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     0f, mesh.topY + 1f
                 )
             ) {
+                diagFrustumCulled++
                 continue
             }
             // Vertical section culling (v1.26.0): each 32-block
@@ -2014,19 +2020,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (far.count == 0) continue
                 val cx = far.cx
                 val cz = far.cz
-                // Far fallback (v1.71.0, live arbitration
-                // v1.72.0): drawn wherever the full mesh is
-                // missing, empty or not drawable right now
-                // (still generating, detail-shrink ring,
-                // dead VAOs), skipped only under a full mesh
-                // that can actually draw, so the seam never
-                // z-fights and a stale flag can never hide
-                // the whole world.
-                val fullMesh = chunks[key(cx, cz)]
-                if (!ChunkPipeline.farDrawnLive(
-                        fullMesh != null,
-                        fullMesh?.drawable == true
-                    )
+                // Far terrain (v1.70.0 behaviour restored in
+                // v1.73.0): full-detail chunks cover the near
+                // field; far mesh under them would only
+                // z-fight at the seam. The v1.71.0 fallback
+                // arbitration (whole-view candidates, unload
+                // guard, handoff unload) shipped with a
+                // world-invisible regression the v1.72.0
+                // arbitration fix did not cure on device, so
+                // the whole far system returns to the last
+                // device-visible behaviour.
+                if (ChunkPipeline.distance(
+                        cx, cz, streamCenterX, streamCenterZ
+                    ) <= detailRadius
                 ) {
                     continue
                 }
@@ -2053,6 +2059,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     GLES30.GL_TRIANGLES, far.count,
                     GLES30.GL_UNSIGNED_INT, 0
                 )
+                diagDrawCalls++
+                diagDrawnFaces += far.count / 6
             }
         }
         GLES30.glUseProgram(chunkProgram)
@@ -2092,6 +2100,119 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         } catch (e: Throwable) {
             onFrameError?.invoke(e)
         }
+        diagTick(eye)
+    }
+
+    // ---- render diagnostic log + watchdog (v1.73.0) -------
+    private var diagDrawCalls = 0
+    private var diagDrawnFaces = 0
+    private var diagFogCulled = 0
+    private var diagFrustumCulled = 0
+    private var diagLastLogMs = 0L
+    private var diagEmptySinceMs = -1L
+    private var watchdogLastResetMs = -1L
+    private var watchdogResets = 0
+
+    /**
+     * Once a second, record the render counters; when nothing
+     * has drawn for a sustained stretch while playing, record
+     * an anomaly snapshot and reset streaming state (gates,
+     * result queues, scan cursors) so a wedged stream heals
+     * itself instead of leaving an invisible world. Existing
+     * meshes are kept. Plain int counters per frame, one
+     * string per second: no frame-rate cost.
+     */
+    private fun diagTick(eye: FloatArray) {
+        val nowMs = System.currentTimeMillis()
+        if (state.playing && diagDrawnFaces == 0) {
+            if (diagEmptySinceMs < 0L) diagEmptySinceMs = nowMs
+        } else {
+            diagEmptySinceMs = -1L
+        }
+        val anomaly = DiagLog.isAnomaly(
+            state.playing, diagEmptySinceMs, nowMs
+        )
+        if (anomaly &&
+            DiagLog.watchdogReady(watchdogLastResetMs, nowMs)
+        ) {
+            watchdogLastResetMs = nowMs
+            watchdogResets++
+            resetStreamingState()
+        }
+        if (!DiagLog.enabled) return
+        if (nowMs - diagLastLogMs < 1000L && !anomaly) return
+        diagLastLogMs = nowMs
+        var nearDrawable = 0
+        for (mi in 0 until chunkSnapshotCount) {
+            if (chunkSnapshot[mi]?.drawable == true) {
+                nearDrawable++
+            }
+        }
+        var farUsable = 0
+        for (fi in 0 until farSnapshotCount) {
+            val far = farSnapshot[fi]
+            if (far != null &&
+                ChunkPipeline.farUsable(far.count, far.vao)
+            ) {
+                farUsable++
+            }
+        }
+        val cal = java.util.Calendar.getInstance()
+        val timeText = String.format(
+            "%02d:%02d:%02d",
+            cal.get(java.util.Calendar.HOUR_OF_DAY),
+            cal.get(java.util.Calendar.MINUTE),
+            cal.get(java.util.Calendar.SECOND)
+        )
+        DiagLog.add(
+            DiagLog.renderLine(
+                timeText, state.fps,
+                eye[0], eye[1], eye[2],
+                state.viewChunks, state.renderChunks,
+                detailRadius,
+                chunkSnapshotCount, nearDrawable,
+                farSnapshotCount, farUsable,
+                visibleBandCount, diagDrawCalls,
+                diagDrawnFaces, diagFogCulled,
+                diagFrustumCulled,
+                genGate.inFlightCount(),
+                meshGate.inFlightCount(),
+                farGate.inFlightCount(),
+                watchdogResets, anomaly
+            )
+        )
+        if (DiagLog.detailed) {
+            DiagLog.detail(
+                "entities",
+                "animals=" + animals.size +
+                    " monsters=" + monsters.size +
+                    " drops=" + drops.size
+            )
+        }
+    }
+
+    /** Watchdog: un-wedge streaming without dropping meshes. */
+    private fun resetStreamingState() {
+        genGate.clear()
+        meshGate.clear()
+        farGate.clear()
+        genResults.clear()
+        meshResults.clear()
+        farResults.clear()
+        pendingMeshUploads.clear()
+        missingScanCooldown = 0
+        missingScanCursor = 0
+        missingCycleSubmitted = false
+        farScanCooldown = 0
+        farScanCursor = 0
+        farCycleSubmitted = false
+        unloadCenterX = Int.MIN_VALUE
+        unloadCenterZ = Int.MIN_VALUE
+        chunkSnapshotDirty = true
+        farSnapshotDirty = true
+        DiagLog.detail(
+            "watchdog", "streaming reset #" + watchdogResets
+        )
     }
 
     /** Last chunk fade uniform sent this frame (v1.35.0). */
@@ -2128,6 +2249,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 GLES30.GL_TRIANGLES, count,
                 GLES30.GL_UNSIGNED_INT, 0
             )
+            diagDrawCalls++
+            diagDrawnFaces += count / 6
         }
     }
 
@@ -8322,25 +8445,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         cx - ccx, cz - ccz, radius
                     )
                 ) {
-                    // Detail-shrink guard (v1.71.0): keep
-                    // the full chunk until its far fallback
-                    // exists, so shrinking the detail radius
-                    // at altitude never opens a void ring;
-                    // the far upload unloads it then.
-                    val dist = ChunkPipeline.distance(
-                        cx, cz, ccx, ccz
-                    )
-                    val farMesh = farChunks[k]
-                    if (ChunkPipeline.keepFullUntilFar(
-                            dist, viewRadius,
-                            farMesh != null &&
-                                ChunkPipeline.farUsable(
-                                    farMesh.count, farMesh.vao
-                                )
-                        )
-                    ) {
-                        continue
-                    }
                     deleteMeshBuffers(entry.value)
                     chunkIt.remove()
                     chunkSnapshotDirty = true
@@ -8364,6 +8468,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val wasLoaded = w.isChunkLoaded(result.cx, result.cz)
             w.installChunk(result.cx, result.cz, result.data)
             installed++
+            DiagLog.detail(
+                "genInstall",
+                result.cx.toString() + "," + result.cz
+            )
             if (submitMesh(result.cx, result.cz, dist, urgent = false)) {
                 submits++
             }
@@ -8439,6 +8547,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (uploadMesh(result)) {
                     uploads++
                     floats += result.uploadFloats
+                    DiagLog.detail(
+                        "meshUpload",
+                        result.cx.toString() + "," + result.cz +
+                            " floats=" + result.uploadFloats
+                    )
                 }
             }
         }
@@ -8623,11 +8736,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 viewRadius, state.renderChunks
             )
         )
-        // No early exit when view <= detail (v1.71.0): the
-        // far heightfield is the anti-void fallback for
-        // full chunks still generating inside the detail
-        // radius too, so it streams at every view setting.
-        // It is only drawn where the full mesh is missing.
+        if (viewRadius <= detail) {
+            if (farChunks.isNotEmpty()) {
+                for ((_, far) in farChunks) deleteFarBuffers(far)
+                farChunks.clear()
+                farSnapshotDirty = true
+            }
+            farScanCursor = 0
+            farCycleSubmitted = false
+            return
+        }
         // Unload far chunks left behind (only on centre/radius move,
         // never a full scan every frame). Detail radius counts
         // too (v1.33.0): altitude simplification shrinking the
@@ -8657,17 +8775,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             farScanCooldown = 0
             farScanCursor = 0
             farCycleSubmitted = false
-            // Packed candidates (v1.39.0; whole view circle
-            // since v1.71.0 so the fallback covers the
-            // detail area too, nearest first).
+            // Packed candidates (v1.39.0), far ring only.
             farCandidates = ChunkPipeline.streamCandidates(
-                viewRadius
+                viewRadius, minChebyshev = detail
             )
         }
-        // Upload finished far meshes (at most four, inside
-        // the slice; v1.71.0 fallback fills faster).
+        // Upload finished far meshes (at most two, inside the slice).
         var farUploads = 0
-        while (farUploads < 4) {
+        while (farUploads < 2) {
             val result = farResults.poll() ?: break
             farGate.release(key(result.cx, result.cz))
             if (result.world !== w || result.token != worldToken) continue
@@ -8702,28 +8817,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 far.maxY = result.data.maxY
                 far.step = result.step
                 farUploads++
-                // Fallback landed (v1.71.0): if the chunk
-                // sits beyond the full-detail stream radius
-                // (kept only by the shrink guard), unload
-                // the full chunk now that the far mesh can
-                // take over — but only when the far mesh is
-                // actually usable (v1.72.0); an unusable far
-                // entry must never evict the full mesh.
-                val full = chunks[farKey]
-                if (full != null &&
-                    ChunkPipeline.farUsable(far.count, far.vao) &&
-                    ChunkPipeline.distance(
-                        result.cx, result.cz, ccx, ccz
-                    ) > streamRadius
-                ) {
-                    deleteMeshBuffers(full)
-                    chunks.remove(farKey)
-                    chunkSnapshotDirty = true
-                    w.unloadChunk(result.cx, result.cz)
-                } else if (!ChunkPipeline.farUsable(
-                        far.count, far.vao
-                    )
-                ) {
+                DiagLog.detail(
+                    "farUpload",
+                    result.cx.toString() + "," + result.cz +
+                        " faces=" + (far.count / 6)
+                )
+                if (!ChunkPipeline.farUsable(far.count, far.vao)) {
                     // Upload produced nothing drawable: arm
                     // the retry delay; the far scan rebuilds
                     // unusable entries instead of skipping
@@ -8753,7 +8852,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 farCandidates.size, farScanCursor
             )
             while (farScanCursor < scanEnd) {
-                if (farSubmits >= 4) break
+                if (farSubmits >= 2) break
                 if (System.nanoTime() >= sliceDeadlineNs) break
                 val candidate = farCandidates[farScanCursor]
                 farScanCursor++
@@ -8775,11 +8874,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 farCycleSubmitted = true
                 val token = worldToken
                 val worldRef = w
-                // Priority (v1.71.0): behind generation and
-                // meshing (100+dist) but no longer starved
-                // at 500+ behind every queued chunk task;
-                // nearest fallback first.
-                submitChunkTask(250 + dist) {
+                submitChunkTask(500 + dist) {
                     if (token != worldToken) {
                         farGate.release(k)
                     } else {

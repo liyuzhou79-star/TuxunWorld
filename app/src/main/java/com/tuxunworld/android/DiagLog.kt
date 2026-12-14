@@ -1,0 +1,140 @@
+package com.tuxunworld.android
+
+/**
+ * Render diagnostic log (v1.73.0 emergency): one line per
+ * second with chunk/mesh/far/draw/cull counters, camera and
+ * radii, plus an automatic snapshot line when nothing draws
+ * for a sustained stretch. Ring buffer with a hard cap, so
+ * logging can never grow memory or drag the frame rate:
+ * counters are plain ints accumulated during the frame and
+ * one string is built per second.
+ *
+ * Settings (Settings -> Log): master switch (default on),
+ * crash auto-copy (default on), capture mode copying the
+ * log to the clipboard every 5s in game (default off) and
+ * detailed events (default off).
+ */
+object DiagLog {
+    /** Master switch: off records nothing at all. */
+    @Volatile var enabled = true
+
+    /** Copy a new crash log to the clipboard on next launch. */
+    @Volatile var crashAutoCopy = true
+
+    /** In game, copy the log to the clipboard every 5s. */
+    @Volatile var capture = false
+
+    /** Fine-grained events (chunk/mesh/cull/entity/touch/save). */
+    @Volatile var detailed = false
+
+    const val MAX_LINES = 600
+    const val MAX_LINES_DETAILED = 2000
+    const val CAPTURE_INTERVAL_MS = 5000L
+
+    /** Sustained empty drawing that counts as an anomaly. */
+    const val ANOMALY_EMPTY_MS = 2000L
+
+    /** Minimum spacing between watchdog stream resets. */
+    const val WATCHDOG_COOLDOWN_MS = 5000L
+
+    private val lines = ArrayDeque<String>()
+
+    @Synchronized
+    fun add(line: String) {
+        if (!enabled) return
+        lines.addLast(line)
+        val cap = if (detailed) MAX_LINES_DETAILED else MAX_LINES
+        while (lines.size > cap) lines.removeFirst()
+    }
+
+    /** Detailed event; a no-op unless detailed logging is on. */
+    fun detail(tag: String, message: String) {
+        if (!enabled || !detailed) return
+        add("detail " + tag + " " + message)
+    }
+
+    @Synchronized
+    fun snapshot(): String =
+        if (lines.isEmpty()) {
+            "暂无渲染诊断日志。进入世界后每秒记录一条。"
+        } else {
+            lines.joinToString("\n")
+        }
+
+    @Synchronized
+    fun lineCount(): Int = lines.size
+
+    @Synchronized
+    fun clear() = lines.clear()
+
+    /** One per-second render line; pure formatting. */
+    fun renderLine(
+        timeText: String,
+        fps: Float,
+        camX: Float, camY: Float, camZ: Float,
+        viewChunks: Int, renderChunks: Int, detailRadius: Int,
+        nearMeshes: Int, nearDrawable: Int,
+        farMeshes: Int, farUsable: Int,
+        visibleBands: Int, drawCalls: Int, drawnFaces: Int,
+        fogCulled: Int, frustumCulled: Int,
+        genInFlight: Int, meshInFlight: Int, farInFlight: Int,
+        watchdogResets: Int,
+        anomaly: Boolean
+    ): String {
+        val sb = StringBuilder(192)
+        if (anomaly) sb.append("ANOMALY ")
+        sb.append(timeText)
+        sb.append(" fps=").append(fps.toInt())
+        sb.append(" cam=").append(camX.toInt()).append(',')
+            .append(camY.toInt()).append(',').append(camZ.toInt())
+        sb.append(" view=").append(viewChunks)
+        sb.append(" render=").append(renderChunks)
+        sb.append(" detail=").append(detailRadius)
+        sb.append(" near=").append(nearDrawable).append('/')
+            .append(nearMeshes)
+        sb.append(" far=").append(farUsable).append('/')
+            .append(farMeshes)
+        sb.append(" bands=").append(visibleBands)
+        sb.append(" draws=").append(drawCalls)
+        sb.append(" faces=").append(drawnFaces)
+        sb.append(" cullFog=").append(fogCulled)
+        sb.append(" cullFrustum=").append(frustumCulled)
+        sb.append(" inflight=").append(genInFlight).append('/')
+            .append(meshInFlight).append('/').append(farInFlight)
+        sb.append(" watchdog=").append(watchdogResets)
+        return sb.toString()
+    }
+
+    /**
+     * Anomaly judgement (pure): drawing has been empty
+     * (zero faces) continuously for [ANOMALY_EMPTY_MS] while
+     * playing. [emptySinceMs] < 0 means drawing is fine.
+     */
+    fun isAnomaly(
+        playing: Boolean, emptySinceMs: Long, nowMs: Long
+    ): Boolean =
+        playing && emptySinceMs >= 0L &&
+            nowMs - emptySinceMs >= ANOMALY_EMPTY_MS
+
+    /** Watchdog reset may run again after the cooldown. */
+    fun watchdogReady(lastResetMs: Long, nowMs: Long): Boolean =
+        lastResetMs < 0L ||
+            nowMs - lastResetMs >= WATCHDOG_COOLDOWN_MS
+
+    /** Capture copy is due (pure): in game and interval hit. */
+    fun captureDue(
+        captureOn: Boolean, playing: Boolean,
+        lastCopyMs: Long, nowMs: Long
+    ): Boolean =
+        captureOn && playing &&
+            (lastCopyMs < 0L ||
+                nowMs - lastCopyMs >= CAPTURE_INTERVAL_MS)
+
+    /** Crash auto-copy decision with the settings switches. */
+    fun crashCopyAllowed(
+        logEnabled: Boolean, crashCopyOn: Boolean,
+        lastSeenBytes: Long, currentBytes: Long
+    ): Boolean =
+        logEnabled && crashCopyOn &&
+            CrashLog.shouldAutoCopy(lastSeenBytes, currentBytes)
+}
