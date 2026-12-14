@@ -82,10 +82,13 @@ package com.tuxunworld.android
  *
  * v1.67.0 adds 293..296: basalt stairs (facing 0..3,
  * shape, stone-like). Bag item 175.
+ *
+ * v1.69.0 adds 297..300: wooden awning (facing 0..3,
+ * stepped sloped canopy shape, wood-like). Bag item 176.
  */
 object Building {
     private const val BASE_UNSIGNED = 194
-    const val COUNT = 98
+    const val COUNT = 102
 
     // Kinds, in bag-item order.
     const val WOOL_RED = 0
@@ -148,6 +151,8 @@ object Building {
     const val SANDSTONE_STAIRS = 41
     // v1.67.0 kind (block ids 293..296).
     const val BASALT_STAIRS = 42
+    // v1.69.0 kind (block ids 297..300).
+    const val AWNING = 43
 
     val KIND_NAMES = listOf(
         "红羊毛", "蓝羊毛", "黄羊毛", "绿羊毛", "砖瓦",
@@ -168,17 +173,18 @@ object Building {
         "苔纹台阶",
         "蓝纹台阶",
         "沙岩台阶",
-        "玄武岩台阶"
+        "玄武岩台阶",
+        "木遮阳篷"
     )
 
     private fun id(unsigned: Int): Int = unsigned
 
     /** Every building variant id (for name/variant tables). */
     fun allIds(): List<Int> =
-        (BASE_UNSIGNED..250).map { id(it) } + (256..296).map { id(it) }
+        (BASE_UNSIGNED..250).map { id(it) } + (256..300).map { id(it) }
 
     fun isAny(b: Int): Boolean =
-        b in BASE_UNSIGNED..250 || b in 256..296
+        b in BASE_UNSIGNED..250 || b in 256..300
 
     /**
      * Kind table for every id (v1.41.0, widened v1.47.0): kindOf was a
@@ -240,6 +246,7 @@ object Building {
             in 285..288 -> BLUE_PATTERN_STAIRS
             in 289..292 -> SANDSTONE_STAIRS
             in 293..296 -> BASALT_STAIRS
+            in 297..300 -> AWNING
             else -> -1
         }
     }
@@ -294,6 +301,8 @@ object Building {
         kindOf(b) == SANDSTONE_STAIRS
     fun isBasaltStairs(b: Int): Boolean =
         kindOf(b) == BASALT_STAIRS
+    fun isAwning(b: Int): Boolean =
+        kindOf(b) == AWNING
     /** Stairs-profile building variants (roof + brick + log). */
     fun isBuildingStairs(b: Int): Boolean =
         isRoofStairs(b) || isBrickStairs(b) || isLogStairs(b) ||
@@ -330,7 +339,7 @@ object Building {
         MOSSY_WALL, BRICK_WALL, LOG_STAIRS, MAPLE_STAIRS,
         BLUESTONE_STAIRS, CHERRY_STAIRS, STONE_BRICK_STAIRS,
         BAMBOO_STAIRS, MOSSY_STAIRS, BLUE_PATTERN_STAIRS,
-        SANDSTONE_STAIRS, BASALT_STAIRS,
+        SANDSTONE_STAIRS, BASALT_STAIRS, AWNING,
         CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE,
         CARPET_WHITE -> true
         else -> false
@@ -360,6 +369,10 @@ object Building {
         isBasaltStairs(b) -> b - 293
         else -> 0
     }
+
+    /** Facing 0..3 of an awning variant, 0 otherwise. */
+    fun awningFacing(b: Int): Int =
+        if (isAwning(b)) b - 297 else 0
 
     /** Facing 0..3 of a bookshelf variant, 0 otherwise. */
     fun bookshelfFacing(b: Int): Int =
@@ -445,6 +458,7 @@ object Building {
             Items.BLUE_PATTERN_STAIRS -> id(285 + f)
             Items.SANDSTONE_STAIRS -> id(289 + f)
             Items.BASALT_STAIRS -> id(293 + f)
+            Items.AWNING -> id(297 + f)
             else -> Blocks.AIR
         }
     }
@@ -453,7 +467,7 @@ object Building {
     fun iconBlock(item: Int): Int = placedId(item, 0)
 
     fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.BASALT_STAIRS
+        item in Items.WOOL_RED..Items.AWNING
 
     /** Bag item a variant drops as. */
     fun itemOf(b: Int): Int = when (kindOf(b)) {
@@ -500,6 +514,7 @@ object Building {
         BLUE_PATTERN_STAIRS -> Items.BLUE_PATTERN_STAIRS
         SANDSTONE_STAIRS -> Items.SANDSTONE_STAIRS
         BASALT_STAIRS -> Items.BASALT_STAIRS
+        AWNING -> Items.AWNING
         else -> b
     }
 
@@ -522,7 +537,7 @@ object Building {
         GLASS_CYAN, GLASS_PINK -> 0.25f
         BOOKSHELF, FRAME, TABLE, CHAIR, BENCH, CABINET,
         LOG_STAIRS, MAPLE_STAIRS, DISPLAY_CABINET,
-        CHERRY_STAIRS, BAMBOO_STAIRS -> 1.6f
+        CHERRY_STAIRS, BAMBOO_STAIRS, AWNING -> 1.6f
         MOSSY_WALL, BRICK_WALL -> 2.6f
         FLOWER_POT -> 0.5f
         else -> 1.2f
@@ -542,7 +557,7 @@ object Building {
         WINDOW, BEAM, FENCE_GATE, BOOKSHELF, FRAME,
         TABLE, CHAIR, BENCH, CABINET, LOG_STAIRS,
         MAPLE_STAIRS, DISPLAY_CABINET, CHERRY_STAIRS,
-        BAMBOO_STAIRS -> true
+        BAMBOO_STAIRS, AWNING -> true
         else -> false
     }
 
@@ -590,6 +605,7 @@ object Building {
         BLUE_PATTERN_STAIRS -> 0xFF5E7396.toInt()
         SANDSTONE_STAIRS -> 0xFFD8C49A.toInt()
         BASALT_STAIRS -> 0xFF3E3E46.toInt()
+        AWNING -> 0xFFC85A4A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -610,6 +626,18 @@ object Building {
         SANDSTONE_STAIRS, BASALT_STAIRS -> listOf(
             floatArrayOf(0f, 0f, 0f, 1f, 0.5f, 1f),
             floatArrayOf(0f, 0.5f, 0.5f, 1f, 1f, 1f)
+        )
+        AWNING -> listOf(
+            // Stepped sloped canopy (v1.69.0): three canvas
+            // bands stepping down toward +z at facing 0 (the
+            // caller rotates by facing), plus two side
+            // brackets under the front band. Mounted over a
+            // door or window; no support needed below.
+            floatArrayOf(0f, 0.78f, 0f, 1f, 0.92f, 0.34f),
+            floatArrayOf(0f, 0.58f, 0.34f, 1f, 0.72f, 0.67f),
+            floatArrayOf(0f, 0.38f, 0.67f, 1f, 0.52f, 1f),
+            floatArrayOf(0f, 0.10f, 0.78f, 0.12f, 0.38f, 0.92f),
+            floatArrayOf(0.88f, 0.10f, 0.78f, 1f, 0.38f, 0.92f)
         )
         WINDOW -> {
             val axis = axisOf(b)

@@ -229,6 +229,10 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v167_tiles.py).
     private const val T_BASALT_STAIRS = 134
+    // Building tile XIX (v1.69.0); atlas slot 135 (8x17, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v169_tiles.py).
+    private const val T_AWNING = 135
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -325,6 +329,7 @@ object Textures {
                     T_SANDSTONE_STAIRS
                 Building.BASALT_STAIRS ->
                     T_BASALT_STAIRS
+                Building.AWNING -> T_AWNING
                 Building.DISPLAY_CABINET -> {
                     // Glass doors on the facing side only;
                     // plank sides, top and back.
@@ -2627,6 +2632,31 @@ object Textures {
             }
             c.speckle(r, 36, argb(90, 90, 100), 1)
             c.speckle(r, 20, argb(34, 34, 42), 1)
+        }
+        // Wooden awning (v1.69.0), procedural fallback:
+        // red/cream vertical canvas stripes with a wavy
+        // hem band along the bottom.
+        tile(T_AWNING) { c, r ->
+            for (x in 0 until PTILE) {
+                val stripe = (x / 4) % 2 == 0
+                for (y in 0 until PTILE) {
+                    c.set(
+                        x, y,
+                        if (stripe) argb(196, 82, 66)
+                        else argb(240, 228, 202)
+                    )
+                }
+            }
+            for (x in 0 until PTILE) {
+                val wave = if ((x / 4) % 2 == 0) 26 else 27
+                for (y in wave until PTILE) {
+                    c.set(x, y, argb(168, 64, 52))
+                }
+                c.set(x, 24, argb(150, 104, 62))
+                c.set(x, 25, argb(150, 104, 62))
+            }
+            c.speckle(r, 30, argb(220, 150, 128), 1)
+            c.speckle(r, 18, argb(140, 52, 44), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

@@ -48,11 +48,11 @@ class V138Test {
         assertFalse(Animals.canSpawnIn(Survival.Biome.STALACTITE))
         // Old fauna keep their homes.
         assertEquals(
-            Animals.CHERRY_HEDGEHOG, // v1.51.0 hedgehog took <0.40
+            Animals.CHERRY_PHEASANT, // v1.69.0 pheasant took <0.35
             Animals.kindFor(Survival.Biome.CHERRY, 0.2f)
         )
         assertEquals(
-            Animals.RABBIT, Animals.kindFor(Survival.Biome.SNOW, 0.6f) // v1.55.0 yak share
+            Animals.SNOW_YAK, Animals.kindFor(Survival.Biome.SNOW, 0.6f) // v1.69.0 reindeer share
         )
         // Frame budget unchanged: same cap, radii and intervals.
         assertEquals(28, Animals.MAX_ANIMALS)
@@ -120,7 +120,7 @@ class V138Test {
 
     @Test
     fun buildingThreeEncodingAndFacing() {
-        assertEquals(98, Building.COUNT) // v1.53.0 // v1.49.0 // v1.42.0
+        assertEquals(102, Building.COUNT) // v1.53.0 // v1.49.0 // v1.42.0
         val ids = (218..228).map { it }
         assertEquals(ids, Building.allIds().subList(24, 35))
         for (b in ids) {
@@ -275,7 +275,7 @@ class V138Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(17, Textures.ROWS)
-        assertEquals(200, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
+        assertEquals(201, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
         for (name in listOf("书架", "画框", "花盆", "砖楼梯")) {
             assertTrue(name in NativeUi.LABELS)
         }

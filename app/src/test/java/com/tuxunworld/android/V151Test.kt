@@ -16,8 +16,8 @@ class V151Test {
 
     @Test
     fun displayCabinetEncodingAndRules() {
-        assertEquals(98, Building.COUNT) // v1.53.0
-        assertEquals(98, Building.allIds().size) // v1.53.0
+        assertEquals(102, Building.COUNT) // v1.53.0
+        assertEquals(102, Building.allIds().size) // v1.53.0
         assertEquals(
             listOf(261, 262, 263, 264),
             Building.allIds().subList(62, 66)
@@ -90,7 +90,7 @@ class V151Test {
             ),
             recipe.cost
         )
-        assertEquals(83, Crafting.RECIPES.size) // v1.53.0
+        assertEquals(84, Crafting.RECIPES.size) // v1.53.0
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 4)
         inv.add(Blocks.GLASS.toInt(), 2)
@@ -99,7 +99,7 @@ class V151Test {
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(0, inv.count(Blocks.GLASS.toInt()))
         assertEquals(17, Textures.ROWS)
-        assertEquals(200, NativeUi.LABELS.size) // v1.53.0
+        assertEquals(201, NativeUi.LABELS.size) // v1.53.0
         assertEquals("展示柜", NativeUi.LABELS[191])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -168,15 +168,15 @@ class V151Test {
     @Test
     fun newFaunaBiomesAndTables() {
         assertEquals(
-            Animals.CHERRY_HEDGEHOG,
+            Animals.CHERRY_PHEASANT, // v1.69.0
             Animals.kindFor(Survival.Biome.CHERRY, 0.2f)
         )
         assertEquals(
-            Animals.BIRD,
+            Animals.CHERRY_HEDGEHOG, // v1.69.0 pheasant share
             Animals.kindFor(Survival.Biome.CHERRY, 0.55f)
         )
         assertEquals(
-            Animals.CHICKEN,
+            Animals.BIRD, // v1.69.0 pheasant share
             Animals.kindFor(Survival.Biome.CHERRY, 0.82f)
         )
         assertEquals(
@@ -201,7 +201,7 @@ class V151Test {
             Animals.kindFor(Survival.Biome.MAPLE, 0.2f)
         )
         assertEquals(
-            Animals.RABBIT, // v1.55.0 yak share
+            Animals.SNOW_YAK, // v1.69.0 reindeer share
             Animals.kindFor(Survival.Biome.SNOW, 0.6f)
         )
         assertFalse(Animals.canSpawnIn(Survival.Biome.CAVE))
@@ -211,7 +211,7 @@ class V151Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.DESERT_CAMEL
+                    kind in Animals.SHEEP..Animals.SNOW_REINDEER
                 )
                 roll += 0.01f
             }

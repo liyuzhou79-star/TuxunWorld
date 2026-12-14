@@ -276,7 +276,7 @@ class V126Test {
         val extended = Piston.id(false, true, false, 2)
         assertEquals(84, Textures.tileFor(extended, 5)) // rod socket
         // Labels appended for the native panels.
-        assertEquals(200, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
+        assertEquals(201, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
         assertEquals("活塞", NativeUi.LABELS[152])
         assertEquals("黏性活塞", NativeUi.LABELS[153])
     }

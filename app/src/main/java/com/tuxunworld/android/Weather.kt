@@ -423,6 +423,9 @@ object Animals {
     // v1.67.0 ecosystem additions.
     const val RAINFOREST_TOUCAN = 37
     const val DESERT_CAMEL = 38
+    // v1.69.0 ecosystem additions.
+    const val CHERRY_PHEASANT = 39
+    const val SNOW_REINDEER = 40
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -506,12 +509,13 @@ object Animals {
             roll < 0.90f -> LIZARD
             else -> FROG
         }
-        // Snow yak (v1.55.0) grazes the snowfields; snow fox
-        // (v1.32.0) keeps a share.
+        // Snow reindeer (v1.69.0) paws the snowfields;
+        // snow yak (v1.55.0) keeps a share.
         Survival.Biome.SNOW -> when {
-            roll < 0.35f -> SNOW_YAK
-            roll < 0.65f -> RABBIT
-            roll < 0.85f -> FOX
+            roll < 0.35f -> SNOW_REINDEER
+            roll < 0.70f -> SNOW_YAK
+            roll < 0.85f -> RABBIT
+            roll < 0.95f -> FOX
             else -> GOAT
         }
         // Glacier seal (v1.65.0) basks on the ice;
@@ -566,12 +570,13 @@ object Animals {
         // Reef fish and lava beast are their biomes' only fauna.
         Survival.Biome.REEF -> REEF_FISH
         Survival.Biome.VOLCANO -> LAVA_BEAST
-        // Cherry songbirds (v1.32.0), fewer in maple woods.
-        // Cherry hedgehog (v1.51.0) roots in fallen petals.
+        // Cherry pheasant (v1.69.0) hops the petal floor;
+        // cherry hedgehog (v1.51.0) keeps a share.
         Survival.Biome.CHERRY -> when {
-            roll < 0.40f -> CHERRY_HEDGEHOG
-            roll < 0.75f -> BIRD
-            roll < 0.90f -> CHICKEN
+            roll < 0.35f -> CHERRY_PHEASANT
+            roll < 0.65f -> CHERRY_HEDGEHOG
+            roll < 0.85f -> BIRD
+            roll < 0.95f -> CHICKEN
             else -> RABBIT
         }
         // Maple squirrel (v1.59.0) bounds through the maple
@@ -672,6 +677,8 @@ object Animals {
         }
         RAINFOREST_TOUCAN -> if (roll < 0.35f) 3 else 2
         DESERT_CAMEL -> if (roll < 0.40f) 2 else 1
+        CHERRY_PHEASANT -> if (roll < 0.35f) 3 else 2
+        SNOW_REINDEER -> if (roll < 0.35f) 3 else 2
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -742,6 +749,8 @@ object Animals {
         OASIS_GERBIL -> Items.BERRY_SEEDS
         RAINFOREST_TOUCAN -> Items.BERRY_SEEDS
         DESERT_CAMEL -> Blocks.WOOL.toInt()
+        CHERRY_PHEASANT -> Items.BERRY_SEEDS
+        SNOW_REINDEER -> Blocks.WOOL.toInt()
         else -> Items.BERRY
     }
 
@@ -778,6 +787,8 @@ object Animals {
         OASIS_GERBIL -> 4
         RAINFOREST_TOUCAN -> 4
         DESERT_CAMEL -> 9
+        CHERRY_PHEASANT -> 4
+        SNOW_REINDEER -> 8
         else -> CHICKEN_HEALTH
     }
 
@@ -815,6 +826,8 @@ object Animals {
         OASIS_GERBIL -> 1.5f
         RAINFOREST_TOUCAN -> 1.4f
         DESERT_CAMEL -> 0.9f
+        CHERRY_PHEASANT -> 1.3f
+        SNOW_REINDEER -> 1.0f
         else -> WANDER_SPEED
     }
 
@@ -852,6 +865,8 @@ object Animals {
         OASIS_GERBIL -> 4.8f
         RAINFOREST_TOUCAN -> 4.6f
         DESERT_CAMEL -> 3.6f
+        CHERRY_PHEASANT -> 4.4f
+        SNOW_REINDEER -> 4.0f
         else -> FLEE_SPEED
     }
 
@@ -865,7 +880,8 @@ object Animals {
         0f, 0f, 6.4f, 5.2f, 5.8f, 0f, 0f, 7.2f, 0f, 0f,
         0f, 0f, 0f, 0f, 0f, 0f, 6.8f, 7.6f, 0f, 0f,
         6.0f, 0f, 4.6f, 5.0f, 0f, 0f, 6.4f, 0f, 0f, 5.6f,
-        0f, 4.8f, 0f, 0f, 5.4f, 4.2f, 5.8f, 6.6f, 0f
+        0f, 4.8f, 0f, 0f, 5.4f, 4.2f, 5.8f, 6.6f, 0f,
+        6.2f, 0f
     )
 
     /** Hop launch speed for [kind], 0f when it never hops. */

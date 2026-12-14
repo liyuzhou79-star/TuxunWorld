@@ -114,6 +114,9 @@ object Items {
     // Building expansion XVIII (v1.67.0): basalt stairs,
     // block ids 293..296 (facing variants, see Building.kt).
     const val BASALT_STAIRS = 175
+    // Building expansion XIX (v1.69.0): wooden awning, block
+    // ids 297..300 (facing variants, see Building.kt).
+    const val AWNING = 176
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -132,7 +135,8 @@ object Items {
         MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK, MAPLE_STAIRS,
         DISPLAY_CABINET, BLUESTONE_STAIRS, CHERRY_STAIRS,
         STONE_BRICK_STAIRS, BAMBOO_STAIRS, MOSSY_STAIRS,
-        BLUE_PATTERN_STAIRS, SANDSTONE_STAIRS, BASALT_STAIRS
+        BLUE_PATTERN_STAIRS, SANDSTONE_STAIRS, BASALT_STAIRS,
+        AWNING
     )
 
     val NAMES = mapOf(
@@ -204,7 +208,8 @@ object Items {
         MOSSY_STAIRS to "苔纹台阶",
         BLUE_PATTERN_STAIRS to "蓝纹台阶",
         SANDSTONE_STAIRS to "沙岩台阶",
-        BASALT_STAIRS to "玄武岩台阶"
+        BASALT_STAIRS to "玄武岩台阶",
+        AWNING to "木遮阳篷"
     )
 
     fun name(item: Int): String = when {
@@ -281,6 +286,7 @@ object Items {
         BLUE_PATTERN_STAIRS -> 0xFF5E7396.toInt()
         SANDSTONE_STAIRS -> 0xFFD8C49A.toInt()
         BASALT_STAIRS -> 0xFF3E3E46.toInt()
+        AWNING -> 0xFFC85A4A.toInt()
         else -> Blocks.color(item)
     }
 
@@ -488,6 +494,8 @@ object Items {
                 "方块 · 沙岩台阶，暖沙色带层理纹，砌门廊楼梯"
             base == BASALT_STAIRS ->
                 "方块 · 玄武岩台阶，深灰柱状节理纹，砌门廊楼梯"
+            base == AWNING ->
+                "方块 · 木遮阳篷，红白条纹篷面朝放置方向斜下，装门窗上方"
             base in 1..127 -> {
                 val h = Blocks.hardness(base)
                 when {
@@ -891,6 +899,11 @@ object Crafting {
         Recipe(
             Items.BASALT_STAIRS, 4,
             mapOf(Blocks.STONE to 6, Blocks.COAL to 1)
+        ),
+        // Wooden awning (v1.69.0), original ratio.
+        Recipe(
+            Items.AWNING, 2,
+            mapOf(Blocks.WOOL to 3, Blocks.PLANKS to 3)
         )
     )
 

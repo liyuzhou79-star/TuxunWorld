@@ -702,6 +702,7 @@ object Blocks {
         // stairs now render/collide in their placed direction).
         val turns = when {
             Building.isBuildingStairs(b) -> Building.stairsFacing(b)
+            Building.isAwning(b) -> Building.awningFacing(b)
             Building.isChair(b) -> Building.chairFacing(b)
             isStairs(b) || isDoor(b) -> facingOf(b)
             else -> 0

@@ -175,7 +175,7 @@ class V132Test {
     @Test
     fun newAnimalsLiveInTheirEcosystems() {
         assertEquals(
-            Animals.CHERRY_HEDGEHOG, // v1.51.0 hedgehog took <0.40
+            Animals.CHERRY_PHEASANT, // v1.69.0 pheasant took <0.35
             Animals.kindFor(Survival.Biome.CHERRY, 0.2f)
         )
         // Maple woods gained the maple deer in v1.40.0; birds
@@ -198,7 +198,7 @@ class V132Test {
             Animals.GOAT, Animals.kindFor(Survival.Biome.CANYON, 0.8f) // goat, hyrax took <0.35 in v1.63.0
         )
         assertEquals(
-            Animals.RABBIT, Animals.kindFor(Survival.Biome.SNOW, 0.6f) // v1.55.0 yak share
+            Animals.SNOW_YAK, Animals.kindFor(Survival.Biome.SNOW, 0.6f) // v1.69.0 reindeer share
         )
         assertEquals(
             Animals.GLACIER_SEAL, // seal took <0.35 in v1.65.0
@@ -220,7 +220,7 @@ class V132Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.DESERT_CAMEL)
+                assertTrue(kind in Animals.SHEEP..Animals.SNOW_REINDEER)
                 roll += 0.01f
             }
         }

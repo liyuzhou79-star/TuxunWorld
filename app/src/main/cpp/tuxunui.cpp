@@ -278,7 +278,9 @@ enum Label {
     // v1.65.0 building blocks XVII (198..)
     L_SANDSTONE_STAIRS,
     // v1.67.0 building blocks XVIII (199..)
-    L_BASALT_STAIRS
+    L_BASALT_STAIRS,
+    // v1.69.0 building blocks XIX (200..)
+    L_AWNING
 };
 
 int itemLabel(int item) {
@@ -385,6 +387,7 @@ int itemLabel(int item) {
     if (item == 173) return L_BLUE_PATTERN_STAIRS;
     if (item == 174) return L_SANDSTONE_STAIRS;
     if (item == 175) return L_BASALT_STAIRS;
+    if (item == 176) return L_AWNING;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -470,6 +473,7 @@ int tileTop(int block) {
         case 173: return 132; // blue-pattern stairs
         case 174: return 133; // sandstone stairs
         case 175: return 134; // basalt stairs
+        case 176: return 135; // wooden awning
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -600,6 +604,7 @@ int tileSide(int block) {
         case 173: return 132; // blue-pattern stairs
         case 174: return 133; // sandstone stairs
         case 175: return 134; // basalt stairs
+        case 176: return 135; // wooden awning
         default: return 3;
     }
 }

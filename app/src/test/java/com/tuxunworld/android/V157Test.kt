@@ -17,8 +17,8 @@ class V157Test {
 
     @Test
     fun stoneBrickStairsEncodingAndRules() {
-        assertEquals(98, Building.COUNT)
-        assertEquals(98, Building.allIds().size)
+        assertEquals(102, Building.COUNT)
+        assertEquals(102, Building.allIds().size)
         assertEquals(
             listOf(273, 274, 275, 276),
             Building.allIds().subList(74, 78)
@@ -95,14 +95,14 @@ class V157Test {
         assertEquals(
             mapOf(Blocks.STONE_BRICK to 6), recipe.cost
         )
-        assertEquals(83, Crafting.RECIPES.size)
+        assertEquals(84, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.STONE_BRICK, 6)
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.STONE_BRICK_STAIRS))
         assertEquals(0, inv.count(Blocks.STONE_BRICK))
         assertEquals(17, Textures.ROWS)
-        assertEquals(200, NativeUi.LABELS.size)
+        assertEquals(201, NativeUi.LABELS.size)
         assertEquals("石砖台阶", NativeUi.LABELS[194])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -196,7 +196,7 @@ class V157Test {
         )
         // Neighbours keep their residents; caves stay empty.
         assertEquals(
-            Animals.SNOW_YAK,
+            Animals.SNOW_REINDEER, // v1.69.0
             Animals.kindFor(Survival.Biome.SNOW, 0.2f)
         )
         assertEquals(
@@ -210,7 +210,7 @@ class V157Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.DESERT_CAMEL
+                    kind in Animals.SHEEP..Animals.SNOW_REINDEER
                 )
                 roll += 0.01f
             }
