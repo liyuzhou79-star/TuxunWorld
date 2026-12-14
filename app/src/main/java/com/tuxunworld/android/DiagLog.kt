@@ -279,6 +279,7 @@ class FrameStats {
     private val frameMs = FloatArray(RING)
     private var frameCount = 0
     private var phaseNs = LongArray(PHASES)
+    private var phaseMaxNs = LongArray(PHASES)
     private var phaseFrames = 0
 
     fun recordFrame(ms: Float) {
@@ -295,6 +296,15 @@ class FrameStats {
         phaseNs[1] += maxOf(0L, streamNs)
         phaseNs[2] += maxOf(0L, drawNs)
         phaseNs[3] += maxOf(0L, entityUiNs)
+        // Window maxima (v1.82.0): means hid the
+        // 15-18ms update spikes; the max attributes
+        // a spike to its phase in one log line.
+        if (updateNs > phaseMaxNs[0]) phaseMaxNs[0] = updateNs
+        if (streamNs > phaseMaxNs[1]) phaseMaxNs[1] = streamNs
+        if (drawNs > phaseMaxNs[2]) phaseMaxNs[2] = drawNs
+        if (entityUiNs > phaseMaxNs[3]) {
+            phaseMaxNs[3] = entityUiNs
+        }
         phaseFrames++
     }
 
@@ -308,6 +318,16 @@ class FrameStats {
         }
         phaseNs = LongArray(PHASES)
         phaseFrames = 0
+        return out
+    }
+
+    /** Max ms per phase over the window; resets it. */
+    fun drainPhaseMaxMs(): FloatArray {
+        val out = FloatArray(PHASES)
+        for (i in 0 until PHASES) {
+            out[i] = phaseMaxNs[i] / 1e6f
+        }
+        phaseMaxNs = LongArray(PHASES)
         return out
     }
 
@@ -337,9 +357,13 @@ class FrameStats {
         uploadFloatsK: Int = 0, dupSkip: Int = 0,
         coalesced: Int = 0, farSubmits: Int = 0,
         farUploads: Int = 0, farSkips: Int = 0,
-        scanned: Int = 0, unloaded: Int = 0
+        scanned: Int = 0, unloaded: Int = 0,
+        // Deep-band faces skipped last frame and
+        // pending upload floats (v1.82.0).
+        deepCullFaces: Int = 0, pendingFloatsK: Int = 0
     ): String {
         val means = drainPhaseMeansMs()
+        val maxes = drainPhaseMaxMs()
         val loading = total > 0 && loaded < total
         return "perf " +
             (if (loading) "loading" else "steady") +
@@ -347,6 +371,9 @@ class FrameStats {
             " stream=" + fmt(means[1]) +
             " draw=" + fmt(means[2]) +
             " entityUi=" + fmt(means[3]) +
+            " updMax=" + fmt(maxes[0]) +
+            " streamMax=" + fmt(maxes[1]) +
+            " drawMax=" + fmt(maxes[2]) +
             " p95=" + fmt(percentile(0.95f)) +
             " p99=" + fmt(percentile(0.99f)) +
             " draws=" + drawCalls +
@@ -366,6 +393,8 @@ class FrameStats {
             " farSkip=" + farSkips +
             " scanned=" + scanned +
             " unloaded=" + unloaded +
+            " deepCull=" + deepCullFaces +
+            " pendingFloatsK=" + pendingFloatsK +
             " heapMb=" + heapUsedMb + "/" + heapMaxMb
     }
 

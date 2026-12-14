@@ -69,7 +69,9 @@ object ChunkMesher {
         val minY: Float,
         val maxY: Float,
         val opaque: FloatArray,
-        val trans: FloatArray
+        val trans: FloatArray,
+        /** Wholly below the chunk surface (v1.82.0). */
+        val deep: Boolean = false
     ) {
         val totalFloats: Int get() = opaque.size + trans.size
     }
@@ -126,15 +128,64 @@ object ChunkMesher {
     }
 
     private fun countBands(
-        data: FloatArray, counts: IntArray, maxBands: Int
+        data: FloatArray, counts: IntArray, maxBands: Int,
+        actualMaxY: FloatArray? = null
     ) {
         var at = 0
         while (at + FACE_FLOATS <= data.size) {
             val band = bandIndex(data, at)
                 .coerceAtMost(maxBands - 1)
             counts[band]++
+            if (actualMaxY != null) {
+                // Actual highest vertex (v1.82.0 deep
+                // verdict): corners 2/3 are the top on
+                // side faces, flat faces share one y;
+                // scanning all six keeps shape boxes
+                // exact. Worker thread, six reads/face.
+                var mx = data[at + 1]
+                for (v in 1..5) {
+                    val y = data[at + v * VERTEX_FLOATS + 1]
+                    if (y > mx) mx = y
+                }
+                if (mx > actualMaxY[band]) {
+                    actualMaxY[band] = mx
+                }
+            }
             at += FACE_FLOATS
         }
+    }
+
+    /**
+     * Lowest surface column of a chunk snapshot
+     * (v1.82.0): per column the highest opaque solid
+     * block, minimum over the 16x16 columns. A cave
+     * mouth, deep pit or ocean floor pulls the
+     * minimum down, so deep-band culling stays
+     * conservative exactly where an opening could
+     * reveal the underground. Runs on the meshing
+     * worker; the descending scan stops per column
+     * at its surface.
+     */
+    fun surfaceMinY(snapshot: FlatChunkSnapshot): Int {
+        var min = Int.MAX_VALUE
+        for (lz in 0..15) {
+            for (lx in 0..15) {
+                var top = 0
+                var y = snapshot.topY
+                while (y >= 0) {
+                    val b = snapshot.getLocal(lx, y, lz)
+                    if (Blocks.isSolid(b) &&
+                        !Blocks.isTransparent(b)
+                    ) {
+                        top = y
+                        break
+                    }
+                    y--
+                }
+                if (top < min) min = top
+            }
+        }
+        return if (min == Int.MAX_VALUE) 0 else min
     }
 
     private fun fillBands(
@@ -167,7 +218,9 @@ object ChunkMesher {
         }
     }
 
-    fun partitionBands(mesh: MeshData): List<BandData> {
+    fun partitionBands(
+        mesh: MeshData, surfaceMinY: Int = Int.MIN_VALUE
+    ): List<BandData> {
         if (mesh.isEmpty) return emptyList()
         // Two-pass exact partition (v1.31.0): the old split ran
         // a HashMap of growable lists, one intArrayOf allocation
@@ -178,8 +231,16 @@ object ChunkMesher {
         val maxBands = World.HEIGHT / BAND_HEIGHT + 1
         val opaqueCounts = IntArray(maxBands)
         val transCounts = IntArray(maxBands)
-        countBands(mesh.opaque, opaqueCounts, maxBands)
-        countBands(mesh.trans, transCounts, maxBands)
+        // Deep verdict needs each band's actual top
+        // (v1.82.0); without a surface minimum no band
+        // is deep, exactly the old behaviour.
+        val actualMaxY = if (surfaceMinY == Int.MIN_VALUE) {
+            null
+        } else {
+            FloatArray(maxBands) { Float.NEGATIVE_INFINITY }
+        }
+        countBands(mesh.opaque, opaqueCounts, maxBands, actualMaxY)
+        countBands(mesh.trans, transCounts, maxBands, actualMaxY)
         val opaqueBands = arrayOfNulls<FloatArray>(maxBands)
         val transBands = arrayOfNulls<FloatArray>(maxBands)
         for (i in 0 until maxBands) {
@@ -204,7 +265,11 @@ object ChunkMesher {
                     minY = (i * BAND_HEIGHT).toFloat(),
                     maxY = ((i + 1) * BAND_HEIGHT).toFloat(),
                     opaque = opaqueBands[i] ?: FloatArray(0),
-                    trans = transBands[i] ?: FloatArray(0)
+                    trans = transBands[i] ?: FloatArray(0),
+                    deep = actualMaxY != null &&
+                        ChunkPipeline.isDeepBand(
+                            actualMaxY[i], surfaceMinY
+                        )
                 )
             )
         }

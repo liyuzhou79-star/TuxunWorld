@@ -338,13 +338,39 @@ object Rail {
         return BASE_LIFT + (along + 0.5f).coerceIn(0f, 1f)
     }
 
-    /** One minecart entity. Position is the cart base centre. */
+    /** Double form (v1.82.0): exact at +/-10M blocks. */
+    fun heightInCell(
+        shape: Int, cellX: Int, cellZ: Int, x: Double, z: Double
+    ): Float {
+        if (!isSlope(shape)) return BASE_LIFT
+        val d = slopeDir(shape)
+        val along = (x - (cellX + 0.5)) * DIR_X[d] +
+            (z - (cellZ + 0.5)) * DIR_Z[d]
+        return BASE_LIFT + (along + 0.5).coerceIn(0.0, 1.0).toFloat()
+    }
+
+    /**
+     * One minecart entity. Position is the cart base
+     * centre. x/z are Double-authoritative (v1.82.0,
+     * the last Float entity): at +/-10M blocks a
+     * Float steps in whole blocks, so integration,
+     * centreline constraint and drawing use xD/zD;
+     * x/z remain Float views for legacy readers.
+     */
     class Minecart(
         val id: Int,
-        var x: Float, var y: Float, var z: Float,
+        x0: Float, var y: Float, z0: Float,
         var vx: Float = 0f, var vz: Float = 0f,
         var dimension: Int = 0
     ) {
+        var xD: Double = x0.toDouble()
+        var zD: Double = z0.toDouble()
+        var x: Float
+            get() = xD.toFloat()
+            set(v) { xD = v.toDouble() }
+        var z: Float
+            get() = zD.toFloat()
+            set(v) { zD = v.toDouble() }
         /** Last travel direction (unit), for starting from rest. */
         var headingX = 1f
         var headingZ = 0f
@@ -437,8 +463,8 @@ object Rail {
         pushZ: Float,
         result: StepResult
     ): Boolean {
-        val cx = floor(cart.x).toInt()
-        val cz = floor(cart.z).toInt()
+        val cx = floor(cart.xD).toInt()
+        val cz = floor(cart.zD).toInt()
         val found = railAt(get, cx, cz, cart.y)
         if (found == null) {
             cart.vx = 0f
@@ -453,13 +479,13 @@ object Rail {
         var tz: Float
         if (isCurve(shape)) {
             val c = connections(shape)
-            val ccx = cx + 0.5f + (DIR_X[c[0]] + DIR_X[c[1]]) * 0.5f
-            val ccz = cz + 0.5f + (DIR_Z[c[0]] + DIR_Z[c[1]]) * 0.5f
-            var rx = cart.x - ccx
-            var rz = cart.z - ccz
-            val rl = hypot(rx, rz).coerceAtLeast(0.001f)
+            val ccx = cx + 0.5 + (DIR_X[c[0]] + DIR_X[c[1]]) * 0.5
+            val ccz = cz + 0.5 + (DIR_Z[c[0]] + DIR_Z[c[1]]) * 0.5
+            var rx = cart.xD - ccx
+            var rz = cart.zD - ccz
+            val rl = hypot(rx, rz).coerceAtLeast(0.001)
             rx /= rl; rz /= rl
-            tx = -rz; tz = rx
+            tx = -rz.toFloat(); tz = rx.toFloat()
         } else if (isSlope(shape)) {
             val d = slopeDir(shape)
             tx = DIR_X[d].toFloat(); tz = DIR_Z[d].toFloat()
@@ -520,34 +546,34 @@ object Rail {
             cart.headingZ = cart.vz / abs(speed)
             cart.facing = kotlin.math.atan2(cart.headingX, cart.headingZ)
         }
-        val oldX = cart.x
-        val oldZ = cart.z
-        cart.x += cart.vx * h
-        cart.z += cart.vz * h
+        val oldX = cart.xD
+        val oldZ = cart.zD
+        cart.xD += cart.vx.toDouble() * h
+        cart.zD += cart.vz.toDouble() * h
         // Constrain to the centreline.
         if (isCurve(shape)) {
             val c = connections(shape)
-            val ccx = cx + 0.5f + (DIR_X[c[0]] + DIR_X[c[1]]) * 0.5f
-            val ccz = cz + 0.5f + (DIR_Z[c[0]] + DIR_Z[c[1]]) * 0.5f
-            var rx = cart.x - ccx
-            var rz = cart.z - ccz
-            val rl = hypot(rx, rz).coerceAtLeast(0.001f)
+            val ccx = cx + 0.5 + (DIR_X[c[0]] + DIR_X[c[1]]) * 0.5
+            val ccz = cz + 0.5 + (DIR_Z[c[0]] + DIR_Z[c[1]]) * 0.5
+            var rx = cart.xD - ccx
+            var rz = cart.zD - ccz
+            val rl = hypot(rx, rz).coerceAtLeast(0.001)
             rx /= rl; rz /= rl
-            cart.x = ccx + rx * 0.5f
-            cart.z = ccz + rz * 0.5f
+            cart.xD = ccx + rx * 0.5
+            cart.zD = ccz + rz * 0.5
         } else if (shape == SHAPE_NS || (isSlope(shape) &&
                 (slopeDir(shape) == 0 || slopeDir(shape) == 2))
         ) {
             val k = min(1f, h * 14f)
-            cart.x += (cx + 0.5f - cart.x) * k
+            cart.xD += (cx + 0.5 - cart.xD) * k
         } else {
             val k = min(1f, h * 14f)
-            cart.z += (cz + 0.5f - cart.z) * k
+            cart.zD += (cz + 0.5 - cart.zD) * k
         }
         // Cell transition: the next cell must hold a rail that
         // connects back, at the height this shape hands over to.
-        val ncx = floor(cart.x).toInt()
-        val ncz = floor(cart.z).toInt()
+        val ncx = floor(cart.xD).toInt()
+        val ncz = floor(cart.zD).toInt()
         if (ncx != cx || ncz != cz) {
             val dx = ncx - cx
             val dz = ncz - cz
@@ -586,29 +612,29 @@ object Rail {
             }
             if (!ok) {
                 // Rail end: clamp at the boundary, full stop.
-                cart.x = oldX
-                cart.z = oldZ
-                if (exitDir == 1) cart.x = cx + 0.98f
-                if (exitDir == 3) cart.x = cx + 0.02f
-                if (exitDir == 0) cart.z = cz + 0.98f
-                if (exitDir == 2) cart.z = cz + 0.02f
+                cart.xD = oldX
+                cart.zD = oldZ
+                if (exitDir == 1) cart.xD = cx + 0.98
+                if (exitDir == 3) cart.xD = cx + 0.02
+                if (exitDir == 0) cart.zD = cz + 0.98
+                if (exitDir == 2) cart.zD = cz + 0.02
                 if (exitDir < 0) {
-                    cart.x = cx + 0.5f
-                    cart.z = cz + 0.5f
+                    cart.xD = cx + 0.5
+                    cart.zD = cz + 0.5
                 }
                 cart.vx = 0f
                 cart.vz = 0f
-                cart.y = cellY + heightInCell(shape, cx, cz, cart.x, cart.z)
+                cart.y = cellY + heightInCell(shape, cx, cz, cart.xD, cart.zD)
                 result.hitEnd = true
                 return false
             }
         }
-        val nowCx = floor(cart.x).toInt()
-        val nowCz = floor(cart.z).toInt()
+        val nowCx = floor(cart.xD).toInt()
+        val nowCz = floor(cart.zD).toInt()
         val now = railAt(get, nowCx, nowCz, cart.y)
         if (now != null) {
             cart.y = now.first +
-                heightInCell(shapeOf(now.second), nowCx, nowCz, cart.x, cart.z)
+                heightInCell(shapeOf(now.second), nowCx, nowCz, cart.xD, cart.zD)
         }
         return true
     }
@@ -617,7 +643,7 @@ object Rail {
     fun encodeCarts(carts: List<Minecart>): String =
         carts.take(MAX_CARTS).joinToString(";") { c ->
             "%d,%.3f,%.3f,%.3f,%.3f,%.3f".format(
-                java.util.Locale.US, c.dimension, c.x, c.y, c.z, c.vx, c.vz
+                java.util.Locale.US, c.dimension, c.xD, c.y, c.zD, c.vx, c.vz
             )
         }
 
@@ -631,16 +657,27 @@ object Rail {
             val f = part.split(",")
             if (f.size != 6) continue
             val dim = f[0].toIntOrNull() ?: continue
-            val nums = f.drop(1).map { it.toFloatOrNull() }
+            // Double read (v1.82.0): the text format is
+            // unchanged, so old saves parse identically
+            // near origin and keep millimetre precision
+            // at +/-10M instead of snapping to whole
+            // blocks through Float.
+            val nums = f.drop(1).map { it.toDoubleOrNull() }
             if (nums.any { it == null || !it.isFinite() }) continue
-            val x = nums[0]!!.coerceIn(-1e7f, 1e7f)
-            val y = nums[1]!!.coerceIn(0f, 4096f)
-            val z = nums[2]!!.coerceIn(-1e7f, 1e7f)
-            val vx = nums[3]!!.coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
-            val vz = nums[4]!!.coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
-            out.add(
-                Minecart(id++, x, y, z, vx, vz, dim.coerceIn(0, 1))
+            val x = nums[0]!!.coerceIn(-2e7, 2e7)
+            val y = nums[1]!!.toFloat().coerceIn(0f, 4096f)
+            val z = nums[2]!!.coerceIn(-2e7, 2e7)
+            val vx = nums[3]!!.toFloat()
+                .coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
+            val vz = nums[4]!!.toFloat()
+                .coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
+            val cart = Minecart(
+                id++, x.toFloat(), y, z.toFloat(), vx, vz,
+                dim.coerceIn(0, 1)
             )
+            cart.xD = x
+            cart.zD = z
+            out.add(cart)
         }
         return out
     }

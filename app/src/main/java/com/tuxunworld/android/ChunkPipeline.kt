@@ -141,6 +141,101 @@ object ChunkPipeline {
      */
     const val FAR_MIN_PER_FRAME = 2
 
+    /**
+     * Deep-band culling (v1.82.0, local count over
+     * 121 generated chunks per scene): in deep-
+     * underground worlds most faces are cave walls
+     * below the surface — depth 128 normal 6778
+     * faces/chunk with 77% in deep bands, depth 312
+     * 94%, exaggerated depth 312 67%; the legacy
+     * shallow world has none. Those faces are drawn
+     * every frame although the surface occludes
+     * them, which matches the device face counts
+     * (0.9M-7.4M). A band is deep when its actual
+     * highest vertex sits at least 2 blocks below
+     * the chunk's lowest surface column (computed
+     * on the meshing worker from the snapshot), so
+     * chunks with a cave mouth, deep pit or ocean
+     * floor pull the minimum down and never qualify
+     * — conservative by construction. The verdict
+     * uses the chunk's own surface, never eye
+     * height, so flying high cannot cull distant
+     * lowland surface bands. Drawing skips a deep
+     * band only beyond [DEEP_NEAR_RADIUS] chunks
+     * (near cave interiors still draw) and only
+     * while the player is above ground; underground
+     * or in a ravine everything draws as before.
+     * The render-distance target is untouched.
+     */
+    const val DEEP_NEAR_RADIUS = 6
+
+    /** Is a band wholly below the chunk surface? */
+    fun isDeepBand(bandMaxY: Float, surfaceMinY: Int): Boolean =
+        bandMaxY <= surfaceMinY - 2f
+
+    /** May this deep band be skipped this frame? */
+    fun deepBandCulled(
+        deep: Boolean, distance: Int, heightAbove: Float
+    ): Boolean = deep && distance > DEEP_NEAR_RADIUS &&
+        heightAbove > 0.5f
+
+    /**
+     * Scan deadline cadence (v1.82.0): the missing
+     * and far scans walked up to 640 candidates a
+     * frame and only checked the time slice after a
+     * submission, so a fully loaded ring paid ~1280
+     * hash lookups with no deadline at all. Checking
+     * every 64 candidates bounds that walk inside
+     * the slice; the cursor keeps nearest-first
+     * order and resumes next frame.
+     */
+    const val SCAN_DEADLINE_EVERY = 64
+
+    fun scanDeadlineDue(scannedThisFrame: Int): Boolean =
+        scannedThisFrame > 0 &&
+            scannedThisFrame % SCAN_DEADLINE_EVERY == 0
+
+    /**
+     * Unload deletions per frame (v1.82.0): crossing
+     * a chunk border at large radius iterated both
+     * resident tables and deleted dozens of chunk
+     * VAO/VBO sets in one frame. Deletions are now
+     * capped per frame and the scan resumes next
+     * frame; leftover far meshes are fog-culled
+     * meanwhile, so nothing shows as void and the
+     * target radius is unchanged.
+     */
+    const val MAX_UNLOADS_PER_FRAME = 16
+
+    /**
+     * Heap-aware pending cap (v1.82.0): the device
+     * heap sat at 218-255 of 256MB while the pending
+     * cap ignored heap pressure, so finished-mesh
+     * arrays piled into GC. Above 85% heap use the
+     * non-urgent cap halves (floor 8); urgent edit
+     * remeshes always bypass via [canSubmitMesh].
+     */
+    fun pendingMeshCap(
+        detailRadius: Int, heapUsedRatio: Float
+    ): Int {
+        val base = pendingMeshCap(detailRadius)
+        return if (heapUsedRatio > 0.85f) {
+            maxOf(8, base / 2)
+        } else {
+            base
+        }
+    }
+
+    fun canSubmitMesh(
+        pendingUploads: Int,
+        meshInFlight: Int,
+        urgent: Boolean,
+        detailRadius: Int,
+        heapUsedRatio: Float
+    ): Boolean = urgent ||
+        pendingUploads + meshInFlight <
+            pendingMeshCap(detailRadius, heapUsedRatio)
+
     /** Background generation tasks allowed in flight at once. */
     const val MAX_GENERATING = 12
 
