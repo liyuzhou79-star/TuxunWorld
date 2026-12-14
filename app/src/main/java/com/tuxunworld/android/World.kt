@@ -3530,18 +3530,18 @@ class World(
      * thread invalidates the table instead of
      * serving another world's corners, and two
      * worlds with the same key legitimately share.
-     * Thread-confined, no locking. valueNoiseAbove
-     * stays uncached: its early rejection already
-     * skips most corner hashes, and filling a whole
-     * cell would compute corners it avoids.
+     * Thread-confined, no locking. 512 slots since
+     * v1.96.0 (was 128): conflict evictions were a
+     * visible share of the remaining misses, and
+     * valueNoiseAbove now shares the table (below).
      */
     private class NoiseCache {
         var ownerKey = 0L
         var ownerStrong = false
         var primed = false
-        val keys = LongArray(128)
-        val valid = BooleanArray(128)
-        val corners = FloatArray(128 * 4)
+        val keys = LongArray(512)
+        val valid = BooleanArray(512)
+        val corners = FloatArray(512 * 4)
         var hits = 0L
         var misses = 0L
         // Generation early-out counters (v1.95.0):
@@ -3551,6 +3551,46 @@ class World(
         var riverTotal = 0L
         var plateauSkip = 0L
         var plateauTotal = 0L
+        // valueNoiseAbove cache counters (v1.96.0),
+        // kept apart from hits/misses so the
+        // valueNoise hit-rate measure stays comparable.
+        var aboveHits = 0L
+        var aboveTotal = 0L
+    }
+
+    /** This thread's noise cache, invalidated when
+     *  the world/seed owner changed (v1.96.0: the
+     *  owner check valueNoise ran inline, shared
+     *  with valueNoiseAbove). */
+    private fun noiseCacheFor(): NoiseCache {
+        val cache = noiseCache.get()
+        val strong = generatorVersion >= 10
+        val owner = if (strong) seedMix else seed
+        if (!cache.primed || cache.ownerKey != owner ||
+            cache.ownerStrong != strong
+        ) {
+            cache.primed = true
+            cache.ownerKey = owner
+            cache.ownerStrong = strong
+            cache.valid.fill(false)
+        }
+        return cache
+    }
+
+    /** Slot for a lattice cell (v1.96.0, mask for
+     *  the 512-slot table). */
+    private fun noiseSlot(xi: Int, zi: Int): Int {
+        var slotHash = xi * -1640531527
+        slotHash = slotHash xor (zi * -2048144789)
+        slotHash = slotHash xor (slotHash ushr 13)
+        return slotHash and 511
+    }
+
+    /** valueNoiseAbove cache counts of this thread
+     *  (v1.96.0): hits, total. */
+    internal fun valueNoiseAboveStats(): LongArray {
+        val cache = noiseCache.get()
+        return longArrayOf(cache.aboveHits, cache.aboveTotal)
     }
 
     /** Hit/miss counts of this thread's noise
@@ -3624,23 +3664,10 @@ class World(
         val zi = floorToInt(z)
         val xf = smooth(x - xi)
         val zf = smooth(z - zi)
-        val cache = noiseCache.get()
-        val strong = generatorVersion >= 10
-        val owner = if (strong) seedMix else seed
-        if (!cache.primed || cache.ownerKey != owner ||
-            cache.ownerStrong != strong
-        ) {
-            cache.primed = true
-            cache.ownerKey = owner
-            cache.ownerStrong = strong
-            cache.valid.fill(false)
-        }
+        val cache = noiseCacheFor()
         val key = (xi.toLong() shl 32) or
             (zi.toLong() and 0xFFFFFFFFL)
-        var slotHash = xi * -1640531527
-        slotHash = slotHash xor (zi * -2048144789)
-        slotHash = slotHash xor (slotHash ushr 13)
-        val slot = slotHash and 127
+        val slot = noiseSlot(xi, zi)
         val at = slot * 4
         if (cache.valid[slot] && cache.keys[slot] == key) {
             cache.hits++
@@ -3672,19 +3699,25 @@ class World(
     }
 
     /**
-     * Exact `valueNoise(x, z) > threshold` with early rejection
-     * (v1.48.0): cave/cavern carving compared the full 4-hash
-     * noise against a high threshold for every underground row
-     * (tens of thousands per peak chunk). The interpolation is
-     * a convex combination of the four corner hashes, so the
-     * corners computed so far plus the remaining weight (every
-     * uncomputed hash is at most 1) bound the result from
-     * above; corners run heaviest-weight first and the check
-     * stops as soon as that bound cannot reach the threshold.
-     * The safety margin dwarfs float rounding in the bound, so
-     * a rejection is exact; otherwise the value is computed
-     * with the original formula and compared directly. Terrain
-     * is bit-identical (goldens guard this).
+     * Exact `valueNoise(x, z) > threshold` (v1.48.0
+     * early rejection, v1.96.0 lattice cache): cave
+     * and cavern carving ask this for every
+     * underground row -- tens of thousands of calls
+     * per chunk -- but the inputs move xi and zi
+     * together with y, so a whole chunk touches
+     * only about 128 distinct lattice cells for the
+     * shallow cave noise (about 34 cavern, 55/37
+     * deep): each cell is asked well over a hundred
+     * times. The call therefore reads the shared
+     * lattice-corner cache first; a hit runs the
+     * same interpolation on the same corner floats
+     * and compares directly, and a miss computes
+     * the four corners, fills the cache and compares
+     * the same value. Either way the verdict is
+     * exactly valueNoise(x, z) > threshold, bit for
+     * bit (goldens guard this); the old per-corner
+     * early rejection is gone because a filled cell
+     * serves the next hundred calls hash-free.
      */
     internal fun valueNoiseAbove(
         xIn: Float, zIn: Float, threshold: Float
@@ -3695,119 +3728,37 @@ class World(
         val zi = floorToInt(z)
         val xf = smooth(x - xi)
         val zf = smooth(z - zi)
-        // Corner weights in a/b/c/d order.
-        var w0 = (1f - xf) * (1f - zf)
-        var w1 = xf * (1f - zf)
-        var w2 = (1f - xf) * zf
-        var w3 = xf * zf
-        var i0 = 0
-        var i1 = 1
-        var i2 = 2
-        var i3 = 3
-        // Sorting network: heaviest corner first.
-        if (w0 < w1) { val tw = w0; w0 = w1; w1 = tw
-            val ti = i0; i0 = i1; i1 = ti }
-        if (w2 < w3) { val tw = w2; w2 = w3; w3 = tw
-            val ti = i2; i2 = i3; i3 = ti }
-        if (w0 < w2) { val tw = w0; w0 = w2; w2 = tw
-            val ti = i0; i0 = i2; i2 = ti }
-        if (w1 < w3) { val tw = w1; w1 = w3; w3 = tw
-            val ti = i1; i1 = i3; i3 = ti }
-        if (w1 < w2) { val tw = w1; w1 = w2; w2 = tw
-            val ti = i1; i1 = i2; i2 = ti }
-        // Shared corner terms, lazily (v1.68.0, as
-        // valueNoise in v1.66.0): each coordinate term is
-        // computed on first use and reused by the second
-        // corner that shares it, so four corners cost
-        // four coordinate multiplies instead of eight,
-        // while an early rejection after one corner still
-        // pays only that corner's two — never more than
-        // the old per-corner hash2. hash2FromTerms
-        // recombines to the exact corner hashes, so corner
-        // order, weights and the bound are unchanged.
-        var xTerm0 = 0L
-        var xTerm1 = 0L
-        var zTerm0 = 0L
-        var zTerm1 = 0L
-        var termsReady = 0
-        var a = 0f
-        var b = 0f
-        var c = 0f
-        var d = 0f
-        var known = 0f
-        var remaining = 1f
-        // Corner steps inlined (v1.60.0): the old local fun
-        // captured six mutable locals, so Kotlin boxed them
-        // into Ref wrappers plus a closure object on every
-        // call — and this runs per underground row (hundreds
-        // of thousands of calls per peak chunk). Same corner
-        // order, same bound arithmetic, zero allocation; a
-        // step returns early when the bound already proves
-        // the value cannot reach the threshold.
-        for (s in 0..3) {
-            val index = when (s) {
-                0 -> i0
-                1 -> i1
-                2 -> i2
-                else -> i3
-            }
-            val weight = when (s) {
-                0 -> w0
-                1 -> w1
-                2 -> w2
-                else -> w3
-            }
-            val corner = when (index) {
-                0 -> {
-                    if (termsReady and 1 == 0) {
-                        xTerm0 = hash2XTerm(xi)
-                        termsReady = termsReady or 1
-                    }
-                    if (termsReady and 4 == 0) {
-                        zTerm0 = hash2ZTerm(zi)
-                        termsReady = termsReady or 4
-                    }
-                    a = hash2FromTerms(xTerm0, zTerm0); a
-                }
-                1 -> {
-                    if (termsReady and 2 == 0) {
-                        xTerm1 = hash2XTerm(xi + 1)
-                        termsReady = termsReady or 2
-                    }
-                    if (termsReady and 4 == 0) {
-                        zTerm0 = hash2ZTerm(zi)
-                        termsReady = termsReady or 4
-                    }
-                    b = hash2FromTerms(xTerm1, zTerm0); b
-                }
-                2 -> {
-                    if (termsReady and 1 == 0) {
-                        xTerm0 = hash2XTerm(xi)
-                        termsReady = termsReady or 1
-                    }
-                    if (termsReady and 8 == 0) {
-                        zTerm1 = hash2ZTerm(zi + 1)
-                        termsReady = termsReady or 8
-                    }
-                    c = hash2FromTerms(xTerm0, zTerm1); c
-                }
-                else -> {
-                    if (termsReady and 2 == 0) {
-                        xTerm1 = hash2XTerm(xi + 1)
-                        termsReady = termsReady or 2
-                    }
-                    if (termsReady and 8 == 0) {
-                        zTerm1 = hash2ZTerm(zi + 1)
-                        termsReady = termsReady or 8
-                    }
-                    d = hash2FromTerms(xTerm1, zTerm1); d
-                }
-            }
-            known += weight * corner
-            remaining -= weight
-            if (known + remaining < threshold - 0.0001f) {
-                return false
-            }
+        val cache = noiseCacheFor()
+        cache.aboveTotal++
+        val key = (xi.toLong() shl 32) or
+            (zi.toLong() and 0xFFFFFFFFL)
+        val slot = noiseSlot(xi, zi)
+        val at = slot * 4
+        val a: Float
+        val b: Float
+        val c: Float
+        val d: Float
+        if (cache.valid[slot] && cache.keys[slot] == key) {
+            cache.aboveHits++
+            a = cache.corners[at]
+            b = cache.corners[at + 1]
+            c = cache.corners[at + 2]
+            d = cache.corners[at + 3]
+        } else {
+            val xTerm0 = hash2XTerm(xi)
+            val xTerm1 = hash2XTerm(xi + 1)
+            val zTerm0 = hash2ZTerm(zi)
+            val zTerm1 = hash2ZTerm(zi + 1)
+            a = hash2FromTerms(xTerm0, zTerm0)
+            b = hash2FromTerms(xTerm1, zTerm0)
+            c = hash2FromTerms(xTerm0, zTerm1)
+            d = hash2FromTerms(xTerm1, zTerm1)
+            cache.keys[slot] = key
+            cache.valid[slot] = true
+            cache.corners[at] = a
+            cache.corners[at + 1] = b
+            cache.corners[at + 2] = c
+            cache.corners[at + 3] = d
         }
         val value = a + (b - a) * xf + (c - a) * zf +
             (a - b - c + d) * xf * zf
@@ -4665,6 +4616,19 @@ class World(
         // plus coal) and two above-thresholds
         // (0.82 / 0.86 flecks), stride 7.
         val deepRawCut = IntArray(320 * 7)
+        // Per-y deep layer flags + cave threshold
+        // (v1.96.0): bit0 lava, bit1 deep-ore layer,
+        // bit2 stalactite; rewritten with the tables
+        // above so the per-cell loops read no list
+        // entry and compare no layer name.
+        val deepFlagsByY = IntArray(320)
+        val deepCaveBaseByY = FloatArray(320)
+        // Shallow cave/cavern y terms (v1.96.0):
+        // y*0.37 / y*0.23 / y*0.16 / y*0.11 per y,
+        // filled to the chunk's highest column; the
+        // 256 columns used to recompute the same
+        // four products for every row.
+        val caveTerms = FloatArray(HEIGHT * 4)
         val sample =
             ColumnSample(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
     }
@@ -4890,6 +4854,27 @@ class World(
         val snowLineLocal = snowLine()
         val plateauMinY = (29f + 23f * exK()).toInt()
         val spawn = spawnBlock()
+        // Cave y terms once per chunk (v1.96.0): the
+        // same four products the cave/cavern calls
+        // computed per column per row, stored exact.
+        val caveTerms = scratch.caveTerms
+        var maxHi = 0
+        for (lz in 0 until CHUNK) {
+            var cell = (lz + margin) * gridSize + margin
+            for (lx in 0 until CHUNK) {
+                if (heightGrid[cell] > maxHi) {
+                    maxHi = heightGrid[cell]
+                }
+                cell++
+            }
+        }
+        for (y in 0..maxHi) {
+            val at = y * 4
+            caveTerms[at] = y * 0.37f
+            caveTerms[at + 1] = y * 0.23f
+            caveTerms[at + 2] = y * 0.16f
+            caveTerms[at + 3] = y * 0.11f
+        }
         val heights = scratch.heights
         scratch.caveCellCount = 0
         for (lz in 0 until CHUNK) {
@@ -5403,8 +5388,9 @@ class World(
                         // high cave threshold and skip most of
                         // the four corner hashes.
                         if (valueNoiseAbove(
-                                caveXBase + y * 0.37f,
-                                caveZBase - y * 0.23f,
+                                caveXBase + caveTerms[y * 4],
+                                caveZBase -
+                                    caveTerms[y * 4 + 1],
                                 caveThreshold
                             )
                         ) {
@@ -5415,8 +5401,10 @@ class World(
                     // Large caverns deep under exaggerated terrain.
                     if (exaggerated && y >= 4 && y < cavernYEnd) {
                         if (valueNoiseAbove(
-                                cavernXBase + y * 0.16f,
-                                cavernZBase - y * 0.11f,
+                                cavernXBase +
+                                    caveTerms[y * 4 + 2],
+                                cavernZBase -
+                                    caveTerms[y * 4 + 3],
                                 cavernThreshold
                             )
                         ) {
@@ -5736,6 +5724,13 @@ class World(
         val layerByY = scratch.deepLayerByY
         val cum = scratch.deepCum
         val rawCut = scratch.deepRawCut
+        val flagsByY = scratch.deepFlagsByY
+        val caveBaseByY = scratch.deepCaveBaseByY
+        // Constant fleck cutoffs once (v1.96.0): the
+        // per-y table recomputed both, correction
+        // loops included, for every row.
+        val cut82 = hashRawCutoffAbove(0.82f)
+        val cut86 = hashRawCutoffAbove(0.86f)
         for (y in 0..top) {
             val li = Underground.layerIndex(depth, y)
             layerByY[y] = li
@@ -5764,23 +5759,39 @@ class World(
             rawCut[cutAt + 4] = hashRawCutoffBelow(
                 cum[at + 3] + layer.coal
             )
-            rawCut[cutAt + 5] = hashRawCutoffAbove(0.82f)
-            rawCut[cutAt + 6] = hashRawCutoffAbove(0.86f)
+            rawCut[cutAt + 5] = cut82
+            rawCut[cutAt + 6] = cut86
+            // Layer flags + cave threshold per y
+            // (v1.96.0): the ore loop compared the
+            // layer name string and read the list
+            // entry for every cell.
+            flagsByY[y] =
+                (if (layer.lava) 1 else 0) or
+                    (if (layer.name == "深层矿层") 2 else 0) or
+                    (if (layer.stalactite) 4 else 0)
+            caveBaseByY[y] = layer.caveThreshold
         }
-        // Strata fills + bedrock floor.
+        // Strata fills + bedrock floor. Base block
+        // per layer once (v1.96.0), not per column.
+        val layerBases = IntArray(layers.size) { li ->
+            val layer = layers[li]
+            when {
+                layer.lava -> Blocks.BASALT
+                layer.name == "深层矿层" -> Blocks.BASALT
+                else -> Blocks.STONE
+            }
+        }
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 data.setLocal(lx, 0, lz, Blocks.BEDROCK)
-                for (layer in layers) {
+                for (li in layers.indices) {
+                    val layer = layers[li]
                     val from = maxOf(1, layer.fromY)
                     val to = minOf(top, layer.toY)
                     if (from > to) continue
-                    val base = when {
-                        layer.lava -> Blocks.BASALT
-                        layer.name == "深层矿层" -> Blocks.BASALT
-                        else -> Blocks.STONE
-                    }
-                    data.fillColumn(lx, lz, from, to, base)
+                    data.fillColumn(
+                        lx, lz, from, to, layerBases[li]
+                    )
                 }
                 // Patchy bedrock at y=1: diggable around,
                 // never a sealed sheet.
@@ -5803,7 +5814,7 @@ class World(
                     // per-y table (v1.94.0); the coal
                     // bound is the iron bound plus coal,
                     // the old sum's last addition.
-                    val layer = layers[layerByY[y]]
+                    val flags = flagsByY[y]
                     val cutAt = y * 7
                     // Raw integer compare (v1.95.0):
                     // same decisions as the old float
@@ -5819,9 +5830,10 @@ class World(
                             Blocks.IRON_ORE
                         r <= rawCut[cutAt + 4] ->
                             Blocks.COAL
-                        layer.lava && r > rawCut[cutAt + 5] ->
+                        flags and 1 != 0 &&
+                            r > rawCut[cutAt + 5] ->
                             Blocks.EMBER_ROCK
-                        layer.name == "深层矿层" &&
+                        flags and 2 != 0 &&
                             r > rawCut[cutAt + 6] ->
                             Blocks.STONE
                         else -> -1
@@ -5858,26 +5870,39 @@ class World(
                     )
             }
         }
+        // Lava-pool ceiling once (v1.96.0): the
+        // carved-cell fill re-derived it per cell.
+        val lavaPoolTop = Underground.lavaTop(depth) / 2 + 1
         var by = 2
         while (by <= top) {
+            // Layer terms per height block (v1.96.0):
+            // flags, cave base and the four by
+            // products are constant across the 64
+            // column pairs; expressions unchanged.
+            val flags = flagsByY[by]
+            val caveBase = caveBaseByY[by]
+            val byA = by * 0.185f
+            val byB = by * 0.115f
+            val byC = by * 0.13f
+            val byD = by * 0.09f
             for (bz in 0 until CHUNK step 2) {
                 for (bx in 0 until CHUNK step 2) {
                     val gx = baseX + bx
                     val gz = baseZ + bz
-                    val layer = layers[layerByY[by]]
                     val district =
                         districts[(bz / 2) * 8 + bx / 2]
-                    val threshold = layer.caveThreshold -
+                    val threshold = caveBase -
                         0.04f * district
                     val carved = valueNoiseAbove(
-                        gx * 0.055f + by * 0.185f,
-                        gz * 0.055f - by * 0.115f,
+                        gx * 0.055f + byA,
+                        gz * 0.055f - byB,
                         threshold
-                    ) || (layer.lava && valueNoiseAbove(
-                        gx * 0.04f - by * 0.13f,
-                        gz * 0.04f + by * 0.09f,
-                        threshold + 0.03f
-                    ))
+                    ) || (flags and 1 != 0 &&
+                        valueNoiseAbove(
+                            gx * 0.04f - byC,
+                            gz * 0.04f + byD,
+                            threshold + 0.03f
+                        ))
                     if (!carved) continue
                     for (dy in 0..1) {
                         val y = by + dy
@@ -5895,9 +5920,8 @@ class World(
                                 // lower half of lava-layer
                                 // caverns.
                                 val fill = if (
-                                    layer.lava &&
-                                    y <= Underground
-                                        .lavaTop(depth) / 2 + 1
+                                    flags and 1 != 0 &&
+                                    y <= lavaPoolTop
                                 ) {
                                     Blocks.LAVA
                                 } else {
@@ -5905,7 +5929,7 @@ class World(
                                 }
                                 data.setLocal(lx, y, lz, fill)
                                 if (fill == Blocks.AIR &&
-                                    layer.stalactite
+                                    flags and 4 != 0
                                 ) {
                                     if (scratch.caveCellCount ==
                                         scratch.caveCells.size

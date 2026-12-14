@@ -254,7 +254,9 @@ class V194Test {
         assertTrue(world.contains("caveDistrictFrom("))
         assertTrue(world.contains("scratch.deepDistricts"))
         assertTrue(world.contains("scratch.deepLayerByY"))
-        assertTrue(world.contains("layers[layerByY[by]]"))
+        // v1.96.0: the cave loop reads the per-y
+        // flags table instead of the layer list.
+        assertTrue(world.contains("scratch.deepFlagsByY"))
         // The deep fill must not recompute districts
         // through the noise path any more.
         assertTrue(
