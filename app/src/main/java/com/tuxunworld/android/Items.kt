@@ -96,6 +96,9 @@ object Items {
     // Building expansion XII (v1.55.0): cherry-wood stairs,
     // block ids 269..272 (facing variants, see Building.kt).
     const val CHERRY_STAIRS = 169
+    // Building expansion XIII (v1.57.0): stone-brick stairs,
+    // block ids 273..276 (facing variants, see Building.kt).
+    const val STONE_BRICK_STAIRS = 170
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -112,7 +115,8 @@ object Items {
         CABINET, MOSSY_WALL, BRICK_WALL, LOG_STAIRS,
         CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE,
         MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK, MAPLE_STAIRS,
-        DISPLAY_CABINET, BLUESTONE_STAIRS, CHERRY_STAIRS
+        DISPLAY_CABINET, BLUESTONE_STAIRS, CHERRY_STAIRS,
+        STONE_BRICK_STAIRS
     )
 
     val NAMES = mapOf(
@@ -178,7 +182,8 @@ object Items {
         MAPLE_STAIRS to "枫木台阶",
         DISPLAY_CABINET to "展示柜",
         BLUESTONE_STAIRS to "青石台阶",
-        CHERRY_STAIRS to "樱木台阶"
+        CHERRY_STAIRS to "樱木台阶",
+        STONE_BRICK_STAIRS to "石砖台阶"
     )
 
     fun name(item: Int): String = when {
@@ -249,6 +254,7 @@ object Items {
         DISPLAY_CABINET -> 0xFF6E5A3E.toInt()
         BLUESTONE_STAIRS -> 0xFF6E8296.toInt()
         CHERRY_STAIRS -> 0xFFC88A7A.toInt()
+        STONE_BRICK_STAIRS -> 0xFF8A8A92.toInt()
         else -> Blocks.color(item)
     }
 
@@ -444,6 +450,8 @@ object Items {
                 "方块 · 青石台阶，朝向看放置方向，砌门廊楼梯"
             base == CHERRY_STAIRS ->
                 "方块 · 樱木台阶，粉褐木面带花瓣点，搭门廊楼梯"
+            base == STONE_BRICK_STAIRS ->
+                "方块 · 石砖台阶，灰砖错缝带磨边，砌门廊楼梯"
             base in 1..127 -> {
                 val h = Blocks.hardness(base)
                 when {
@@ -816,6 +824,11 @@ object Crafting {
         Recipe(
             Items.CHERRY_STAIRS, 4,
             mapOf(Blocks.PLANKS.toInt() to 6)
+        ),
+        // Stone-brick stairs (v1.57.0), original ratio.
+        Recipe(
+            Items.STONE_BRICK_STAIRS, 4,
+            mapOf(Blocks.STONE_BRICK to 6)
         )
     )
 

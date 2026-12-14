@@ -405,6 +405,9 @@ object Animals {
     // v1.55.0 ecosystem additions.
     const val SNOW_YAK = 25
     const val PLAINS_GAZELLE = 26
+    // v1.57.0 ecosystem additions.
+    const val BAMBOO_PANDA = 27
+    const val MUSHROOM_SNAIL = 28
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -511,16 +514,20 @@ object Animals {
             roll < 0.75f -> GOAT
             else -> LIZARD
         }
-        // Mushroom beast (v1.40.0) owns the mushroom isle.
+        // Mushroom snail (v1.57.0) creeps the mushroom isle;
+        // mushroom beast (v1.40.0) keeps a share.
         Survival.Biome.MUSHROOM_ISLE -> when {
-            roll < 0.60f -> MUSHROOM_BEAST
-            roll < 0.85f -> CHICKEN
+            roll < 0.35f -> MUSHROOM_SNAIL
+            roll < 0.75f -> MUSHROOM_BEAST
+            roll < 0.90f -> CHICKEN
             else -> FROG
         }
-        // Bamboo bear (v1.38.0) owns the bamboo grove.
+        // Bamboo panda (v1.57.0) nibbles in the bamboo grove;
+        // bamboo bear (v1.38.0) keeps a share.
         Survival.Biome.BAMBOO -> when {
-            roll < 0.55f -> BAMBOO_BEAR
-            roll < 0.80f -> CHICKEN
+            roll < 0.35f -> BAMBOO_PANDA
+            roll < 0.70f -> BAMBOO_BEAR
+            roll < 0.85f -> CHICKEN
             else -> RABBIT
         }
         // Reef fish and lava beast are their biomes' only fauna.
@@ -610,6 +617,8 @@ object Animals {
             roll < 0.65f -> 3
             else -> 2
         }
+        BAMBOO_PANDA -> if (roll < 0.40f) 2 else 1
+        MUSHROOM_SNAIL -> if (roll < 0.35f) 3 else 2
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -668,6 +677,8 @@ object Animals {
         MOSS_SLOTH -> Blocks.LEAVES.toInt()
         SNOW_YAK -> Blocks.WOOL.toInt()
         PLAINS_GAZELLE -> Items.BERRY_SEEDS
+        BAMBOO_PANDA -> Items.BERRY
+        MUSHROOM_SNAIL -> Blocks.MUSHROOM_RED.toInt()
         else -> Items.BERRY
     }
 
@@ -692,6 +703,8 @@ object Animals {
         MOSS_SLOTH -> 7
         SNOW_YAK -> 10
         PLAINS_GAZELLE -> 5
+        BAMBOO_PANDA -> 6
+        MUSHROOM_SNAIL -> 5
         else -> CHICKEN_HEALTH
     }
 
@@ -717,6 +730,8 @@ object Animals {
         MOSS_SLOTH -> 0.5f
         SNOW_YAK -> 0.8f
         PLAINS_GAZELLE -> 1.6f
+        BAMBOO_PANDA -> 1.0f
+        MUSHROOM_SNAIL -> 0.4f
         else -> WANDER_SPEED
     }
 
@@ -742,6 +757,8 @@ object Animals {
         MOSS_SLOTH -> 2.6f
         SNOW_YAK -> 3.4f
         PLAINS_GAZELLE -> 5.2f
+        BAMBOO_PANDA -> 4.0f
+        MUSHROOM_SNAIL -> 1.8f
         else -> FLEE_SPEED
     }
 }

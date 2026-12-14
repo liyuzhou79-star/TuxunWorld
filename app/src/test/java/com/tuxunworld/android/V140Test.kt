@@ -32,11 +32,11 @@ class V140Test {
             Animals.kindFor(Survival.Biome.MAPLE, 0.95f)
         )
         assertEquals(
-            Animals.MUSHROOM_BEAST,
+            Animals.MUSHROOM_SNAIL, // v1.57.0 snail took <0.35
             Animals.kindFor(Survival.Biome.MUSHROOM_ISLE, 0.3f)
         )
         assertEquals(
-            Animals.CHICKEN,
+            Animals.MUSHROOM_BEAST, // v1.57.0 beast share
             Animals.kindFor(Survival.Biome.MUSHROOM_ISLE, 0.7f)
         )
         assertEquals(
@@ -47,7 +47,7 @@ class V140Test {
         assertFalse(Animals.canSpawnIn(Survival.Biome.CAVE))
         assertFalse(Animals.canSpawnIn(Survival.Biome.STALACTITE))
         assertEquals(
-            Animals.BAMBOO_BEAR,
+            Animals.BAMBOO_PANDA, // v1.57.0 panda took <0.35
             Animals.kindFor(Survival.Biome.BAMBOO, 0.2f)
         )
         assertEquals(
@@ -58,7 +58,7 @@ class V140Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.PLAINS_GAZELLE)
+                assertTrue(kind in Animals.SHEEP..Animals.MUSHROOM_SNAIL)
                 roll += 0.01f
             }
         }
@@ -98,7 +98,7 @@ class V140Test {
 
     @Test
     fun furnitureEncodingAndFacing() {
-        assertEquals(74, Building.COUNT) // v1.53.0 // v1.49.0 // v1.42.0
+        assertEquals(78, Building.COUNT) // v1.53.0 // v1.49.0 // v1.42.0
         val ids = (229..235).map { it }
         assertEquals(ids, Building.allIds().subList(35, 42))
         for (b in ids) {
@@ -217,7 +217,7 @@ class V140Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(17, Textures.ROWS)
-        assertEquals(194, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
+        assertEquals(195, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
         for (name in listOf("木桌", "木椅", "长凳")) {
             assertTrue(name in NativeUi.LABELS)
         }

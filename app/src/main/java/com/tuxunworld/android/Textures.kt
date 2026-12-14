@@ -205,6 +205,10 @@ object Textures {
     // to 8x17, original drawing in both art styles
     // (tools/paint_v155_tiles.py).
     private const val T_CHERRY_STAIRS = 128
+    // Building tile XIII (v1.57.0); atlas slot 129 (8x17, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v157_tiles.py).
+    private const val T_STONE_BRICK_STAIRS = 129
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -292,6 +296,7 @@ object Textures {
                 Building.MAPLE_STAIRS -> T_MAPLE_STAIRS
                 Building.BLUESTONE_STAIRS -> T_BLUESTONE_STAIRS
                 Building.CHERRY_STAIRS -> T_CHERRY_STAIRS
+                Building.STONE_BRICK_STAIRS -> T_STONE_BRICK_STAIRS
                 Building.DISPLAY_CABINET -> {
                     // Glass doors on the facing side only;
                     // plank sides, top and back.
@@ -2442,6 +2447,27 @@ object Textures {
             }
             c.speckle(r, 36, argb(244, 198, 206), 1)
             c.speckle(r, 20, argb(226, 160, 168), 1)
+        }
+        // Stone-brick stairs (v1.57.0), procedural fallback:
+        // grey brick courses with staggered joints and pale
+        // worn tread bands.
+        tile(T_STONE_BRICK_STAIRS) { c, r ->
+            c.noisy(138, 138, 146, 8, r)
+            for (y in intArrayOf(7, 15, 23)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(96, 96, 104))
+                }
+            }
+            for (y in 0 until PTILE) {
+                val joint = if ((y / 8) % 2 == 0) 15 else 7
+                c.set(joint, y, argb(104, 104, 112))
+                c.set(joint + 16, y, argb(104, 104, 112))
+            }
+            for (y in 13..14) for (x in 0 until PTILE) {
+                c.set(x, y, argb(176, 176, 184))
+            }
+            c.speckle(r, 40, argb(116, 116, 124), 1)
+            c.speckle(r, 24, argb(162, 162, 170), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

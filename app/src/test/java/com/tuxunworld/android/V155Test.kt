@@ -17,8 +17,8 @@ class V155Test {
 
     @Test
     fun cherryStairsEncodingAndRules() {
-        assertEquals(74, Building.COUNT)
-        assertEquals(74, Building.allIds().size)
+        assertEquals(78, Building.COUNT)
+        assertEquals(78, Building.allIds().size)
         assertEquals(
             listOf(269, 270, 271, 272),
             Building.allIds().subList(70, 74)
@@ -95,14 +95,14 @@ class V155Test {
         assertEquals(
             mapOf(Blocks.PLANKS.toInt() to 6), recipe.cost
         )
-        assertEquals(77, Crafting.RECIPES.size)
+        assertEquals(78, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 6)
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.CHERRY_STAIRS))
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(17, Textures.ROWS)
-        assertEquals(194, NativeUi.LABELS.size)
+        assertEquals(195, NativeUi.LABELS.size)
         assertEquals("樱木台阶", NativeUi.LABELS[193])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -210,7 +210,7 @@ class V155Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.PLAINS_GAZELLE
+                    kind in Animals.SHEEP..Animals.MUSHROOM_SNAIL
                 )
                 roll += 0.01f
             }
