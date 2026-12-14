@@ -1857,6 +1857,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // (packed groups exact, float bands by face
     // account), maintained on swap/delete.
     private var cntGuardHits = 0
+    // Beyond-detail meshes culled by fog/frustum
+    // before far arbitration this second (v1.90.0):
+    // each one is a farChunks hash lookup saved.
+    private var cntCullFarSkip = 0
     private var gpuMeshBytes = 0L
     private var cntUpSliceMax = 0
     private var cntScanPasses = 0
@@ -2641,11 +2645,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         for (mi in 0 until chunkSnapshotCount) {
             val mesh = chunkSnapshot[mi]!!
             if (mesh.opaqueCount == 0 && mesh.transCount == 0) continue
-            // Overlap double-draw (v1.76.0): beyond detail
-            // the far mesh already covers this chunk; skip
-            // the resident full mesh only when that far
-            // mesh is usable right now (live lookup). Far
-            // missing/unusable keeps the full mesh drawn.
             // Distance once (v1.80.0): the arbitration
             // recomputed the same Chebyshev distance
             // inside fullDrawSkipped for every resident
@@ -2653,19 +2652,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val meshDist = ChunkPipeline.distance(
                 mesh.cx, mesh.cz, streamCenterX, streamCenterZ
             )
-            if (meshDist > detailRadius) {
-                val far = farChunks[key(mesh.cx, mesh.cz)]
-                if (ChunkPipeline.fullDrawSkipped(
-                        meshDist,
-                        detailRadius,
-                        far != null && ChunkPipeline.farUsable(
-                            far.count, far.vao
-                        )
-                    )
-                ) {
-                    continue
-                }
-            }
+            // Far arbitration runs after the fog and
+            // frustum culls below (v1.90.0, same order
+            // as the far loop since v1.80.0): beyond
+            // detail is a ring of meshes, and the ones
+            // fog/frustum cull anyway used to pay a
+            // farChunks hash lookup every frame first.
+            // Draw verdicts are unchanged; the fog and
+            // frustum counters now also count meshes
+            // arbitration would have skipped.
             // Self-heal (v1.72.0): counts present but nothing
             // drawable means dead VAOs / failed upload; flag
             // a remesh immediately instead of showing void
@@ -2691,6 +2686,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 )
             ) {
                 diagFogCulled++
+                if (meshDist > detailRadius) cntCullFarSkip++
                 continue
             }
             // Column terms once per mesh (v1.66.0): the
@@ -2712,7 +2708,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 )
             ) {
                 diagFrustumCulled++
+                if (meshDist > detailRadius) cntCullFarSkip++
                 continue
+            }
+            // Overlap double-draw arbitration
+            // (v1.76.0, moved after fog/frustum in
+            // v1.90.0): beyond detail the far mesh
+            // already covers this chunk; skip the
+            // resident full mesh only when that far
+            // mesh is usable right now (live lookup).
+            // Far missing/unusable keeps the full
+            // mesh drawn.
+            if (meshDist > detailRadius) {
+                val far = farChunks[key(mesh.cx, mesh.cz)]
+                if (ChunkPipeline.fullDrawSkipped(
+                        meshDist,
+                        detailRadius,
+                        far != null && ChunkPipeline.farUsable(
+                            far.count, far.vao
+                        )
+                    )
+                ) {
+                    continue
+                }
             }
             // Fully-inside fast path (v1.83.0): a
             // column wholly inside the frustum needs
@@ -3364,7 +3382,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     " snapPoolKB=" +
                     SnapshotPool.pooledBytes() / 1024L +
                     " exploredKB=" +
-                    state.exploredChunks.size * 48L / 1024L
+                    state.exploredChunks.size * 48L / 1024L +
+                    // Arbitration lookups saved by
+                    // cull-first order (v1.90.0).
+                    " cullFarSkip=" + cntCullFarSkip
             )
         }
         cntGenInstall = 0
@@ -3383,6 +3404,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         cntScanPasses = 0
         cntPackedFallback = 0
         cntGuardHits = 0
+        cntCullFarSkip = 0
         if (DiagLog.detailed) {
             DiagLog.detail(
                 "entities",

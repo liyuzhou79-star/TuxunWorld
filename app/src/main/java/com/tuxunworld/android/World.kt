@@ -915,6 +915,12 @@ class PackedSection(
     val bits: Int,
     val data: LongArray
 ) {
+    /** Index mask, computed once (v1.90.0): the
+     *  per-cell decode used to rebuild it on every
+     *  get, tens of thousands of times per chunk
+     *  snapshot. */
+    private val mask: Long = (1L shl bits) - 1L
+
     fun get(local: Int): Int {
         val bitPos = local * bits
         val word = bitPos ushr 6
@@ -923,9 +929,60 @@ class PackedSection(
         if (shift + bits > 64) {
             v = v or (data[word + 1] shl (64 - shift))
         }
-        return palette[
-            (v and ((1L shl bits) - 1L)).toInt()
-        ].toInt()
+        return palette[(v and mask).toInt()].toInt()
+    }
+
+    /**
+     * Decode the whole section into [out] at [dst]
+     * (v1.90.0): an incremental bit cursor instead
+     * of 4096 addressed gets — no per-cell multiply
+     * to locate the cell and no mask rebuild. The
+     * pad word keeps the straddle read in bounds.
+     * Cell-for-cell identical to repeated [get].
+     */
+    fun decodeInto(out: ShortArray, dst: Int) {
+        var word = 0
+        var shift = 0
+        var at = dst
+        val end = dst + World.SECTION * 16 * 16
+        while (at < end) {
+            var v = data[word] ushr shift
+            if (shift + bits > 64) {
+                v = v or (data[word + 1] shl (64 - shift))
+            }
+            out[at++] = palette[(v and mask).toInt()]
+            shift += bits
+            if (shift >= 64) {
+                shift -= 64
+                word++
+            }
+        }
+    }
+
+    /**
+     * Decode 16 cells starting at [src] into [out]
+     * at [dst] (v1.90.0 snapshot rows): same cursor
+     * as [decodeInto], seeded at [src] once instead
+     * of locating every cell by multiply.
+     */
+    fun decodeRow(src: Int, out: ShortArray, dst: Int) {
+        val bitPos = src * bits
+        var word = bitPos ushr 6
+        var shift = bitPos and 63
+        var at = dst
+        val end = dst + 16
+        while (at < end) {
+            var v = data[word] ushr shift
+            if (shift + bits > 64) {
+                v = v or (data[word + 1] shl (64 - shift))
+            }
+            out[at++] = palette[(v and mask).toInt()]
+            shift += bits
+            if (shift >= 64) {
+                shift -= 64
+                word++
+            }
+        }
     }
 
     /** Resident bytes estimate (data + palette + header). */
@@ -1078,10 +1135,51 @@ class ChunkColumn {
             return true
         }
         val p = packed[sectionIndex] ?: return false
-        for (i in 0 until 16) {
-            out[dst + i] = p.get(src + i).toShort()
-        }
+        // Cursor row decode (v1.90.0), values identical.
+        p.decodeRow(src, out, dst)
         return true
+    }
+
+    /**
+     * Copy one vertical column (lx, lz), y in
+     * 0..[maxY], into [out] starting at [dst0] with
+     * row [stride] (v1.90.0 snapshot side columns).
+     * The section reference is cached per 16-row
+     * band instead of two array lookups plus an
+     * addressed packed get per cell; empty sections
+     * read as air. Cell-for-cell identical to the
+     * old per-cell cellInSection loop.
+     */
+    fun copyColumnTo(
+        lx: Int, lz: Int, maxY: Int,
+        out: ShortArray, dst0: Int, stride: Int
+    ) {
+        val col = (lz shl 4) or lx
+        var dst = dst0
+        var y = 0
+        while (y <= maxY) {
+            val sectionIndex = y shr 4
+            val bandEnd = minOf(
+                maxY, ((sectionIndex + 1) shl 4) - 1
+            )
+            val section = sections[sectionIndex]
+            val p = if (section == null) {
+                packed[sectionIndex]
+            } else {
+                null
+            }
+            var local = ((y and 15) shl 8) or col
+            while (y <= bandEnd) {
+                out[dst] = when {
+                    section != null -> section[local]
+                    p != null -> p.get(local).toShort()
+                    else -> 0
+                }
+                dst += stride
+                local += 256
+                y++
+            }
+        }
     }
 
     /** Materialise a packed section for writing. The
@@ -1095,9 +1193,8 @@ class ChunkColumn {
             ?: return ShortArray(World.SECTION * 16 * 16)
                 .also { sections[sectionIndex] = it }
         val out = ShortArray(World.SECTION * 16 * 16)
-        for (local in out.indices) {
-            out[local] = p.get(local).toShort()
-        }
+        // Cursor decode (v1.90.0), values identical.
+        p.decodeInto(out, 0)
         sections[sectionIndex] = out
         packed[sectionIndex] = null
         return out
@@ -1151,16 +1248,23 @@ class ChunkColumn {
         // One pad word so the last cell's straddle read
         // never needs a bounds branch.
         val data = LongArray((4096 * bits + 63) / 64 + 1)
+        // Incremental bit cursor (v1.90.0): no
+        // per-cell multiply to locate the cell;
+        // the packed bytes are identical.
+        var word = 0
+        var shift = 0
         for (local in section.indices) {
             val index = scratch.seenIndex[section[local].toInt()]
-            val bitPos = local * bits
-            val word = bitPos ushr 6
-            val shift = bitPos and 63
             data[word] = data[word] or
                 (index.toLong() shl shift)
             if (shift + bits > 64) {
                 data[word + 1] = data[word + 1] or
                     (index.toLong() ushr (64 - shift))
+            }
+            shift += bits
+            if (shift >= 64) {
+                shift -= 64
+                word++
             }
         }
         return PackedSection(
@@ -1358,9 +1462,8 @@ class ChunkColumn {
                 section.copyInto(out, at)
                 at += section.size
             } else if (p != null) {
-                for (local in 0 until World.SECTION * 16 * 16) {
-                    out[at + local] = p.get(local).toShort()
-                }
+                // Cursor decode (v1.90.0).
+                p.decodeInto(out, at)
                 at += World.SECTION * 16 * 16
             }
         }
@@ -2636,19 +2739,14 @@ class World(
             column: ChunkColumn, srcLx: Int, dstLx: Int
         ) {
             for (lz in 0 until CHUNK) {
-                var dst = ((18 + lz + 1) * 18) + dstLx + 1
-                var src = 0
-                for (y in 0..topY + 1) {
-                    if ((y and 15) == 0) {
-                        src = (lz shl 4) or srcLx
-                    }
-                    // Packed-aware cell read (v1.89.0).
-                    out[dst] = column.cellInSection(
-                        y shr 4, src
-                    ).toShort()
-                    dst += 324
-                    src += 256
-                }
+                // Band-cached column copy (v1.90.0):
+                // same cells as the per-cell loop,
+                // including the border layer at
+                // topY + 1.
+                column.copyColumnTo(
+                    srcLx, lz, topY + 1, out,
+                    ((18 + lz + 1) * 18) + dstLx + 1, 324
+                )
             }
         }
         fun copyRow(
