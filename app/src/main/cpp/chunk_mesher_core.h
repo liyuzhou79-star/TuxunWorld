@@ -350,19 +350,25 @@ inline bool build(int cx, int cz, int topY,
         // (v1.62.0): shade * 1.0f + glow, computed once.
         const float flatShade = shade + glow;
         const float tileF = static_cast<float>(tile);
+        // Bulk direct write (v1.68.0, mirrors the Kotlin
+        // FloatList ensure+cursor form): one resize for
+        // the face's 42 floats, then raw pointer stores,
+        // instead of 42 push_back capacity checks. The
+        // floats written, and their order, are unchanged.
+        const size_t base = dst.size();
+        dst.resize(base + 42);
+        float* w = dst.data() + base;
         for (int oi = 0; oi < 6; oi++) {
             const int i = kOrder[oi];
             const float* c = kFaces[dir][i];
-            dst.push_back(x + c[0]);
-            dst.push_back(y + (c[1] > 0.5f ? topH : c[1]));
-            dst.push_back(z + c[2]);
-            dst.push_back((i == 0 || i == 3) ? 0.0f
-                                             : 1.0f - kUvEps);
-            dst.push_back(i < 2 ? 1.0f - kUvEps : 0.0f);
-            dst.push_back(ao != nullptr
-                              ? shade * ao[i] + glow
-                              : flatShade);
-            dst.push_back(tileF);
+            *w++ = x + c[0];
+            *w++ = y + (c[1] > 0.5f ? topH : c[1]);
+            *w++ = z + c[2];
+            *w++ = (i == 0 || i == 3) ? 0.0f : 1.0f - kUvEps;
+            *w++ = i < 2 ? 1.0f - kUvEps : 0.0f;
+            *w++ = ao != nullptr ? shade * ao[i] + glow
+                                 : flatShade;
+            *w++ = tileF;
         }
     };
 
@@ -436,6 +442,14 @@ inline bool build(int cx, int cz, int topY,
                         const float boxW = box[3] - box[0];
                         const float boxH = box[4] - box[1];
                         const float boxD = box[5] - box[2];
+                        // Bulk direct write per box (v1.68.0):
+                        // one resize for 6 faces x 42 floats,
+                        // then raw pointer stores instead of
+                        // 252 push_back capacity checks. The
+                        // floats and their order are unchanged.
+                        const size_t boxBase = target.size();
+                        target.resize(boxBase + 252);
+                        float* bw = target.data() + boxBase;
                         for (int dir = 0; dir < 6; dir++) {
                             const float tileF =
                                 static_cast<float>(
@@ -444,20 +458,16 @@ inline bool build(int cx, int cz, int topY,
                             for (int oi = 0; oi < 6; oi++) {
                                 const int i = kOrder[oi];
                                 const float* c = kFaces[dir][i];
-                                target.push_back(
-                                    boxOx + c[0] * boxW);
-                                target.push_back(
-                                    boxOy + c[1] * boxH);
-                                target.push_back(
-                                    boxOz + c[2] * boxD);
-                                target.push_back(
-                                    (i == 0 || i == 3)
-                                        ? 0.0f
-                                        : 1.0f - kUvEps);
-                                target.push_back(
-                                    i < 2 ? 1.0f - kUvEps : 0.0f);
-                                target.push_back(shade);
-                                target.push_back(tileF);
+                                *bw++ = boxOx + c[0] * boxW;
+                                *bw++ = boxOy + c[1] * boxH;
+                                *bw++ = boxOz + c[2] * boxD;
+                                *bw++ = (i == 0 || i == 3)
+                                            ? 0.0f
+                                            : 1.0f - kUvEps;
+                                *bw++ = i < 2 ? 1.0f - kUvEps
+                                              : 0.0f;
+                                *bw++ = shade;
+                                *bw++ = tileF;
                             }
                         }
                     }
@@ -695,6 +705,16 @@ inline bool build(int cx, int cz, int topY,
                         std::memcpy(&shade, &shadeBits, 4);
                         const int planeCoord =
                             plane + kPlaneOff[dir];
+                        // Bulk direct write (v1.68.0): one
+                        // resize for the rectangle's 42
+                        // floats, then raw pointer stores
+                        // instead of 42 push_back capacity
+                        // checks. Floats and order unchanged.
+                        const size_t rectBase =
+                            out.opaque.size();
+                        out.opaque.resize(rectBase + 42);
+                        float* rw =
+                            out.opaque.data() + rectBase;
                         for (int oi = 0; oi < 6; oi++) {
                             const int i = kOrder[oi];
                             const int lu =
@@ -712,19 +732,19 @@ inline bool build(int cx, int cz, int topY,
                             coords[kPlaneAxis[dir]] = planeCoord;
                             coords[kAAxis[dir]] = aCoord;
                             coords[kBAxis[dir]] = bCoord;
-                            out.opaque.push_back(
-                                static_cast<float>(coords[0] + x0));
-                            out.opaque.push_back(
-                                static_cast<float>(coords[1]));
-                            out.opaque.push_back(
-                                static_cast<float>(coords[2] + z0));
-                            out.opaque.push_back(
-                                lu == 0 ? 0.0f : w - kUvEps);
-                            out.opaque.push_back(
-                                lv == 0 ? 0.0f : h - kUvEps);
-                            out.opaque.push_back(shade);
-                            out.opaque.push_back(
-                                static_cast<float>(tile));
+                            *rw++ = static_cast<float>(
+                                coords[0] + x0);
+                            *rw++ =
+                                static_cast<float>(coords[1]);
+                            *rw++ = static_cast<float>(
+                                coords[2] + z0);
+                            *rw++ = lu == 0 ? 0.0f
+                                            : w - kUvEps;
+                            *rw++ = lv == 0 ? 0.0f
+                                            : h - kUvEps;
+                            *rw++ = shade;
+                            *rw++ =
+                                static_cast<float>(tile);
                         }
                         a += w;
                     }

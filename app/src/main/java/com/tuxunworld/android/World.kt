@@ -2377,6 +2377,21 @@ class World(
             val ti = i1; i1 = i3; i3 = ti }
         if (w1 < w2) { val tw = w1; w1 = w2; w2 = tw
             val ti = i1; i1 = i2; i2 = ti }
+        // Shared corner terms, lazily (v1.68.0, as
+        // valueNoise in v1.66.0): each coordinate term is
+        // computed on first use and reused by the second
+        // corner that shares it, so four corners cost
+        // four coordinate multiplies instead of eight,
+        // while an early rejection after one corner still
+        // pays only that corner's two — never more than
+        // the old per-corner hash2. hash2FromTerms
+        // recombines to the exact corner hashes, so corner
+        // order, weights and the bound are unchanged.
+        var xTerm0 = 0L
+        var xTerm1 = 0L
+        var zTerm0 = 0L
+        var zTerm1 = 0L
+        var termsReady = 0
         var a = 0f
         var b = 0f
         var c = 0f
@@ -2405,10 +2420,50 @@ class World(
                 else -> w3
             }
             val corner = when (index) {
-                0 -> { a = hash2(xi, zi); a }
-                1 -> { b = hash2(xi + 1, zi); b }
-                2 -> { c = hash2(xi, zi + 1); c }
-                else -> { d = hash2(xi + 1, zi + 1); d }
+                0 -> {
+                    if (termsReady and 1 == 0) {
+                        xTerm0 = hash2XTerm(xi)
+                        termsReady = termsReady or 1
+                    }
+                    if (termsReady and 4 == 0) {
+                        zTerm0 = hash2ZTerm(zi)
+                        termsReady = termsReady or 4
+                    }
+                    a = hash2FromTerms(xTerm0, zTerm0); a
+                }
+                1 -> {
+                    if (termsReady and 2 == 0) {
+                        xTerm1 = hash2XTerm(xi + 1)
+                        termsReady = termsReady or 2
+                    }
+                    if (termsReady and 4 == 0) {
+                        zTerm0 = hash2ZTerm(zi)
+                        termsReady = termsReady or 4
+                    }
+                    b = hash2FromTerms(xTerm1, zTerm0); b
+                }
+                2 -> {
+                    if (termsReady and 1 == 0) {
+                        xTerm0 = hash2XTerm(xi)
+                        termsReady = termsReady or 1
+                    }
+                    if (termsReady and 8 == 0) {
+                        zTerm1 = hash2ZTerm(zi + 1)
+                        termsReady = termsReady or 8
+                    }
+                    c = hash2FromTerms(xTerm0, zTerm1); c
+                }
+                else -> {
+                    if (termsReady and 2 == 0) {
+                        xTerm1 = hash2XTerm(xi + 1)
+                        termsReady = termsReady or 2
+                    }
+                    if (termsReady and 8 == 0) {
+                        zTerm1 = hash2ZTerm(zi + 1)
+                        termsReady = termsReady or 8
+                    }
+                    d = hash2FromTerms(xTerm1, zTerm1); d
+                }
             }
             known += weight * corner
             remaining -= weight
@@ -2529,7 +2584,24 @@ class World(
         plateauMask(x, z) > 0.55f &&
             terrainHeight(x, z) >= (29f + 23f * exK()).toInt()
 
-    private fun smoothstep(edge0: Float, edge1: Float, v: Float): Float {
+    /**
+     * Smoothstep with saturated early-out (v1.68.0): the
+     * generator asks this roughly ten times per sampled
+     * cell (masks, spawn fade, ecosystem, river, snow
+     * cover) and away from the transition band the answer
+     * is saturated. For edge1 > edge0, v <= edge0 makes
+     * the old t <= 0, coerced to 0, and the polynomial is
+     * exactly 0f; v >= edge1 makes t >= 1, coerced to 1,
+     * and the polynomial is exactly 1f. NaN inputs and
+     * edge1 <= edge0 fall through to the old formula, so
+     * every result is bit-identical; saturated calls skip
+     * the division, the clamp and the polynomial.
+     */
+    internal fun smoothstep(edge0: Float, edge1: Float, v: Float): Float {
+        if (edge1 > edge0) {
+            if (v <= edge0) return 0f
+            if (v >= edge1) return 1f
+        }
         val t = ((v - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }

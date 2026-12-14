@@ -854,4 +854,21 @@ object Animals {
         DESERT_CAMEL -> 3.6f
         else -> FLEE_SPEED
     }
+
+    // Hop launch speed per kind (v1.68.0 table): the
+    // animal tick used to walk a sixteen-way or-chain to
+    // decide whether a kind hops, then a when for the
+    // launch speed, for every animal every tick. Zero
+    // means the kind does not hop; every nonzero value
+    // is the old when's value for that kind, unchanged.
+    private val HOP_VY = floatArrayOf(
+        0f, 0f, 6.4f, 5.2f, 5.8f, 0f, 0f, 7.2f, 0f, 0f,
+        0f, 0f, 0f, 0f, 0f, 0f, 6.8f, 7.6f, 0f, 0f,
+        6.0f, 0f, 4.6f, 5.0f, 0f, 0f, 6.4f, 0f, 0f, 5.6f,
+        0f, 4.8f, 0f, 0f, 5.4f, 4.2f, 5.8f, 6.6f, 0f
+    )
+
+    /** Hop launch speed for [kind], 0f when it never hops. */
+    fun hopVy(kind: Int): Float =
+        if (kind in HOP_VY.indices) HOP_VY[kind] else 0f
 }

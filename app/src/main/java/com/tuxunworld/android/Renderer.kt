@@ -3510,44 +3510,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     }
                 }
                 if (a.grazeTimer > 0f) a.grazeTimer -= adt
-                // Frogs hop, parrots flutter up and settle (v1.24.0).
-                if ((a.kind == Animals.FROG || a.kind == Animals.PARROT ||
-                    a.kind == Animals.RABBIT ||
-                    a.kind == Animals.BIRD ||
-                    a.kind == Animals.REED_HERON ||
-                    a.kind == Animals.OASIS_JERBOA ||
-                    a.kind == Animals.GLACIER_PENGUIN ||
-                    a.kind == Animals.DUNE_FENNEC ||
-                    a.kind == Animals.PLAINS_GAZELLE ||
-                    a.kind == Animals.MAPLE_SQUIRREL ||
-                    a.kind == Animals.MANGROVE_MUDSKIPPER ||
-                    a.kind == Animals.MEADOW_PIKA ||
-                    a.kind == Animals.GLACIER_SEAL ||
-                    a.kind == Animals.OASIS_GERBIL ||
-                    a.kind == Animals.RAINFOREST_TOUCAN ||
-                    a.kind == Animals.CANYON_SWIFT) && a.onGround
-                ) {
+                // Frogs hop, parrots flutter up and settle
+                // (v1.24.0). Table lookup (v1.68.0): was a
+                // sixteen-way or-chain plus a when, walked
+                // for every animal every tick; hopVy is 0f
+                // for kinds that never hop and the old
+                // launch speed otherwise, value for value.
+                val hopVy = Animals.hopVy(a.kind)
+                if (hopVy != 0f && a.onGround) {
                     a.hopTimer -= adt
                     if (a.hopTimer <= 0f) {
                         a.hopTimer = 0.9f + rnd.nextFloat() * 1.6f
-                        a.vy = when (a.kind) {
-                            Animals.CANYON_SWIFT -> 7.6f
-                            Animals.BIRD -> 7.2f
-                            Animals.REED_HERON -> 6.8f
-                            Animals.PARROT -> 6.4f
-                            Animals.OASIS_JERBOA -> 6.0f
-                            Animals.GLACIER_PENGUIN -> 4.6f
-                            Animals.DUNE_FENNEC -> 5.0f
-                            Animals.PLAINS_GAZELLE -> 6.4f
-                            Animals.MAPLE_SQUIRREL -> 5.6f
-                            Animals.MANGROVE_MUDSKIPPER -> 4.8f
-                            Animals.MEADOW_PIKA -> 5.4f
-                            Animals.GLACIER_SEAL -> 4.2f
-                            Animals.OASIS_GERBIL -> 5.8f
-                            Animals.RAINFOREST_TOUCAN -> 6.6f
-                            Animals.RABBIT -> 5.8f
-                            else -> 5.2f
-                        }
+                        a.vy = hopVy
                     }
                 }
                 val wanderSpeed = Animals.wanderSpeed(a.kind)
