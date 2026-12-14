@@ -1036,12 +1036,17 @@ class ChunkColumn {
         val lo = maxOf(0, fromY)
         val hi = minOf(World.HEIGHT - 1, toY)
         if (lo > hi) return
-        val col = lz * 16 + lx
+        val col = (lz shl 4) or lx
         var y = lo
         while (y <= hi) {
-            val sectionIndex = y / World.SECTION
+            // SECTION is 16 (v1.64.0): shifts, and the
+            // in-section index advances by one layer (256)
+            // per row instead of a modulo and two
+            // multiplies per cell — the deep-stone fill
+            // runs this over ~100k cells on a peak chunk.
+            val sectionIndex = y shr 4
             val sectionEnd = minOf(
-                hi, sectionIndex * World.SECTION + World.SECTION - 1
+                hi, ((sectionIndex + 1) shl 4) - 1
             )
             var section = sections[sectionIndex]
             if (section == null) {
@@ -1056,15 +1061,16 @@ class ChunkColumn {
                 }
             }
             var count = sectionCounts[sectionIndex]
+            var local = ((y and 15) shl 8) or col
             var yy = y
             while (yy <= sectionEnd) {
-                val local = ((yy % World.SECTION) * 16 + lz) * 16 + lx
                 val old = section[local].toInt()
                 if (old != block) {
                     section[local] = block.toShort()
                     count += (if (block != Blocks.AIR) 1 else 0) -
                         (if (old != Blocks.AIR) 1 else 0)
                 }
+                local += 256
                 yy++
             }
             if (count <= 0) {
@@ -3291,7 +3297,6 @@ class World(
         fun gridTemp(x: Int, z: Int): Float = tempGrid[cellOf(x, z)]
         fun gridHumidity(x: Int, z: Int): Float =
             humidityGrid[cellOf(x, z)]
-        fun gridRiver(x: Int, z: Int): Float = riverGrid[cellOf(x, z)]
         fun gridBiome(x: Int, z: Int): Survival.Biome =
             if (hasEco) {
                 val cell = cellOf(x, z)
@@ -3316,12 +3321,17 @@ class World(
         val heights = scratch.heights
         scratch.caveCellCount = 0
         for (lz in 0 until CHUNK) {
+            // Direct sampling-grid index (v1.64.0):
+            // columns walk the grid in row order, so the
+            // cell just advances; height/river/slope used
+            // to recompute cellOf's multiply five times
+            // per column. Same cells, same sampled values.
+            var cell = (lz + margin) * gridSize + margin
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
                 val z = baseZ + lz
-                val hi = gridHeight(x, z)
+                val hi = heightGrid[cell]
                 heights[lz * CHUNK + lx] = hi
-                val cell = cellOf(x, z)
                 // Column climate once (v1.41.0): gridTemp/
                 // gridHumidity recomputed cellOf on every one
                 // of their ~ten calls per column.
@@ -3419,13 +3429,15 @@ class World(
                     valleyGrid[cell] > 0.55f
                 val snowPeak = hi >= snowLineLocal
                 // Steep columns (cliff/canyon walls) expose rock.
+                // Neighbour cells are cell+1 / cell+gridSize
+                // in the sampling grid (v1.64.0).
                 val slope = maxOf(
-                    abs(gridHeight(x + 1, z) - hi),
-                    abs(gridHeight(x, z + 1) - hi)
+                    abs(heightGrid[cell + 1] - hi),
+                    abs(heightGrid[cell + gridSize] - hi)
                 )
                 val steep = generatorVersion >= 2 &&
                     slope >= if (generatorVersion >= 3) 5 else 7
-                val river = gridRiver(x, z)
+                val river = riverGrid[cell]
                 val desertClimate = colTemp > 0.68f &&
                     colHumidity <= 0.56f
                 val coldClimate = colTemp < 0.34f
@@ -3851,6 +3863,10 @@ class World(
                             (y shl 8) or (lz shl 4) or lx
                     }
                 }
+                // Next sampling-grid cell (v1.64.0); this
+                // loop body has no continue/break, so the
+                // advance always runs exactly once.
+                cell++
             }
         }
         // Stalactite cones (v9): hang from cavern roofs in cave

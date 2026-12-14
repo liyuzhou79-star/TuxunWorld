@@ -129,19 +129,21 @@ object ChunkMesher {
             val band = bandIndex(data, at)
                 .coerceAtMost(maxBands - 1)
             val out = bands[band]!!
-            var dst = cursors[band]
+            val dst = cursors[band]
             // Indexed form: unique corners 0,1,2,5 (the
             // mesher emits ORDER 0,1,2,0,2,3, so slots 3
             // and 4 duplicate slots 0 and 2 exactly).
-            for (slot in INDEXED_SLOTS) {
-                data.copyInto(
-                    out, dst,
-                    at + slot * VERTEX_FLOATS,
-                    at + (slot + 1) * VERTEX_FLOATS
-                )
-                dst += VERTEX_FLOATS
-            }
-            cursors[band] = dst
+            // Slots 0-2 are contiguous in the source
+            // (v1.64.0): two copies per face, not four.
+            data.copyInto(
+                out, dst, at, at + 3 * VERTEX_FLOATS
+            )
+            data.copyInto(
+                out, dst + 3 * VERTEX_FLOATS,
+                at + 5 * VERTEX_FLOATS,
+                at + 6 * VERTEX_FLOATS
+            )
+            cursors[band] = dst + INDEXED_FACE_FLOATS
             at += FACE_FLOATS
         }
     }
@@ -189,8 +191,6 @@ object ChunkMesher {
         }
         return result
     }
-
-    private val INDEXED_SLOTS = intArrayOf(0, 1, 2, 5)
 
     /**
      * Shared quad index pattern for [faceCount] indexed faces:
@@ -330,6 +330,58 @@ object ChunkMesher {
     )
     private val SHADES = floatArrayOf(0.82f, 0.82f, 1f, 0.55f, 0.92f, 0.7f)
     private val ORDER = intArrayOf(0, 1, 2, 0, 2, 3)
+
+    /**
+     * AO occluder table (v1.64.0), derived once from
+     * [DIRS]/[FACES]: a face's four corners read
+     * side1/side2/corner each — twelve reads of only
+     * eight distinct cells (the 3x3 ring in the neighbour
+     * plane; each edge cell serves two corners). Per
+     * direction, 36 ints: the eight cells' (dx, dy, dz)
+     * offsets from the centre block (tangent1 -/+,
+     * tangent2 -/+, then diagonals (-,-), (-,+), (+,-),
+     * (+,+) in tangent signs), then per corner the
+     * (side1, side2, corner) indices into those eight.
+     * The C++ core carries the same table in snapshot
+     * units; V164Test pins every entry against the old
+     * twelve-read formula.
+     */
+    internal val AO_TABLE = IntArray(6 * 36).also { table ->
+        for (dir in 0..5) {
+            val n = DIRS[dir]
+            val axis = when {
+                n[0] != 0 -> 0
+                n[1] != 0 -> 1
+                else -> 2
+            }
+            val t1 = (axis + 1) % 3
+            val t2 = (axis + 2) % 3
+            val base = dir * 36
+            val cells = intArrayOf(
+                -1, 0, 1, 0, 0, -1, 0, 1,
+                -1, -1, -1, 1, 1, -1, 1, 1
+            )
+            for (i in 0 until 8) {
+                val off = intArrayOf(n[0], n[1], n[2])
+                off[t1] += cells[i * 2]
+                off[t2] += cells[i * 2 + 1]
+                table[base + i * 3] = off[0]
+                table[base + i * 3 + 1] = off[1]
+                table[base + i * 3 + 2] = off[2]
+            }
+            for (i in 0..3) {
+                val c = FACES[dir][i]
+                val s1 = if (c[t1] > 0.5f) 1 else -1
+                val s2 = if (c[t2] > 0.5f) 1 else -1
+                table[base + 24 + i * 3] = if (s1 < 0) 0 else 1
+                table[base + 24 + i * 3 + 1] =
+                    if (s2 < 0) 2 else 3
+                table[base + 24 + i * 3 + 2] =
+                    4 + (if (s1 > 0) 2 else 0) +
+                        (if (s2 > 0) 1 else 0)
+            }
+        }
+    }
 
     // ---- native mesher bridge (v1.16.0) --------------------------------
     //
@@ -966,43 +1018,29 @@ object ChunkMesher {
     private fun faceAo(
         get: (Int, Int, Int) -> Int, x: Int, y: Int, z: Int, dir: Int
     ): FloatArray {
-        val n = DIRS[dir]
-        val axis = when {
-            n[0] != 0 -> 0
-            n[1] != 0 -> 1
-            else -> 2
-        }
-        val t1 = (axis + 1) % 3
-        val t2 = (axis + 2) % 3
-        fun occludes(dx: Int, dy: Int, dz: Int): Boolean {
-            val b = get(x + dx, y + dy, z + dz)
-            return b != Blocks.AIR && !Blocks.isTransparent(b) &&
+        // Eight occluder reads (v1.64.0) instead of twelve:
+        // see AO_TABLE. The bitmask keeps it allocation-free
+        // on top of the worker scratch result (v1.28.0).
+        val base = dir * 36
+        var occ = 0
+        for (i in 0 until 8) {
+            val b = get(
+                x + AO_TABLE[base + i * 3],
+                y + AO_TABLE[base + i * 3 + 1],
+                z + AO_TABLE[base + i * 3 + 2]
+            )
+            if (b != Blocks.AIR && !Blocks.isTransparent(b) &&
                 !Blocks.isShape(b)
+            ) {
+                occ = occ or (1 shl i)
+            }
         }
-        // Worker scratch (v1.28.0): this allocated 13 arrays
-        // per face; the caller consumes the result immediately.
         val out = aoScratch.get()
-        // Scalar offsets (v1.31.0): three IntArray allocations
-        // per face on the Kotlin fallback path.
-        val nx = n[0]
-        val ny = n[1]
-        val nz = n[2]
         for (i in 0..3) {
-            val c = FACES[dir][i]
-            val s1 = if (c[t1] > 0.5f) 1 else -1
-            val s2 = if (c[t2] > 0.5f) 1 else -1
-            val d1x = if (t1 == 0) s1 else 0
-            val d1y = if (t1 == 1) s1 else 0
-            val d1z = if (t1 == 2) s1 else 0
-            val d2x = if (t2 == 0) s2 else 0
-            val d2y = if (t2 == 1) s2 else 0
-            val d2z = if (t2 == 2) s2 else 0
             out[i] = aoFactor(
-                occludes(nx + d1x, ny + d1y, nz + d1z),
-                occludes(nx + d2x, ny + d2y, nz + d2z),
-                occludes(
-                    nx + d1x + d2x, ny + d1y + d2y, nz + d1z + d2z
-                )
+                occ shr AO_TABLE[base + 24 + i * 3] and 1 != 0,
+                occ shr AO_TABLE[base + 24 + i * 3 + 1] and 1 != 0,
+                occ shr AO_TABLE[base + 24 + i * 3 + 2] and 1 != 0
             )
         }
         return out

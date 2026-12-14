@@ -1923,7 +1923,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // band tests its own box, so a high camera looking
             // level never draws the low/underground bands and a
             // ground camera never draws the high bands.
-            for (band in mesh.bands) {
+            // Index loop (v1.64.0): for-in over the
+            // ArrayList allocated an iterator per mesh
+            // per frame (hundreds at large radius).
+            for (bi in mesh.bands.indices) {
+                val band = mesh.bands[bi]
                 if (band.opaqueCount == 0 && band.transCount == 0) {
                     continue
                 }
@@ -4093,7 +4097,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (villagers.isEmpty()) return
         dropData.clear()
         val data = dropData
-        for (v in villagers) {
+        for (vi in villagers.indices) {
+            val v = villagers[vi]
             val swing = sin(v.walkPhase) * 0.14f
             // Profession colours: farmer green + straw hat,
             // woodcutter russet, fisher blue, mason grey.
@@ -4143,7 +4148,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (animals.isEmpty()) return
         dropData.clear()
         val data = dropData
-        for (a in animals) {
+        for (ai in animals.indices) {
+            val a = animals[ai]
             val adx = state.px - a.x
             val adz = state.pz - a.z
             if (adx * adx + adz * adz >
@@ -5402,7 +5408,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (monsters.isEmpty()) return
         dropData.clear()
         val data = dropData
-        for (m in monsters) {
+        for (mi in monsters.indices) {
+            val m = monsters[mi]
             val flash = m.flash
             if (m.kind == 1) {
                 // Jumper: round orange body, one big eye, big feet;
@@ -7120,7 +7127,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         cubeData.clear()
         val colorData = dropColorData
         colorData.clear()
-        for (d in drops) {
+        for (di in drops.indices) {
+            val d = drops[di]
             val bob = sin(d.age * 3.4f) * 0.06f
             val cy = d.y + bob
             // Ground shadow (scan down through loaded blocks only).
@@ -7312,7 +7320,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val data = particleData
         var i = 0
-        for (p in particles) {
+        for (pi in particles.indices) {
+            val p = particles[pi]
             data[i++] = p.x; data[i++] = p.y; data[i++] = p.z
             data[i++] = p.r; data[i++] = p.g; data[i++] = p.b
         }
@@ -8371,7 +8380,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Reused id list (v1.60.0): was an ArrayList plus
         // a toIntArray copy per unloaded chunk.
         var idCount = 0
-        for (band in mesh.bands) {
+        for (bi in mesh.bands.indices) {
+            val band = mesh.bands[bi]
             deleteVao(band.opaqueVao)
             deleteVao(band.transVao)
             band.opaqueVao = 0

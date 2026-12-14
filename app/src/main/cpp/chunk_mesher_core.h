@@ -252,10 +252,6 @@ inline bool build(int cx, int cz, int topY,
         }
     }
 
-    static const int kDirs[6][3] = {
-        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0},
-        {0, -1, 0}, {0, 0, 1}, {0, 0, -1},
-    };
     static const float kFaces[6][4][3] = {
         {{1, 0, 1}, {1, 0, 0}, {1, 1, 0}, {1, 1, 1}},
         {{0, 0, 0}, {0, 0, 1}, {0, 1, 1}, {0, 1, 0}},
@@ -286,6 +282,38 @@ inline bool build(int cx, int cz, int topY,
     static const int kNeighborOffset[6] = {
         1, -1, kBorder * kBorder, -kBorder * kBorder,
         kBorder, -kBorder,
+    };
+    // AO occluder cells (v1.64.0): a face's four corners
+    // read side1/side2/corner each — twelve reads of only
+    // eight distinct cells (the 3x3 ring in the neighbour
+    // plane; each edge cell serves two corners). Read the
+    // eight once per face and map corners onto them.
+    // Order per direction: tangent1 -/+, tangent2 -/+,
+    // then the four diagonal corners (-,-), (-,+), (+,-),
+    // (+,+) in (tangent1, tangent2) signs, where the
+    // tangents are (axis+1)%3 and (axis+2)%3 as before.
+    // Offsets are snapshot units (dx + dz*18 + dy*324)
+    // from the centre cell, neighbour step included.
+    // ChunkMesher.kt derives the same tables from its
+    // DIRS/FACES; the host test pins every entry against
+    // the old twelve-read formula.
+    static const int kAoOffset[6][8] = {
+        {-323, 325, -17, 19, -341, -305, 307, 343},
+        {-325, 323, -19, 17, -343, -307, 305, 341},
+        {306, 342, 323, 325, 305, 307, 341, 343},
+        {-342, -306, -325, -323, -343, -341, -307, -305},
+        {17, 19, -306, 342, -307, 341, -305, 343},
+        {-19, -17, -342, 306, -343, 305, -341, 307},
+    };
+    // Per corner: indices into the eight cells above for
+    // (side1, side2, corner), corner order as kFaces.
+    static const int kAoCorner[6][4][3] = {
+        {{0, 3, 5}, {0, 2, 4}, {1, 2, 6}, {1, 3, 7}},
+        {{0, 2, 4}, {0, 3, 5}, {1, 3, 7}, {1, 2, 6}},
+        {{1, 2, 6}, {1, 3, 7}, {0, 3, 5}, {0, 2, 4}},
+        {{0, 2, 4}, {0, 3, 5}, {1, 3, 7}, {1, 2, 6}},
+        {{0, 2, 4}, {1, 2, 6}, {1, 3, 7}, {0, 3, 5}},
+        {{1, 2, 6}, {0, 2, 4}, {0, 3, 5}, {1, 3, 7}},
     };
     auto lightAt = [&](int x, int y, int z) -> float {
         float best = 0.0f;
@@ -458,40 +486,35 @@ inline bool build(int cx, int cz, int topY,
                         aoStrength > 0.0f &&
                         (flags & kFlagTransparent) == 0;
                     if (useAo) {
-                        const int axis = kDirs[dir][0] != 0
-                                             ? 0
-                                             : kDirs[dir][1] != 0 ? 1 : 2;
-                        const int t1 = (axis + 1) % 3;
-                        const int t2 = (axis + 2) % 3;
-                        auto occludes = [&](int dx, int dy,
-                                            int dz) -> bool {
-                            uint16_t ob =
-                                cell[dy * kBorder * kBorder +
-                                     dz * kBorder + dx];
-                            if (ob == 0) return false;
-                            uint8_t of = tables.flags[ob];
-                            return (of & kFlagTransparent) == 0 &&
-                                   (of & kFlagShape) == 0;
-                        };
+                        // Eight occluder reads (v1.64.0)
+                        // instead of twelve: see kAoOffset.
+                        bool occ[8];
+                        for (int i = 0; i < 8; i++) {
+                            const uint16_t ob =
+                                cell[kAoOffset[dir][i]];
+                            if (ob == 0) {
+                                occ[i] = false;
+                            } else {
+                                const uint8_t of =
+                                    tables.flags[ob];
+                                occ[i] =
+                                    (of & kFlagTransparent) ==
+                                        0 &&
+                                    (of & kFlagShape) == 0;
+                            }
+                        }
                         for (int i = 0; i < 4; i++) {
-                            const float* c = kFaces[dir][i];
-                            int s1 = c[t1] > 0.5f ? 1 : -1;
-                            int s2 = c[t2] > 0.5f ? 1 : -1;
-                            int o1[3] = {0, 0, 0};
-                            int o2[3] = {0, 0, 0};
-                            int oc[3] = {0, 0, 0};
-                            o1[axis] = kDirs[dir][axis]; o1[t1] = s1;
-                            o2[axis] = kDirs[dir][axis]; o2[t2] = s2;
-                            oc[axis] = kDirs[dir][axis];
-                            oc[t1] = s1; oc[t2] = s2;
-                            bool side1 = occludes(o1[0], o1[1], o1[2]);
-                            bool side2 = occludes(o2[0], o2[1], o2[2]);
-                            bool corner = occludes(oc[0], oc[1], oc[2]);
-                            int level = (side1 && side2)
-                                            ? 0
-                                            : 3 - ((side1 ? 1 : 0) +
-                                                   (side2 ? 1 : 0) +
-                                                   (corner ? 1 : 0));
+                            const bool side1 =
+                                occ[kAoCorner[dir][i][0]];
+                            const bool side2 =
+                                occ[kAoCorner[dir][i][1]];
+                            const bool corner =
+                                occ[kAoCorner[dir][i][2]];
+                            const int level = (side1 && side2)
+                                                  ? 0
+                                                  : 3 - ((side1 ? 1 : 0) +
+                                                         (side2 ? 1 : 0) +
+                                                         (corner ? 1 : 0));
                             ao[i] = 1.0f -
                                     aoStrength * 0.16f * (3 - level);
                         }
