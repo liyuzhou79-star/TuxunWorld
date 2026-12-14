@@ -1456,19 +1456,42 @@ object ChunkMesher {
                     // their own visibility rules and shapes
                     // returned above. Same faces, same
                     // order for everything not skipped.
+                    // Neighbours read once (v1.98.0,
+                    // mirrors the C++ core): the buried
+                    // check read all six, the face loop
+                    // read the same six again and the
+                    // water top read the upper one a
+                    // third time. Same cells, same
+                    // order (DIRS order), same faces.
+                    val nb0 = get(x + 1, y, z)
+                    val nb1 = get(x - 1, y, z)
+                    val nb2 = get(x, y + 1, z)
+                    val nb3 = get(x, y - 1, z)
+                    val nb4 = get(x, y, z + 1)
+                    val nb5 = get(x, y, z - 1)
                     if (!blockWater && !blockGlass &&
-                        !Blocks.isTransparent(get(x + 1, y, z)) &&
-                        !Blocks.isTransparent(get(x - 1, y, z)) &&
-                        !Blocks.isTransparent(get(x, y + 1, z)) &&
-                        !Blocks.isTransparent(get(x, y - 1, z)) &&
-                        !Blocks.isTransparent(get(x, y, z + 1)) &&
-                        !Blocks.isTransparent(get(x, y, z - 1))
+                        !Blocks.isTransparent(nb0) &&
+                        !Blocks.isTransparent(nb1) &&
+                        !Blocks.isTransparent(nb2) &&
+                        !Blocks.isTransparent(nb3) &&
+                        !Blocks.isTransparent(nb4) &&
+                        !Blocks.isTransparent(nb5)
                     ) {
                         continue
                     }
+                    // Per-block glow once (v1.98.0):
+                    // the greedy shade re-judged it
+                    // for every face.
+                    val blockGlow = faceGlow(b)
                     for (dir in 0..5) {
-                        val n = DIRS[dir]
-                        val nb = get(x + n[0], y + n[1], z + n[2])
+                        val nb = when (dir) {
+                            0 -> nb0
+                            1 -> nb1
+                            2 -> nb2
+                            3 -> nb3
+                            4 -> nb4
+                            else -> nb5
+                        }
                         if (!faceVisibleClass(
                                 blockWater, blockGlass, nb
                             )
@@ -1482,7 +1505,7 @@ object ChunkMesher {
                         // shore, and streams visibly thin out.
                         val topH = if (
                             blockIsWater &&
-                            !WaterFlow.isWater(get(x, y + 1, z))
+                            !WaterFlow.isWater(nb2)
                         ) {
                             WaterFlow.surfaceHeight(b)
                         } else {
@@ -1504,7 +1527,7 @@ object ChunkMesher {
                                 ao[0] == ao[3])
                         if (greedy && target === opaque && uniformAo) {
                             val shade = faceShade(dir, light, b) *
-                                (ao?.get(0) ?: 1f) + faceGlow(b)
+                                (ao?.get(0) ?: 1f) + blockGlow
                             val lx = x - x0
                             val lz = z - z0
                             val plane: Int

@@ -310,7 +310,7 @@ class V195Test {
         val world = source("World.kt")
         assertTrue(world.contains("genEarlyOutStats"))
         assertTrue(
-            world.contains("halfWidth * 0.0098f")
+            world.contains("riverHalfWidth * 0.0098f")
         )
         assertTrue(world.contains("stats.riverEarly++"))
         assertTrue(world.contains("stats.plateauSkip++"))

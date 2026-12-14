@@ -199,17 +199,21 @@ inline float torchBoost(float dist) {
 // [blockFlags] is the caller's already-read flags[block]
 // (v1.62.0): the scan read it once per block, and this
 // used to re-read it for every one of the six faces.
+// [neighborFlags] is the caller's already-read
+// flags[neighbor] (v1.98.0): the scan reads each
+// neighbour and its flag byte once for the buried
+// check, the face loop and the water top together.
 inline bool faceVisible(uint8_t blockFlags, uint16_t neighbor,
-                        const Tables& t) {
+                        uint8_t neighborFlags) {
     if (neighbor == 0) return true;  // air
     const bool neighborTransparent =
-        (t.flags[neighbor] & kFlagTransparent) != 0;
+        (neighborFlags & kFlagTransparent) != 0;
     if ((blockFlags & kFlagWater) != 0) {
-        return (t.flags[neighbor] & kFlagWater) == 0 &&
+        return (neighborFlags & kFlagWater) == 0 &&
                neighborTransparent;
     }
     if ((blockFlags & kFlagGlass) != 0) {
-        return (t.flags[neighbor] & kFlagGlass) == 0 &&
+        return (neighborFlags & kFlagGlass) == 0 &&
                neighborTransparent;
     }
     return neighborTransparent;
@@ -490,43 +494,55 @@ inline bool build(int cx, int cz, int topY,
                 // water/glass take their own visibility
                 // rules and shapes returned above, so
                 // neither is skipped.
+                // Neighbours read once (v1.98.0,
+                // mirrors ChunkMesher.kt): the buried
+                // check read all six cells and flag
+                // bytes, the face loop read the same
+                // six again (faceVisible re-read each
+                // flag byte) and the water top read
+                // the upper neighbour a third time.
+                // Same cells, same DIRS order, same
+                // faces; buried blocks read exactly
+                // what they read before.
+                uint16_t nb[6];
+                uint8_t nbFlags[6];
+                for (int dir = 0; dir < 6; dir++) {
+                    nb[dir] = cell[kNeighborOffset[dir]];
+                    nbFlags[dir] = tables.flags[nb[dir]];
+                }
                 if ((flags & (kFlagWater | kFlagGlass)) == 0 &&
-                    cell[1] != 0 && cell[-1] != 0 &&
-                    cell[kBorder * kBorder] != 0 &&
-                    cell[-kBorder * kBorder] != 0 &&
-                    cell[kBorder] != 0 &&
-                    cell[-kBorder] != 0 &&
-                    ((tables.flags[cell[1]] |
-                      tables.flags[cell[-1]] |
-                      tables.flags[cell[kBorder * kBorder]] |
-                      tables.flags[cell[-kBorder * kBorder]] |
-                      tables.flags[cell[kBorder]] |
-                      tables.flags[cell[-kBorder]]) &
+                    nb[0] != 0 && nb[1] != 0 && nb[2] != 0 &&
+                    nb[3] != 0 && nb[4] != 0 && nb[5] != 0 &&
+                    ((nbFlags[0] | nbFlags[1] | nbFlags[2] |
+                      nbFlags[3] | nbFlags[4] | nbFlags[5]) &
                      kFlagTransparent) == 0) {
                     continue;
                 }
+                // Per-block constants once (v1.98.0):
+                // AO gate, glow and tile base were
+                // re-judged / recomputed per face.
+                const bool useAo =
+                    aoStrength > 0.0f &&
+                    (flags & kFlagTransparent) == 0;
+                const float glow =
+                    (flags & kFlagEmissive) != 0 ? 0.9f : 0.0f;
+                const int32_t tileBase = b * 6;
                 const float tint =
                     (flags & kFlagLeavesDark) != 0
                         ? 0.68f
                         : (flags & kFlagLeavesLight) != 0 ? 1.22f
                                                            : 1.0f;
                 for (int dir = 0; dir < 6; dir++) {
-                    const uint16_t nb =
-                        cell[kNeighborOffset[dir]];
-                    if (!faceVisible(flags, nb, tables)) {
+                    if (!faceVisible(flags, nb[dir],
+                                     nbFlags[dir])) {
                         continue;
                     }
                     if (light < 0.0f) light = lightAt(x, y, z);
                     const float shade =
                         std::min(2.0f, kShades[dir] + light) * tint;
-                    const float glow =
-                        (flags & kFlagEmissive) != 0 ? 0.9f : 0.0f;
                     // Corner ambient occlusion (v1.24.0), mirrors
                     // ChunkMesher.faceAo/aoFactor exactly.
                     float ao[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-                    const bool useAo =
-                        aoStrength > 0.0f &&
-                        (flags & kFlagTransparent) == 0;
                     if (useAo) {
                         // Eight occluder reads (v1.64.0)
                         // instead of twelve: see kAoOffset.
@@ -566,8 +582,7 @@ inline bool build(int cx, int cz, int topY,
                     // ids: 10/85 source, 106..112 flow levels 1..7).
                     float topH = 1.0f;
                     if ((flags & kFlagWater) != 0 &&
-                        (tables.flags[cell[kBorder * kBorder]] &
-                         kFlagWater) == 0) {
+                        (nbFlags[2] & kFlagWater) == 0) {
                         int level = 8;
                         if (b >= 106 && b <= 112) level = b - 105;
                         if (b == 10 || b == 85) {
@@ -576,7 +591,8 @@ inline bool build(int cx, int cz, int topY,
                             topH = level / 8.0f * 0.88f;
                         }
                     }
-                    const int32_t tile = tables.tiles[b * 6 + dir];
+                    const int32_t tile =
+                        tables.tiles[tileBase + dir];
                     const bool uniformAo =
                         !useAo || (ao[0] == ao[1] && ao[0] == ao[2] &&
                                    ao[0] == ao[3]);

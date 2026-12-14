@@ -2402,6 +2402,30 @@ class World(
     private val ecoConeHeight: Float = 30f + 34f * ecoEx
     private val ecoCutDepth: Float = 13f + 15f * ecoEx
 
+    // Height/river world constants, second batch
+    // (v1.98.0): terrainHeightV3 recomputed the
+    // continent/hills amplitudes, riverMask the
+    // warp amplitude, half width and its two
+    // derived bounds, and spawnFade its outer
+    // edge, for every sampled cell (576 a chunk,
+    // plus every far-terrain cell) though they
+    // depend only on constructor inputs. Same
+    // expressions, same float values, once.
+    private val v3ContinentAmp: Float =
+        24f + 6f * exKCached
+    private val v3HillsAmp: Float =
+        5f + 3f * exKCached
+    private val riverWarpAmp: Float =
+        if (exaggerated) 64f else 44f
+    private val riverHalfWidth: Float =
+        3.2f + 2.3f * exKCached.coerceAtMost(2f)
+    private val riverHalfWidthLo: Float =
+        riverHalfWidth * 0.35f
+    private val riverEarlyBound: Float =
+        riverHalfWidth * 0.0098f
+    private val spawnFadeHi: Float =
+        116f - 20f * exKCached.coerceAtMost(1.5f)
+
     /**
      * Ecosystem patch noises: district / medium / rare.
      * v10 (v1.27.0) uses lower frequencies so patches are
@@ -3843,7 +3867,10 @@ class World(
     // the result is bit-identical (V170Test pins it).
     internal fun fbm(x: Float, z: Float): Float {
         var sum = 0f
-        sum += 0.55f * valueNoise(x * 1f, z * 1f)
+        // First octave unit multiply dropped
+        // (v1.98.0): x * 1f is x for every finite
+        // input and NaN stays NaN, bit for bit.
+        sum += 0.55f * valueNoise(x, z)
         sum += 0.275f * valueNoise(x * 2.1f, z * 2.1f)
         sum += 0.1375f * valueNoise(x * (2.1f * 2.1f), z * (2.1f * 2.1f))
         sum += 0.06875f * valueNoise(x * (2.1f * 2.1f * 2.1f), z * (2.1f * 2.1f * 2.1f))
@@ -3923,7 +3950,7 @@ class World(
             return smoothstep(60f, 280f, spawnDist(x, z))
         }
         val d = originDist(x, z)
-        return smoothstep(36f, 116f - 20f * exK().coerceAtMost(1.5f), d)
+        return smoothstep(36f, spawnFadeHi, d)
     }
 
     fun plateauMask(x: Int, z: Int): Float =
@@ -4035,7 +4062,7 @@ class World(
      */
     fun riverMask(x: Int, z: Int): Float {
         if (generatorVersion < 5) return 0f
-        val warpAmp = if (exaggerated) 64f else 44f
+        val warpAmp = riverWarpAmp
         val wx = x + (valueNoise(
             x * 0.004f + 9100f, z * 0.004f + 9100f
         ) - 0.5f) * warpAmp
@@ -4049,7 +4076,7 @@ class World(
         // steady few blocks wide along its whole course.
         val freq = 0.0045f
         val v = valueNoise(wx * freq + 10300f, wz * freq + 10300f)
-        val halfWidth = 3.2f + 2.3f * exK().coerceAtMost(2f)
+        val halfWidth = riverHalfWidth
         // Gradient-probe early-out (v1.95.0):
         // valueNoise is a convex combination of its
         // corners with smooth interpolation, so its
@@ -4070,7 +4097,7 @@ class World(
         // contour and take this exit.
         val stats = noiseCache.get()
         stats.riverTotal++
-        if (abs(v - 0.5f) >= halfWidth * 0.0098f) {
+        if (abs(v - 0.5f) >= riverEarlyBound) {
             stats.riverEarly++
             return 0f
         }
@@ -4083,7 +4110,9 @@ class World(
         val grad = sqrt(gx * gx + gz * gz)
         if (grad < 1e-6f) return 0f
         val dist = abs(v - 0.5f) / grad
-        return 1f - smoothstep(halfWidth * 0.35f, halfWidth, dist)
+        return 1f - smoothstep(
+            riverHalfWidthLo, halfWidth, dist
+        )
     }
 
     /** True on a carved river channel column (generator v5). */
@@ -4337,7 +4366,8 @@ class World(
         val wz = z + (valueNoise(x * 0.004f + 1300f, z * 0.004f + 1300f) - 0.5f) * warpAmp
         val continent = fbm(wx * 0.0042f + 300f, wz * 0.0042f + 300f)
         val hills = fbm(wx * 0.018f, wz * 0.018f)
-        var h = 1f + continent * (24f + 6f * k) + hills * (5f + 3f * k)
+        var h = 1f + continent * v3ContinentAmp +
+            hills * v3HillsAmp
         // Mountain districts: broad uplift (the volume) + crest shaping.
         val mountain = sample?.mountain ?: mountainMask(x, z)
         if (mountain > 0f) {
@@ -5614,18 +5644,16 @@ class World(
                 val treeRaw = hash2Raw(gx * 13 + 5, gz * 13 + 9)
                 if (treeRaw > treeCut) continue
                 val treeHash = hashRawToFloat(treeRaw)
-                val biome = if (hasEco) {
-                    biomeForGenSampled(
-                        tempGrid[cell], humidityGrid[cell], hi,
-                        ecoGrid[cell], eco2Grid[cell],
-                        ecoRareGrid[cell]
-                    )
-                } else {
-                    biomeForGen(
-                        gx, gz, tempGrid[cell],
-                        humidityGrid[cell], hi
-                    )
-                }
+                // Centre biome cache (v1.98.0): the
+                // main column loop already decided
+                // every centre column's raw biome
+                // (v1.97.0 biomeGrid); tree survivors
+                // re-ran the whole decision chain for
+                // the same column. gridBiome reads
+                // the cache in the centre and the
+                // exact old sampled fields in the
+                // margin, value for value.
+                val biome = gridBiome(gx, gz)
                 if (biome == Survival.Biome.DESERT ||
                     biome == Survival.Biome.VOLCANO ||
                     biome == Survival.Biome.GLACIER ||
