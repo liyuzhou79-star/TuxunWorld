@@ -2213,25 +2213,49 @@ class World(
         ((strongMix(seed xor 0x4E4F4953455AL) ushr 20) % 20000L)
             .toFloat() - 10000f
 
-    private fun hash2(x: Int, z: Int): Float {
+    // Coordinate terms of [hash2] (v1.66.0): valueNoise
+    // hashes the four corners of one lattice cell, and
+    // the x/z terms repeat across corners (xi and xi+1,
+    // zi and zi+1). Computing each term once halves the
+    // coordinate multiplies per noise call (eight to
+    // four); xor (v10+) and addition (older) are both
+    // associative under Long overflow, so every corner
+    // hash is bit-identical.
+    internal fun hash2XTerm(x: Int): Long =
+        if (generatorVersion >= 10) {
+            x.toLong() * -7046029254386353131L
+        } else {
+            x.toLong() * 374761393L
+        }
+
+    internal fun hash2ZTerm(z: Int): Long =
+        if (generatorVersion >= 10) {
+            z.toLong() * -4658895280553007687L
+        } else {
+            z.toLong() * 668265263L
+        }
+
+    /** [hash2] from precomputed coordinate terms. */
+    internal fun hash2FromTerms(xTerm: Long, zTerm: Long): Float {
         if (generatorVersion >= 10) {
             // Strong per-seed mixing (v1.27.0): the seed is
             // avalanched first, coordinates multiply large
             // odd constants and xor in, then two more
             // multiply-xorshift rounds. Changing the seed
             // re-rolls every lattice point, not just details.
-            var h = seedMix xor
-                (x.toLong() * -7046029254386353131L) xor
-                (z.toLong() * -4658895280553007687L)
+            var h = seedMix xor xTerm xor zTerm
             h = (h xor (h ushr 29)) * -7723592293110705685L
             h = h xor (h ushr 32)
             return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
         }
-        var h = seed + x.toLong() * 374761393L + z.toLong() * 668265263L
+        var h = seed + xTerm + zTerm
         h = (h xor (h shr 13)) * 1274126177L
         h = h xor (h shr 16)
         return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
     }
+
+    private fun hash2(x: Int, z: Int): Float =
+        hash2FromTerms(hash2XTerm(x), hash2ZTerm(z))
 
     private fun hash3(x: Int, y: Int, z: Int): Float =
         hash3FromBase(hash3ColumnBase(x, z), y)
@@ -2253,20 +2277,35 @@ class World(
                 z.toLong() * 668265263L
         }
 
-    /** [hash3] with the column base precomputed (v1.56.0). */
-    internal fun hash3FromBase(base: Long, y: Int): Float {
+    /**
+     * Raw 24-bit [hash3] value before the float division
+     * (v1.66.0): the underground ore loop hashes every
+     * row of a column and only compares against four
+     * fixed thresholds, so it compares this integer
+     * against [ORE_CUTOFFS] instead of paying a float
+     * conversion and division per row. The cutoffs are
+     * exact: cutoff t is the largest raw value whose
+     * float quotient raw / 0xFFFFFF is still below the
+     * threshold, so raw <= cutoff decides the same as
+     * the old float compare for every raw value.
+     */
+    internal fun hash3RawFromBase(base: Long, y: Int): Int {
         if (generatorVersion >= 10) {
             var h = base xor
                 (y.toLong() * -7723592293110705685L)
             h = (h xor (h ushr 29)) * -4265267296055464877L
             h = h xor (h ushr 32)
-            return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
+            return (h and 0xFFFFFFL).toInt()
         }
         var h = base + y.toLong() * 2246822519L
         h = (h xor (h shr 13)) * 1274126177L
         h = h xor (h shr 16)
-        return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
+        return (h and 0xFFFFFFL).toInt()
     }
+
+    /** [hash3] with the column base precomputed (v1.56.0). */
+    internal fun hash3FromBase(base: Long, y: Int): Float =
+        hash3RawFromBase(base, y).toFloat() / 0xFFFFFFL.toFloat()
 
     private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
 
@@ -2281,10 +2320,16 @@ class World(
         val zi = floor(z).toInt()
         val xf = smooth(x - xi)
         val zf = smooth(z - zi)
-        val a = hash2(xi, zi)
-        val b = hash2(xi + 1, zi)
-        val c = hash2(xi, zi + 1)
-        val d = hash2(xi + 1, zi + 1)
+        // Shared corner terms (v1.66.0): four coordinate
+        // multiplies instead of eight, same corner hashes.
+        val xTerm0 = hash2XTerm(xi)
+        val xTerm1 = hash2XTerm(xi + 1)
+        val zTerm0 = hash2ZTerm(zi)
+        val zTerm1 = hash2ZTerm(zi + 1)
+        val a = hash2FromTerms(xTerm0, zTerm0)
+        val b = hash2FromTerms(xTerm1, zTerm0)
+        val c = hash2FromTerms(xTerm0, zTerm1)
+        val d = hash2FromTerms(xTerm1, zTerm1)
         return a + (b - a) * xf + (c - a) * zf + (a - b - c + d) * xf * zf
     }
 
@@ -3796,15 +3841,18 @@ class World(
                 val cavernXBase = x * 0.045f
                 val cavernZBase = z * 0.045f
                 for (y in 2 until max(3, hi - 3)) {
-                    val r = hash3FromBase(hashBase, y)
+                    // Integer ore thresholds (v1.66.0):
+                    // same decisions as the old float
+                    // compares, no per-row float division.
+                    val r = hash3RawFromBase(hashBase, y)
                     when {
-                        y < 9 && r < 0.006f ->
+                        y < 9 && r <= ORE_CUTOFFS[0] ->
                             data.setLocal(lx, y, lz, Blocks.CRYSTAL)
-                        y < 16 && r < 0.011f ->
+                        y < 16 && r <= ORE_CUTOFFS[1] ->
                             data.setLocal(lx, y, lz, Blocks.GOLD)
-                        y < 30 && r < 0.020f ->
+                        y < 30 && r <= ORE_CUTOFFS[2] ->
                             data.setLocal(lx, y, lz, Blocks.IRON_ORE)
-                        r < 0.036f ->
+                        r <= ORE_CUTOFFS[3] ->
                             data.setLocal(lx, y, lz, Blocks.COAL)
                     }
                     // Cave noise only inside its y range (v1.37.0):
@@ -5861,6 +5909,19 @@ class World(
 
         /** Direct-mapped column-cache slots (v1.56.0). */
         const val COLUMN_CACHE_SLOTS = 64
+
+        /**
+         * Exact integer ore cutoffs (v1.66.0) for the
+         * float thresholds 0.006 / 0.011 / 0.020 / 0.036
+         * over raw / 0xFFFFFF: entry i is the largest raw
+         * value whose float quotient is still below
+         * threshold i (verified at both neighbours in
+         * V166Test), so the ore loop compares integers
+         * and never divides.
+         */
+        val ORE_CUTOFFS = intArrayOf(
+            100663, 184549, 335544, 603979
+        )
 
         /** Shared empty result for [lightEditIndices]. */
         private val EMPTY_INDICES = IntArray(0)

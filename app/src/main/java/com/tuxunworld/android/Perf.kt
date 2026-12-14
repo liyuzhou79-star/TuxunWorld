@@ -240,6 +240,53 @@ object Perf {
     }
 
     /**
+     * Per-plane x/z terms of the [aabbVisible] test for one
+     * chunk column (v1.66.0): every height band of a mesh
+     * shares the same x/z footprint, yet the band test
+     * recomputed a*x and c*z (and re-picked the far corner)
+     * for all six planes of every band. [out] receives 12
+     * floats: per plane the a*x and c*z products with x/z
+     * chosen exactly as [aabbVisible] chooses them.
+     */
+    fun frustumColumnTerms(
+        planes: FloatArray,
+        minX: Float, minZ: Float,
+        maxX: Float, maxZ: Float,
+        out: FloatArray
+    ) {
+        for (i in 0 until 6) {
+            val a = planes[i * 4]
+            val c = planes[i * 4 + 2]
+            out[i * 2] = a * if (a >= 0f) maxX else minX
+            out[i * 2 + 1] = c * if (c >= 0f) maxZ else minZ
+        }
+    }
+
+    /**
+     * [aabbVisible] for one height slice of a column whose
+     * x/z terms [frustumColumnTerms] already computed
+     * (v1.66.0). The sum keeps the original association
+     * ((a*x + b*y) + c*z) + d with the same products, so
+     * the verdict is bit-identical for every box.
+     */
+    fun aabbColumnVisible(
+        planes: FloatArray,
+        terms: FloatArray,
+        minY: Float, maxY: Float
+    ): Boolean {
+        for (i in 0 until 6) {
+            val b = planes[i * 4 + 1]
+            val y = if (b >= 0f) maxY else minY
+            if (terms[i * 2] + b * y + terms[i * 2 + 1] +
+                planes[i * 4 + 3] < 0f
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
      * Simple sphere frustum test for a chunk: true when the chunk centre
      * is not clearly behind the camera. [forward] need not be normalised
      * but should be roughly unit length; [radius] is the chunk bound.

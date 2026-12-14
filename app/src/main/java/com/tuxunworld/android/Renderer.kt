@@ -1264,6 +1264,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // Per-frame scratch, reused instead of allocating (v1.14.0).
     private val horizonData = FloatList(40 * 18)
     private val frustumPlanes = FloatArray(24)
+    // Per-mesh frustum x/z plane terms (v1.66.0), shared
+    // by the whole-mesh test and every band test.
+    private val frustumColumnTerms = FloatArray(12)
     private val dropUvScratch = FloatArray(4)
 
     // emitBox trig cache (v1.31.0): every box of one entity
@@ -1910,11 +1913,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             ) {
                 continue
             }
-            if (!Perf.aabbVisible(
-                    frustumPlanes,
-                    minX, 0f, minZ,
-                    minX + World.CHUNK, mesh.topY + 1f,
-                    minZ + World.CHUNK
+            // Column terms once per mesh (v1.66.0): the
+            // whole-mesh test and every band below share
+            // the x/z footprint, so the six planes' a*x
+            // and c*z products are computed once instead
+            // of once per band. Same sums, same verdicts.
+            Perf.frustumColumnTerms(
+                frustumPlanes, minX, minZ,
+                minX + World.CHUNK, minZ + World.CHUNK,
+                frustumColumnTerms
+            )
+            if (!Perf.aabbColumnVisible(
+                    frustumPlanes, frustumColumnTerms,
+                    0f, mesh.topY + 1f
                 )
             ) {
                 continue
@@ -1931,11 +1942,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (band.opaqueCount == 0 && band.transCount == 0) {
                     continue
                 }
-                if (Perf.aabbVisible(
-                        frustumPlanes,
-                        minX, band.minY, minZ,
-                        minX + World.CHUNK, band.maxY,
-                        minZ + World.CHUNK
+                if (Perf.aabbColumnVisible(
+                        frustumPlanes, frustumColumnTerms,
+                        band.minY, band.maxY
                     )
                 ) {
                     if (visibleBandCount ==
@@ -3260,6 +3269,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val cornerY1 = QUAD_Y_SIGN[1] * halfH
         val cornerY2 = QUAD_Y_SIGN[2] * halfH
         val cornerY3 = QUAD_Y_SIGN[3] * halfH
+        // Camera-right corner offsets are frame constants
+        // too (v1.66.0): rx/rz times the four corners ran
+        // eight multiplies per drop (1600 at full rain).
+        // Same products, computed once.
+        val offX0 = rx * cornerX0
+        val offX1 = rx * cornerX1
+        val offX2 = rx * cornerX2
+        val offX3 = rx * cornerX3
+        val offZ0 = rz * cornerX0
+        val offZ1 = rz * cornerX1
+        val offZ2 = rz * cornerX2
+        val offZ3 = rz * cornerX3
         var o = 0
         for (i in 0 until count) {
             var y = precip[i * 4 + 1] - fall * precip[i * 4 + 3] * dt
@@ -3284,27 +3305,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // the shared index pattern expands them to the
             // exact two triangles the six-corner form drew.
             // Top corners take the rain slant (in cornerX2/3).
-            precipData[o++] = wx + rx * cornerX0
+            precipData[o++] = wx + offX0
             precipData[o++] = wy + cornerY0
-            precipData[o++] = wz + rz * cornerX0
+            precipData[o++] = wz + offZ0
             precipData[o++] = pr
             precipData[o++] = pg
             precipData[o++] = 1f
-            precipData[o++] = wx + rx * cornerX1
+            precipData[o++] = wx + offX1
             precipData[o++] = wy + cornerY1
-            precipData[o++] = wz + rz * cornerX1
+            precipData[o++] = wz + offZ1
             precipData[o++] = pr
             precipData[o++] = pg
             precipData[o++] = 1f
-            precipData[o++] = wx + rx * cornerX2
+            precipData[o++] = wx + offX2
             precipData[o++] = wy + cornerY2
-            precipData[o++] = wz + rz * cornerX2
+            precipData[o++] = wz + offZ2
             precipData[o++] = pr
             precipData[o++] = pg
             precipData[o++] = 1f
-            precipData[o++] = wx + rx * cornerX3
+            precipData[o++] = wx + offX3
             precipData[o++] = wy + cornerY3
-            precipData[o++] = wz + rz * cornerX3
+            precipData[o++] = wz + offZ3
             precipData[o++] = pr
             precipData[o++] = pg
             precipData[o++] = 1f
@@ -7746,6 +7767,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val rx = cos(state.yaw)
         val rz = sin(state.yaw)
         val half = if (fog) 0.55f else 0.09f
+        // Frame-constant corner offsets (v1.66.0, same
+        // hoist as precipitation): the four billboard
+        // corners times the camera right vector ran
+        // twelve multiplies per leaf. Same products.
+        val leafOffX0 = rx * (QUAD_X_SIGN[0] * half)
+        val leafOffX1 = rx * (QUAD_X_SIGN[1] * half)
+        val leafOffX2 = rx * (QUAD_X_SIGN[2] * half)
+        val leafOffX3 = rx * (QUAD_X_SIGN[3] * half)
+        val leafOffZ0 = rz * (QUAD_X_SIGN[0] * half)
+        val leafOffZ1 = rz * (QUAD_X_SIGN[1] * half)
+        val leafOffZ2 = rz * (QUAD_X_SIGN[2] * half)
+        val leafOffZ3 = rz * (QUAD_X_SIGN[3] * half)
+        val leafOffY0 = QUAD_Y_SIGN[0] * half
+        val leafOffY1 = QUAD_Y_SIGN[1] * half
+        val leafOffY2 = QUAD_Y_SIGN[2] * half
+        val leafOffY3 = QUAD_Y_SIGN[3] * half
         val now = System.nanoTime() / 1_000_000_000.0
         var o = 0
         for (i in 0 until count) {
@@ -7763,16 +7800,30 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val wx = state.px + x
             val wy = state.py + leafPool[i * 4 + 1] + bob
             val wz = state.pz + z
-            for (ci in 0 until 4) {
-                val cx2 = QUAD_X_SIGN[ci] * half
-                val cornerY = QUAD_Y_SIGN[ci] * half
-                leafData[o++] = wx + rx * cx2
-                leafData[o++] = wy + cornerY
-                leafData[o++] = wz + rz * cx2
-                leafData[o++] = col[0]
-                leafData[o++] = col[1]
-                leafData[o++] = col[2]
-            }
+            leafData[o++] = wx + leafOffX0
+            leafData[o++] = wy + leafOffY0
+            leafData[o++] = wz + leafOffZ0
+            leafData[o++] = col[0]
+            leafData[o++] = col[1]
+            leafData[o++] = col[2]
+            leafData[o++] = wx + leafOffX1
+            leafData[o++] = wy + leafOffY1
+            leafData[o++] = wz + leafOffZ1
+            leafData[o++] = col[0]
+            leafData[o++] = col[1]
+            leafData[o++] = col[2]
+            leafData[o++] = wx + leafOffX2
+            leafData[o++] = wy + leafOffY2
+            leafData[o++] = wz + leafOffZ2
+            leafData[o++] = col[0]
+            leafData[o++] = col[1]
+            leafData[o++] = col[2]
+            leafData[o++] = wx + leafOffX3
+            leafData[o++] = wy + leafOffY3
+            leafData[o++] = wz + leafOffZ3
+            leafData[o++] = col[0]
+            leafData[o++] = col[1]
+            leafData[o++] = col[2]
         }
         GLES30.glUseProgram(lineProgram)
         GLES30.glEnable(GLES30.GL_BLEND)
