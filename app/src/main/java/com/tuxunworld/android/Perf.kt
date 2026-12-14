@@ -291,6 +291,21 @@ object Perf {
      * is not clearly behind the camera. [forward] need not be normalised
      * but should be roughly unit length; [radius] is the chunk bound.
      */
+    /**
+     * Which draw passes a visible band belongs to
+     * (v1.80.0): bit 0 opaque, bit 1 translucent. The
+     * cull loop used to append every visible band to
+     * one list and both passes scanned all of it,
+     * although translucent bands are the minority
+     * (model: 1468 bands / 150 translucent scanned
+     * 2936 entries a frame). Splitting at cull time
+     * keeps each pass's order identical and scans
+     * only its own bands.
+     */
+    fun bandPassMask(opaqueCount: Int, transCount: Int): Int =
+        (if (opaqueCount > 0) 1 else 0) or
+            (if (transCount > 0) 2 else 0)
+
     fun chunkVisible(
         camX: Float, camY: Float, camZ: Float,
         forwardX: Float, forwardY: Float, forwardZ: Float,

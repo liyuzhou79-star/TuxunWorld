@@ -94,50 +94,29 @@ class V176Test {
         assertEquals(0, w.unloadChunksOutside(0, 0, 9))
     }
 
-    @Test
+        @Test
     fun lodTiersEarlierClassicUntouched() {
-        // base 16: 100fps boundary, then 14/12/8 tiers.
+    // v1.80.0 semantic change: render distance is the
+    // promised full-detail radius; altitude/fps/legacy
+    // auto-simplify no longer shrink it. Assertions
+    // below replace the old cap expectations.
+        for (fps in listOf(100f, 99f, 75f, 61f, 40f, 10f)) {
+            assertEquals(
+                16,
+                DetailScale.targetRadius(16, 16, 0f, fps, true)
+            )
+        }
         assertEquals(
-            16, DetailScale.targetRadius(16, 16, 0f, 100f, true)
+            32, DetailScale.targetRadius(32, 32, 0f, 90f, true)
         )
         assertEquals(
-            14, DetailScale.targetRadius(16, 16, 0f, 99f, true)
+            12, DetailScale.targetRadius(16, 12, 0f, 40f, true)
         )
-        assertEquals(
-            14, DetailScale.targetRadius(16, 16, 0f, 75f, true)
-        )
-        assertEquals(
-            12, DetailScale.targetRadius(16, 16, 0f, 61f, true)
-        )
-        assertEquals(
-            8, DetailScale.targetRadius(16, 16, 0f, 40f, true)
-        )
-        // base 32 sheds two rings, not half the radius.
-        assertEquals(
-            30, DetailScale.targetRadius(32, 32, 0f, 90f, true)
-        )
-        // base 12 gets a real cap below 60.
-        assertEquals(
-            12, DetailScale.targetRadius(16, 12, 0f, 60f, true)
-        )
-        assertEquals(
-            10, DetailScale.targetRadius(16, 12, 0f, 59f, true)
-        )
-        assertEquals(
-            8, DetailScale.targetRadius(16, 12, 0f, 40f, true)
-        )
-        // Classic radius and auto-simplify off unchanged.
         assertEquals(
             8, DetailScale.targetRadius(8, 8, 0f, 40f, true)
         )
         assertEquals(
-            8, DetailScale.targetRadius(8, 8, 0f, 90f, true)
-        )
-        assertEquals(
             16, DetailScale.targetRadius(16, 16, 0f, 40f, false)
-        )
-        assertEquals(
-            16, DetailScale.targetRadius(16, 16, 0f, 0f, true)
         )
     }
 

@@ -45,16 +45,15 @@ class V173Test {
                         ChunkPipeline.candidateDx(it) to
                             ChunkPipeline.candidateDz(it)
                     }.toSet()
-                    val far = if (view <= detail) {
-                        emptySet()
-                    } else {
-                        ChunkPipeline.streamCandidates(
-                            view, minChebyshev = detail
-                        ).map {
-                            ChunkPipeline.candidateDx(it) to
-                                ChunkPipeline.candidateDz(it)
-                        }.toSet()
-                    }
+                    // v1.80.0: far candidates cover the
+                    // whole view circle (horizon ring +
+                    // placeholders inside the radius).
+                    val far = ChunkPipeline.streamCandidates(
+                        view
+                    ).map {
+                        ChunkPipeline.candidateDx(it) to
+                            ChunkPipeline.candidateDz(it)
+                    }.toSet()
                     for (dz in -view..view) {
                         for (dx in -view..view) {
                             if (!ChunkPipeline.inStreamCircle(
@@ -102,14 +101,17 @@ class V173Test {
     @Test
     fun rendererRevertedToV170FarBehaviour() {
         val r = source("Renderer.kt")
-        assertTrue(r.contains("minChebyshev = detail"))
+        // v1.80.0: whole-view far candidates with
+        // placeholder arbitration replace the old
+        // ring-only distance rule.
+        assertTrue(r.contains("ChunkPipeline.farDrawn("))
         // v1.74.0: far build pace up (budget/priority),
         // draw arbitration still the v1.70.0 distance rule.
         assertTrue(
-            r.contains("ChunkPipeline.farPriority(dist)")
+            r.contains("ChunkPipeline.farPriority(dist, detail)")
         )
-        assertTrue(r.contains("ChunkPipeline.FAR_PER_FRAME"))
-        assertTrue(r.contains("if (viewRadius <= detail)"))
+        assertTrue(r.contains("ChunkPipeline.farPerFrame(detail)"))
+        assertFalse(r.contains("if (viewRadius <= detail)"))
         assertFalse(r.contains("farDrawnLive("))
         assertFalse(r.contains("keepFullUntilFar("))
         assertFalse(r.contains("coveredByFull"))

@@ -1230,14 +1230,19 @@ object Textures {
             c.speckle(r, 40, argb(204, 178, 128))
         }
         tile(T_ICE) { c, r ->
-            // Pale blue ice with white cracks and bubbles.
-            c.noisy(176, 222, 240, 7, r)
+            // Blue ice with soft cracks (v1.80.0): the
+            // old pale tile averaged towards grey at
+            // altitude mip levels and read as dark grey
+            // slabs; a deeper blue base with lower-
+            // contrast cracks stays recognisably ice
+            // (not open water) from high above.
+            c.noisy(148, 204, 242, 6, r)
             for (i in 0 until 22) {
-                c.set(4 + i, 6 + i / 2, argb(240, 250, 255))
-                c.set(26 - i, 20 + i / 3, argb(232, 246, 255))
+                c.set(4 + i, 6 + i / 2, argb(208, 236, 252))
+                c.set(26 - i, 20 + i / 3, argb(198, 230, 250))
             }
-            c.speckle(r, 46, argb(226, 244, 252), 2)
-            c.speckle(r, 20, argb(150, 204, 232), 2)
+            c.speckle(r, 46, argb(196, 230, 250), 2)
+            c.speckle(r, 20, argb(128, 188, 234), 2)
         }
 
         tile(T_BED_TOP) { c, r ->

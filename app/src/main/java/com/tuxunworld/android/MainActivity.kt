@@ -3626,7 +3626,7 @@ class MainActivity : Activity() {
         nativeSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(nativeSwitch)
         val simplifySwitch = Switch(this)
-        simplifySwitch.text = "高空自动简化（飞高时远处变简略保帧率）"
+        simplifySwitch.text = "远处地形自动简化（只简化渲染距离外的光滑地平线）"
         simplifySwitch.textSize = fs(17f)
         simplifySwitch.setTextColor(Color.WHITE)
         simplifySwitch.isChecked = state.autoSimplify
@@ -4260,7 +4260,7 @@ class MainActivity : Activity() {
                         toggle("小地图", state.showMinimap)
                         toggle("区域名称", state.showRegionLabel)
                         toggle("原生网格构建（C++）", state.nativeMeshing)
-                        toggle("高空自动简化", state.autoSimplify)
+                        toggle("远处地形自动简化", state.autoSimplify)
                         rows.add(
                             NativeUi.PanelRow(
                                 type = NativeUi.ROW_TEXT,
@@ -4672,23 +4672,36 @@ class MainActivity : Activity() {
         showPickupToast("渲染距离不能超过可见距离，先调高视距")
     }
 
-    /** Honest settings note: setting vs actual radius right now. */
+    /**
+     * Settings note (v1.80.0 semantics): the render
+     * distance is the radius of real blocks; show the
+     * setting, the target (always equal) and honest
+     * loaded progress instead of any silent shrink.
+     */
     private fun renderDistanceNote(): String {
         val base = RenderDistance.effectiveBase(
             state.viewChunks, state.renderChunks
         )
-        val actual = if (::renderer.isInitialized) {
-            renderer.detailRadiusNow
+        val loaded = if (::renderer.isInitialized) {
+            renderer.detailLoadedNow
         } else {
-            base
+            0
         }
-        return if (actual < base) {
-            "简化保护中：当前实际渲染 $actual 区块" +
-                "（设置 $base 保留，回地面恢复）"
+        val total = if (::renderer.isInitialized) {
+            renderer.detailTotalNow
         } else {
-            "渲染距离是全细节范围，不能超过视距（灰区）；" +
-                "越大越吃性能越发热"
+            0
         }
+        val progress = if (total > 0) {
+            "，已加载 $loaded/$total" +
+                "（${ChunkPipeline.loadPercent(loaded, total)}%）"
+        } else {
+            ""
+        }
+        return "渲染距离 $base 区块内是具体方块" +
+            progress +
+            "；视距 ${state.viewChunks} 内更远处是光滑地平线" +
+            "。越大越吃性能越发热"
     }
 
     private fun applyNativeSlider(row: Int, persist: Boolean) {
@@ -4903,9 +4916,9 @@ class MainActivity : Activity() {
                             persistSettings(); refresh()
                             showPickupToast(
                                 if (state.autoSimplify) {
-                                    "高空自动简化：开，飞高时远处变简略保帧率"
+                                    "远处地形自动简化：开，只简化渲染距离外的光滑地平线"
                                 } else {
-                                    "高空自动简化：关，高空全细节会很卡"
+                                    "远处地形自动简化：关，光滑地平线更细"
                                 }
                             )
                         }

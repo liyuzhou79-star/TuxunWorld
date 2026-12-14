@@ -54,6 +54,59 @@ object ChunkPipeline {
     fun priority(distance: Int, urgent: Boolean): Int =
         if (urgent) distance else 100 + distance
 
+    /**
+     * Heading-aware priority (v1.80.0): chunks ahead of
+     * the player's facing/movement direction build
+     * before equally near chunks behind, so flying
+     * into new country fills the view first. The bonus
+     * is capped well under one ring's distance step
+     * growth, so near chunks still beat far ones and
+     * urgent edits still beat everything. [aheadDot]
+     * is the cosine between the chunk offset and the
+     * heading, -1..1.
+     */
+    fun priority(
+        distance: Int, urgent: Boolean, aheadDot: Float
+    ): Int {
+        val bonus = if (!urgent && aheadDot > 0.5f) {
+            minOf(4, distance / 2)
+        } else {
+            0
+        }
+        return priority(distance, urgent) - bonus
+    }
+
+    /**
+     * Far heightfield draw arbitration (v1.80.0): the
+     * smooth far mesh draws beyond the render radius
+     * (the horizon ring) and inside it only as a
+     * placeholder while the full-detail mesh is not
+     * drawable yet. A loaded full-detail chunk is
+     * never covered by its far placeholder.
+     */
+    fun farDrawn(
+        distance: Int, detail: Int, fullDrawable: Boolean
+    ): Boolean = distance > detail || !fullDrawable
+
+    /** Chunks in the stream circle of [radius]. */
+    fun circleChunkCount(radius: Int): Int {
+        var count = 0
+        for (dz in -radius..radius) {
+            for (dx in -radius..radius) {
+                if (inStreamCircle(dx, dz, radius)) count++
+            }
+        }
+        return count
+    }
+
+    /** Load progress percent, honest when incomplete. */
+    fun loadPercent(loaded: Int, total: Int): Int =
+        if (total <= 0) {
+            100
+        } else {
+            (loaded.coerceIn(0, total) * 100) / total
+        }
+
     /** A chunk is only unloaded well beyond the view radius. */
     fun shouldUnload(distance: Int, viewRadius: Int): Boolean =
         distance > viewRadius + 2
@@ -124,6 +177,37 @@ object ChunkPipeline {
             ratio >= 0.60f -> BUDGET_MEDIUM
             ratio >= 0.40f -> BUDGET_LOW
             else -> BUDGET_MIN
+        }
+    }
+
+    /**
+     * Radius-aware budget (v1.80.0): filling a 16/32
+     * render radius needs more submits/installs/
+     * uploads per frame than the classic radius, or
+     * the ring takes minutes to close. The count
+     * ceilings rise with the target radius; the hard
+     * time slice is unchanged, so frame rate stays
+     * protected and incomplete loading simply takes
+     * longer (progress is shown, target never shrinks).
+     */
+    fun budgetForRadius(
+        fps: Float, capFps: Int, detailRadius: Int
+    ): Budget {
+        val base = budgetFor(fps, capFps)
+        return when {
+            detailRadius >= 24 -> base.copy(
+                installs = base.installs + 4,
+                uploads = base.uploads + 4,
+                uploadFloats = base.uploadFloats * 2,
+                submits = base.submits * 2
+            )
+            detailRadius >= 12 -> base.copy(
+                installs = base.installs + 2,
+                uploads = base.uploads + 2,
+                uploadFloats = base.uploadFloats * 3 / 2,
+                submits = base.submits + 6
+            )
+            else -> base
         }
     }
 
@@ -243,6 +327,19 @@ object ChunkPipeline {
      */
     fun fogCulled(nearestDistSq: Float, fogEnd: Float): Boolean =
         fogEnd > 0f && nearestDistSq > fogEnd * fogEnd
+
+    /**
+     * [fogCulled] with the square precomputed once per
+     * frame (v1.80.0): the draw loops re-squared the
+     * fog end for every near and far mesh (thousands
+     * of times a frame at large radius). Callers pass
+     * 0 when fogEnd <= 0, so the verdict matches
+     * [fogCulled] value for value.
+     */
+    fun fogCulledSq(
+        nearestDistSq: Float, fogEndSq: Float
+    ): Boolean =
+        fogEndSq > 0f && nearestDistSq > fogEndSq
 
     /**
      * Packed stream candidates (v1.39.0): offsets from the
@@ -384,6 +481,62 @@ object ChunkPipeline {
 
     /** Far task priority: behind near gen/mesh, not last. */
     fun farPriority(distance: Int): Int = 160 + distance
+
+    /**
+     * Far priority with placeholder urgency (v1.80.0):
+     * placeholders inside the render radius must land
+     * before the full chunk does or they are useless,
+     * yet the old 160+dist queued them behind every
+     * generation/mesh task (100+dist) during heavy
+     * loading. Inside-radius placeholders now queue
+     * at 140+dist/4 — still behind near full-detail
+     * work, ahead of the horizon ring.
+     */
+    fun farPriority(distance: Int, detail: Int): Int =
+        if (distance <= detail) {
+            140 + distance / 4
+        } else {
+            farPriority(distance)
+        }
+
+    /**
+     * Far submits/uploads per frame by target radius
+     * (v1.80.0): at radius 32 the placeholder+horizon
+     * set is ~3.4k chunks; 4/frame needed ~840 frames
+     * to cover it, so the smooth placeholder arrived
+     * after the concrete chunk it was covering for.
+     * The frame time slice still bounds GL work.
+     */
+    /**
+     * Floating render origin (v1.80.0): vertices and
+     * the MVP used absolute world coordinates, so at
+     * ~1.9M blocks Float spacing (0.125) already made
+     * the world jitter/twist on camera turns, and at
+     * ~10M (spacing 1.0) movement itself stepped.
+     * Rendering now subtracts a 512-block-aligned
+     * origin near the camera in the vertex shader and
+     * builds the view around eye-minus-origin, so
+     * every rendered coordinate stays within a few
+     * hundred blocks of zero at any world position.
+     * Block-face vertices are integers, exact in
+     * Float to 16.7M, so faces stay put; sub-block
+     * shape offsets past ~8M still quantise in the
+     * VBO (chunk-local vertices are the next step).
+     */
+    const val ORIGIN_STEP = 512.0
+
+    fun renderOrigin(coord: Double): Double =
+        kotlin.math.floor(coord / ORIGIN_STEP) * ORIGIN_STEP
+
+    /** Eye position relative to its render origin. */
+    fun relativeCoord(coord: Double): Float =
+        (coord - renderOrigin(coord)).toFloat()
+
+    fun farPerFrame(detail: Int): Int = when {
+        detail >= 24 -> 12
+        detail >= 12 -> 8
+        else -> FAR_PER_FRAME
+    }
 
     /**
      * Detail-shrink unload guard (v1.71.0): a full chunk
@@ -550,40 +703,37 @@ object Movement {
 }
 
 /**
- * Altitude detail scaling (v1.26.0 hotfix): exaggerated terrain
- * chunks carry ~20x the faces of normal chunks (measured ~27k
- * faces per chunk near a peak vs ~1.4k), and the higher the
- * camera flies the more whole columns the frustum holds, so
- * frame rate collapsed with altitude. The full-detail radius
- * now shrinks with height above the surface (far heightfield
- * terrain covers the ring beyond it) and recovers on descent.
- * Shrinking is immediate; growing waits out a hysteresis delay
- * so chunks do not thrash generate/unload at a threshold.
- * Pure logic, unit tested; the renderer feeds it a cached
- * height-above-surface sampled twice a second.
+ * Render-distance semantics (v1.80.0): the setting
+ * is a promise — render distance is the radius of
+ * real full-detail blocks, clamped only by the view
+ * distance. Altitude/fps protection used to shrink
+ * it silently (v1.26.0 caps); that is removed.
+ * Protection now lives in the frame time slice,
+ * the loading budget and the far-horizon step, and
+ * incomplete loading shows as progress, never as a
+ * smaller target. Pure logic, unit tested.
  */
 object DetailScale {
-    /** Height above surface where scaling starts. */
+    /** Height above surface where far simplification starts. */
     const val START_HEIGHT = 24f
     const val MID_HEIGHT = 48f
     const val HIGH_HEIGHT = 96f
-    /** Delay before the radius grows back after descent. */
+    /** Kept for source compatibility; radius no longer waits. */
     const val GROW_DELAY_MS = 3000L
-
-    /**
-     * Shrink pace (v1.74.0): at most one ring per this
-     * interval, first step immediate. One-step shrink
-     * 8->1 unloaded the whole ring the same frame while
-     * its far replacement was still queued, leaving the
-     * void cliff-face ring; stepping lets the far ring
-     * land ring by ring ahead of the unload circle.
-     */
     const val SHRINK_STEP_MS = 200L
 
     /**
-     * Target full-detail radius for a view distance, height
-     * above surface and measured fps. [autoSimplify] off keeps
-     * the classic radius at any altitude (user setting).
+     * Target full-detail radius (v1.80.0 semantics):
+     * the player's render distance, clamped to the
+     * view distance, is authoritative. Altitude, fps
+     * and the legacy auto-simplify setting NEVER
+     * shrink it — the old caps (3/2/1 by height,
+     * 14/12/10/8/6 by fps) left only a five-to-seven
+     * chunk diameter of real blocks when the player
+     * set render distance to max and flew high, which
+     * contradicts what the setting promises. Loading
+     * may take time at radius 16/32; progress is
+     * shown honestly instead of shrinking the target.
      */
     fun targetRadius(
         viewRadius: Int,
@@ -595,85 +745,51 @@ object DetailScale {
         heightAbove, fps, autoSimplify
     )
 
-    /**
-     * With the player's render distance (v1.27.0): the base is
-     * min(render, view), altitude simplification caps it as
-     * before, and sustained low fps caps a big radius back to
-     * the classic 8 even on the ground. The setting itself is
-     * never changed — the cap lifts when conditions recover.
-     */
     fun targetRadius(
         viewRadius: Int,
         renderRadius: Int,
         heightAbove: Float,
         fps: Float,
         autoSimplify: Boolean
-    ): Int {
-        val base = RenderDistance.effectiveBase(viewRadius, renderRadius)
-        if (!autoSimplify) return base
-        var cap = when {
-            heightAbove <= START_HEIGHT -> base
-            heightAbove <= MID_HEIGHT -> 3
-            heightAbove <= HIGH_HEIGHT -> 2
-            else -> 1
-        }
-        // Large-radius fps LOD (v1.74.0, device log:
-        // detail 16 ground, 899 chunks resident, 437
-        // draws, fps 142->61 while loading): the old
-        // protection only fired at <=25fps, so a big
-        // radius decayed far below the cap unprotected.
-        // Auto-simplify only; the setting is never changed
-        // and the radius grows back after the hysteresis.
-        // v1.76.0 one tier earlier: base>=16 below 100fps
-        // already sheds two rings (16->14 is 0.77x area)
-        // instead of waiting for <75, and base 11-12 gets
-        // a real cap below 60 (the <75 cap of 12 was a
-        // no-op there). Classic radius <=8 untouched.
-        if (base >= 16 && fps in 1f..<100f) {
-            cap = minOf(cap, maxOf(14, base - 2))
-        }
-        if (base > 10 && fps in 1f..<60f) {
-            cap = minOf(cap, 10)
-        }
-        if (base > ChunkPipeline.FULL_DETAIL_RADIUS &&
-            fps in 1f..<75f
-        ) {
-            cap = minOf(cap, if (fps < 45f) 8 else 12)
-        }
-        if (fps in 1f..25f) {
-            // Low fps: a huge render radius falls back to the
-            // classic 8; airborne squeezes one more ring. On
-            // the ground at classic radius nothing changes, so
-            // close-up building never loses detail.
-            if (base > ChunkPipeline.FULL_DETAIL_RADIUS) {
-                // <=20fps (e.g. peak country at spawn) caps
-                // harder so the frame rate can recover.
-                cap = minOf(
-                    cap,
-                    if (fps <= 20f) 6
-                    else ChunkPipeline.FULL_DETAIL_RADIUS
-                )
-            }
-            if (heightAbove > 16f) cap -= 1
-        }
-        return cap.coerceIn(1, base)
-    }
+    ): Int = RenderDistance.effectiveBase(
+        viewRadius, renderRadius
+    )
+
+    /**
+     * What auto-simplify means now (v1.80.0): only
+     * the smooth far horizon (beyond the render
+     * radius, plus not-yet-loaded placeholders) gets
+     * coarser when flying high or fps is low. It
+     * never touches the full-detail radius, so a
+     * legacy saved `true` cannot override the
+     * player's render distance.
+     */
+    fun farSimplified(
+        autoSimplify: Boolean,
+        heightAbove: Float,
+        fps: Float
+    ): Boolean = autoSimplify &&
+        (heightAbove > MID_HEIGHT || fps in 1f..<45f)
 
     /** Far heightfield quad edge for a detail mode. */
     fun farStep(simplified: Boolean): Int = if (simplified) 4 else 2
 }
 
-/** Stateful radius with grow hysteresis (see [DetailScale]). */
+/** Radius state: applies the setting immediately (v1.80.0). */
 class DetailRadiusController {
     var radius: Int = ChunkPipeline.DEFAULT_VIEW_CHUNKS
         private set
-    private var growSinceMs: Long = -1L
-    private var lastShrinkMs: Long = Long.MIN_VALUE / 2
 
     /**
-     * Feed the current conditions; returns the radius to stream
-     * and draw full detail at. [nowMs] is a monotonic-ish clock
-     * supplied by the caller so tests stay deterministic.
+     * Feed the current conditions; returns the radius
+     * to stream and draw full detail at. Since
+     * v1.80.0 the target applies immediately: no
+     * shrink stepping, no grow hysteresis — those
+     * existed to soften the old altitude caps, and
+     * the setting is authoritative now. Streaming
+     * fills the radius near-to-far inside the frame
+     * budget; the far placeholder covers the rest
+     * until each chunk lands.
      */
     fun update(
         viewRadius: Int,
@@ -694,31 +810,10 @@ class DetailRadiusController {
         autoSimplify: Boolean,
         nowMs: Long
     ): Int {
-        val target = DetailScale.targetRadius(
-            viewRadius, renderRadius, heightAbove, fps, autoSimplify
+        radius = DetailScale.targetRadius(
+            viewRadius, renderRadius, heightAbove, fps,
+            autoSimplify
         )
-        when {
-            target < radius -> {
-                if (nowMs - lastShrinkMs >=
-                    DetailScale.SHRINK_STEP_MS
-                ) {
-                    radius--
-                    lastShrinkMs = nowMs
-                }
-                growSinceMs = -1L
-            }
-            target > radius -> {
-                if (growSinceMs < 0L) {
-                    growSinceMs = nowMs
-                } else if (nowMs - growSinceMs >=
-                    DetailScale.GROW_DELAY_MS
-                ) {
-                    radius = target
-                    growSinceMs = -1L
-                }
-            }
-            else -> growSinceMs = -1L
-        }
         return radius
     }
 }

@@ -82,7 +82,8 @@ object DiagLog {
         anomaly: Boolean,
         yaw: Float = 0f, pitch: Float = 0f,
         aspect: Float = 0f, fogEnd: Float = 0f,
-        weatherKind: Int = 0
+        weatherKind: Int = 0,
+        loadedInTarget: Int = -1, targetTotal: Int = -1
     ): String {
         val sb = StringBuilder(192)
         if (anomaly) sb.append("ANOMALY ")
@@ -118,6 +119,13 @@ object DiagLog {
         )
         sb.append(" fogEnd=").append(fogEnd.toInt())
         sb.append(" weather=").append(weatherKind)
+        // Setting vs target vs loaded (v1.80.0): render=
+        // is the setting, detail= the target radius
+        // (must equal it), loaded= honest progress.
+        if (targetTotal >= 0) {
+            sb.append(" loaded=").append(loadedInTarget)
+                .append('/').append(targetTotal)
+        }
         return sb.toString()
     }
 
@@ -253,4 +261,98 @@ object DiagLog {
     ): Boolean =
         logEnabled && crashCopyOn &&
             CrashLog.shouldAutoCopy(lastSeenBytes, currentBytes)
+}
+
+/**
+ * Frame-time profile (v1.80.0 performance round):
+ * per-phase CPU milliseconds accumulated over a
+ * one-second window plus a ring of recent frame
+ * times for p95/p99. Pure arithmetic on plain
+ * arrays — no allocation in the frame path; the
+ * percentile sort runs once a second on a copy.
+ * Phases: update (tick), stream (install/upload/
+ * scan), draw (cull + submit), entityUi (entity
+ * draws + HUD). Loading vs steady state is judged
+ * by loaded < target at report time.
+ */
+class FrameStats {
+    private val frameMs = FloatArray(RING)
+    private var frameCount = 0
+    private var phaseNs = LongArray(PHASES)
+    private var phaseFrames = 0
+
+    fun recordFrame(ms: Float) {
+        if (!ms.isFinite() || ms < 0f) return
+        frameMs[frameCount % RING] = ms
+        frameCount++
+    }
+
+    fun recordPhases(
+        updateNs: Long, streamNs: Long,
+        drawNs: Long, entityUiNs: Long
+    ) {
+        phaseNs[0] += maxOf(0L, updateNs)
+        phaseNs[1] += maxOf(0L, streamNs)
+        phaseNs[2] += maxOf(0L, drawNs)
+        phaseNs[3] += maxOf(0L, entityUiNs)
+        phaseFrames++
+    }
+
+    /** Mean ms per phase over the window; resets it. */
+    fun drainPhaseMeansMs(): FloatArray {
+        val out = FloatArray(PHASES)
+        if (phaseFrames > 0) {
+            for (i in 0 until PHASES) {
+                out[i] = phaseNs[i] / 1e6f / phaseFrames
+            }
+        }
+        phaseNs = LongArray(PHASES)
+        phaseFrames = 0
+        return out
+    }
+
+    fun percentile(p: Float): Float {
+        val n = minOf(frameCount, RING)
+        if (n == 0) return 0f
+        val copy = frameMs.copyOf(n)
+        copy.sort()
+        // Nearest-rank: p95 of 1..100 is 95.
+        val idx = (kotlin.math.ceil(
+            p.coerceIn(0f, 1f) * n
+        ).toInt() - 1).coerceIn(0, n - 1)
+        return copy[idx]
+    }
+
+    fun perfLine(
+        loaded: Int, total: Int,
+        drawCalls: Int, drawnFaces: Int,
+        genInFlight: Int, meshInFlight: Int,
+        farInFlight: Int,
+        heapUsedMb: Long, heapMaxMb: Long
+    ): String {
+        val means = drainPhaseMeansMs()
+        val loading = total > 0 && loaded < total
+        return "perf " +
+            (if (loading) "loading" else "steady") +
+            " update=" + fmt(means[0]) +
+            " stream=" + fmt(means[1]) +
+            " draw=" + fmt(means[2]) +
+            " entityUi=" + fmt(means[3]) +
+            " p95=" + fmt(percentile(0.95f)) +
+            " p99=" + fmt(percentile(0.99f)) +
+            " draws=" + drawCalls +
+            " faces=" + drawnFaces +
+            " loaded=" + loaded + "/" + total +
+            " queue=" + genInFlight + "/" +
+            meshInFlight + "/" + farInFlight +
+            " heapMb=" + heapUsedMb + "/" + heapMaxMb
+    }
+
+    private fun fmt(v: Float): String =
+        String.format("%.2f", v)
+
+    companion object {
+        const val RING = 240
+        const val PHASES = 4
+    }
 }

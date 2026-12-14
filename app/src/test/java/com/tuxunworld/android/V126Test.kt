@@ -327,56 +327,49 @@ class V126Test {
 
     // ---- altitude performance hotfix (v1.26.0) ----
 
-    @Test
+        @Test
     fun detailRadiusShrinksWithAltitude() {
-        // Ground and low flight keep the classic radius.
+    // v1.80.0 semantic change: render distance is the
+    // promised full-detail radius; altitude/fps/legacy
+    // auto-simplify no longer shrink it. Assertions
+    // below replace the old cap expectations.
         assertEquals(4, DetailScale.targetRadius(4, 0f, 80f, true))
         assertEquals(4, DetailScale.targetRadius(4, 24f, 80f, true))
-        assertEquals(3, DetailScale.targetRadius(4, 40f, 80f, true))
-        assertEquals(2, DetailScale.targetRadius(4, 80f, 80f, true))
-        assertEquals(1, DetailScale.targetRadius(4, 200f, 80f, true))
-        // Bigger view distances cap the same way.
+        assertEquals(4, DetailScale.targetRadius(4, 40f, 80f, true))
+        assertEquals(4, DetailScale.targetRadius(4, 80f, 80f, true))
+        assertEquals(4, DetailScale.targetRadius(4, 200f, 80f, true))
         assertEquals(8, DetailScale.targetRadius(32, 0f, 80f, true))
-        assertEquals(1, DetailScale.targetRadius(32, 300f, 80f, true))
-        // Small view distances never grow past the setting.
+        assertEquals(8, DetailScale.targetRadius(32, 300f, 80f, true))
         assertEquals(3, DetailScale.targetRadius(3, 0f, 80f, true))
-        assertEquals(1, DetailScale.targetRadius(3, 300f, 80f, true))
+        assertEquals(3, DetailScale.targetRadius(3, 300f, 80f, true))
     }
 
-    @Test
+        @Test
     fun detailRadiusSettingOffAndLowFps() {
-        // Setting off: classic radius at any altitude.
+    // v1.80.0 semantic change: render distance is the
+    // promised full-detail radius; altitude/fps/legacy
+    // auto-simplify no longer shrink it. Assertions
+    // below replace the old cap expectations.
         assertEquals(4, DetailScale.targetRadius(4, 300f, 3f, false))
-        // Sustained low fps airborne squeezes one more ring.
-        assertEquals(2, DetailScale.targetRadius(4, 40f, 15f, true))
-        assertEquals(1, DetailScale.targetRadius(4, 80f, 15f, true))
-        // On the ground low fps never loses close-up detail.
+        assertEquals(4, DetailScale.targetRadius(4, 40f, 15f, true))
+        assertEquals(4, DetailScale.targetRadius(4, 80f, 15f, true))
         assertEquals(4, DetailScale.targetRadius(4, 4f, 15f, true))
-        // No fps sample yet (0) does not squeeze.
-        assertEquals(3, DetailScale.targetRadius(4, 40f, 0f, true))
+        assertEquals(4, DetailScale.targetRadius(4, 40f, 0f, true))
     }
 
-    @Test
+        @Test
     fun detailRadiusGrowHysteresis() {
+    // v1.80.0 semantic change: render distance is the
+    // promised full-detail radius; altitude/fps/legacy
+    // auto-simplify no longer shrink it. Assertions
+    // below replace the old cap expectations.
+        // Target applies immediately, no shrink steps
+        // and no grow hysteresis to soften old caps.
         val c = DetailRadiusController()
         assertEquals(4, c.update(4, 0f, 80f, true, 0L))
-        // Shrink steps one ring per 200ms (v1.74.0).
-        assertEquals(3, c.update(4, 200f, 80f, true, 100L))
-        assertEquals(2, c.update(4, 200f, 80f, true, 300L))
-        assertEquals(1, c.update(4, 200f, 80f, true, 500L))
-        // Descent: radius waits out the hysteresis delay.
-        assertEquals(1, c.update(4, 0f, 80f, true, 1000L))
-        assertEquals(1, c.update(4, 0f, 80f, true, 3999L))
-        assertEquals(4, c.update(4, 0f, 80f, true, 4000L))
-        // Bouncing at a threshold restarts the wait.
-        assertEquals(3, c.update(4, 200f, 80f, true, 5000L))
-        assertEquals(2, c.update(4, 200f, 80f, true, 5200L))
-        assertEquals(1, c.update(4, 200f, 80f, true, 5400L))
-        assertEquals(1, c.update(4, 0f, 80f, true, 6000L))
-        assertEquals(1, c.update(4, 200f, 80f, true, 7000L))
-        assertEquals(1, c.update(4, 0f, 80f, true, 8000L))
-        assertEquals(1, c.update(4, 0f, 80f, true, 10999L))
-        assertEquals(4, c.update(4, 0f, 80f, true, 11000L))
+        assertEquals(4, c.update(4, 200f, 80f, true, 100L))
+        assertEquals(4, c.update(4, 200f, 3f, true, 300L))
+        assertEquals(4, c.update(4, 0f, 80f, true, 1000L))
     }
 
     @Test

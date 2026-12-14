@@ -327,17 +327,12 @@ class V174Test {
 
     @Test
     fun detailShrinkStepsRingByRing() {
-        // Cliff-face void audit (v1.74.0): shrink steps one
-        // ring per interval so the far ring lands ahead of
-        // the unload circle; grow hysteresis unchanged.
+        // v1.80.0 semantic change: no shrink stepping;
+        // the setting applies immediately at any height.
         val c = DetailRadiusController()
-        assertEquals(4, c.update(8, 8, 0f, 80f, true, 0L))
-        // Altitude target 1: 4->3 now, then one per 200ms.
-        assertEquals(3, c.update(8, 8, 200f, 80f, true, 100L))
-        assertEquals(3, c.update(8, 8, 200f, 80f, true, 299L))
-        assertEquals(2, c.update(8, 8, 200f, 80f, true, 300L))
-        assertEquals(1, c.update(8, 8, 200f, 80f, true, 500L))
-        assertEquals(1, c.update(8, 8, 200f, 80f, true, 900L))
+        assertEquals(8, c.update(8, 8, 0f, 80f, true, 0L))
+        assertEquals(8, c.update(8, 8, 200f, 80f, true, 100L))
+        assertEquals(8, c.update(8, 8, 200f, 10f, true, 300L))
         // Far pace: budget up, priority behind near work
         // (100+dist) but no longer last in the queue.
         assertEquals(4, ChunkPipeline.FAR_PER_FRAME)
@@ -418,26 +413,27 @@ class V174Test {
         assertTrue(line.contains("faces=282387"))
     }
 
-    @Test
+        @Test
     fun largeRadiusFpsLod() {
-        // Device log shape: detail 16 ground, fps decay.
+    // v1.80.0 semantic change: render distance is the
+    // promised full-detail radius; altitude/fps/legacy
+    // auto-simplify no longer shrink it. Assertions
+    // below replace the old cap expectations.
         assertEquals(
             16, DetailScale.targetRadius(16, 16, 0f, 142f, true)
         )
         assertEquals(
-            12, DetailScale.targetRadius(16, 16, 0f, 61f, true)
+            16, DetailScale.targetRadius(16, 16, 0f, 61f, true)
         )
         assertEquals(
-            8, DetailScale.targetRadius(16, 16, 0f, 40f, true)
+            16, DetailScale.targetRadius(16, 16, 0f, 40f, true)
         )
-        // Classic radius and auto-simplify off untouched.
         assertEquals(
             8, DetailScale.targetRadius(8, 8, 0f, 40f, true)
         )
         assertEquals(
             16, DetailScale.targetRadius(16, 16, 0f, 40f, false)
         )
-        // No fps sample yet: no cap.
         assertEquals(
             16, DetailScale.targetRadius(16, 16, 0f, 0f, true)
         )

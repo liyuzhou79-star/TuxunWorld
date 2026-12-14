@@ -803,7 +803,7 @@ object Blocks {
         WORKBENCH -> 0xFFA97C46.toInt()
         CACTUS -> 0xFF3E8A4A.toInt()
         SANDSTONE -> 0xFFDCC794.toInt()
-        ICE -> 0xFFBFE4F2.toInt()
+        ICE -> 0xFF9FD2F2.toInt()
         BED -> 0xFFC83A3A.toInt()
         JUNGLE_GRASS -> 0xFF2E7A34.toInt()
         BERRY_BUSH -> 0xFF3E7A2E.toInt()
@@ -6566,19 +6566,35 @@ class World(
         ox: Float, oy: Float, oz: Float,
         dx: Float, dy: Float, dz: Float,
         maxDist: Float
+    ): Hit? = raycastD(
+        ox.toDouble(), oy.toDouble(), oz.toDouble(),
+        dx, dy, dz, maxDist
+    )
+
+    /**
+     * Double-origin raycast (v1.80.0): a Float origin
+     * at ~10M blocks quantises to whole blocks, so
+     * the crosshair dug/placed the wrong cell far
+     * from spawn. Cell stepping stays integer; only
+     * the fractional entry distances need Double.
+     */
+    fun raycastD(
+        ox: Double, oy: Double, oz: Double,
+        dx: Float, dy: Float, dz: Float,
+        maxDist: Float
     ): Hit? {
-        var x = floor(ox).toInt()
-        var y = floor(oy).toInt()
-        var z = floor(oz).toInt()
+        var x = kotlin.math.floor(ox).toInt()
+        var y = kotlin.math.floor(oy).toInt()
+        var z = kotlin.math.floor(oz).toInt()
         val stepX = if (dx > 0) 1 else -1
         val stepY = if (dy > 0) 1 else -1
         val stepZ = if (dz > 0) 1 else -1
         val tDeltaX = if (dx != 0f) abs(1f / dx) else Float.MAX_VALUE
         val tDeltaY = if (dy != 0f) abs(1f / dy) else Float.MAX_VALUE
         val tDeltaZ = if (dz != 0f) abs(1f / dz) else Float.MAX_VALUE
-        var tMaxX = if (dx != 0f) ((if (dx > 0) x + 1 - ox else ox - x) * tDeltaX) else Float.MAX_VALUE
-        var tMaxY = if (dy != 0f) ((if (dy > 0) y + 1 - oy else oy - y) * tDeltaY) else Float.MAX_VALUE
-        var tMaxZ = if (dz != 0f) ((if (dz > 0) z + 1 - oz else oz - z) * tDeltaZ) else Float.MAX_VALUE
+        var tMaxX = if (dx != 0f) ((if (dx > 0) x + 1 - ox else ox - x) * tDeltaX).toFloat() else Float.MAX_VALUE
+        var tMaxY = if (dy != 0f) ((if (dy > 0) y + 1 - oy else oy - y) * tDeltaY).toFloat() else Float.MAX_VALUE
+        var tMaxZ = if (dz != 0f) ((if (dz > 0) z + 1 - oz else oz - z) * tDeltaZ).toFloat() else Float.MAX_VALUE
         var nx = 0
         var ny = 0
         var nz = 0

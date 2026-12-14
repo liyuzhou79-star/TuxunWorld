@@ -434,23 +434,26 @@ class V127Test {
         assertEquals(6, RenderDistance.effectiveBase(6, 20))
     }
 
-    @Test
+        @Test
     fun renderDistanceAltitudeAndFpsProtection() {
+    // v1.80.0 semantic change: render distance is the
+    // promised full-detail radius; altitude/fps/legacy
+    // auto-simplify no longer shrink it. Assertions
+    // below replace the old cap expectations.
         assertEquals(
             32, DetailScale.targetRadius(32, 32, 0f, 120f, true)
         )
         assertEquals(
-            3, DetailScale.targetRadius(32, 32, 40f, 120f, true)
+            32, DetailScale.targetRadius(32, 32, 40f, 120f, true)
         )
         assertEquals(
-            1, DetailScale.targetRadius(32, 32, 200f, 120f, true)
-        )
-        // <=20fps caps harder (peak country recovery).
-        assertEquals(
-            6, DetailScale.targetRadius(32, 32, 0f, 20f, true)
+            32, DetailScale.targetRadius(32, 32, 200f, 120f, true)
         )
         assertEquals(
-            8, DetailScale.targetRadius(32, 32, 0f, 24f, true)
+            32, DetailScale.targetRadius(32, 32, 0f, 20f, true)
+        )
+        assertEquals(
+            32, DetailScale.targetRadius(32, 32, 0f, 24f, true)
         )
         assertEquals(
             8, DetailScale.targetRadius(32, 8, 0f, 20f, true)
@@ -459,16 +462,9 @@ class V127Test {
             32, DetailScale.targetRadius(32, 32, 200f, 10f, false)
         )
         val controller = DetailRadiusController()
-        // Shrink steps ring by ring (v1.74.0): 4->3->2->1.
-        assertEquals(3, controller.update(32, 32, 200f, 120f, true, 0L))
-        assertEquals(2, controller.update(32, 32, 200f, 120f, true, 200L))
-        assertEquals(1, controller.update(32, 32, 200f, 120f, true, 400L))
-        assertEquals(
-            1, controller.update(32, 32, 0f, 120f, true, 1000L)
-        )
-        assertEquals(
-            32, controller.update(32, 32, 0f, 120f, true, 5000L)
-        )
+        assertEquals(32, controller.update(32, 32, 200f, 120f, true, 0L))
+        assertEquals(32, controller.update(32, 32, 200f, 10f, true, 200L))
+        assertEquals(32, controller.update(32, 32, 0f, 120f, true, 1000L))
     }
 
     @Test

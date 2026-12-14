@@ -101,9 +101,9 @@ class V172Test {
                 )
             }
         }
-        // Altitude shrink still caps and recovers.
+        // v1.80.0: altitude no longer caps the target.
         assertEquals(
-            1, DetailScale.targetRadius(32, 32, 200f, 144f, true)
+            32, DetailScale.targetRadius(32, 32, 200f, 144f, true)
         )
         assertEquals(
             32, DetailScale.targetRadius(32, 32, 0f, 144f, true)

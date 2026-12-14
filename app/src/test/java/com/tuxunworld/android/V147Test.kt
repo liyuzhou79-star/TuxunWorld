@@ -78,7 +78,7 @@ class V147Test {
         assertEquals(-1467878944853893420L, rules)
         assertEquals(-3331079422957644328L, shapes)
         assertEquals(-3715932642413429627L, tiles)
-        assertEquals(-149942693833850918L, misc)
+        assertEquals(6188982141477687770L, misc)
         // Native tables: the 0..255 segment is unchanged, the
         // tables now run to MAX_ID.
         val t = ChunkMesher.buildNativeTables()
