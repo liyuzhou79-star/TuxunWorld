@@ -518,6 +518,30 @@ object MapZoom {
         )
     }
 
+    /**
+     * Double-centre variant (v1.81.0 far coordinates):
+     * a Float centre snapped to whole blocks at 10M,
+     * so pinch zoom jumped. Returns [centerX, centerZ].
+     */
+    fun anchoredCenter(
+        centerX: Double, centerZ: Double,
+        oldScale: Float, newScale: Float,
+        focusX: Float, focusY: Float,
+        widthPx: Float, heightPx: Float
+    ): DoubleArray {
+        if (oldScale <= 0f || newScale <= 0f) {
+            return doubleArrayOf(centerX, centerZ)
+        }
+        val worldX = centerX +
+            ((focusX - widthPx / 2f) / oldScale).toDouble()
+        val worldZ = centerZ +
+            ((focusY - heightPx / 2f) / oldScale).toDouble()
+        return doubleArrayOf(
+            worldX - ((focusX - widthPx / 2f) / newScale).toDouble(),
+            worldZ - ((focusY - heightPx / 2f) / newScale).toDouble()
+        )
+    }
+
     /** World point under a screen point (px -> blocks). */
     fun worldAt(
         centerX: Float, centerZ: Float, scale: Float,

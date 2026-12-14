@@ -328,7 +328,16 @@ class FrameStats {
         drawCalls: Int, drawnFaces: Int,
         genInFlight: Int, meshInFlight: Int,
         farInFlight: Int,
-        heapUsedMb: Long, heapMaxMb: Long
+        heapUsedMb: Long, heapMaxMb: Long,
+        workers: Int = 0, pendingUploads: Int = 0,
+        // Stream sub-counters for the last second
+        // (v1.81.0): which part of stream actually
+        // ran, so the next log can falsify suspects.
+        genInstalls: Int = 0, meshUploads: Int = 0,
+        uploadFloatsK: Int = 0, dupSkip: Int = 0,
+        coalesced: Int = 0, farSubmits: Int = 0,
+        farUploads: Int = 0, farSkips: Int = 0,
+        scanned: Int = 0, unloaded: Int = 0
     ): String {
         val means = drainPhaseMeansMs()
         val loading = total > 0 && loaded < total
@@ -345,6 +354,18 @@ class FrameStats {
             " loaded=" + loaded + "/" + total +
             " queue=" + genInFlight + "/" +
             meshInFlight + "/" + farInFlight +
+            " workers=" + workers +
+            " pending=" + pendingUploads +
+            " genInstall=" + genInstalls +
+            " meshUpload=" + meshUploads +
+            " upFloatsK=" + uploadFloatsK +
+            " dupSkip=" + dupSkip +
+            " coalesced=" + coalesced +
+            " farSub=" + farSubmits +
+            " farUp=" + farUploads +
+            " farSkip=" + farSkips +
+            " scanned=" + scanned +
+            " unloaded=" + unloaded +
             " heapMb=" + heapUsedMb + "/" + heapMaxMb
     }
 

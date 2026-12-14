@@ -109,8 +109,11 @@ object FarTerrain {
                 ) + max(abs(y11 - y10), abs(y11 - y01))
                 val shade = (1f - min(0.38f, slope * 0.035f))
                     .coerceIn(0.55f, 1f)
-                val px = (x0 + gx * quadStep).toFloat()
-                val pz = (z0 + gz * quadStep).toFloat()
+                // Chunk-local vertices (v1.81.0): 0..16,
+                // renderer restores the chunk origin via
+                // the uOrigin uniform (see ChunkMesher).
+                val px = (gx * quadStep).toFloat()
+                val pz = (gz * quadStep).toFloat()
                 val s = quadStep.toFloat()
                 // Indexed quad A,B,C,D (v1.28.0): pattern
                 // 0,1,2,0,2,3 gives the same two triangles,

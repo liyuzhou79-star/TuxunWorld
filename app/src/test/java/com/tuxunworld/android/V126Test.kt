@@ -386,7 +386,9 @@ class V126Test {
             face(5f) + face(100f), face(40f)
         )
         val bands = ChunkMesher.partitionBands(mesh)
-        assertEquals(3, bands.size)
+        // v1.81.0: 128-block bands merge y5/y40/y100
+        // into one band (was three 32-block bands).
+        assertEquals(1, bands.size)
         // Indexed bands: 28 floats/face (v1.29.0), faces kept.
         assertEquals(
             mesh.totalFloats / ChunkMesher.FACE_FLOATS *
@@ -394,12 +396,9 @@ class V126Test {
             bands.sumOf { it.totalFloats }
         )
         assertEquals(0f, bands[0].minY, 0.001f)
-        assertEquals(32f, bands[0].maxY, 0.001f)
-        assertEquals(28, bands[0].opaque.size)
-        assertEquals(32f, bands[1].minY, 0.001f)
-        assertEquals(28, bands[1].trans.size)
-        assertEquals(96f, bands[2].minY, 0.001f)
-        assertEquals(128f, bands[2].maxY, 0.001f)
+        assertEquals(128f, bands[0].maxY, 0.001f)
+        assertEquals(56, bands[0].opaque.size)
+        assertEquals(28, bands[0].trans.size)
         assertTrue(
             ChunkMesher.partitionBands(
                 ChunkMesher.MeshData(FloatArray(0), FloatArray(0))

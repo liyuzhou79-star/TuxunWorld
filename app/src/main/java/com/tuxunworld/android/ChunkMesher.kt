@@ -74,8 +74,27 @@ object ChunkMesher {
         val totalFloats: Int get() = opaque.size + trans.size
     }
 
-    /** Band height in blocks for vertical culling. */
-    const val BAND_HEIGHT = 32
+    /**
+     * Band height in blocks for vertical culling
+     * (v1.81.0: 32 -> 128, draw-call merging). At 32
+     * a typical chunk split into 4.2-4.9 opaque bands
+     * (10.4 in exaggerated mountains, host count over
+     * 49 generated chunks), each its own VAO bind +
+     * drawElements: 5.4-10.8 draws per chunk, thousands
+     * per frame at render radius 16/32. Vertical
+     * culling only pays for near chunks (a distant
+     * column is wholly inside the frustum), so merging
+     * to 128 keeps one opaque band for most chunks
+     * (draws/chunk 5.4 -> 2.5 normal, 10.8 -> 3.4
+     * exaggerated in the same count) and lets greedy
+     * rectangles merge four times taller, so face
+     * count only falls. Near chunks draw some
+     * underground faces the 32-bands culled; depth
+     * rejects them and the count is small next to the
+     * whole visible set. Upload/VBO/VAO counts fall
+     * with the band count.
+     */
+    const val BAND_HEIGHT = 128
 
     /** Floats per chunk vertex / mesher face / indexed face. */
     const val VERTEX_FLOATS = 7
@@ -733,7 +752,20 @@ object ChunkMesher {
                     // torch scan — they are most of a chunk.
                     var light = -1f
                     if (Blocks.isShape(b)) {
-                        emitShape(target, x, y, z, b, lightAt(x, y, z))
+                        // Chunk-local vertices (v1.81.0):
+                        // emit 0..16 coordinates so half-
+                        // block shape offsets stay exact
+                        // at +/-10M, where absolute Float
+                        // spacing is a whole block and the
+                        // old x + 0.5f rounded away. The
+                        // renderer adds the chunk origin
+                        // back through the uOrigin uniform
+                        // (Double subtraction, small result).
+                        // C++ core mirrors this exactly.
+                        emitShape(
+                            target, x - x0, y, z - z0, b,
+                            lightAt(x, y, z)
+                        )
                         continue
                     }
                     // Buried ordinary block early-out
@@ -820,7 +852,7 @@ object ChunkMesher {
                             )
                         } else {
                             emitFace(
-                                target, x, y, z, dir,
+                                target, x - x0, y, z - z0, dir,
                                 tile, light, b, topH, ao
                             )
                         }
@@ -829,7 +861,7 @@ object ChunkMesher {
             }
         }
         if (records.size > 0) {
-            emitGreedy(opaque, records, x0, z0, topY)
+            emitGreedy(opaque, records, topY)
         }
         return MeshData(opaque.toArray(), trans.toArray())
     }
@@ -861,7 +893,7 @@ object ChunkMesher {
      */
     private fun emitGreedy(
         out: FloatList, records: GreedyScratch,
-        x0: Int, z0: Int, topY: Int
+        topY: Int
     ) {
         // Bucket by (dir, plane): side dirs have 16 planes,
         // top/bottom have topY+1. Counting sort, stable.
@@ -959,8 +991,7 @@ object ChunkMesher {
                         emitRect(
                             out, dir, plane, a, b, w, h,
                             (key and 0xFF).toInt(),
-                            Float.fromBits((key ushr 20).toInt()),
-                            x0, z0
+                            Float.fromBits((key ushr 20).toInt())
                         )
                         a += w
                     }
@@ -981,7 +1012,7 @@ object ChunkMesher {
     private fun emitRect(
         out: FloatList, dir: Int, plane: Int,
         a0: Int, b0: Int, w: Int, h: Int,
-        tile: Int, shade: Float, x0: Int, z0: Int
+        tile: Int, shade: Float
     ) {
         val planeAxis = DIR_PLANE_AXIS[dir]
         val aAxis = DIR_A_AXIS[dir]
@@ -1023,9 +1054,10 @@ object ChunkMesher {
                 1 -> py = bCoord
                 else -> pz = bCoord
             }
-            arr[at++] = (px + x0).toFloat()
+            // Chunk-local (v1.81.0), see build().
+            arr[at++] = px.toFloat()
             arr[at++] = py.toFloat()
-            arr[at++] = (pz + z0).toFloat()
+            arr[at++] = pz.toFloat()
             arr[at++] = if (lu == 0) 0f else w - UV_EPS
             arr[at++] = if (lv == 0) 0f else h - UV_EPS
             arr[at++] = shade

@@ -13,6 +13,134 @@ import kotlin.math.max
  * so a burst of finished chunks cannot stall a 144fps frame.
  */
 object ChunkPipeline {
+    /**
+     * Background worker threads (v1.81.0): fixed 2 was
+     * set when workers ran at full priority and fought
+     * the render thread. They have run at NORM-2 since
+     * v1.16.0 and the GL side has a hard time slice, so
+     * on an 8-core phone 2 workers left most of the CPU
+     * idle while a radius-32 ring (3365 chunks x
+     * generate+mesh) queued behind them. Scale with
+     * cores, keeping headroom for GL/main/audio: 4-core
+     * devices stay at 2, 8-core go to 4 (throughput
+     * ceiling about double), never above 4 (thermal /
+     * snapshot memory). Frame budget is unchanged.
+     */
+    fun workerCount(cores: Int): Int =
+        (cores - 3).coerceIn(2, 4)
+
+    /**
+     * Finished meshes waiting for GL upload (v1.81.0
+     * backpressure): one pending mesh holds roughly
+     * 0.2-0.8MB of vertex floats, and the old hard cap
+     * of 48 silently dropped finished meshes beyond it
+     * (a whole background mesh build wasted, then the
+     * missing scan rebuilt it). Instead, non-urgent
+     * mesh submission pauses while pending + in-flight
+     * reaches this cap; the missing scan revisits the
+     * chunk once uploads drain, so nothing is lost and
+     * the target radius never shrinks. Urgent edit
+     * remeshes always bypass. Cap is about four frames
+     * of uploads at the matching radius.
+     */
+    fun pendingMeshCap(detailRadius: Int): Int = when {
+        detailRadius >= 24 -> 32
+        detailRadius >= 12 -> 24
+        else -> 16
+    }
+
+    /** May one more non-urgent mesh build be submitted? */
+    fun canSubmitMesh(
+        pendingUploads: Int,
+        meshInFlight: Int,
+        urgent: Boolean,
+        detailRadius: Int
+    ): Boolean = urgent ||
+        pendingUploads + meshInFlight <
+            pendingMeshCap(detailRadius)
+
+    /**
+     * Chunk-local vertex offset (v1.81.0): band/far
+     * vertices are stored relative to their chunk
+     * origin (0..16), so half-block shape offsets stay
+     * exact at any world coordinate. The shader still
+     * computes aPos - uOrigin; per mesh the renderer
+     * sets uOrigin to this value (render origin minus
+     * chunk origin, subtracted in Double then narrowed:
+     * magnitude stays within a few hundred blocks, so
+     * the Float is precise at +/-10M and beyond).
+     */
+    fun chunkOriginUniform(
+        renderOrigin: Double, chunkCoord: Int
+    ): Float = (renderOrigin -
+        chunkCoord.toDouble() * World.CHUNK).toFloat()
+
+    /**
+     * Neighbour-remesh coalescing window (v1.81.0,
+     * v1.80 device log): every genInstall dirtied its
+     * four meshed neighbours immediately, so during
+     * ring loading one chunk was remeshed and
+     * re-uploaded once per neighbour install (the log
+     * showed the same chunk in meshUpload repeatedly,
+     * far more uploads than installs). Non-near
+     * neighbours now wait out this window; repeat
+     * marks only push the due time back, so a burst
+     * of installs costs one remesh. Near neighbours
+     * (visible border) still remesh immediately.
+     */
+    const val NEIGHBOUR_REMESH_DELAY_MS = 600L
+
+    /** Due time for a neighbour remesh; 0 = immediate. */
+    fun neighbourRemeshDue(nowMs: Long, distance: Int): Long =
+        if (distance <= 2) 0L else nowMs + NEIGHBOUR_REMESH_DELAY_MS
+
+    /**
+     * Upload slice planning (v1.81.0): the old gate
+     * let the first upload of a frame through whole,
+     * so a 1M-float mountain mesh (4MB) uploaded in
+     * one frame and stream spiked to 10-48ms. Meshes
+     * now upload in slices under a hard per-frame
+     * float cap; oversize meshes span frames, are
+     * never dropped, and the target radius is
+     * unchanged (loaded progress just takes longer).
+     */
+    fun uploadSlice(remainingFloats: Int, budgetLeft: Int): Int =
+        minOf(remainingFloats, budgetLeft).coerceAtLeast(0)
+
+    /** Frames an upload of [totalFloats] needs at cap. */
+    fun uploadFramesNeeded(totalFloats: Int, perFrame: Int): Int =
+        if (totalFloats <= 0 || perFrame <= 0) {
+            0
+        } else {
+            (totalFloats + perFrame - 1) / perFrame
+        }
+
+    /**
+     * Worst-case finished-mesh floats resident while
+     * waiting for upload (v1.81.0 heap backpressure):
+     * pending cap plus in-flight mesh gate, at an
+     * assumed average mesh size. Bounds the vertex
+     * arrays the 256MB heap must hold on top of
+     * resident chunks; submission pauses at the cap
+     * (canSubmitMesh) instead of piling up.
+     */
+    fun worstPendingFloats(
+        detailRadius: Int, avgFloatsPerMesh: Int
+    ): Long = (pendingMeshCap(detailRadius) + MAX_MESHING)
+        .toLong() * avgFloatsPerMesh
+
+    /**
+     * Far minimum quota (v1.81.0): far streaming ran
+     * after the missing scan inside the same slice,
+     * so at large radius the deadline was already
+     * spent and far submits broke on the first
+     * candidate every frame (device log far=0/0 for
+     * a minute). Far now always gets this many
+     * submits and uploads per frame, bounded, ahead
+     * of the detail deadline.
+     */
+    const val FAR_MIN_PER_FRAME = 2
+
     /** Background generation tasks allowed in flight at once. */
     const val MAX_GENERATING = 12
 
@@ -494,7 +622,7 @@ object ChunkPipeline {
      */
     fun farPriority(distance: Int, detail: Int): Int =
         if (distance <= detail) {
-            140 + distance / 4
+            118 + distance / 4
         } else {
             farPriority(distance)
         }
@@ -656,6 +784,13 @@ class ChunkTaskGate(private val maxInFlight: Int) {
 
     @Synchronized
     fun inFlightCount(): Int = inFlight.size
+
+    /** No slot free: scans can stop instead of
+     *  walking candidates that cannot submit
+     *  (v1.81.0: up to 640 wasted hash lookups a
+     *  frame while both gates were saturated). */
+    @Synchronized
+    fun isFull(): Boolean = inFlight.size >= maxInFlight
 
     /** Task finished (success or stale result): free the slot. */
     @Synchronized

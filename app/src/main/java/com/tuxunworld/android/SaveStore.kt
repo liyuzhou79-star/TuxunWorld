@@ -82,7 +82,23 @@ data class SaveMeta(
     /** Explored chunks "cx,cz;..." per save (v1.27.0). */
     var explored: String = "",
     /** Underground depth (v1.75.0); old saves keep 15. */
-    var undergroundDepth: Int = TerrainScale.LEGACY_DEPTH
+    var undergroundDepth: Int = TerrainScale.LEGACY_DEPTH,
+    /**
+     * Double player position (v1.81.0 far coordinates):
+     * Float px/pz text snaps to whole blocks at 10M
+     * (spacing 1), so reload drifted up to half a
+     * block. pxD/pzD carry the exact Double; NaN =
+     * absent (old save), readers fall back to px/pz.
+     * Old versions ignore the unknown keys and keep
+     * reading px/pz, so downgrading still works.
+     * main/dim positions get the same treatment.
+     */
+    var pxD: Double = Double.NaN,
+    var pzD: Double = Double.NaN,
+    var mainXD: Double = Double.NaN,
+    var mainZD: Double = Double.NaN,
+    var dimXD: Double = Double.NaN,
+    var dimZD: Double = Double.NaN
 )
 
 /**
@@ -291,6 +307,26 @@ class SaveStore(private val dir: File) {
             appendLine("carts=${meta.carts}")
             appendLine("explored=${meta.explored}")
             appendLine("undergroundDepth=${meta.undergroundDepth}")
+            // Double positions (v1.81.0): only written
+            // when present, old readers ignore them.
+            if (meta.pxD.isFinite()) {
+                appendLine("pxD=${meta.pxD}")
+            }
+            if (meta.pzD.isFinite()) {
+                appendLine("pzD=${meta.pzD}")
+            }
+            if (meta.mainXD.isFinite()) {
+                appendLine("mainXD=${meta.mainXD}")
+            }
+            if (meta.mainZD.isFinite()) {
+                appendLine("mainZD=${meta.mainZD}")
+            }
+            if (meta.dimXD.isFinite()) {
+                appendLine("dimXD=${meta.dimXD}")
+            }
+            if (meta.dimZD.isFinite()) {
+                appendLine("dimZD=${meta.dimZD}")
+            }
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -375,6 +411,25 @@ class SaveStore(private val dir: File) {
                 meta.undergroundDepth =
                     TerrainScale.LEGACY_DEPTH
             }
+            // Double positions (v1.81.0): absent or
+            // corrupt stays NaN and readers fall back
+            // to the Float fields; clamped to the same
+            // world bound as px/pz.
+            fun finiteD(key: String): Double {
+                val v = map[key]?.toDoubleOrNull()
+                    ?: return Double.NaN
+                return if (v.isFinite()) {
+                    v.coerceIn(-2e7, 2e7)
+                } else {
+                    Double.NaN
+                }
+            }
+            meta.pxD = finiteD("pxD")
+            meta.pzD = finiteD("pzD")
+            meta.mainXD = finiteD("mainXD")
+            meta.mainZD = finiteD("mainZD")
+            meta.dimXD = finiteD("dimXD")
+            meta.dimZD = finiteD("dimZD")
             return meta
         }
     }

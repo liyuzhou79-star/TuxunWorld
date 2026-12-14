@@ -93,8 +93,10 @@ class MainActivity : Activity() {
     private var mainWorld: World? = null
     private var dimWorld: World? = null
     private var dimension = 0
-    private var mainPos: FloatArray? = null
-    private var dimPos: FloatArray? = null
+    // Double positions (v1.81.0 far coordinates):
+    // Float snapped to whole blocks at 10M.
+    private var mainPos: DoubleArray? = null
+    private var dimPos: DoubleArray? = null
     // LAN multiplayer (v1.21.0).
     private val lanSession = LanSession { event ->
         runOnUiThread { onLanEvent(event) }
@@ -1894,14 +1896,17 @@ class MainActivity : Activity() {
             if (dimension == 0) {
                 val dim = ensureDimWorld() ?: return
                 Breadcrumbs.add("星门前往星砂原野")
-                mainPos = floatArrayOf(
-                    state.px + fx * 1.6f, state.py, state.pz + fz * 1.6f
+                mainPos = doubleArrayOf(
+                    state.pxD + fx * 1.6, state.py.toDouble(),
+                    state.pzD + fz * 1.6
                 )
                 dimension = 1
                 state.world = dim
                 val pos = dimPos
                 if (pos != null) {
-                    state.px = pos[0]; state.py = pos[1]; state.pz = pos[2]
+                    state.pxD = pos[0]
+                    state.py = pos[1].toFloat()
+                    state.pzD = pos[2]
                 } else {
                     // First arrival: safe platform, gate behind you.
                     state.px = dim.spawnX()
@@ -1912,14 +1917,17 @@ class MainActivity : Activity() {
             } else {
                 val main = mainWorld ?: return
                 Breadcrumbs.add("星门返回主世界")
-                dimPos = floatArrayOf(
-                    state.px + fx * 1.6f, state.py, state.pz + fz * 1.6f
+                dimPos = doubleArrayOf(
+                    state.pxD + fx * 1.6, state.py.toDouble(),
+                    state.pzD + fz * 1.6
                 )
                 dimension = 0
                 state.world = main
                 val pos = mainPos
                 if (pos != null) {
-                    state.px = pos[0]; state.py = pos[1]; state.pz = pos[2]
+                    state.pxD = pos[0]
+                    state.py = pos[1].toFloat()
+                    state.pzD = pos[2]
                 } else {
                     state.px = main.spawnX()
                     state.py = main.spawnY()
@@ -2020,6 +2028,7 @@ class MainActivity : Activity() {
                         undergroundDepth = main.undergroundDepth,
                         dimension = dimension,
                         px = state.px, py = state.py, pz = state.pz,
+                        pxD = state.pxD, pzD = state.pzD,
                         editsB64 = LanProtocol.encodeBytes(
                             main.encodeEdits()
                         ),
@@ -2069,7 +2078,8 @@ class MainActivity : Activity() {
                 }
                 if (state.playing) {
                     lanSession.sendPos(
-                        dimension, state.px, state.py, state.pz, state.yaw
+                        dimension, state.pxD, state.py,
+                        state.pzD, state.yaw
                     )
                 }
                 handler.postDelayed(this, 100)
@@ -2119,9 +2129,17 @@ class MainActivity : Activity() {
                     val p = remotePlayers[event.pos.id]
                     if (p != null) {
                         p.dimension = event.pos.dimension
-                        p.x = event.pos.x
+                        p.xD = if (event.pos.xD.isFinite()) {
+                            event.pos.xD
+                        } else {
+                            event.pos.x.toDouble()
+                        }
                         p.y = event.pos.y
-                        p.z = event.pos.z
+                        p.zD = if (event.pos.zD.isFinite()) {
+                            event.pos.zD
+                        } else {
+                            event.pos.z.toDouble()
+                        }
                         p.yaw = event.pos.yaw
                         p.lastSeenMs = System.currentTimeMillis()
                     }
@@ -2178,10 +2196,19 @@ class MainActivity : Activity() {
         } else {
             main
         }
-        // Spawn beside the host.
-        state.px = world.px + 1.5f
+        // Spawn beside the host (Double when the host
+        // sent it, v1.81.0).
+        state.pxD = (if (world.pxD.isFinite()) {
+            world.pxD
+        } else {
+            world.px.toDouble()
+        }) + 1.5
         state.py = world.py + 0.1f
-        state.pz = world.pz + 1.5f
+        state.pzD = (if (world.pzD.isFinite()) {
+            world.pzD
+        } else {
+            world.pz.toDouble()
+        }) + 1.5
         state.vx = 0f; state.vy = 0f; state.vz = 0f
         lanGuestMode = true
         currentSaveName = "联机世界"
@@ -2597,13 +2624,19 @@ class MainActivity : Activity() {
                 experience = state.experience.encode(),
                 dimension = dimension,
                 hasMainPos = mainPos != null,
-                mainX = mainPos?.get(0) ?: 0f,
-                mainY = mainPos?.get(1) ?: 0f,
-                mainZ = mainPos?.get(2) ?: 0f,
+                mainX = mainPos?.get(0)?.toFloat() ?: 0f,
+                mainY = mainPos?.get(1)?.toFloat() ?: 0f,
+                mainZ = mainPos?.get(2)?.toFloat() ?: 0f,
                 hasDimPos = dimPos != null,
-                dimX = dimPos?.get(0) ?: 0f,
-                dimY = dimPos?.get(1) ?: 0f,
-                dimZ = dimPos?.get(2) ?: 0f,
+                dimX = dimPos?.get(0)?.toFloat() ?: 0f,
+                dimY = dimPos?.get(1)?.toFloat() ?: 0f,
+                dimZ = dimPos?.get(2)?.toFloat() ?: 0f,
+                // Exact Double positions (v1.81.0).
+                pxD = state.pxD, pzD = state.pzD,
+                mainXD = mainPos?.get(0) ?: Double.NaN,
+                mainZD = mainPos?.get(2) ?: Double.NaN,
+                dimXD = dimPos?.get(0) ?: Double.NaN,
+                dimZD = dimPos?.get(2) ?: Double.NaN,
                 carts = renderer.cartsSnapshot()
             )
             // Capture on the main thread, encode + write on the
@@ -2658,12 +2691,24 @@ class MainActivity : Activity() {
             dimWorld = null
             dimension = meta.dimension
             mainPos = if (meta.hasMainPos) {
-                floatArrayOf(meta.mainX, meta.mainY, meta.mainZ)
+                doubleArrayOf(
+                    if (meta.mainXD.isFinite()) meta.mainXD
+                    else meta.mainX.toDouble(),
+                    meta.mainY.toDouble(),
+                    if (meta.mainZD.isFinite()) meta.mainZD
+                    else meta.mainZ.toDouble()
+                )
             } else {
                 null
             }
             dimPos = if (meta.hasDimPos) {
-                floatArrayOf(meta.dimX, meta.dimY, meta.dimZ)
+                doubleArrayOf(
+                    if (meta.dimXD.isFinite()) meta.dimXD
+                    else meta.dimX.toDouble(),
+                    meta.dimY.toDouble(),
+                    if (meta.dimZD.isFinite()) meta.dimZD
+                    else meta.dimZ.toDouble()
+                )
             } else {
                 null
             }
@@ -2680,9 +2725,19 @@ class MainActivity : Activity() {
                 state.pz = meta.pz - 48f
                 state.py = meta.py
             } else {
-                state.px = meta.px
+                // Double position when present (v1.81.0),
+                // Float fallback for old saves.
+                state.pxD = if (meta.pxD.isFinite()) {
+                    meta.pxD
+                } else {
+                    meta.px.toDouble()
+                }
                 state.py = meta.py
-                state.pz = meta.pz
+                state.pzD = if (meta.pzD.isFinite()) {
+                    meta.pzD
+                } else {
+                    meta.pz.toDouble()
+                }
             }
             if (state.py <= 1f) {
                 state.px = state.world.spawnX()

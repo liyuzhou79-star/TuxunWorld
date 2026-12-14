@@ -50,11 +50,24 @@ object LanProtocol {
             val exaggeratedLevel: Float = TerrainScale.DEFAULT_LEVEL,
             /** Underground depth (v1.75.0); old peers omit it. */
             val undergroundDepth: Int =
-                TerrainScale.LEGACY_DEPTH
+                TerrainScale.LEGACY_DEPTH,
+            /**
+             * Exact Double host position (v1.81.0 far
+             * coordinates): Float px/pz snap to whole
+             * blocks at 10M. Optional tail fields; old
+             * peers parse by index and ignore them,
+             * NaN = absent (old peer).
+             */
+            val pxD: Double = Double.NaN,
+            val pzD: Double = Double.NaN
         ) : Msg()
         data class Pos(
             val id: Int, val dimension: Int,
-            val x: Float, val y: Float, val z: Float, val yaw: Float
+            val x: Float, val y: Float, val z: Float, val yaw: Float,
+            /** Exact Double position (v1.81.0), optional
+             *  tail fields old peers ignore; NaN absent. */
+            val xD: Double = Double.NaN,
+            val zD: Double = Double.NaN
         ) : Msg()
         data class Edit(
             val dimension: Int,
@@ -95,9 +108,19 @@ object LanProtocol {
             "${msg.editsB64.ifEmpty { "-" }} " +
             "${msg.dimEditsB64.ifEmpty { "-" }} " +
             msg.exaggeratedLevel.toString() + " " +
-            msg.undergroundDepth.toString()
+            msg.undergroundDepth.toString() +
+            if (msg.pxD.isFinite() && msg.pzD.isFinite()) {
+                " ${msg.pxD} ${msg.pzD}"
+            } else {
+                ""
+            }
         is Msg.Pos -> "TW1 POS ${msg.id} ${msg.dimension} " +
-            "${msg.x} ${msg.y} ${msg.z} ${msg.yaw}"
+            "${msg.x} ${msg.y} ${msg.z} ${msg.yaw}" +
+            if (msg.xD.isFinite() && msg.zD.isFinite()) {
+                " ${msg.xD} ${msg.zD}"
+            } else {
+                ""
+            }
         is Msg.Edit -> "TW1 EDIT ${msg.dimension} " +
             "${msg.x} ${msg.y} ${msg.z} ${msg.block}"
         is Msg.Chat -> "TW1 CHAT ${msg.id} ${sanitizeChat(msg.text)}"
@@ -134,6 +157,16 @@ object LanProtocol {
         return v
     }
 
+    /** Optional Double tail field (v1.81.0). */
+    private fun finiteDoubleOrNaN(text: String?): Double {
+        val v = text?.toDoubleOrNull() ?: return Double.NaN
+        return if (v.isFinite()) {
+            v.coerceIn(-2e7, 2e7)
+        } else {
+            Double.NaN
+        }
+    }
+
     /** Parse one line; malformed lines return null and are dropped. */
     fun decode(line: String): Msg? {
         if (line.length > MAX_LINE_CHARS) return null
@@ -167,12 +200,16 @@ object LanProtocol {
                     undergroundDepth = TerrainScale.clampDepth(
                         parts.getOrNull(12)?.toIntOrNull()
                             ?: TerrainScale.LEGACY_DEPTH
-                    )
+                    ),
+                    pxD = finiteDoubleOrNaN(parts.getOrNull(13)),
+                    pzD = finiteDoubleOrNaN(parts.getOrNull(14))
                 )
                 "POS" -> Msg.Pos(
                     parts[2].toInt(), parts[3].toInt().coerceIn(0, 1),
                     finiteFloat(parts[4]), finiteFloat(parts[5]),
-                    finiteFloat(parts[6]), finiteFloat(parts[7])
+                    finiteFloat(parts[6]), finiteFloat(parts[7]),
+                    finiteDoubleOrNaN(parts.getOrNull(8)),
+                    finiteDoubleOrNaN(parts.getOrNull(9))
                 )
                 "EDIT" -> {
                     // Wire value (v1.47.0): ids up to 255 keep
@@ -241,12 +278,21 @@ class RemotePlayer(
     val id: Int,
     @Volatile var name: String,
     @Volatile var dimension: Int = 0,
-    @Volatile var x: Float = 0f,
+    @Volatile var xD: Double = 0.0,
     @Volatile var y: Float = 0f,
-    @Volatile var z: Float = 0f,
+    @Volatile var zD: Double = 0.0,
     @Volatile var yaw: Float = 0f,
     @Volatile var lastSeenMs: Long = System.currentTimeMillis()
-)
+) {
+    /** Float views of the Double position (v1.81.0);
+     *  assignments sync the Double, like GameState. */
+    var x: Float
+        get() = xD.toFloat()
+        set(v) { xD = v.toDouble() }
+    var z: Float
+        get() = zD.toFloat()
+        set(v) { zD = v.toDouble() }
+}
 
 class LanSession(private val listener: (Event) -> Unit) {
 
@@ -402,11 +448,16 @@ class LanSession(private val listener: (Event) -> Unit) {
         }, "lan-join").apply { isDaemon = true; start() }
     }
 
-    fun sendPos(dimension: Int, x: Float, y: Float, z: Float, yaw: Float) {
+    fun sendPos(
+        dimension: Int, x: Double, y: Float, z: Double, yaw: Float
+    ) {
         if (!isActive || myId == 0) return
         broadcast(
             LanProtocol.encode(
-                LanProtocol.Msg.Pos(myId, dimension, x, y, z, yaw)
+                LanProtocol.Msg.Pos(
+                    myId, dimension, x.toFloat(), y,
+                    z.toFloat(), yaw, x, z
+                )
             ),
             exceptId = -1
         )

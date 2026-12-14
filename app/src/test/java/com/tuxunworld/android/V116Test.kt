@@ -104,10 +104,15 @@ class V116Test {
         val torches = floatArrayOf(4.5f, 30.5f, 4.5f, 1f, 12.5f, 30.5f, 12.5f, 1f)
         val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
         // v1.29.0 merged: 2072 opaque faces (was 5834).
-        assertEquals(87024, mesh.opaque.size)
+        // v1.81.0: 128-block bands let greedy rectangles
+        // merge taller (1920 faces) and vertices are
+        // chunk-local, so the checksum is the local-
+        // coordinate sum. Same numbers as the native
+        // BIG line; both cores must agree.
+        assertEquals(80640, mesh.opaque.size)
         assertEquals(5040, mesh.trans.size)
         val sum = checksum(mesh.opaque) + checksum(mesh.trans)
-        assertTrue("checksum $sum", abs(sum + 1871577.4953) < 2.0)
+        assertTrue("checksum $sum", abs(sum - 1972908.4648) < 2.0)
         // Kotlin-side benchmark, printed for the CI log next to the
         // native MESH_BENCH_NATIVE_MS line. Self-test environment
         // only; never a device frame-rate claim.

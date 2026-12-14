@@ -2463,6 +2463,23 @@ class World(
 
     private fun spawnCenter(): IntArray = spawnCenterCache
 
+    /**
+     * Distance from the world origin (v1.81.0 far-
+     * coordinate audit): the old sqrt((x*x+z*z)
+     * .toFloat()) overflowed Int past |x| ~46341,
+     * wrapping negative and returning NaN, which
+     * poisoned the spawn-flattening comparisons of
+     * pre-v10 generators at far coordinates. Long
+     * arithmetic is exact and bit-identical near the
+     * origin (same integer, same Float conversion);
+     * far away it returns the large distance the
+     * flattening checks expect. Internal for tests.
+     */
+    internal fun originDist(x: Int, z: Int): Float =
+        sqrt(
+            (x.toLong() * x + z.toLong() * z).toFloat()
+        )
+
     /** Distance from the spawn centre (origin pre-v10). */
     private fun spawnDist(x: Int, z: Int): Float {
         val c = spawnCenterCache
@@ -2958,7 +2975,7 @@ class World(
             // the edge of the suppressed disc.
             return smoothstep(60f, 280f, spawnDist(x, z))
         }
-        val d = sqrt((x * x + z * z).toFloat())
+        val d = originDist(x, z)
         return smoothstep(36f, 116f - 20f * exK().coerceAtMost(1.5f), d)
     }
 
@@ -3157,7 +3174,7 @@ class World(
             val mountains = fbm(x * 0.008f + 100f, z * 0.008f + 100f)
             var h = 1f + continent * 24f + hills * 6f +
                 max(0f, mountains - 0.58f) * 40f
-            val d = sqrt((x * x + z * z).toFloat())
+            val d = originDist(x, z)
             if (d < 40f) {
                 val t = d / 40f
                 h = h * (0.35f + 0.65f * t) + (SEA + 4f) * (0.65f - 0.65f * t)
@@ -3209,7 +3226,7 @@ class World(
         }
         // Gentle flattening near the origin so spawn country is friendly
         // (also keeps canyons/peaks away from the spawn point).
-        val d = sqrt((x * x + z * z).toFloat())
+        val d = originDist(x, z)
         val flatRadius = if (exaggerated) 52f else 40f
         if (d < flatRadius) {
             val t = d / flatRadius
@@ -3238,7 +3255,7 @@ class World(
                 }
             )
         } else {
-            val d = sqrt((x * x + z * z).toFloat())
+            val d = originDist(x, z)
             smoothstep(48f, 120f, d)
         }
         if (fade <= 0f) return base
@@ -3382,7 +3399,7 @@ class World(
         val d = if (generatorVersion >= 10) {
             0f
         } else {
-            sqrt((x * x + z * z).toFloat())
+            originDist(x, z)
         }
         if (generatorVersion >= 10) {
             // Spawn-country flattening around the seed centre
@@ -3461,7 +3478,7 @@ class World(
         var h = 10.8f + continent * 10f + hills * 2.5f +
             max(0f, ridge - 0.62f) * 52f
         // Gentle flat around the arrival platform near the origin.
-        val d = sqrt((x * x + z * z).toFloat())
+        val d = originDist(x, z)
         if (d < 36f) {
             val t = d / 36f
             h = h * (0.25f + 0.75f * t) + 19f * (0.75f - 0.75f * t)

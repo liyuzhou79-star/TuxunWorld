@@ -103,8 +103,9 @@ class V131Test {
         val bands = ChunkMesher.partitionBands(
             ChunkMesher.MeshData(opaque, trans)
         )
+        // v1.81.0: 128-block bands (was 32).
         assertEquals(
-            listOf(0f, 32f, 64f, 480f), bands.map { it.minY }
+            listOf(0f, 384f), bands.map { it.minY }
         )
         // Face conservation and indexed expansion identity.
         var opaqueFaces = 0
@@ -114,24 +115,26 @@ class V131Test {
                 band.opaque.size / ChunkMesher.INDEXED_FACE_FLOATS
             transFaces +=
                 band.trans.size / ChunkMesher.INDEXED_FACE_FLOATS
-            assertEquals(band.minY + 32f, band.maxY)
+            assertEquals(band.minY + 128f, band.maxY)
         }
         assertEquals(5, opaqueFaces)
         assertEquals(2, transFaces)
-        // Band 0 holds tags 1 and 3 in original order.
+        // Band 0 holds tags 1,2,3,5 in original order
+        // (128-block band, v1.81.0).
         val band0 = bands[0]
         assertEquals(
-            2 * ChunkMesher.INDEXED_FACE_FLOATS, band0.opaque.size
+            4 * ChunkMesher.INDEXED_FACE_FLOATS, band0.opaque.size
         )
         assertEquals(1f, band0.opaque[2])
         assertEquals(
-            3f,
+            2f,
             band0.opaque[ChunkMesher.INDEXED_FACE_FLOATS + 2]
         )
         // Expansion reproduces the original faces exactly.
         val expanded = ChunkMesher.expandIndexed(band0.opaque)
         assertArrayEquals(
-            face(0f, 1f) + face(5f, 3f), expanded, 0f
+            face(0f, 1f) + face(40f, 2f) + face(5f, 3f) +
+                face(33f, 5f), expanded, 0f
         )
         // Empty mesh stays empty.
         assertTrue(

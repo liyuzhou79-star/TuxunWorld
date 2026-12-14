@@ -436,9 +436,13 @@ inline bool build(int cx, int cz, int topY,
                         // ran for every vertex of every
                         // face. Same expressions, same
                         // association, bit-identical.
-                        const float boxOx = x + box[0];
+                        // Chunk-local vertices (v1.81.0,
+                        // mirrors ChunkMesher.kt): emit
+                        // 0..16 so half-block offsets stay
+                        // exact at +/-10M.
+                        const float boxOx = lx + box[0];
                         const float boxOy = y + box[1];
-                        const float boxOz = z + box[2];
+                        const float boxOz = lz + box[2];
                         const float boxW = box[3] - box[0];
                         const float boxH = box[4] - box[1];
                         const float boxD = box[5] - box[2];
@@ -625,8 +629,9 @@ inline bool build(int cx, int cz, int topY,
                                 (static_cast<int64_t>(b) << 8) |
                                 static_cast<int64_t>(tile)});
                     } else {
-                        emitFace(target, x, y, z, dir, tile, shade,
-                                 topH, useAo ? ao : nullptr, glow);
+                        emitFace(target, lx, y, lz, dir, tile,
+                                 shade, topH,
+                                 useAo ? ao : nullptr, glow);
                     }
                 }
             }
@@ -636,8 +641,10 @@ inline bool build(int cx, int cz, int topY,
         // Merge registered faces into rectangles (v1.29.0),
         // emitted after scan faces in direction, plane, row,
         // column order; ChunkMesher.kt mirrors this exactly.
-        // Side-face rectangles never cross a 32-block band
-        // boundary, or band culling could hide their top half.
+        // Side-face rectangles never cross a 128-block
+        // band boundary (v1.81.0 draw merging, mirrors
+        // ChunkMesher.BAND_HEIGHT), or band culling
+        // could hide their top half.
         static const int kPlaneAxis[6] = {0, 0, 1, 1, 2, 2};
         static const int kPlaneOff[6] = {1, 0, 1, 0, 1, 0};
         static const int kAAxis[6] = {2, 2, 0, 0, 0, 0};
@@ -707,7 +714,7 @@ inline bool build(int cx, int cz, int topY,
                         }
                         const int bandLimit =
                             bIsY ? std::min(bMax + 1,
-                                            (b / 32 + 1) * 32)
+                                            (b / 128 + 1) * 128)
                                  : bMax + 1;
                         int h = 1;
                         bool grow = true;
@@ -763,12 +770,13 @@ inline bool build(int cx, int cz, int topY,
                             coords[kPlaneAxis[dir]] = planeCoord;
                             coords[kAAxis[dir]] = aCoord;
                             coords[kBAxis[dir]] = bCoord;
+                            // Chunk-local (v1.81.0).
                             *rw++ = static_cast<float>(
-                                coords[0] + x0);
+                                coords[0]);
                             *rw++ =
                                 static_cast<float>(coords[1]);
                             *rw++ = static_cast<float>(
-                                coords[2] + z0);
+                                coords[2]);
                             *rw++ = lu == 0 ? 0.0f
                                             : w - kUvEps;
                             *rw++ = lv == 0 ? 0.0f

@@ -34,8 +34,11 @@ import kotlin.math.sin
 class MapView(context: Context, private val state: GameState) :
     View(context) {
 
-    var centerX = state.px
-    var centerZ = state.pz
+    // Double centre (v1.81.0 far coordinates): Float
+    // snapped to whole blocks at 10M, so dragging and
+    // pinch zoom jumped a block at a time.
+    var centerX = state.pxD
+    var centerZ = state.pzD
     var scale = 0.55f
         private set
 
@@ -133,8 +136,8 @@ class MapView(context: Context, private val state: GameState) :
     fun zoomBy(factor: Float) = setScale(scale * factor)
 
     fun centerOnPlayer() {
-        centerX = state.px
-        centerZ = state.pz
+        centerX = state.pxD
+        centerZ = state.pzD
         invalidate()
         scheduleRender()
     }
@@ -165,8 +168,8 @@ class MapView(context: Context, private val state: GameState) :
                     event.getPointerId(0) == activePointerId &&
                     System.currentTimeMillis() - scaleEndedMs > 60
                 ) {
-                    centerX -= (event.x - lastX) / scale
-                    centerZ -= (event.y - lastY) / scale
+                    centerX -= ((event.x - lastX) / scale).toDouble()
+                    centerZ -= ((event.y - lastY) / scale).toDouble()
                     invalidate()
                     scheduleRender()
                 }
@@ -248,16 +251,29 @@ class MapView(context: Context, private val state: GameState) :
             invalidate()
             return
         }
-        tapX = floor(centerX + (x - width / 2f) / scale).toInt()
-        tapZ = floor(centerZ + (y - height / 2f) / scale).toInt()
+        tapX = floor(
+            centerX + ((x - width / 2f) / scale).toDouble()
+        ).toInt()
+        tapZ = floor(
+            centerZ + ((y - height / 2f) / scale).toDouble()
+        ).toInt()
         invalidate()
     }
 
+    // Screen conversion subtracts in Double first
+    // (v1.81.0) so markers keep sub-block placement
+    // at 10M instead of snapping to whole blocks.
+    private fun screenX(worldX: Double): Float =
+        width / 2f + ((worldX - centerX) * scale).toFloat()
+
+    private fun screenY(worldZ: Double): Float =
+        height / 2f + ((worldZ - centerZ) * scale).toFloat()
+
     private fun screenX(worldX: Float): Float =
-        width / 2f + (worldX - centerX) * scale
+        screenX(worldX.toDouble())
 
     private fun screenY(worldZ: Float): Float =
-        height / 2f + (worldZ - centerZ) * scale
+        screenY(worldZ.toDouble())
 
     /** Debounced background re-render of the base bitmap. */
     private fun scheduleRender() {
@@ -388,10 +404,10 @@ class MapView(context: Context, private val state: GameState) :
             )
         } else {
             val dst = RectF(
-                screenX(cacheX0.toFloat()),
-                screenY(cacheZ0.toFloat()),
-                screenX((cacheX0 + bmp.width * cacheCell).toFloat()),
-                screenY((cacheZ0 + bmp.height * cacheCell).toFloat())
+                screenX(cacheX0.toDouble()),
+                screenY(cacheZ0.toDouble()),
+                screenX((cacheX0 + bmp.width * cacheCell).toDouble()),
+                screenY((cacheZ0 + bmp.height * cacheCell).toDouble())
             )
             canvas.drawBitmap(
                 bmp, Rect(0, 0, bmp.width, bmp.height), dst, bitmapPaint
@@ -474,8 +490,8 @@ class MapView(context: Context, private val state: GameState) :
     }
 
     private fun drawPlayerArrow(canvas: Canvas) {
-        val px = screenX(state.px)
-        val py = screenY(state.pz)
+        val px = screenX(state.pxD)
+        val py = screenY(state.pzD)
         val s = sin(state.yaw)
         val c = cos(state.yaw)
         fun ax(lx: Float, ly: Float) = px + lx * c + ly * s
@@ -516,7 +532,7 @@ class MapView(context: Context, private val state: GameState) :
         }
         val tz = tapZ ?: return
         val d = density()
-        val dist = hypot(tx - state.px, tz - state.pz).toInt()
+        val dist = hypot(tx - state.pxD, tz - state.pzD).toInt()
         val biome = biomeName(
             w.biomeAt(tx, tz), w.terrainHeight(tx, tz),
             w.seaLevel
@@ -532,8 +548,8 @@ class MapView(context: Context, private val state: GameState) :
         val textW = lines.maxOf { textPaint.measureText(it) }
         val boxW = maxOf(textW + 24f * d, 252f * d)
         val boxH = 118f * d
-        var left = screenX(tx.toFloat()) - boxW / 2f
-        var top = screenY(tz.toFloat()) - boxH - 26f * d
+        var left = screenX(tx.toDouble()) - boxW / 2f
+        var top = screenY(tz.toDouble()) - boxH - 26f * d
         left = left.coerceIn(8f * d, maxOf(8f * d, width - boxW - 8f * d))
         top = top.coerceIn(8f * d, maxOf(8f * d, height - boxH - 8f * d))
         val box = RectF(left, top, left + boxW, top + boxH)
