@@ -208,7 +208,7 @@ class V114Test {
                 val mesh = ChunkMesher.build(
                     ccx, ccz, snapshot!!.topY,
                     { x, y, z -> snapshot.get(x, y, z) },
-                    emptyList()
+                    ChunkMesher.EMPTY_TORCHES
                 )
                 assertTrue(mesh.totalFloats >= 0)
                 meshesBuilt++

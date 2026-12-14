@@ -288,9 +288,9 @@ class V138Test {
             if (x in 0..15 && z in 0..15 && y == 4) shelf
             else Blocks.AIR
         }
-        val merged = ChunkMesher.build(0, 0, 6, get, emptyList(), true)
+        val merged = ChunkMesher.build(0, 0, 6, get, ChunkMesher.EMPTY_TORCHES, true)
         val reference =
-            ChunkMesher.build(0, 0, 6, get, emptyList(), false)
+            ChunkMesher.build(0, 0, 6, get, ChunkMesher.EMPTY_TORCHES, false)
         assertTrue(
             "merged ${merged.opaque.size} vs ${reference.opaque.size}",
             merged.opaque.size < reference.opaque.size / 4
@@ -305,7 +305,7 @@ class V138Test {
                 { x, y, z ->
                     if (x == 3 && y == 4 && z == 3) b else Blocks.AIR
                 },
-                emptyList(), true
+                ChunkMesher.EMPTY_TORCHES, true
             )
             assertTrue(mesh.opaque.isNotEmpty())
             assertEquals(0, mesh.trans.size)

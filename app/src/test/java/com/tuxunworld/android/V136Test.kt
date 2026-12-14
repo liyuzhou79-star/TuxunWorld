@@ -244,9 +244,9 @@ class V136Test {
             if (x in 0..15 && z in 0..15 && y == 4) chimney
             else Blocks.AIR
         }
-        val merged = ChunkMesher.build(0, 0, 6, get, emptyList(), true)
+        val merged = ChunkMesher.build(0, 0, 6, get, ChunkMesher.EMPTY_TORCHES, true)
         val reference =
-            ChunkMesher.build(0, 0, 6, get, emptyList(), false)
+            ChunkMesher.build(0, 0, 6, get, ChunkMesher.EMPTY_TORCHES, false)
         assertTrue(
             "merged ${merged.opaque.size} vs ${reference.opaque.size}",
             merged.opaque.size < reference.opaque.size / 4
@@ -260,9 +260,9 @@ class V136Test {
             if (y == 4 && z == 3 && x in 3..4) glass else Blocks.AIR
         }
         val glassMesh =
-            ChunkMesher.build(0, 0, 6, getGlass, emptyList(), true)
+            ChunkMesher.build(0, 0, 6, getGlass, ChunkMesher.EMPTY_TORCHES, true)
         val glassRef =
-            ChunkMesher.build(0, 0, 6, getGlass, emptyList(), false)
+            ChunkMesher.build(0, 0, 6, getGlass, ChunkMesher.EMPTY_TORCHES, false)
         assertEquals(0, glassMesh.opaque.size)
         assertTrue(glassMesh.trans.isNotEmpty())
         assertEquals(glassRef.trans.size, glassMesh.trans.size)

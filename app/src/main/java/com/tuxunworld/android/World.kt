@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReferenceArray
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -1519,34 +1520,58 @@ class World(
     private val chunks = HashMap<Long, ChunkColumn>()
 
     /**
-     * One-entry chunk-column cache (v1.43.0): get() ran a
-     * HashMap<Long, ChunkColumn> lookup per cell — Long key
-     * boxing plus hashing — and player collision, entity
-     * collision (28 animals / 10 monsters / 4 villagers, three
-     * axes each), the look raycast and the minimap all read
-     * runs of cells from one chunk. The holder is immutable
-     * and swapped through a volatile reference, so a key and
-     * its column can never be paired up wrong across threads;
-     * install refreshes it and unload invalidates it, so an
-     * unloaded chunk still reads as air. A miss allocates one
-     * small holder, only when the chunk changes.
+     * Direct-mapped chunk-column cache (v1.43.0 one entry,
+     * v1.56.0 64 slots): get() ran a HashMap<Long, ChunkColumn>
+     * lookup per cell — Long key boxing plus hashing — and
+     * player collision, entity collision (28 animals / 10
+     * monsters / 4 villagers, three axes each), the look
+     * raycast and the minimap all read runs of cells from one
+     * chunk. One entry thrashed whenever reads alternated
+     * chunks: minimap rows revisit the same twelve chunks
+     * every row, and 42 entities sit in 42 different chunks,
+     * so nearly every read missed, paid the map lookup and
+     * allocated a fresh holder. 64 slots keyed by a mix of
+     * the chunk key keep the whole working set resident.
+     * Holders are immutable and swapped through an
+     * AtomicReferenceArray, so a key and its column can never
+     * be paired up wrong across threads; install refreshes
+     * the slot and unload invalidates it, so an unloaded
+     * chunk still reads as air. A miss allocates one small
+     * holder, only when a slot changes hands.
      */
     private class CachedColumn(
         val key: Long,
         val column: ChunkColumn?
     )
 
-    @Volatile
-    private var cachedColumn: CachedColumn? = null
+    private val columnCache =
+        AtomicReferenceArray<CachedColumn>(COLUMN_CACHE_SLOTS)
+
+    /** Slot for a chunk key (v1.56.0): splitmix-style mix so
+     *  neighbouring chunks land in different slots. */
+    internal fun columnCacheSlot(key: Long): Int {
+        var h = key xor (key ushr 33)
+        h *= -7046029254386353131L
+        h = h xor (h ushr 29)
+        return (h and (COLUMN_CACHE_SLOTS - 1).toLong()).toInt()
+    }
 
     /** Loaded column at chunk coords, or null (see cache above). */
     private fun columnAt(cx: Int, cz: Int): ChunkColumn? {
         val key = chunkKey(cx, cz)
-        val hit = cachedColumn
+        val slot = columnCacheSlot(key)
+        val hit = columnCache.get(slot)
         if (hit != null && hit.key == key) return hit.column
         val column = chunks[key]
-        cachedColumn = CachedColumn(key, column)
+        columnCache.set(slot, CachedColumn(key, column))
         return column
+    }
+
+    /** Refresh one cache slot after install/unload (v1.56.0). */
+    private fun noteColumnCached(key: Long, column: ChunkColumn?) {
+        columnCache.set(
+            columnCacheSlot(key), CachedColumn(key, column)
+        )
     }
 
     /** chunkKey -> (local index -> block). Survives chunk unloading.
@@ -1683,7 +1708,7 @@ class World(
     fun installChunk(cx: Int, cz: Int, data: ChunkColumn): ChunkColumn {
         val key = chunkKey(cx, cz)
         chunks[key]?.let {
-            cachedColumn = CachedColumn(key, it)
+            noteColumnCached(key, it)
             return it
         }
         synchronized(editsLock) {
@@ -1694,7 +1719,7 @@ class World(
             }
         }
         chunks[key] = data
-        cachedColumn = CachedColumn(key, data)
+        noteColumnCached(key, data)
         return data
     }
 
@@ -1704,8 +1729,10 @@ class World(
         chunks.remove(key)
         // The column cache must not keep serving an unloaded
         // chunk: get() reads air there from now on (v1.43.0).
-        if (cachedColumn?.key == key) {
-            cachedColumn = CachedColumn(key, null)
+        // Only the chunk's own slot can hold it (v1.56.0).
+        val slot = columnCacheSlot(key)
+        if (columnCache.get(slot)?.key == key) {
+            columnCache.set(slot, CachedColumn(key, null))
         }
     }
 
@@ -2140,18 +2167,36 @@ class World(
         return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
     }
 
-    private fun hash3(x: Int, y: Int, z: Int): Float {
+    private fun hash3(x: Int, y: Int, z: Int): Float =
+        hash3FromBase(hash3ColumnBase(x, z), y)
+
+    /**
+     * Column-constant half of [hash3] (v1.56.0): the ore/cave
+     * loop hashes every underground row of a column, and the
+     * x/z terms never change down the column. Xor (v10+) and
+     * addition (older) are both associative under Long
+     * overflow, so splitting the base out is bit-exact.
+     */
+    internal fun hash3ColumnBase(x: Int, z: Int): Long =
         if (generatorVersion >= 10) {
-            var h = seedMix xor
+            seedMix xor
                 (x.toLong() * -7046029254386353131L) xor
-                (y.toLong() * -7723592293110705685L) xor
                 (z.toLong() * -4658895280553007687L)
+        } else {
+            seed * 31L + x.toLong() * 374761393L +
+                z.toLong() * 668265263L
+        }
+
+    /** [hash3] with the column base precomputed (v1.56.0). */
+    internal fun hash3FromBase(base: Long, y: Int): Float {
+        if (generatorVersion >= 10) {
+            var h = base xor
+                (y.toLong() * -7723592293110705685L)
             h = (h xor (h ushr 29)) * -4265267296055464877L
             h = h xor (h ushr 32)
             return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
         }
-        var h = seed * 31L + x.toLong() * 374761393L +
-            y.toLong() * 2246822519L + z.toLong() * 668265263L
+        var h = base + y.toLong() * 2246822519L
         h = (h xor (h shr 13)) * 1274126177L
         h = h xor (h shr 16)
         return (h and 0xFFFFFFL).toFloat() / 0xFFFFFFL.toFloat()
@@ -2838,6 +2883,9 @@ class World(
                     abs(grid[lz * (CHUNK + 1) + lx + 1] - hi),
                     abs(grid[(lz + 1) * (CHUNK + 1) + lx] - hi)
                 )
+                // Column hash base once (v1.56.0): the x/z
+                // terms are constant down the column.
+                val hashBase = hash3ColumnBase(x, z)
                 for (y in 0..hi) {
                     val b: Int = when {
                         y == 0 -> Blocks.BEDROCK
@@ -2850,14 +2898,14 @@ class World(
                             else -> Blocks.STAR_SAND
                         }
                         y >= hi - 2 -> if (
-                            hash3(x, y, z) < 0.4f
+                            hash3FromBase(hashBase, y) < 0.4f
                         ) {
                             Blocks.STAR_SAND
                         } else {
                             Blocks.EMBER_ROCK
                         }
                         else -> {
-                            val r = hash3(x, y, z)
+                            val r = hash3FromBase(hashBase, y)
                             when {
                                 y < 30 && r < 0.022f -> Blocks.EMBER_ORE
                                 y < 12 && r < 0.030f -> Blocks.CRYSTAL
@@ -3621,8 +3669,11 @@ class World(
                 // guard was always true — one section lookup
                 // per underground row, tens of thousands per
                 // peak chunk. Goldens guard the invariant.
+                // Column hash base once (v1.56.0): the x/z
+                // terms are constant down the column.
+                val hashBase = hash3ColumnBase(x, z)
                 for (y in 2 until max(3, hi - 3)) {
-                    val r = hash3(x, y, z)
+                    val r = hash3FromBase(hashBase, y)
                     when {
                         y < 9 && r < 0.006f ->
                             data.setLocal(lx, y, lz, Blocks.CRYSTAL)
@@ -4197,11 +4248,28 @@ class World(
      * lantern, window sills and furniture. Deterministic from the
      * house position, stamped per chunk like the old houses.
      */
+    /**
+     * True when column (x, z) lands in the chunk at
+     * (baseX, baseZ) (v1.56.0): structure stamps run once
+     * per neighbouring chunk, and positions outside the
+     * chunk had their terrainHeight computed only for
+     * put() to discard the write. Guarding the height
+     * call with put()'s own column test skips that work;
+     * terrainHeight is pure, so stamped cells are
+     * unchanged.
+     */
+    private fun inChunkColumn(
+        x: Int, z: Int, baseX: Int, baseZ: Int
+    ): Boolean =
+        x in baseX until baseX + CHUNK &&
+            z in baseZ until baseZ + CHUNK
+
     private fun stampHouseV2(
         put: (Int, Int, Int, Int) -> Unit,
         center: IntArray, house: IntArray,
         wall: Int, roof: Int, floor: Int,
-        biome: Survival.Biome
+        biome: Survival.Biome,
+        baseX: Int, baseZ: Int
     ) {
         val hx = house[0]
         val hz = house[2]
@@ -4311,6 +4379,7 @@ class World(
         for (side in listOf(-1, 1)) {
             val px = hx + doorDx + outDx * 2 + sideDx * side
             val pz = hz + doorDz + outDz * 2 + sideDz * side
+            if (!inChunkColumn(px, pz, baseX, baseZ)) continue
             val py = terrainHeight(px, pz)
             put(px, py + 1, pz, Blocks.FENCE)
             put(px, py + 2, pz, Blocks.FENCE)
@@ -4330,6 +4399,7 @@ class World(
             val isGate = (outDx != 0 && dx == outDx * yardW && dz == 0) ||
                 (outDz != 0 && dz == outDz * yardD && dx == 0)
             if (isGate) continue
+            if (!inChunkColumn(x, z, baseX, baseZ)) continue
             val gy = terrainHeight(x, z)
             if (gy <= SEA) continue
             val corner = abs(dx) == yardW && abs(dz) == yardD
@@ -4359,16 +4429,18 @@ class World(
             if (abs(px - center[0]) <= 2 &&
                 abs(pz - center[2]) <= 2
             ) return@repeat
-            val py = terrainHeight(px, pz)
-            if (py > SEA) {
-                put(
-                    px, py, pz,
-                    if (biome == Survival.Biome.DESERT) {
-                        Blocks.SANDSTONE
-                    } else {
-                        Blocks.GRAVEL
-                    }
-                )
+            if (inChunkColumn(px, pz, baseX, baseZ)) {
+                val py = terrainHeight(px, pz)
+                if (py > SEA) {
+                    put(
+                        px, py, pz,
+                        if (biome == Survival.Biome.DESERT) {
+                            Blocks.SANDSTONE
+                        } else {
+                            Blocks.GRAVEL
+                        }
+                    )
+                }
             }
             if (abs(center[0] - px) >= abs(center[2] - pz)) {
                 px += if (center[0] > px) 1 else -1
@@ -4438,10 +4510,20 @@ class World(
                 if (top >= SEA + 11 && top <= snowLine() + 26) {
                     val sdx = gx - spawn[0]
                     val sdz = gz - spawn[2]
-                    val desertClimate = temperatureAt(gx, gz) > 0.68f &&
-                        humidityAt(gx, gz) <= 0.56f
+                    // Cheap integer gate first, village check
+                    // once per candidate (v1.56.0): the climate
+                    // and river noises ran before the spawn
+                    // distance test, and nearVillage re-ran
+                    // inside all four direction attempts after
+                    // their bottom/behind heights were already
+                    // computed. All pure predicates over the
+                    // same candidate, so the chosen site is
+                    // unchanged.
                     if (sdx * sdx + sdz * sdz > 48 * 48 &&
-                        !desertClimate && riverMask(gx, gz) < 0.6f
+                        !nearVillage(gx, gz, 28) &&
+                        !(temperatureAt(gx, gz) > 0.68f &&
+                            humidityAt(gx, gz) <= 0.56f) &&
+                        riverMask(gx, gz) < 0.6f
                     ) {
                         for (dir in dirs) {
                             val bottom = terrainHeight(
@@ -4452,7 +4534,6 @@ class World(
                             )
                             val drop = top - bottom
                             if (drop < 8 || behind < top - 3) continue
-                            if (nearVillage(gx, gz, 28)) continue
                             val score = drop -
                                 abs(top - (SEA + 22)) * 0.08f +
                                 hash2(gx * 7 + dir[0], gz * 7 + dir[1]) * 4f
@@ -4539,9 +4620,22 @@ class World(
             for (off in -halfWidth..halfWidth) {
                 val edgeX = site[0] + perpX * off
                 val edgeZ = site[2] + perpZ * off
-                val edgeH = terrainHeight(edgeX, edgeZ)
                 val landX = edgeX + dirX
                 val landZ = edgeZ + dirZ
+                // Column guard (v1.56.0): when the edge,
+                // curtain and slot columns all miss this
+                // chunk, every write below is discarded;
+                // skip their terrainHeight calls too.
+                if (!inChunkColumn(edgeX, edgeZ, baseX, baseZ) &&
+                    !inChunkColumn(landX, landZ, baseX, baseZ) &&
+                    !inChunkColumn(
+                        edgeX + dirX * 2, edgeZ + dirZ * 2,
+                        baseX, baseZ
+                    )
+                ) {
+                    continue
+                }
+                val edgeH = terrainHeight(edgeX, edgeZ)
                 val landH = terrainHeight(landX, landZ)
                 if (off != 0 && (edgeH < top - 4 || edgeH - landH < 5)) {
                     continue
@@ -4572,6 +4666,9 @@ class World(
                         if (along == 5 && abs(off) == poolHalf) continue
                         val px = site[0] + dirX * along + perpX * off
                         val pz = site[2] + dirZ * along + perpZ * off
+                        if (!inChunkColumn(px, pz, baseX, baseZ)) {
+                            continue
+                        }
                         val ph = terrainHeight(px, pz)
                         if (ph in bottom - 2..bottom + 2) {
                             put(px, bottom, pz, Blocks.GRAVEL)
@@ -4622,7 +4719,8 @@ class World(
      */
     private fun stampVillageSquare(
         put: (Int, Int, Int, Int) -> Unit,
-        center: IntArray, biome: Survival.Biome
+        center: IntArray, biome: Survival.Biome,
+        baseX: Int, baseZ: Int
     ) {
         val cx = center[0]
         val cz = center[2]
@@ -4647,6 +4745,7 @@ class World(
             if (dx == 0 && dz == 0) continue
             val x = cx + dx
             val z = cz + dz
+            if (!inChunkColumn(x, z, baseX, baseZ)) continue
             val gy = ground(x, z)
             if (gy > SEA) put(x, gy, z, pave)
         }
@@ -4654,10 +4753,20 @@ class World(
         // plank counter with berry-bush goods.
         val stallX = cx + 5
         val stallZ = cz + 5
-        if (clearOfHouses(stallX, stallZ, 6) &&
-            ground(stallX, stallZ) > SEA
+        // Reach guard (v1.56.0): the stall writes a 3x3
+        // footprint, so its ground height only matters
+        // when that footprint touches this chunk. The
+        // height is also computed once, not twice.
+        val stallBase = if (
+            stallX in baseX - 1 until baseX + CHUNK + 1 &&
+            stallZ in baseZ - 1 until baseZ + CHUNK + 1
         ) {
-            val base = ground(stallX, stallZ)
+            ground(stallX, stallZ)
+        } else {
+            SEA
+        }
+        if (clearOfHouses(stallX, stallZ, 6) && stallBase > SEA) {
+            val base = stallBase
             for (dx in -1..1) for (dz in -1..1) {
                 val x = stallX + dx
                 val z = stallZ + dz
@@ -4687,10 +4796,16 @@ class World(
         // Well at (-5,-5): stone-brick ring, water, post roof.
         val wellX = cx - 5
         val wellZ = cz - 5
-        if (clearOfHouses(wellX, wellZ, 6) &&
-            ground(wellX, wellZ) > SEA
+        val wellBase = if (
+            wellX in baseX - 1 until baseX + CHUNK + 1 &&
+            wellZ in baseZ - 1 until baseZ + CHUNK + 1
         ) {
-            val base = ground(wellX, wellZ)
+            ground(wellX, wellZ)
+        } else {
+            SEA
+        }
+        if (clearOfHouses(wellX, wellZ, 6) && wellBase > SEA) {
+            val base = wellBase
             for (dx in -1..1) for (dz in -1..1) {
                 val x = wellX + dx
                 val z = wellZ + dz
@@ -4812,12 +4927,13 @@ class World(
             for ((dx, dz) in listOf(2 to 0, -2 to 0, 0 to 2, 0 to -2)) {
                 val sx = center[0] + dx
                 val sz = center[2] + dz
+                if (!inChunkColumn(sx, sz, baseX, baseZ)) continue
                 put(sx, terrainHeight(sx, sz) + 1, sz, Blocks.LOG)
             }
             // Village square (v1.36.0, generator v11 new saves
             // only; older villages keep their exact shape).
             if (generatorVersion >= 11) {
-                stampVillageSquare(::put, center, biome)
+                stampVillageSquare(::put, center, biome, baseX, baseZ)
             }
             for (house in villageHouses(center)) {
                 val hx = house[0]
@@ -4826,7 +4942,8 @@ class World(
                 if (base <= SEA + 1) continue
                 if (generatorVersion >= 6) {
                     stampHouseV2(
-                        ::put, center, house, wall, roof, floor, biome
+                        ::put, center, house, wall, roof, floor,
+                        biome, baseX, baseZ
                     )
                     continue
                 }
@@ -4883,16 +5000,18 @@ class World(
                     if (abs(px - center[0]) <= 2 &&
                         abs(pz - center[2]) <= 2
                     ) return@repeat
-                    val py = terrainHeight(px, pz)
-                    if (py > SEA) {
-                        put(
-                            px, py, pz,
-                            if (biome == Survival.Biome.DESERT) {
-                                Blocks.SANDSTONE
-                            } else {
-                                Blocks.GRAVEL
-                            }
-                        )
+                    if (inChunkColumn(px, pz, baseX, baseZ)) {
+                        val py = terrainHeight(px, pz)
+                        if (py > SEA) {
+                            put(
+                                px, py, pz,
+                                if (biome == Survival.Biome.DESERT) {
+                                    Blocks.SANDSTONE
+                                } else {
+                                    Blocks.GRAVEL
+                                }
+                            )
+                        }
                     }
                     if (abs(center[0] - px) >= abs(center[2] - pz)) {
                         px += if (center[0] > px) 1 else -1
@@ -5549,6 +5668,9 @@ class World(
             Survival.Biome.PLAINS, Survival.Biome.CHERRY
         )
         const val CHUNK = 16
+
+        /** Direct-mapped column-cache slots (v1.56.0). */
+        const val COLUMN_CACHE_SLOTS = 64
 
         /** Shared empty result for [lightEditIndices]. */
         private val EMPTY_INDICES = IntArray(0)

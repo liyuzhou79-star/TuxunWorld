@@ -117,7 +117,7 @@ class V19Test {
         val mesh = ChunkMesher.build(
             0, 0, snapshot.topY,
             { x, y, z -> snapshot.get(x, y, z) },
-            emptyList()
+            ChunkMesher.EMPTY_TORCHES
         )
         assertFalse(mesh.isEmpty)
         assertEquals(0, mesh.opaque.size % ChunkMesher.FACE_FLOATS)

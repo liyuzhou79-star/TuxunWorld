@@ -400,7 +400,7 @@ class V147Test {
             w.set(x, 301, 4, 256)
         }
         val flat = w.chunkFlatSnapshot(0, 0)!!
-        val mesh = ChunkMesher.buildFlat(flat, emptyList(), false)
+        val mesh = ChunkMesher.buildFlat(flat, ChunkMesher.EMPTY_TORCHES, false)
         assertTrue(mesh.opaque.isNotEmpty())
         // Some emitted face carries tile 124.
         var sawTile = false
@@ -415,7 +415,7 @@ class V147Test {
         val reference = ChunkMesher.build(
             0, 0, flat.topY,
             { x, y, z -> flat.getLocal(x, y, z) },
-            emptyList(), greedy = false
+            ChunkMesher.EMPTY_TORCHES, greedy = false
         )
         assertTrue(mesh.opaque.size < reference.opaque.size)
     }

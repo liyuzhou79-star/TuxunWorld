@@ -37,10 +37,7 @@ class V128Test {
         world.ensureChunk(0, 1)
         world.ensureChunk(0, -1)
         val snapshot = world.chunkFlatSnapshot(0, 0)!!
-        val torches = listOf(
-            floatArrayOf(8.5f, 40.5f, 8.5f, 1f),
-            floatArrayOf(2.5f, 30.5f, 13.5f, 1.3f)
-        )
+        val torches = floatArrayOf(8.5f, 40.5f, 8.5f, 1f, 2.5f, 30.5f, 13.5f, 1.3f)
         val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
         assertTrue(mesh.totalFloats > 0)
         val bands = ChunkMesher.partitionBands(mesh)
@@ -82,21 +79,23 @@ class V128Test {
         val far = floatArrayOf(60.5f, 30.5f, 8.5f, 1f)
         val high = floatArrayOf(8.5f, 200.5f, 8.5f, 1f)
         val kept = ChunkMesher.nearTorches(
-            0, 0, 64, listOf(near, edge, far, high)
+            0, 0, 64, near + edge + far + high
         )
-        assertEquals(listOf(near, edge), kept)
+        assertArrayEquals(near + edge, kept, 0f)
         assertTrue(
-            ChunkMesher.nearTorches(0, 0, 64, emptyList()).isEmpty()
+            ChunkMesher.nearTorches(
+                0, 0, 64, ChunkMesher.EMPTY_TORCHES
+            ).isEmpty()
         )
         // Filtering never changes the mesh: far lights boost 0.
         val world = World(99L, generatorVersion = 10)
         world.ensureChunk(0, 0)
         val snapshot = world.chunkFlatSnapshot(0, 0)!!
         val withFar = ChunkMesher.buildFlat(
-            snapshot, listOf(near, far, high), false
+            snapshot, near + far + high, false
         )
         val withoutFar = ChunkMesher.buildFlat(
-            snapshot, listOf(near), false
+            snapshot, near, false
         )
         assertArrayEquals(withFar.opaque, withoutFar.opaque, 0f)
         assertArrayEquals(withFar.trans, withoutFar.trans, 0f)

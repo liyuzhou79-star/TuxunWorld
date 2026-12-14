@@ -431,44 +431,67 @@ object ChunkMesher {
      * (host-measured: 40 torches took meshing 0.6ms -> 4.1ms).
      * Filtering is exact: a dropped torch boosts nothing here.
      */
+    /**
+     * Flat light sources (v1.56.0): four floats per light
+     * (x, y, z, scale) in one array end to end — collection
+     * on the GL thread, this filter and both mesh paths.
+     * The old shape built a list of per-light arrays, a
+     * filtered list, then a flattened copy for the native
+     * mesher on every submission. Same lights, same order,
+     * same values; when every light is near, the input
+     * array is returned as-is with no copy.
+     */
+    /** Shared empty light array (v1.56.0). */
+    val EMPTY_TORCHES = FloatArray(0)
+
     fun nearTorches(
-        cx: Int, cz: Int, topY: Int, torches: List<FloatArray>
-    ): List<FloatArray> {
+        cx: Int, cz: Int, topY: Int, torches: FloatArray
+    ): FloatArray {
         if (torches.isEmpty()) return torches
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
-        return torches.filter { t ->
-            val reach = 7f * t[3] + 1f
-            t[0] >= x0 - reach && t[0] <= x0 + World.CHUNK + reach &&
-                t[2] >= z0 - reach &&
-                t[2] <= z0 + World.CHUNK + reach &&
-                t[1] >= -reach && t[1] <= topY + 1 + reach
+        fun near(at: Int): Boolean {
+            val reach = 7f * torches[at + 3] + 1f
+            return torches[at] >= x0 - reach &&
+                torches[at] <= x0 + World.CHUNK + reach &&
+                torches[at + 2] >= z0 - reach &&
+                torches[at + 2] <= z0 + World.CHUNK + reach &&
+                torches[at + 1] >= -reach &&
+                torches[at + 1] <= topY + 1 + reach
         }
-    }
-
-    private val EMPTY_TORCHES = FloatArray(0)
-
-    private fun flattenTorches(torches: List<FloatArray>): FloatArray {
-        if (torches.isEmpty()) return EMPTY_TORCHES
-        val flat = FloatArray(torches.size * 4)
-        torches.forEachIndexed { i, t -> t.copyInto(flat, i * 4, 0, 4) }
-        return flat
+        var kept = 0
+        var at = 0
+        while (at + 4 <= torches.size) {
+            if (near(at)) kept++
+            at += 4
+        }
+        if (kept * 4 == torches.size) return torches
+        val out = FloatArray(kept * 4)
+        var dst = 0
+        at = 0
+        while (at + 4 <= torches.size) {
+            if (near(at)) {
+                torches.copyInto(out, dst, at, at + 4)
+                dst += 4
+            }
+            at += 4
+        }
+        return out
     }
 
     fun buildSnapshot(
         snapshot: ChunkSnapshot,
-        torchesIn: List<FloatArray>,
+        torchesIn: FloatArray,
         useNative: Boolean
     ): MeshData {
         val torches = nearTorches(
             snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
         )
         if (useNative && !nativeFailed && NativeMesher.loaded) {
-            val flatTorches = flattenTorches(torches)
             val tables = nativeTables
             val result = NativeMesher.build(
                 snapshot.cx, snapshot.cz, snapshot.topY,
-                snapshot.exportFlat(), flatTorches, tables,
+                snapshot.exportFlat(), torches, tables,
                 aoStrength,
                 tablesPrevalidated = isCachedTables(tables)
             )
@@ -496,18 +519,17 @@ object ChunkMesher {
      */
     fun buildFlat(
         snapshot: FlatChunkSnapshot,
-        torchesIn: List<FloatArray>,
+        torchesIn: FloatArray,
         useNative: Boolean
     ): MeshData {
         val torches = nearTorches(
             snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
         )
         if (useNative && !nativeFailed && NativeMesher.loaded) {
-            val flatTorches = flattenTorches(torches)
             val tables = nativeTables
             val result = NativeMesher.build(
                 snapshot.cx, snapshot.cz, snapshot.topY,
-                snapshot.blocks, flatTorches, tables, aoStrength,
+                snapshot.blocks, torches, tables, aoStrength,
                 tablesPrevalidated = isCachedTables(tables)
             )
             if (result != null && result.size == 2 &&
@@ -547,7 +569,8 @@ object ChunkMesher {
     /**
      * Build both passes for chunk ([cx], [cz]). [get] answers world
      * block coordinates (snapshot or live world); [torches] holds
-     * (x, y, z, scale) light sources for the simplified torch light.
+     * flat (x, y, z, scale) light sources, four floats each,
+     * for the simplified torch light.
      *
      * Greedy coplanar merging (v1.29.0, [greedy] on): opaque
      * full-cube faces with uniform corner shade are registered
@@ -563,7 +586,7 @@ object ChunkMesher {
         cz: Int,
         topY: Int,
         get: (Int, Int, Int) -> Int,
-        torches: List<FloatArray>,
+        torches: FloatArray,
         greedy: Boolean = true
     ): MeshData {
         val opaque = opaqueScratch.get().apply { reset() }
@@ -574,14 +597,17 @@ object ChunkMesher {
         fun lightAt(x: Int, y: Int, z: Int): Float {
             if (torches.isEmpty()) return 0f
             var best = 0f
-            for (t in torches) {
-                val ddx = t[0] - (x + 0.5f)
-                val ddy = t[1] - (y + 0.5f)
-                val ddz = t[2] - (z + 0.5f)
+            var at = 0
+            while (at + 4 <= torches.size) {
+                val ddx = torches[at] - (x + 0.5f)
+                val ddy = torches[at + 1] - (y + 0.5f)
+                val ddz = torches[at + 2] - (z + 0.5f)
                 // Component early-out (v1.28.0): distance is at
                 // least any single component, and boost is zero
                 // at 7*scale, so this skips only exact zeros.
-                val reach = 7f * t[3]
+                val scale = torches[at + 3]
+                val reach = 7f * scale
+                at += 4
                 if (ddx >= reach || ddx <= -reach ||
                     ddy >= reach || ddy <= -reach ||
                     ddz >= reach || ddz <= -reach
@@ -589,7 +615,7 @@ object ChunkMesher {
                     continue
                 }
                 val dist = sqrt(ddx * ddx + ddy * ddy + ddz * ddz)
-                val boost = Blocks.torchBoost(dist / t[3])
+                val boost = Blocks.torchBoost(dist / scale)
                 if (boost > best) best = boost
             }
             return best

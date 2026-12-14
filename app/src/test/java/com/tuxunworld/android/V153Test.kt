@@ -115,7 +115,7 @@ class V153Test {
                 { x, y, z ->
                     if (x == 3 && y == 4 && z == 3) b else Blocks.AIR
                 },
-                emptyList(), true
+                ChunkMesher.EMPTY_TORCHES, true
             )
             assertTrue(mesh.opaque.isNotEmpty())
             assertEquals(0, mesh.trans.size)

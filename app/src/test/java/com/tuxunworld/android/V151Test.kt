@@ -114,7 +114,7 @@ class V151Test {
                     if (y == 4 && z == 3 && x in cells) 261
                     else Blocks.AIR
                 },
-                emptyList(), true
+                ChunkMesher.EMPTY_TORCHES, true
             )
         val row = meshOf(setOf(3, 4, 5))
         val lone = meshOf(setOf(3))

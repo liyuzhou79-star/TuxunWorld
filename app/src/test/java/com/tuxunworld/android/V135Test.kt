@@ -265,7 +265,7 @@ class V135Test {
         val w = World(987654321L, 10, true, 0.3f)
         w.ensureChunk(3, 3)
         val snap = w.chunkFlatSnapshot(3, 3)!!
-        val mesh = ChunkMesher.buildFlat(snap, emptyList(), false)
+        val mesh = ChunkMesher.buildFlat(snap, ChunkMesher.EMPTY_TORCHES, false)
         val bands = ChunkMesher.partitionBands(mesh)
         var faces = 0
         for (band in bands) {

@@ -113,7 +113,7 @@ class V129Test {
 
     private fun scene(
         topY: Int,
-        torches: List<FloatArray> = emptyList(),
+        torches: FloatArray = ChunkMesher.EMPTY_TORCHES,
         fill: (Int, Int, Int) -> Int
     ): Pair<ChunkMesher.MeshData, ChunkMesher.MeshData> {
         val get = { x: Int, y: Int, z: Int ->
@@ -212,10 +212,7 @@ class V129Test {
     @Test
     fun torchAoShapeWaterGlassEquivalent() {
         ChunkMesher.aoStrength = 0.8f
-        val torches = listOf(
-            floatArrayOf(4.5f, 6.5f, 4.5f, 1f),
-            floatArrayOf(12.5f, 3.5f, 12.5f, 1.3f)
-        )
+        val torches = floatArrayOf(4.5f, 6.5f, 4.5f, 1f, 12.5f, 3.5f, 12.5f, 1.3f)
         val pair = scene(15, torches) { x, y, z ->
             when {
                 y == 0 -> Blocks.STONE
@@ -290,7 +287,7 @@ class V129Test {
         world.ensureChunk(0, 1)
         world.ensureChunk(0, -1)
         val snapshot = world.chunkFlatSnapshot(0, 0)!!
-        val torches = listOf(floatArrayOf(8.5f, 40.5f, 8.5f, 1f))
+        val torches = floatArrayOf(8.5f, 40.5f, 8.5f, 1f)
         val get = { x: Int, y: Int, z: Int ->
             snapshot.getLocal(x, y, z)
         }

@@ -77,7 +77,7 @@ class V148Test {
         w.set(0, 200, 0, Blocks.STONE)
         w.set(-1, 201, 5, Blocks.STONE)
         val flat = w.chunkFlatSnapshot(0, 0)!!
-        val torches = listOf(floatArrayOf(0.5f, 205.5f, 0.5f, 1f))
+        val torches = floatArrayOf(0.5f, 205.5f, 0.5f, 1f)
         val atActual = ChunkMesher.buildFlat(flat, torches, false)
         // Reference: scan up to the old section-rounded top
         // through the same snapshot data.

@@ -7974,26 +7974,41 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return true
     }
 
-    /** Torch/campfire light sources around a chunk (simplified light). */
-    private fun collectTorches(w: World, cx: Int, cz: Int): List<FloatArray> {
-        val torches = ArrayList<FloatArray>()
+    /**
+     * Torch/campfire light sources around a chunk (simplified
+     * light), flat (x, y, z, scale) quadruples (v1.56.0):
+     * one growable array written directly, instead of a list
+     * of per-light arrays the mesher then re-filtered and
+     * re-flattened. Same lights, same order, same values.
+     */
+    private fun collectTorches(w: World, cx: Int, cz: Int): FloatArray {
+        var torches = FloatArray(32)
+        var count = 0
+        fun addLight(x: Float, y: Float, z: Float, scale: Float) {
+            if (count + 4 > torches.size) {
+                torches = torches.copyOf(torches.size * 2)
+            }
+            torches[count++] = x
+            torches[count++] = y
+            torches[count++] = z
+            torches[count++] = scale
+        }
         // Placed lights from the world's light-edit index
         // (v1.52.0): the old scan walked every player edit
         // in the nine surrounding chunks on every mesh
         // submission, so remeshing near a big build paid for
         // the whole build each time. The index holds exactly
         // the edits the scan matched.
+        val placedScale = if (state.lightingIndex >= 2) 1.3f else 1f
         for (dz in -1..1) for (dx in -1..1) {
             for (index in w.lightEditIndices(cx + dx, cz + dz)) {
                 val ty = index shr 8
                 val rem = index and 255
-                torches.add(
-                    floatArrayOf(
-                        (cx + dx) * World.CHUNK + (rem and 15) + 0.5f,
-                        ty + 0.5f,
-                        (cz + dz) * World.CHUNK + (rem shr 4) + 0.5f,
-                        if (state.lightingIndex >= 2) 1.3f else 1f
-                    )
+                addLight(
+                    (cx + dx) * World.CHUNK + (rem and 15) + 0.5f,
+                    ty + 0.5f,
+                    (cz + dz) * World.CHUNK + (rem shr 4) + 0.5f,
+                    placedScale
                 )
             }
         }
@@ -8017,9 +8032,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     !Building.isLantern(b)
                 ) continue
             }
-            torches.add(light)
+            addLight(light[0], light[1], light[2], light[3])
         }
-        return torches
+        return when {
+            count == 0 -> ChunkMesher.EMPTY_TORCHES
+            count == torches.size -> torches
+            else -> torches.copyOf(count)
+        }
     }
 
     /**

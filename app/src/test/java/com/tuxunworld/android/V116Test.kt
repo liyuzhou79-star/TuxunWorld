@@ -63,7 +63,7 @@ class V116Test {
         // Golden fixture is the AO-off mesh (v1.24.0 lighting).
         ChunkMesher.aoStrength = 0f
         val snapshot = FlatChunkSnapshot(0, 0, 3, goldenFlat())
-        val torches = listOf(floatArrayOf(11.5f, 2.5f, 11.5f, 1f))
+        val torches = floatArrayOf(11.5f, 2.5f, 11.5f, 1f)
         val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
         // Same numbers as tools/native_mesher_test.cpp GOLDEN
         // line (v1.29.0 greedy merging: 414 opaque faces where
@@ -101,10 +101,7 @@ class V116Test {
             }
         }
         val snapshot = FlatChunkSnapshot(2, -3, topY, flat)
-        val torches = listOf(
-            floatArrayOf(4.5f, 30.5f, 4.5f, 1f),
-            floatArrayOf(12.5f, 30.5f, 12.5f, 1f)
-        )
+        val torches = floatArrayOf(4.5f, 30.5f, 4.5f, 1f, 12.5f, 30.5f, 12.5f, 1f)
         val mesh = ChunkMesher.buildFlat(snapshot, torches, false)
         // v1.29.0 merged: 2072 opaque faces (was 5834).
         assertEquals(87024, mesh.opaque.size)
