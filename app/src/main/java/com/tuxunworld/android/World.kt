@@ -1576,6 +1576,109 @@ object Underground {
     }
 }
 
+/**
+ * Stone-forest layout (v1.77.0, generator v13): the old
+ * per-cell dice put a 1x1 pillar on 3.4-7.7% of stone-
+ * forest ground with no minimum spacing, so pillars
+ * stood in bamboo-like rows. V13 places at most one
+ * pillar per 11x11 layout cell with the centre jittered
+ * to 3..7, so centres are always at least 7 apart;
+ * 3x3-cell cluster blocks are ~41% left empty as open
+ * ground, and pillars are chunky tapered spires in
+ * three height bands instead of equal thin rods.
+ * Pure functions of hash values so tests can sample the
+ * distribution; the world supplies seeded hashes.
+ */
+object StoneForest {
+    const val CELL = 11
+    const val CLUSTER_CELLS = 3
+
+    /** Cluster block (33x33) carries pillars at all. */
+    fun clusterActive(h: Float): Boolean = h > 0.42f
+
+    /** Per-cell pillar chance inside an active cluster. */
+    fun existProb(ex: Float): Float =
+        (0.55f + 0.10f * ex).coerceAtMost(0.90f)
+
+    /** Centre offset inside the layout cell, 3..7. */
+    fun jitter(h: Float): Int =
+        3 + (h * 5f).toInt().coerceIn(0, 4)
+
+    /** Open-ground boulder chance per layout cell. */
+    fun boulderAt(h: Float): Boolean = h > 0.93f
+
+    /**
+     * Height bands: ~30% low 4-7, ~45% mid from 8,
+     * ~25% tall from 16; exaggeration stretches the
+     * mid/tall bands, capped near 38.
+     */
+    fun height(q: Float, t: Float, ex: Float): Int =
+        when {
+            q < 0.30f -> 4 + (t * 4f).toInt().coerceIn(0, 3)
+            q < 0.75f -> 8 + (t * (7f + 2f * ex)).toInt()
+            else -> (16f + 2f * ex + t * (10f + 3f * ex))
+                .toInt()
+        }
+
+    /** Base shape: 0 diamond r1, 1 square 2x2,
+     *  2 diamond r2, 3 square 3x3. */
+    fun shape(s: Float): Int = when {
+        s < 0.40f -> 0
+        s < 0.65f -> 1
+        s < 0.85f -> 2
+        else -> 3
+    }
+
+    private fun diamond(r: Int): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>()
+        for (dx in -r..r) for (dz in -r..r) {
+            if (kotlin.math.abs(dx) + kotlin.math.abs(dz) <= r) {
+                out.add(dx to dz)
+            }
+        }
+        return out
+    }
+
+    private fun square(n: Int): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>()
+        val lo = -(n / 2)
+        for (dx in lo until lo + n) {
+            for (dz in lo until lo + n) out.add(dx to dz)
+        }
+        return out
+    }
+
+    /** Full base footprint offsets for [shape]. */
+    fun baseCells(shape: Int): List<Pair<Int, Int>> =
+        when (shape) {
+            0 -> diamond(1)
+            1 -> square(2)
+            2 -> diamond(2)
+            else -> square(3)
+        }
+
+    /**
+     * Footprint at height [dy] of a pillar [tall] high:
+     * full base for the lower 60%, inner footprint to
+     * 85%, single centre above, so spires taper instead
+     * of running as equal rods.
+     */
+    fun cellsAt(
+        shape: Int, dy: Int, tall: Int
+    ): List<Pair<Int, Int>> {
+        val frac = if (tall <= 0) 1f else dy.toFloat() / tall
+        return when {
+            frac >= 0.85f -> listOf(0 to 0)
+            frac >= 0.60f -> when (shape) {
+                2 -> diamond(1)
+                3 -> diamond(1)
+                else -> listOf(0 to 0)
+            }
+            else -> baseCells(shape)
+        }
+    }
+}
+
 class World(
     val seed: Long,
     /** 1 = legacy formula (old saves, never changes);
@@ -1591,7 +1694,9 @@ class World(
      *  11 = village square: plaza, market stall, well and lamp
      *  posts (v1.36.0; terrain formula identical to v10);
      *  12 = deep underground (v1.75.0; surface formula
-     *  identical to v11, shifted up by the depth).
+     *  identical to v11, shifted up by the depth);
+     *  13 = spaced stone-forest spires (v1.77.0; surface
+     *  and depth identical to v12).
      *  Each version is only for saves created with it; older
      *  formulas never change. */
     val generatorVersion: Int = 1,
@@ -6051,6 +6156,9 @@ class World(
             data[i] = b
         }
         val ex = exK().coerceIn(0f, 3.5f)
+        if (generatorVersion >= 13) {
+            stampStoneForest(data, baseX, baseZ, sampler, spawn)
+        }
         // v10 (v1.27.0): denser ground cover so each ecosystem
         // reads at a glance; v9 thresholds unchanged.
         val v10 = generatorVersion >= 10
@@ -6080,7 +6188,8 @@ class World(
                             put(gx, hi + dy, gz, Blocks.BAMBOO)
                         }
                     }
-                    Survival.Biome.STONE_FOREST -> if (hi > SEA &&
+                    Survival.Biome.STONE_FOREST -> if (
+                        generatorVersion < 13 && hi > SEA &&
                         roll > 0.965f - 0.012f * ex
                     ) {
                         val tall = (6 + roll * 90f % (10f + 12f * ex))
@@ -6166,6 +6275,119 @@ class World(
                     else -> Unit
                 }
             }
+        }
+    }
+
+    /**
+     * Stone-forest spires (v1.77.0, generator v13 only):
+     * one candidate per 11x11 layout cell, cluster mask
+     * leaves whole 33x33 blocks open, chunky tapered
+     * pillars in three height bands, occasional low
+     * boulders on the open ground. Enumerating layout
+     * cells (about 4 per chunk) replaces the old
+     * per-cell dice, so generation and mesh faces both
+     * drop. Border pieces agree from both sides because
+     * the candidate depends only on its layout cell.
+     */
+    private fun stampStoneForest(
+        data: ChunkColumn, baseX: Int, baseZ: Int,
+        sampler: GridSampler,
+        spawn: IntArray
+    ) {
+        fun put(px: Int, py: Int, pz: Int, b: Int) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 0 until HEIGHT) return
+            data[(py * CHUNK + lz) * CHUNK + lx] = b
+        }
+        val ex = exK().coerceIn(0f, 3.5f)
+        val cell = StoneForest.CELL
+        val cx0 = Math.floorDiv(baseX - 3, cell)
+        val cx1 = Math.floorDiv(baseX + CHUNK + 2, cell)
+        val cz0 = Math.floorDiv(baseZ - 3, cell)
+        val cz1 = Math.floorDiv(baseZ + CHUNK + 2, cell)
+        for (cz in cz0..cz1) for (cx in cx0..cx1) {
+            val bx = Math.floorDiv(cx, StoneForest.CLUSTER_CELLS)
+            val bz = Math.floorDiv(cz, StoneForest.CLUSTER_CELLS)
+            val active = StoneForest.clusterActive(
+                hash2(bx * 131 + 7001, bz * 131 + 7013)
+            )
+            val pillar = active && hash2(
+                cx * 137 + 7027, cz * 137 + 7039
+            ) <= StoneForest.existProb(ex)
+            val boulder = !active && StoneForest.boulderAt(
+                hash2(cx * 139 + 7057, cz * 139 + 7069)
+            )
+            if (!pillar && !boulder) continue
+            val ox = cx * cell + StoneForest.jitter(
+                hash2(cx * 149 + 7079, cz * 149 + 7103)
+            )
+            val oz = cz * cell + StoneForest.jitter(
+                hash2(cx * 151 + 7121, cz * 151 + 7127)
+            )
+            if (ox < baseX - 3 || ox > baseX + CHUNK + 2 ||
+                oz < baseZ - 3 || oz > baseZ + CHUNK + 2
+            ) {
+                continue
+            }
+            if (abs(ox - spawn[0]) < 7 &&
+                abs(oz - spawn[2]) < 7
+            ) {
+                continue
+            }
+            val hi = sampler.height(ox, oz)
+            if (hi <= SEA) continue
+            if (sampler.biome(ox, oz) !=
+                Survival.Biome.STONE_FOREST
+            ) {
+                continue
+            }
+            if (boulder) {
+                val wide = 2 + (hash2(
+                    cx * 157 + 7151, cz * 157 + 7159
+                ) * 2f).toInt().coerceIn(0, 1)
+                for (dx in 0 until wide) {
+                    for (dz in 0 until wide) {
+                        put(ox + dx, hi + 1, oz + dz, Blocks.STONE)
+                        if (dx == 0 && dz == 0) {
+                            put(
+                                ox, hi + 2, oz, Blocks.GRAVEL
+                            )
+                        }
+                    }
+                }
+                continue
+            }
+            val tall = StoneForest.height(
+                hash2(cx * 163 + 7177, cz * 163 + 7187),
+                hash2(cx * 167 + 7193, cz * 167 + 7207),
+                ex
+            )
+            val shape = StoneForest.shape(
+                hash2(cx * 173 + 7211, cz * 173 + 7213)
+            )
+            val phase = (hash2(
+                cx * 179 + 7219, cz * 179 + 7229
+            ) * 5f).toInt().coerceIn(0, 4)
+            // Base buried 2 into the ground so spires on
+            // a slope never float; gravel strata bands
+            // every 5 with a per-pillar phase.
+            for (dy in -2..tall) {
+                val cells = StoneForest.cellsAt(
+                    shape, dy.coerceAtLeast(0), tall
+                )
+                val band = dy > 0 && (dy + phase) % 5 == 0
+                val block = if (band) {
+                    Blocks.GRAVEL
+                } else {
+                    Blocks.STONE
+                }
+                for ((dx, dz) in cells) {
+                    put(ox + dx, hi + dy, oz + dz, block)
+                }
+            }
+            put(ox, hi + tall + 1, oz, Blocks.GRAVEL)
         }
     }
 

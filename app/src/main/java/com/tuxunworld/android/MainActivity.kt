@@ -2497,12 +2497,12 @@ class MainActivity : Activity() {
         // system entropy, never equal to an existing save seed
         // or the menu backdrop seed.
         val seed = SeedParse.parse(seedText) { freshSeed() }
-        // Generator v12 (v1.75.0): deep underground by
-        // slider band; surface formula is v11 shifted up.
+        // Generator v13 (v1.77.0): v12 deep underground
+        // by slider band plus spaced stone-forest spires.
         // Old saves keep their own version, depth and
         // terrain exactly.
         val world = World(
-            seed, generatorVersion = 12, exaggerated = exaggerated,
+            seed, generatorVersion = 13, exaggerated = exaggerated,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel),
             undergroundDepth = TerrainScale.depthFor(
                 exaggerated, exaggeratedLevel
