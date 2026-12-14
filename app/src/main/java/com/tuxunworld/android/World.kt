@@ -985,6 +985,51 @@ class PackedSection(
         }
     }
 
+    /**
+     * Decode the first [rows] layers of this section
+     * into a meshing snapshot at [dstBase] (v1.91.0):
+     * snapshot rows are (ly outer, lz inner, 16 cells)
+     * with a 2-cell border gap after each row and a
+     * 36-cell step between layers, which is exactly
+     * this section's cell order, so one bit cursor
+     * runs the whole section instead of reseeding per
+     * row (1456 row calls per chunk at topY ~90 became
+     * one call per section). Cell-for-cell identical
+     * to per-row [decodeRow].
+     */
+    fun decodeSectionRows(
+        out: ShortArray, dstBase: Int, rows: Int
+    ) {
+        var word = 0
+        var shift = 0
+        var dst = dstBase
+        var ly = 0
+        while (ly < rows) {
+            var lz = 0
+            while (lz < 16) {
+                var lx = 0
+                while (lx < 16) {
+                    var v = data[word] ushr shift
+                    if (shift + bits > 64) {
+                        v = v or
+                            (data[word + 1] shl (64 - shift))
+                    }
+                    out[dst++] = palette[(v and mask).toInt()]
+                    shift += bits
+                    if (shift >= 64) {
+                        shift -= 64
+                        word++
+                    }
+                    lx++
+                }
+                dst += 2
+                lz++
+            }
+            dst += 36
+            ly++
+        }
+    }
+
     /** Resident bytes estimate (data + palette + header). */
     fun residentBytes(): Long =
         data.size * 8L + palette.size * 2L + 32L
@@ -1058,6 +1103,14 @@ class ChunkColumn {
 
     /** Highest allocated section index, -1 when empty (v1.37.0). */
     private var highestSection = -1
+
+    // actualTopY cache (v1.91.0), keyed by editStamp:
+    // every cell change bumps the stamp, so an unchanged
+    // stamp proves columnTops is unchanged. Volatile for
+    // worker/GL readers; a torn read stores the pre-edit
+    // stamp and the next call recomputes.
+    @Volatile private var actualTopCache = -1
+    @Volatile private var actualTopCacheStamp = -1
 
     /** Highest non-air y in local column ([lx], [lz]), or -1. */
     fun columnTopY(lx: Int, lz: Int): Int = columnTops[lz * 16 + lx]
@@ -1178,6 +1231,123 @@ class ChunkColumn {
                 dst += stride
                 local += 256
                 y++
+            }
+        }
+    }
+
+    /**
+     * Copy the first [rows] layers of one section into
+     * a meshing snapshot at [dstBase] (v1.91.0 centre
+     * copy): the section reference is looked up once
+     * for the whole section instead of twice per row
+     * (1456 rows per chunk at topY ~90), and a packed
+     * section decodes with one continuous cursor.
+     * Empty sections write air rows explicitly (the
+     * snapshot pool does not pre-zero). Cell-for-cell
+     * identical to per-row [copySectionRow] plus the
+     * caller's zero fill.
+     */
+    fun copySectionToSnapshot(
+        sectionIndex: Int, rows: Int,
+        out: ShortArray, dstBase: Int
+    ) {
+        val section = sections[sectionIndex]
+        if (section != null) {
+            var src = 0
+            var dst = dstBase
+            var ly = 0
+            while (ly < rows) {
+                var lz = 0
+                while (lz < 16) {
+                    section.copyInto(out, dst, src, src + 16)
+                    src += 16
+                    dst += 18
+                    lz++
+                }
+                dst += 36
+                ly++
+            }
+            return
+        }
+        val p = packed[sectionIndex]
+        if (p != null) {
+            p.decodeSectionRows(out, dstBase, rows)
+            return
+        }
+        var dst = dstBase
+        var ly = 0
+        while (ly < rows) {
+            var lz = 0
+            while (lz < 16) {
+                out.fill(0, dst, dst + 16)
+                dst += 18
+                lz++
+            }
+            dst += 36
+            ly++
+        }
+    }
+
+    /**
+     * Copy one border row ([srcLz], y in 0..[maxY])
+     * into a meshing snapshot at [dstBase], one row
+     * per 324-cell layer (v1.91.0 north/south borders):
+     * the section reference is cached per 16-layer band
+     * instead of two lookups per layer. Empty sections
+     * write air explicitly. Cell-for-cell identical to
+     * the per-layer [copySectionRow] loop.
+     */
+    fun copyBorderRowTo(
+        srcLz: Int, maxY: Int, out: ShortArray, dstBase: Int
+    ) {
+        var dst = dstBase
+        var y = 0
+        while (y <= maxY) {
+            val sectionIndex = y shr 4
+            val bandEnd = minOf(
+                maxY, ((sectionIndex + 1) shl 4) - 1
+            )
+            val section = sections[sectionIndex]
+            val p = if (section == null) {
+                packed[sectionIndex]
+            } else {
+                null
+            }
+            while (y <= bandEnd) {
+                val src = ((y and 15) shl 8) or (srcLz shl 4)
+                when {
+                    section != null -> section.copyInto(
+                        out, dst, src, src + 16
+                    )
+                    p != null -> p.decodeRow(src, out, dst)
+                    else -> out.fill(0, dst, dst + 16)
+                }
+                dst += 324
+                y++
+            }
+        }
+    }
+
+    /**
+     * Accumulate [packedSections, unpackedSections,
+     * residentBytes] into [acc] in one pass over the
+     * section table (v1.91.0): the diagnostic walk used
+     * to run three separate 64-slot passes per resident
+     * column, all on one GL frame. Values identical to
+     * [packedSectionCount] + [unpackedSectionCount] +
+     * [residentBytes].
+     */
+    fun packStatsInto(acc: LongArray) {
+        for (i in sections.indices) {
+            if (sections[i] != null) {
+                acc[1]++
+                acc[2] += World.SECTION * 16L * 16L * 2L
+            } else {
+                val p = packed[i]
+                if (p != null) {
+                    acc[0]++
+                    acc[2] += p.residentBytes()
+                }
             }
         }
     }
@@ -1488,8 +1658,20 @@ class ChunkColumn {
      * scan here is far cheaper than one air layer (324 cells).
      */
     fun actualTopY(): Int {
+        // Stamp-keyed cache (v1.91.0): neighbour remeshes
+        // snapshot the same centre repeatedly, and the
+        // 256-entry scan was pure repetition between
+        // edits. The stamp is read before the scan, so a
+        // concurrent edit leaves a stale-stamp entry the
+        // next call discards.
+        val stamp = editStamp
+        if (stamp == actualTopCacheStamp) {
+            return actualTopCache
+        }
         var top = -1
         for (t in columnTops) if (t > top) top = t
+        actualTopCache = top
+        actualTopCacheStamp = stamp
         return top
     }
 
@@ -1592,6 +1774,9 @@ class ChunkColumn {
                 minOf(World.HEIGHT - 1, t + offset)
             }
         }
+        // Tops moved without an editStamp bump: drop the
+        // actualTopY cache (v1.91.0).
+        actualTopCacheStamp = -1
     }
 
     /** Per-thread palette scratch for [packSection]:
@@ -2519,15 +2704,16 @@ class World(
      * walk, never per frame.
      */
     fun voxelPackStats(): LongArray {
-        var packedSecs = 0L
-        var unpackedSecs = 0L
-        var bytes = 0L
+        // One pass per column (v1.91.0): the three
+        // separate counters each walked the whole
+        // 64-slot section table, so a radius-26 heapParts
+        // line visited ~430k slots on one GL frame;
+        // packStatsInto visits ~143k for the same values.
+        val acc = LongArray(3)
         for (column in chunks.values) {
-            packedSecs += column.packedSectionCount()
-            unpackedSecs += column.unpackedSectionCount()
-            bytes += column.residentBytes()
+            column.packStatsInto(acc)
         }
-        return longArrayOf(packedSecs, unpackedSecs, bytes)
+        return acc
     }
 
     /** Player-edit entries retained (diagnostics). */
@@ -2752,40 +2938,31 @@ class World(
         fun copyRow(
             column: ChunkColumn, srcLz: Int, dstLz: Int
         ) {
-            for (y in 0..topY + 1) {
-                val dst = ((y + 1) * 18 + (dstLz + 1)) * 18 + 1
-                val src = ((y and 15) shl 8) or (srcLz shl 4)
-                // Packed-aware row copy (v1.89.0).
-                if (!column.copySectionRow(
-                        y shr 4, src, out, dst
-                    )
-                ) {
-                    out.fill(0, dst, dst + CHUNK)
-                }
-            }
+            // Band-cached border row (v1.91.0): same
+            // cells as the per-layer row loop, including
+            // the border layer at topY + 1 and explicit
+            // air for empty sections.
+            column.copyBorderRowTo(
+                srcLz, topY + 1, out,
+                (18 + (dstLz + 1)) * 18 + 1
+            )
         }
-        // Centre: whole rows at once.
+        // Centre: whole sections at once (v1.91.0).
+        // Snapshot row (y, lz) starts at
+        // ((y + 1) * 18 + (lz + 1)) * 18 + 1, so a
+        // section's first row is ((baseY + 1) * 18 + 1)
+        // * 18 + 1 and copySectionToSnapshot strides
+        // from there; missing sections read as air,
+        // explicit zero (v1.84.0, the pool no longer
+        // pre-zeroes).
         for (sectionIndex in centre.sections.indices) {
             val baseY = sectionIndex * SECTION
             if (baseY > topY) continue
-            for (ly in 0 until SECTION) {
-                val y = baseY + ly
-                if (y > topY) break
-                for (lz in 0 until CHUNK) {
-                    val dst = ((y + 1) * 18 + (lz + 1)) * 18 + 1
-                    val src = (ly * CHUNK + lz) * CHUNK
-                    // Packed-aware row copy (v1.89.0);
-                    // missing section reads as air,
-                    // explicit zero (v1.84.0, the pool
-                    // no longer pre-zeroes).
-                    if (!centre.copySectionRow(
-                            sectionIndex, src, out, dst
-                        )
-                    ) {
-                        out.fill(0, dst, dst + CHUNK)
-                    }
-                }
-            }
+            val rows = minOf(SECTION, topY - baseY + 1)
+            centre.copySectionToSnapshot(
+                sectionIndex, rows, out,
+                ((baseY + 1) * 18 + 1) * 18 + 1
+            )
         }
         // Borders: only the touching column/row of each
         // neighbour; a missing neighbour's border is air,

@@ -2634,6 +2634,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // GPU drew chunks behind and beside the camera every frame.
         Perf.frustumPlanes(mvp, frustumPlanes)
         refreshSnapshots()
+        // Frame-local cull terms (v1.91.0): the resident
+        // loop read three @Volatile fields and converted
+        // the Double origin to Float eight times per
+        // mesh (radius 26: ~6.7k volatile reads and
+        // ~17.9k conversions a frame). The stream centre
+        // and detail radius do not change mid-frame, so
+        // one read each serves the whole cull and the
+        // far loop below; verdicts are unchanged.
+        val originXf = originX.toFloat()
+        val originZf = originZ.toFloat()
+        val cullCenterX = streamCenterX
+        val cullCenterZ = streamCenterZ
+        val cullDetail = detailRadius
         diagDrawCalls = 0
         cntVaoBinds = 0
         diagDrawnFaces = 0
@@ -2650,7 +2663,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // inside fullDrawSkipped for every resident
             // mesh beyond detail, every frame.
             val meshDist = ChunkPipeline.distance(
-                mesh.cx, mesh.cz, streamCenterX, streamCenterZ
+                mesh.cx, mesh.cz, cullCenterX, cullCenterZ
             )
             // Far arbitration runs after the fog and
             // frustum culls below (v1.90.0, same order
@@ -2686,7 +2699,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 )
             ) {
                 diagFogCulled++
-                if (meshDist > detailRadius) cntCullFarSkip++
+                if (meshDist > cullDetail) cntCullFarSkip++
                 continue
             }
             // Column terms once per mesh (v1.66.0): the
@@ -2696,10 +2709,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // of once per band. Same sums, same verdicts.
             Perf.frustumColumnTerms(
                 frustumPlanes,
-                minX - originX.toFloat(),
-                minZ - originZ.toFloat(),
-                minX + World.CHUNK - originX.toFloat(),
-                minZ + World.CHUNK - originZ.toFloat(),
+                minX - originXf,
+                minZ - originZf,
+                minX + World.CHUNK - originXf,
+                minZ + World.CHUNK - originZf,
                 frustumColumnTerms
             )
             if (!Perf.aabbColumnVisible(
@@ -2708,7 +2721,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 )
             ) {
                 diagFrustumCulled++
-                if (meshDist > detailRadius) cntCullFarSkip++
+                if (meshDist > cullDetail) cntCullFarSkip++
                 continue
             }
             // Overlap double-draw arbitration
@@ -2719,11 +2732,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // mesh is usable right now (live lookup).
             // Far missing/unusable keeps the full
             // mesh drawn.
-            if (meshDist > detailRadius) {
+            if (meshDist > cullDetail) {
                 val far = farChunks[key(mesh.cx, mesh.cz)]
                 if (ChunkPipeline.fullDrawSkipped(
                         meshDist,
-                        detailRadius,
+                        cullDetail,
                         far != null && ChunkPipeline.farUsable(
                             far.count, far.vao
                         )
@@ -2739,10 +2752,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // still applies band by band.
             Perf.frustumColumnNearTerms(
                 frustumPlanes,
-                minX - originX.toFloat(),
-                minZ - originZ.toFloat(),
-                minX + World.CHUNK - originX.toFloat(),
-                minZ + World.CHUNK - originZ.toFloat(),
+                minX - originXf,
+                minZ - originZf,
+                minX + World.CHUNK - originXf,
+                minZ + World.CHUNK - originZf,
                 frustumNearTerms
             )
             val columnFullyInside =
@@ -2757,8 +2770,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // Index loop (v1.64.0): for-in over the
             // ArrayList allocated an iterator per mesh
             // per frame (hundreds at large radius).
-            for (bi in mesh.bands.indices) {
+            // While loop (v1.91.0): bands.indices built
+            // an IntRange per mesh per frame on top.
+            var bi = 0
+            while (bi < mesh.bands.size) {
                 val band = mesh.bands[bi]
+                bi++
                 val passMask = Perf.bandPassMask(
                     band.opaqueCount, band.transCount
                 )
@@ -2906,11 +2923,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 if (!Perf.aabbVisible(
                         frustumPlanes,
-                        minX - originX.toFloat(), far.minY,
-                        minZ - originZ.toFloat(),
-                        minX + World.CHUNK - originX.toFloat(),
+                        minX - originXf, far.minY,
+                        minZ - originZf,
+                        minX + World.CHUNK - originXf,
                         far.maxY,
-                        minZ + World.CHUNK - originZ.toFloat()
+                        minZ + World.CHUNK - originZf
                     )
                 ) {
                     continue
@@ -2923,11 +2940,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // full-detail chunk is never covered
                 // (and never z-fights its placeholder).
                 val farDist = ChunkPipeline.distance(
-                    cx, cz, streamCenterX, streamCenterZ
+                    cx, cz, cullCenterX, cullCenterZ
                 )
                 if (!ChunkPipeline.farDrawn(
-                        farDist, detailRadius,
-                        farDist > detailRadius ||
+                        farDist, cullDetail,
+                        farDist > cullDetail ||
                             chunks[key(cx, cz)]?.drawable ==
                             true
                     )
@@ -3280,6 +3297,30 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             lastTexReadUs =
                 (System.nanoTime() - texStartNs) / 1000L
         }
+        // Pending totals in one hand loop (v1.91.0):
+        // four sumOf passes over the pending table
+        // (iterator + lambda each) fed the perf and
+        // heapParts lines every second / five seconds.
+        var pendingFloatsK = 0
+        var pendingPlanMb = 0L
+        var pendingFloatMb = 0L
+        var pendingBytesMb = 0L
+        for (pi in pendingMeshUploads.indices) {
+            val item = pendingMeshUploads[pi]
+            pendingFloatsK += item.uploadFloats
+            val planBytes = item.plan?.totalBytes?.toLong()
+            if (planBytes != null) {
+                pendingPlanMb += planBytes
+                pendingBytesMb += planBytes
+            } else {
+                pendingFloatMb += item.uploadFloats.toLong() * 4L
+                pendingBytesMb += item.uploadFloats.toLong() * 4L
+            }
+        }
+        pendingFloatsK /= 1000
+        pendingPlanMb /= 1048576L
+        pendingFloatMb /= 1048576L
+        pendingBytesMb /= 1048576L
         DiagLog.add(
             frameStats.perfLine(
                 detailLoadedNow, detailTotalNow,
@@ -3295,9 +3336,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 cntCoalesced, cntFarSub, cntFarUp,
                 cntFarSkip, cntScanned, cntUnloaded,
                 diagDeepCullFaces,
-                pendingMeshUploads.sumOf {
-                    it.uploadFloats
-                } / 1000,
+                pendingFloatsK,
                 synchronized(dirty) { dirty.size },
                 neighbourRemeshDue.size,
                 (unloadQueueCount - unloadQueueAt) +
@@ -3313,16 +3352,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 cntSnapMaxUs.getAndSet(0),
                 cntSnapRetry.getAndSet(0),
                 cntScanPasses, lastTexReadUs,
-                pendingMeshUploads.sumOf {
-                    it.plan?.totalBytes?.toLong() ?: 0L
-                } / 1048576L,
-                pendingMeshUploads.sumOf {
-                    if (it.plan == null) {
-                        it.uploadFloats.toLong() * 4L
-                    } else {
-                        0L
-                    }
-                } / 1048576L,
+                pendingPlanMb,
+                pendingFloatMb,
                 lastVaoBinds, cntPackedFallback,
                 gpuMeshBytes / 1048576L, cntGuardHits,
                 ChunkMesher.packedOomLatches,
@@ -3342,7 +3373,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // it pins near the cap. Voxel sections,
             // edit entries, pending mesh bytes,
             // snapshot pool, explored set, tables.
+            // Timed (v1.91.0): statsUs in heapParts is
+            // the measured cost of this resident walk,
+            // so the single-pass saving is checkable
+            // from a returned log instead of estimated.
+            val statsStartNs = System.nanoTime()
             val voxelStats = state.world.voxelPackStats()
+            val statsUs =
+                (System.nanoTime() - statsStartNs) / 1000L
+            var farGpuBytes = 0L
+            for (far in farChunks.values) {
+                farGpuBytes += far.cap.toLong() * 4L
+            }
             DiagLog.add(
                 "heapParts voxelMB=" +
                     voxelStats[2] / 1048576L +
@@ -3353,11 +3395,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     " edits=" +
                     state.world.editEntryCount() +
                     " pending=" + pendingMeshUploads.size +
-                    " pendingMB=" +
-                    pendingMeshUploads.sumOf {
-                        (it.plan?.totalBytes?.toLong()
-                            ?: (it.uploadFloats * 4L))
-                    } / 1048576L +
+                    " pendingMB=" + pendingBytesMb +
                     " snapPool=" + SnapshotPool.pooledCount() +
                     " explored=" + state.exploredChunks.size +
                     " meshTable=" + chunks.size +
@@ -3370,10 +3408,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     // residency, snapshot-pool bytes and
                     // explored-set estimate, so the next
                     // round attacks the measured owner.
-                    " farGpuMB=" +
-                    farChunks.values.sumOf {
-                        it.cap.toLong() * 4L
-                    } / 1048576L +
+                    " farGpuMB=" + farGpuBytes / 1048576L +
                     " deepDefChunks=" + deepDeferredChunks +
                     " deepDefMB=" +
                     deepDeferredFacesResident *
@@ -3385,7 +3420,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     state.exploredChunks.size * 48L / 1024L +
                     // Arbitration lookups saved by
                     // cull-first order (v1.90.0).
-                    " cullFarSkip=" + cntCullFarSkip
+                    " cullFarSkip=" + cntCullFarSkip +
+                    // Resident-stats walk cost (v1.91.0).
+                    " statsUs=" + statsUs
             )
         }
         cntGenInstall = 0
@@ -10904,10 +10941,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val candidate = missingCache[missingScanCursor]
                 missingScanCursor++
                 cntScanned++
-                val cx = ccx + ChunkPipeline.candidateDx(candidate)
-                val cz = ccz + ChunkPipeline.candidateDz(candidate)
+                val candDx = ChunkPipeline.candidateDx(candidate)
+                val candDz = ChunkPipeline.candidateDz(candidate)
+                val cx = ccx + candDx
+                val cz = ccz + candDz
                 val k = key(cx, cz)
-                val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
+                // Distance from the offsets already decoded
+                // (v1.91.0): distance(cx, cz, ccx, ccz) is
+                // max(|dx|, |dz|) by construction.
+                val dist = maxOf(
+                    kotlin.math.abs(candDx),
+                    kotlin.math.abs(candDz)
+                )
                 val mesh = chunks[k]
                 // Deep-band restore (v1.88.0): a loaded
                 // mesh whose deep bands were deferred
@@ -11149,12 +11194,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         // Upload finished far meshes (v1.74.0 budget,
         // inside the slice).
+        // Pace once per frame (v1.91.0): the upload and
+        // scan loop conditions recomputed farPerFrame
+        // per candidate (up to 640+ times a frame).
+        val farPace = ChunkPipeline.farPerFrame(detail, viewRadius)
         var farUploads = 0
         // Intake cap (v1.84.0), same rule as the
         // generation/mesh queues: stale far results
         // no longer drain unbounded.
         var farPolled = 0
-        while (farUploads < ChunkPipeline.farPerFrame(detail, viewRadius) &&
+        while (farUploads < farPace &&
             farPolled <
             ChunkPipeline.MAX_FAR_RESULTS_PER_FRAME
         ) {
@@ -11241,7 +11290,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
             val farScanStartCursor = farScanCursor
             while (farScanCursor < scanEnd) {
-                if (farSubmits >= ChunkPipeline.farPerFrame(detail, viewRadius)) break
+                if (farSubmits >= farPace) break
                 // Independent minimum quota (v1.81.0):
                 // the detail slice being spent must not
                 // starve far to 0/0 for a whole loading
@@ -11268,10 +11317,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val candidate = farCandidates[farScanCursor]
                 farScanCursor++
                 cntScanned++
-                val cx = ccx + ChunkPipeline.candidateDx(candidate)
-                val cz = ccz + ChunkPipeline.candidateDz(candidate)
+                val candDx = ChunkPipeline.candidateDx(candidate)
+                val candDz = ChunkPipeline.candidateDz(candidate)
+                val cx = ccx + candDx
+                val cz = ccz + candDz
                 val k = key(cx, cz)
-                val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
+                // Offset distance (v1.91.0), as in the
+                // missing scan above.
+                val dist = maxOf(
+                    kotlin.math.abs(candDx),
+                    kotlin.math.abs(candDz)
+                )
                 // Placeholder not needed where the
                 // full-detail mesh already draws
                 // (v1.80.0): skip building it, and free

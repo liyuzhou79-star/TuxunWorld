@@ -187,7 +187,7 @@ class V190Test {
         assertTrue(renderer.contains("\" cullFarSkip=\""))
         assertTrue(renderer.contains("cntCullFarSkip = 0"))
         assertTrue(
-            renderer.contains("if (meshDist > detailRadius) cntCullFarSkip++")
+            renderer.contains("if (meshDist > cullDetail) cntCullFarSkip++")
         )
     }
 
