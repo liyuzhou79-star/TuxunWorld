@@ -134,6 +134,10 @@ class GameState(var world: World) {
     val mansionEntries: LinkedHashMap<Long, Int> =
         LinkedHashMap()
     val mansionLock = Any()
+    /** Chest contents by position (v1.87.0). Guarded by
+     *  [chestLock]; encoded into the save meta. */
+    val chestStore = ChestStore()
+    val chestLock = Any()
     /** Sleep black-fade 0..1, decays after waking. */
     @Volatile var sleepFade = 0f
     /** Hunger 0..20 (v1.0.0); old saves load full. */
@@ -355,6 +359,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onThunder: (() -> Unit)? = null
     var onWaterfallLevel: ((Float) -> Unit)? = null
     var onOpenEnchant: (() -> Unit)? = null
+    /** Open the chest screen at (x, y, z); loot=true for an
+     *  unopened loot chest (v1.87.0). */
+    var onOpenChest: ((Int, Int, Int, Boolean) -> Unit)? = null
     var onLevelUp: ((Int) -> Unit)? = null
     /** Player walked into a star gate (v1.20.0); activity swaps worlds. */
     var onPortal: (() -> Unit)? = null
@@ -8419,6 +8426,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 26)
             // 熔炼 (v1.34.0): iron ore / sand drop their smelted
             // form directly; 聚宝 extras use the same item.
+            // Digging a storage chest (v1.87.0): everything
+            // inside drops on the ground, nothing is eaten.
+            if (hit.block == Blocks.CHEST ||
+                hit.block == Blocks.CHEST_EMPTY
+            ) {
+                val key = ChestKey(
+                    if (state.world.isDimension) 1 else 0,
+                    hit.x, hit.y, hit.z
+                )
+                val inside = synchronized(state.chestLock) {
+                    state.chestStore.takeAll(key)
+                }
+                for (slot in inside) {
+                    dropItemAt(
+                        slot.item, hit.x, hit.y, hit.z, slot.count
+                    )
+                }
+            }
             val smelted = Enchants.smeltDrop(hit.block, heldItem)
             val dropItem = smelted ?: Drops.yieldFor(hit.block)
             if (dropItem != null) {
@@ -8730,34 +8755,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 return
             }
             if (hit.block == Blocks.CHEST || hit.block == Blocks.CHEST_EMPTY) {
+                // Real storage chest (v1.87.0): open the
+                // bag/chest screen. An unopened loot chest
+                // seeds its reward into the grid on first
+                // open (activity side) and becomes a plain
+                // storage chest; the block turns CHEST_EMPTY
+                // so the reward never respawns.
                 placeCooldown = 0.5f
-                if (hit.block == Blocks.CHEST_EMPTY) {
-                    onToast?.invoke("宝箱已经空了")
-                } else {
-                    val loot = state.world.lootFor(hit.x, hit.y, hit.z)
-                    for ((item, count) in loot) {
-                        if (!state.inventory.creative) {
-                            state.inventory.add(item, count)
-                        }
-                    }
+                val loot = hit.block == Blocks.CHEST
+                if (loot) {
                     editBlock(hit.x, hit.y, hit.z, Blocks.CHEST_EMPTY)
                     markDirtyAt(hit.x, hit.z)
                     spawnParticles(hit.x, hit.y, hit.z, Blocks.CHEST, 18)
-                    onPickup?.invoke(loot.first().first)
-                    // First opening teaches (v1.34.0); empty chests
-                    // and creative mode give nothing.
                     gainXp(Experience.XP_CHEST)
-                    onToast?.invoke(
-                        "开箱得到：" + loot.joinToString("、") {
-                            "${Items.name(it.first)}×${it.second}"
-                        } + if (state.inventory.creative) {
-                            ""
-                        } else {
-                            "，经验 +" + Experience.XP_CHEST
-                        }
-                    )
-                    onEdit?.invoke()
                 }
+                onOpenChest?.invoke(hit.x, hit.y, hit.z, loot)
+                onEdit?.invoke()
                 return
             }
             if (Blocks.isBed(hit.block)) {

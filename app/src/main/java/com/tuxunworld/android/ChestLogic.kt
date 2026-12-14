@@ -1,0 +1,527 @@
+package com.tuxunworld.android
+
+/**
+ * Chest storage + bag/chest transfer logic (v1.87.0).
+ *
+ * A chest is a fixed grid of [ChestStore.SLOTS] stacks keyed by
+ * (dimension, x, y, z) and persisted in the save meta. The bag
+ * itself stays a count map ([Inventory]); the chest screen shows
+ * it as stacks of at most [Inventory.MAX_STACK]. All transfers go
+ * through [ChestTransfer] so the rules (pick up / put down /
+ * merge / swap / quick-move / sort) are unit tested without any
+ * Android view. Nothing is ever destroyed: closing the screen
+ * returns the cursor stack to the bag, digging a chest drops
+ * its contents.
+ */
+data class SlotStack(val item: Int = 0, val count: Int = 0) {
+    val isEmpty: Boolean get() = item <= 0 || count <= 0
+    companion object {
+        val EMPTY = SlotStack()
+    }
+}
+
+/** Position key for one chest (dimension included: same xyz in
+ *  the star-sand dimension is a different chest). */
+data class ChestKey(val dim: Int, val x: Int, val y: Int, val z: Int)
+
+class ChestStore {
+    private val chests = LinkedHashMap<ChestKey, MutableList<SlotStack>>()
+
+    /** Slots of the chest at [key], created empty on first use.
+     *  The returned list is live: mutate it, then save. */
+    fun slots(key: ChestKey): MutableList<SlotStack> =
+        chests.getOrPut(key) { MutableList(SLOTS) { SlotStack.EMPTY } }
+
+    fun peek(key: ChestKey): List<SlotStack>? = chests[key]
+
+    fun has(key: ChestKey): Boolean = chests.containsKey(key)
+
+    /** Remove and return the contents (digging the chest). */
+    fun takeAll(key: ChestKey): List<SlotStack> =
+        chests.remove(key)?.filter { !it.isEmpty } ?: emptyList()
+
+    fun clear() = chests.clear()
+
+    val size: Int get() = chests.size
+
+    /**
+     * Compact save encoding:
+     * "dim,x,y,z:item.count,item.count;dim,x,y,z:..."
+     * Empty chests are dropped. At most [MAX_CHESTS] chests.
+     */
+    fun encode(): String {
+        val sb = StringBuilder()
+        var written = 0
+        for ((key, slots) in chests) {
+            if (written >= MAX_CHESTS) break
+            if (slots.all { it.isEmpty }) continue
+            if (written > 0) sb.append(';')
+            sb.append(key.dim).append(',').append(key.x).append(',')
+                .append(key.y).append(',').append(key.z).append(':')
+            var first = true
+            for (slot in slots) {
+                if (!first) sb.append(',')
+                first = false
+                if (slot.isEmpty) {
+                    sb.append('0')
+                } else {
+                    sb.append(slot.item).append('.').append(slot.count)
+                }
+            }
+            written++
+        }
+        return sb.toString()
+    }
+
+    /** Load from [encode] output. Bad entries are skipped, never
+     *  fatal; null/blank clears to empty (old saves). */
+    fun decode(text: String?) {
+        chests.clear()
+        if (text.isNullOrBlank()) return
+        for (entry in text.split(';')) {
+            if (chests.size >= MAX_CHESTS) break
+            val colon = entry.indexOf(':')
+            if (colon <= 0) continue
+            val pos = entry.substring(0, colon).split(',')
+            if (pos.size != 4) continue
+            val dim = pos[0].toIntOrNull() ?: continue
+            val x = pos[1].toIntOrNull() ?: continue
+            val y = pos[2].toIntOrNull() ?: continue
+            val z = pos[3].toIntOrNull() ?: continue
+            if (dim !in 0..1 || y !in 0..4096) continue
+            if (x !in -20_000_000..20_000_000 ||
+                z !in -20_000_000..20_000_000
+            ) continue
+            val slots = MutableList(SLOTS) { SlotStack.EMPTY }
+            val parts = entry.substring(colon + 1).split(',')
+            for ((i, part) in parts.withIndex()) {
+                if (i >= SLOTS) break
+                if (part == "0" || part.isEmpty()) continue
+                val dot = part.indexOf('.')
+                if (dot <= 0) continue
+                val item = part.substring(0, dot).toIntOrNull() ?: continue
+                val count = part.substring(dot + 1).toIntOrNull() ?: continue
+                if (item <= 0 || count <= 0) continue
+                slots[i] = SlotStack(
+                    item, minOf(count, Inventory.MAX_STACK)
+                )
+            }
+            if (slots.any { !it.isEmpty }) {
+                chests[ChestKey(dim, x, y, z)] = slots
+            }
+        }
+    }
+
+    companion object {
+        const val SLOTS = 27
+        const val MAX_CHESTS = 512
+    }
+}
+
+/** Bag display stacks + chest sort order (v1.87.0). */
+object BagStacks {
+    /**
+     * Expand bag counts into display stacks of at most
+     * [Inventory.MAX_STACK], ordered by category then item id
+     * (the "整理" order). Creative mode shows one stack per
+     * known item handled by the caller; here counts rule.
+     */
+    fun fromCounts(counts: Map<Int, Int>): List<SlotStack> {
+        val out = ArrayList<SlotStack>()
+        val items = counts.entries
+            .filter { it.value > 0 }
+            .sortedWith(
+                compareBy({ Items.categoryOf(it.key) }, { it.key })
+            )
+        for ((item, total) in items) {
+            var left = total
+            while (left > 0) {
+                val take = minOf(Inventory.MAX_STACK, left)
+                out.add(SlotStack(item, take))
+                left -= take
+            }
+        }
+        return out
+    }
+
+    /** Merge same items and order by category then id; empties
+     *  sink to the end. Returns a new list of the same size. */
+    fun sorted(slots: List<SlotStack>): List<SlotStack> {
+        val totals = HashMap<Int, Int>()
+        for (slot in slots) {
+            if (!slot.isEmpty) {
+                totals[slot.item] = (totals[slot.item] ?: 0) + slot.count
+            }
+        }
+        val merged = fromCounts(totals)
+        return merged + List(slots.size - merged.size) { SlotStack.EMPTY }
+    }
+}
+
+/**
+ * Cursor transfer state machine for the chest screen.
+ * [cursor] is the stack "in hand" (null = empty hand). Every
+ * operation conserves items except creative-mode bag picks
+ * (free) and creative-mode returns to the bag (discarded,
+ * the bag is infinite there).
+ */
+class ChestTransfer(
+    private val inventory: Inventory,
+    val chest: MutableList<SlotStack>
+) {
+    var cursor: SlotStack? = null
+        private set
+
+    /** Item the detail bar should describe: cursor first. */
+    fun detailItem(fallback: Int): Int = cursor?.item ?: fallback
+
+    private fun creative(): Boolean = inventory.creative
+
+    /** Replace the cursor stack (quick-move remainder). */
+    fun replaceCursor(stack: SlotStack?) {
+        cursor = stack
+    }
+
+    /** Return the cursor stack to the bag (close / cancel). */
+    fun returnCursorToBag() {
+        val held = cursor ?: return
+        if (!creative()) inventory.add(held.item, held.count)
+        cursor = null
+    }
+
+    /**
+     * Tap chest slot [index]: pick up, put down, merge (the
+     * remainder stays in hand) or swap. Returns true when
+     * something changed.
+     */
+    fun clickChest(index: Int): Boolean {
+        if (index !in chest.indices) return false
+        val slot = chest[index]
+        val held = cursor
+        return when {
+            held == null -> {
+                if (slot.isEmpty) false
+                else {
+                    cursor = slot
+                    chest[index] = SlotStack.EMPTY
+                    true
+                }
+            }
+            slot.isEmpty -> {
+                chest[index] = held
+                cursor = null
+                true
+            }
+            slot.item == held.item -> {
+                val room = Inventory.MAX_STACK - slot.count
+                if (room <= 0) {
+                    // Full stack of the same item: swap is a
+                    // no-op visually; keep both as they are.
+                    false
+                } else {
+                    val move = minOf(room, held.count)
+                    chest[index] = SlotStack(slot.item, slot.count + move)
+                    cursor = if (move == held.count) {
+                        null
+                    } else {
+                        SlotStack(held.item, held.count - move)
+                    }
+                    true
+                }
+            }
+            else -> {
+                chest[index] = held
+                cursor = slot
+                true
+            }
+        }
+    }
+
+    /**
+     * Tap a bag stack of [item] (the bag shows stacks; the
+     * underlying count may be larger). Empty hand picks up to
+     * one stack; same item in hand returns it all to the bag;
+     * a different item swaps (hand returns, stack picked).
+     */
+    fun clickBag(item: Int): Boolean {
+        if (item <= 0) return false
+        val held = cursor
+        if (held != null && held.item == item) {
+            returnCursorToBag()
+            return true
+        }
+        val available = if (creative()) {
+            Inventory.MAX_STACK
+        } else {
+            minOf(Inventory.MAX_STACK, inventory.count(item))
+        }
+        if (available <= 0) return false
+        if (held != null) returnCursorToBag()
+        if (!creative()) inventory.remove(item, available)
+        cursor = SlotStack(item, available)
+        return true
+    }
+
+    /** Tap empty bag space: put the cursor back into the bag. */
+    fun clickBagEmpty(): Boolean {
+        if (cursor == null) return false
+        returnCursorToBag()
+        return true
+    }
+
+    /**
+     * Quick-move a chest slot into the bag (long-press /
+     * double-tap). The bag is a count map, so it always fits.
+     */
+    fun quickChestToBag(index: Int): Boolean {
+        if (index !in chest.indices) return false
+        val slot = chest[index]
+        if (slot.isEmpty) return false
+        if (!creative()) inventory.add(slot.item, slot.count)
+        chest[index] = SlotStack.EMPTY
+        return true
+    }
+
+    /**
+     * Quick-move one stack of [item] from the bag into the
+     * chest: same-item stacks first, then empty slots.
+     * Returns how many moved (0 = chest full for this item).
+     */
+    fun quickBagToChest(item: Int): Int {
+        if (item <= 0) return 0
+        var want = if (creative()) {
+            Inventory.MAX_STACK
+        } else {
+            minOf(Inventory.MAX_STACK, inventory.count(item))
+        }
+        if (want <= 0) return 0
+        var moved = 0
+        for (i in chest.indices) {
+            if (want <= 0) break
+            val slot = chest[i]
+            if (!slot.isEmpty && slot.item == item &&
+                slot.count < Inventory.MAX_STACK
+            ) {
+                val move = minOf(
+                    Inventory.MAX_STACK - slot.count, want
+                )
+                chest[i] = SlotStack(item, slot.count + move)
+                want -= move
+                moved += move
+            }
+        }
+        for (i in chest.indices) {
+            if (want <= 0) break
+            if (chest[i].isEmpty) {
+                val move = minOf(Inventory.MAX_STACK, want)
+                chest[i] = SlotStack(item, move)
+                want -= move
+                moved += move
+            }
+        }
+        if (moved > 0 && !creative()) inventory.remove(item, moved)
+        return moved
+    }
+
+    /** Sort the chest side (merge + category order). */
+    fun sortChest() {
+        val next = BagStacks.sorted(chest)
+        for (i in chest.indices) chest[i] = next[i]
+    }
+
+    /** Seed loot into empty slots (first opening of a loot
+     *  chest). Overflow beyond the grid goes to the bag so
+     *  nothing is lost. Returns stacks placed in the chest. */
+    fun seedLoot(loot: List<Pair<Int, Int>>): Int {
+        var placed = 0
+        for ((item, count) in loot) {
+            var left = count
+            for (i in chest.indices) {
+                if (left <= 0) break
+                if (chest[i].isEmpty) {
+                    val move = minOf(Inventory.MAX_STACK, left)
+                    chest[i] = SlotStack(item, move)
+                    left -= move
+                    placed++
+                }
+            }
+            if (left > 0 && !creative()) inventory.add(item, left)
+        }
+        return placed
+    }
+}
+
+/** Grid geometry for the chest screen (v1.87.0): one function
+ *  owns cell positions so rows can never overlap. Units dp. */
+object ChestGrid {
+    const val MIN_CELL_DP = 52f
+    const val GAP_DP = 7f
+    const val CHEST_COLS = 6
+
+    fun colsFor(widthDp: Float, minCellDp: Float = MIN_CELL_DP): Int {
+        if (widthDp <= 0f) return 1
+        val cols = ((widthDp + GAP_DP) / (minCellDp + GAP_DP)).toInt()
+        return cols.coerceIn(1, 12)
+    }
+
+    fun cellSize(widthDp: Float, cols: Int): Float =
+        (widthDp - GAP_DP * (cols - 1)) / cols
+
+    /** Rect (x, y, w, h) of cell [index]; square, aligned. */
+    fun cellRect(index: Int, widthDp: Float, cols: Int): FloatArray {
+        val cell = cellSize(widthDp, cols)
+        val col = index % cols
+        val row = index / cols
+        return floatArrayOf(
+            col * (cell + GAP_DP), row * (cell + GAP_DP), cell, cell
+        )
+    }
+
+    fun contentHeight(count: Int, widthDp: Float, cols: Int): Float {
+        if (count <= 0) return 0f
+        val rows = (count + cols - 1) / cols
+        val cell = cellSize(widthDp, cols)
+        return rows * cell + (rows - 1) * GAP_DP
+    }
+}
+
+/** Dirty-cell diffing (v1.87.0): only cells whose item, count
+ *  or selection changed get rebound/redrawn. */
+object DirtyCells {
+    fun changed(
+        old: List<SlotStack>, new: List<SlotStack>,
+        oldSelected: Int, newSelected: Int
+    ): List<Int> {
+        val out = ArrayList<Int>()
+        val n = maxOf(old.size, new.size)
+        for (i in 0 until n) {
+            val a = old.getOrNull(i) ?: SlotStack.EMPTY
+            val b = new.getOrNull(i) ?: SlotStack.EMPTY
+            if (a != b || (i == oldSelected) != (i == newSelected)) {
+                out.add(i)
+            }
+        }
+        return out
+    }
+}
+
+/**
+ * Icon bitmap cache model (v1.87.0): keyed by (item, style),
+ * bounded LRU. The Android side stores bitmaps; this model
+ * owns the eviction/invalidation accounting and is tested.
+ */
+class IconCacheModel(private val cap: Int = 256) {
+    private val keys = LinkedHashSet<Long>()
+    var hits = 0
+        private set
+    var misses = 0
+        private set
+    var evictions = 0
+        private set
+    var invalidations = 0
+        private set
+
+    fun key(item: Int, style: Int): Long =
+        (item.toLong() shl 8) or (style.toLong() and 0xFF)
+
+    /** True when present (and marks it recently used). */
+    fun touch(item: Int, style: Int): Boolean {
+        val k = key(item, style)
+        return if (keys.remove(k)) {
+            keys.add(k)
+            hits++
+            true
+        } else {
+            misses++
+            false
+        }
+    }
+
+    /** Insert; returns the evicted key or -1. */
+    fun put(item: Int, style: Int): Long {
+        val k = key(item, style)
+        keys.remove(k)
+        keys.add(k)
+        if (keys.size > cap) {
+            val eldest = keys.first()
+            keys.remove(eldest)
+            evictions++
+            return eldest
+        }
+        return -1L
+    }
+
+    /** Style switch: every cached icon is stale. */
+    fun invalidateAll() {
+        if (keys.isNotEmpty()) invalidations++
+        keys.clear()
+    }
+
+    val size: Int get() = keys.size
+}
+
+/**
+ * Settings panel geometry (v1.87.0), mirrored in tuxunui.cpp:
+ * taller rows (whole row is the touch target), bigger slider
+ * track/knob and toggle pill, and bottom padding so the last
+ * row can scroll fully above the footer. Units dp.
+ */
+object SettingsLayout {
+    const val ROW_BUTTON_H = 62f
+    const val ROW_TOGGLE_H = 60f
+    const val ROW_CYCLE_H = 62f
+    const val ROW_SLIDER_H = 78f
+    const val ROW_TEXT_H = 46f
+    const val ROW_GAP = 6f
+    const val BOTTOM_PAD = 30f
+    const val SLIDER_TRACK_H = 16f
+    const val SLIDER_KNOB = 36f
+    const val TOGGLE_PILL_W = 96f
+    const val TOGGLE_PILL_H = 42f
+
+    /** Content height including bottom padding. */
+    fun contentHeight(rowHeights: List<Float>): Float {
+        if (rowHeights.isEmpty()) return BOTTOM_PAD
+        return rowHeights.sum() +
+            ROW_GAP * rowHeights.size + BOTTOM_PAD
+    }
+
+    /** Furthest scroll: last row bottom sits BOTTOM_PAD above
+     *  the viewport bottom, never hidden by the footer. */
+    fun maxScroll(contentH: Float, viewportH: Float): Float =
+        maxOf(0f, contentH - viewportH)
+
+    /** True when [rowBottom] is fully visible at [scroll]. */
+    fun rowFullyVisible(
+        rowBottom: Float, scroll: Float, viewportH: Float
+    ): Boolean = rowBottom - scroll <= viewportH
+}
+
+/**
+ * Dynamic-text atlas update plan (v1.87.0): which cells of
+ * the label atlas actually changed between two panel data
+ * sets. Identical text = zero upload; a few changed cells =
+ * partial upload; anything else = full rebuild.
+ */
+object DynTextPlan {
+    const val MAX_PARTIAL = 8
+
+    sealed class Plan {
+        object None : Plan()
+        data class Partial(val cells: List<Int>) : Plan()
+        object Full : Plan()
+    }
+
+    fun plan(old: List<String>, new: List<String>): Plan {
+        if (old == new) return Plan.None
+        if (old.size != new.size) return Plan.Full
+        val changed = ArrayList<Int>()
+        for (i in new.indices) {
+            if (old[i] != new[i]) {
+                changed.add(i)
+                if (changed.size > MAX_PARTIAL) return Plan.Full
+            }
+        }
+        return if (changed.isEmpty()) Plan.None else Plan.Partial(changed)
+    }
+}

@@ -6,7 +6,7 @@
 
 **一款方块沙盒手游：在无限生成的方块世界里醒来，挖矿、砍树、盖房子、铺铁路，看太阳升起又落下。**
 
-![版本](https://img.shields.io/badge/版本-v1.86.0-2E7A3E)
+![版本](https://img.shields.io/badge/版本-v1.87.0-2E7A3E)
 ![平台](https://img.shields.io/badge/Android-8.0%2B-3DDC84)
 ![协议](https://img.shields.io/badge/协议-GPLv3-blue)
 ![体积](https://img.shields.io/badge/安装包-约2MB-orange)

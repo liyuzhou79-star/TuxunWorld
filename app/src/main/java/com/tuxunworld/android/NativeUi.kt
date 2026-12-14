@@ -181,6 +181,7 @@ object NativeUi {
         // mostly-transparent label atlas into it turns every
         // block transparent. Force a fresh handle.
         dynTexId = 0
+        lastDynTexts = emptyList()
         try {
             val labelTex = uploadLabelTexture()
             nativeInit(atlasTex, labelTex)
@@ -370,40 +371,116 @@ object NativeUi {
 
     // Dynamic atlas: 4 columns, 512x48 cells, 2048x1536 (128 strings).
     // Text is left-aligned; widths[i] is the used fraction of the cell.
+    // Incremental since v1.87.0: identical text uploads nothing,
+    // a few changed cells redraw + partial-upload only those
+    // cells, anything else rebuilds. Tapping a bag cell or
+    // flipping a settings toggle used to repaint and re-upload
+    // the whole 2048x1536 atlas every time.
     private var dynTexId = 0
+    private var dynBitmap: Bitmap? = null
+    private var lastDynTexts: List<String> = emptyList()
+    private var lastDynWidths: FloatArray = FloatArray(1)
+
+    private fun dynPaint(): Paint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.LEFT
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setShadowLayer(3f, 0f, 2f, Color.BLACK)
+        }
+
+    /** Draw one cell; returns its used width fraction. */
+    private fun drawDynCell(
+        canvas: Canvas, paint: Paint, index: Int, text: String
+    ): Float {
+        val cols = 4
+        val cellW = 512
+        val cellH = 48
+        val x = (index % cols) * cellW + 10f
+        val cy = (index / cols) * cellH + cellH / 2f
+        var size = 34f
+        paint.textSize = size
+        while (paint.measureText(text) > cellW - 20 && size > 16f) {
+            size -= 2f
+            paint.textSize = size
+        }
+        val baseline = cy - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(text, x, baseline, paint)
+        return ((paint.measureText(text) + 20f) / cellW)
+            .coerceIn(0.05f, 1f)
+    }
 
     private fun uploadDynamicTexture(texts: List<String>): Pair<Int, FloatArray> {
         val cols = 4
         val cellW = 512
         val cellH = 48
         val rows = 32
-        val bitmap = Bitmap.createBitmap(cols * cellW, rows * cellH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textAlign = Paint.Align.LEFT
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setShadowLayer(3f, 0f, 2f, Color.BLACK)
+        val capped = texts.take(cols * rows)
+        val plan = if (dynTexId == 0 || dynBitmap == null) {
+            DynTextPlan.Plan.Full
+        } else {
+            DynTextPlan.plan(lastDynTexts, capped)
         }
-        val widths = FloatArray(maxOf(1, texts.size))
-        texts.take(cols * rows).forEachIndexed { index, text ->
-            val x = (index % cols) * cellW + 10f
-            val cy = (index / cols) * cellH + cellH / 2f
-            var size = 34f
-            paint.textSize = size
-            while (paint.measureText(text) > cellW - 20 && size > 16f) {
-                size -= 2f
-                paint.textSize = size
+        when (plan) {
+            is DynTextPlan.Plan.None -> {
+                return dynTexId to lastDynWidths
             }
-            val baseline = cy - (paint.descent() + paint.ascent()) / 2f
-            canvas.drawText(text, x, baseline, paint)
-            widths[index] = ((paint.measureText(text) + 20f) / cellW)
-                .coerceIn(0.05f, 1f)
+            is DynTextPlan.Plan.Partial -> {
+                val bitmap = dynBitmap!!
+                val canvas = Canvas(bitmap)
+                val paint = dynPaint()
+                val clear = Paint().apply {
+                    xfermode = android.graphics.PorterDuffXfermode(
+                        android.graphics.PorterDuff.Mode.CLEAR
+                    )
+                }
+                val widths = lastDynWidths.copyOf()
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, dynTexId)
+                for (index in plan.cells) {
+                    val cx = (index % cols) * cellW
+                    val cy = (index / cols) * cellH
+                    canvas.drawRect(
+                        cx.toFloat(), cy.toFloat(),
+                        (cx + cellW).toFloat(),
+                        (cy + cellH).toFloat(), clear
+                    )
+                    widths[index] = drawDynCell(
+                        canvas, paint, index, capped[index]
+                    )
+                    val cell = Bitmap.createBitmap(
+                        bitmap, cx, cy, cellW, cellH
+                    )
+                    GLUtils.texSubImage2D(
+                        GLES30.GL_TEXTURE_2D, 0, cx, cy, cell
+                    )
+                    cell.recycle()
+                }
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                lastDynTexts = capped
+                lastDynWidths = widths
+                return dynTexId to widths
+            }
+            is DynTextPlan.Plan.Full -> {
+                val bitmap = dynBitmap ?: Bitmap.createBitmap(
+                    cols * cellW, rows * cellH,
+                    Bitmap.Config.ARGB_8888
+                ).also { dynBitmap = it }
+                bitmap.eraseColor(Color.TRANSPARENT)
+                val canvas = Canvas(bitmap)
+                val paint = dynPaint()
+                val widths = FloatArray(maxOf(1, capped.size))
+                capped.forEachIndexed { index, text ->
+                    widths[index] = drawDynCell(
+                        canvas, paint, index, text
+                    )
+                }
+                val tex = uploadBitmap(bitmap, reuse = dynTexId)
+                dynTexId = tex
+                lastDynTexts = capped
+                lastDynWidths = widths
+                return tex to widths
+            }
         }
-        val tex = uploadBitmap(bitmap, reuse = dynTexId)
-        dynTexId = tex
-        bitmap.recycle()
-        return tex to widths
     }
 
     private fun uploadBitmap(bitmap: Bitmap, reuse: Int = 0): Int {

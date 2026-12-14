@@ -273,6 +273,9 @@ class MainActivity : Activity() {
         renderer.onOpenEnchant = {
             runOnUiThread { openEnchant() }
         }
+        renderer.onOpenChest = { x, y, z, loot ->
+            runOnUiThread { openChest(x, y, z, loot) }
+        }
         renderer.onEat = { item ->
             SoundFx.playEat()
             runOnUiThread {
@@ -344,6 +347,8 @@ class MainActivity : Activity() {
         root.addView(craftOverlay, FrameLayout.LayoutParams(-1, -1))
         enchantOverlay = buildOverlayGuarded("buildEnchant") { buildEnchant() }
         root.addView(enchantOverlay, FrameLayout.LayoutParams(-1, -1))
+        chestOverlay = buildOverlayGuarded("buildChest") { buildChest() }
+        root.addView(chestOverlay, FrameLayout.LayoutParams(-1, -1))
         settingsOverlay = buildOverlayGuarded("buildSettings") { buildSettings() }
         root.addView(settingsOverlay, FrameLayout.LayoutParams(-1, -1))
         savesOverlay = buildOverlayGuarded("buildSaves") { buildSaves() }
@@ -378,6 +383,7 @@ class MainActivity : Activity() {
         inventoryOverlay.visibility = View.GONE
         craftOverlay.visibility = View.GONE
         enchantOverlay.visibility = View.GONE
+        chestOverlay.visibility = View.GONE
         settingsOverlay.visibility = View.GONE
         savesOverlay.visibility = View.GONE
         handler.post(infoTicker)
@@ -497,6 +503,7 @@ class MainActivity : Activity() {
             savesOverlay.visibility == View.VISIBLE -> closeSaves()
             settingsOverlay.visibility == View.VISIBLE -> closeSettings()
             enchantOverlay.visibility == View.VISIBLE -> closeEnchant()
+            chestOverlay.visibility == View.VISIBLE -> closeChest()
             craftOverlay.visibility == View.VISIBLE -> closeCraft()
             inventoryOverlay.visibility == View.VISIBLE -> closeInventory()
             pauseOverlay.visibility == View.VISIBLE -> resumeGame()
@@ -768,7 +775,7 @@ class MainActivity : Activity() {
             矿车轨道：合成轨道（铁锭×2+木棍×3+石头×1，一次 8 根）、动力轨（铁锭×2+水晶矿石×1+木棍×2，一次 4 根）和矿车（铁锭×3+木板×2）。轨道要铺在固体方块上，挨着铺会自动转弯：两段垂直相接成弯轨，接到高一格的轨道自动成上坡轨，支撑被挖掉轨道会掉下来。手持矿车对准轨道点「放」放车，点车乘坐、跳跃或再点「放」下车，摇杆前推加速、后拉刹车；走路撞车也能把车推着走，准星对准车按「挖」把车收回。动力轨接星辉线：通电时车经过会加速，断电时是刹车段、车会停住驻车，所以车站和发车都靠开关控制。轨道尽头车会停住不会飞出去，下坡会越滑越快、上坡会减速甚至溜回来。矿车位置会存档；联机时轨道同步、矿车各开各的（不同步）。
             活塞机关：合成活塞（木板×3+石头×2+铁锭×1+星辉线×1）和黏性活塞（活塞×1+树叶×2+浆果×1）。放置时活塞朝你看的方向推：平视推向东南西北，抬头看天放置朝上推、低头看地朝下推，放下时有飘字报朝向。把星辉线接到活塞边上，通电就伸出、把前方一列方块（最多 8 格）整体推走一格，站在前面的人和怪物也会被推开；断电缩回。黏性活塞缩回时还会把正前方一格方块拉回来，适合做暗门。推不动的时候（前面是基岩、门、床、星门、另一个活塞，或方块排太长）活塞不会硬伸、也不会吞方块，把障碍挖掉它就会自己伸出来。活塞状态会存档，联机时推方块对方同步看得见（建议双方同版本）。
             下水游泳：按住「降」潜下去、按住「跳」浮上来，不按会慢慢漂浮；水是半透明的，水下有蓝色雾。水会真的流动：挖开堤坝水往低处扩散、堵住后水面慢慢退回去，瀑布水帘挖断源头也会塌下来。
-            背包：上方分类页签、中间格子阵列滑动查看、下面固定显示选中物品说明和快捷栏；单击物品选中（说明立刻跟随该格子），再点下方快捷栏格子就换进去；长按物品直接丢出一组。创造模式在全屏地图点任意处还能确认传送过去，生存模式不能传送。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
+            背包：上方分类页签、中间格子阵列滑动查看、下面固定显示选中物品说明和快捷栏；单击物品选中（说明立刻跟随该格子），再点下方快捷栏格子就换进去；长按物品直接丢出一组。箱子能存东西：准星对准箱子点「放」打开，左边是背包、右边是箱子，点格子拿起、再点放下，同类自动堆叠，长按或双击整组转移，两边都能点「整理」；村庄和大宅的宝箱第一次打开奖励就在格子里，拿走后就是普通存取箱，挖掉箱子里面的东西会全掉在地上。创造模式在全屏地图点任意处还能确认传送过去，生存模式不能传送。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
             新建世界能调夸张程度（0.1 到 10，默认 0.3 就是以前的程度）：程度越高山越高、谷越深、地下越深（128/160/208/256/312 格五档），滑杆右边的圆形问号能看每一档的概率和数值；热带雨林也来了，高大乔木、多层树冠、垂着藤蔓，雨下得勤，还有鹦鹉和林蛙。
             设置里多了抗锯齿（关/2x/4x，重启生效）和光影（关/基础/精美）：基础档有角落阴影、水面反光和昼夜光色，精美档更浓郁但吃性能。
             新建世界多了十五种生态：红树林沼泽、樱花林、竹林、蘑菇岛、冰川、火山、峡谷、地下溶洞、珊瑚礁、沙漠绿洲遗迹、枫叶林、高山草甸、湿地芦苇荡、石林和钟乳石洞（多在山林与峡谷之间）。夸张程度越高，火山、峡谷、石林越大越多，瀑布也更宽更多；山崖破面有碎石岩层过渡，不再光滑直切。
@@ -1246,12 +1253,13 @@ class MainActivity : Activity() {
             val cell = FrameLayout(this)
             val picked = item == bagSel.selected
             cell.background = rounded(
-                if (picked) 0xCC3E8A4E.toInt() else 0x8A4A6E58.toInt(),
-                10,
+                if (picked) 0xCC3E8A4E.toInt() else 0xB04A6E58.toInt(),
+                11,
                 if (picked) 0xFFE3B84A.toInt() else 0,
-                if (picked) 2 else 0
+                if (picked) 3 else 0
             )
-            val swatch = BlockIconView(this, item)
+            val swatch = android.widget.ImageView(this)
+            swatch.setImageBitmap(itemIconBitmap(item))
             val iconDp = BagLayout.iconSize(cellDp.toFloat()).toInt()
             cell.addView(
                 swatch,
@@ -1262,15 +1270,20 @@ class MainActivity : Activity() {
             val count = TextView(this)
             val have = state.inventory.count(item)
             count.text = Inventory.countLabel(have, state.inventory.creative)
-            count.textSize = fs(12f)
-            count.setTextColor(0xFFFFD98A.toInt())
+            count.textSize = fs(13f)
+            count.setTextColor(Color.WHITE)
             count.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            count.setShadowLayer(3f, 0f, 1f, Color.BLACK)
             count.background = rounded(0xCC0A1620.toInt(), 6)
-            count.setPadding(dp(4), 0, dp(4), 0)
-            count.gravity = Gravity.END or Gravity.TOP
+            count.setPadding(dp(5), 0, dp(5), 0)
             cell.addView(
                 count,
-                FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP)
+                FrameLayout.LayoutParams(
+                    -2, -2, Gravity.END or Gravity.BOTTOM
+                ).apply {
+                    rightMargin = dp(3)
+                    bottomMargin = dp(3)
+                }
             )
             cell.alpha = if (!state.inventory.creative && have == 0) {
                 0.58f
@@ -1427,6 +1440,809 @@ class MainActivity : Activity() {
     private fun closeInventory() {
         inventoryOverlay.visibility = View.GONE
         if (pauseOverlay.visibility != View.VISIBLE &&
+            craftOverlay.visibility != View.VISIBLE
+        ) state.frozen = false
+        updateHotbar()
+        saveGame()
+    }
+
+    // ---- chest screen (v1.87.0) -------------------------------------------
+    // Left: bag stacks + hotbar below. Right: the chest grid.
+    // Cell views are pooled and only dirty cells rebind; item
+    // icons are cached bitmaps keyed by (item, art style).
+
+    private class ChestCell(
+        val root: FrameLayout,
+        val icon: android.widget.ImageView,
+        val count: TextView,
+        var shown: SlotStack = SlotStack.EMPTY,
+        var shownSelected: Boolean = false,
+        var shownCreative: Boolean = false
+    )
+
+    private lateinit var chestOverlay: FrameLayout
+    private lateinit var chestBagGrid: LinearLayout
+    private lateinit var chestGrid: LinearLayout
+    private lateinit var chestDetail: TextView
+    private lateinit var chestHotbarRow: LinearLayout
+    private lateinit var chestCursorView: FrameLayout
+    private lateinit var chestCursorIcon: android.widget.ImageView
+    private lateinit var chestCursorCount: TextView
+    private var chestTransfer: ChestTransfer? = null
+    private var chestDetailItem = -1
+    private var chestLastTapKey = ""
+    private var chestLastTapMs = 0L
+    private val chestBagCells = ArrayList<ChestCell>()
+    private val chestCells = ArrayList<ChestCell>()
+    private val chestHotbarCells = ArrayList<ChestCell>()
+    private var chestBagCols = 0
+    private var chestBagRowsBuilt = -1
+    private val iconBitmaps = HashMap<Long, android.graphics.Bitmap>()
+    private val iconCacheModel = IconCacheModel()
+
+    /** Cached item icon bitmap (v1.87.0); style switch clears. */
+    private fun itemIconBitmap(item: Int): android.graphics.Bitmap {
+        val key = iconCacheModel.key(item, settingStyle)
+        iconBitmaps[key]?.let {
+            iconCacheModel.touch(item, settingStyle)
+            return it
+        }
+        iconCacheModel.touch(item, settingStyle)
+        val size = 112
+        val bmp = android.graphics.Bitmap.createBitmap(
+            size, size, android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        Textures.drawBlockIcon(
+            canvas,
+            android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()),
+            item, paint
+        )
+        if (Enchants.isVariant(item)) {
+            val r = size * 0.10f
+            paint.color = 0xFFF2C230.toInt()
+            val marks = if (Enchants.isDual(item)) 2 else 1
+            for (i in 0 until marks) {
+                val mx = size * 0.16f + i * r * 2.4f
+                val my = size * 0.16f
+                val path = android.graphics.Path()
+                path.moveTo(mx, my - r)
+                path.lineTo(mx + r, my)
+                path.lineTo(mx, my + r)
+                path.lineTo(mx - r, my)
+                path.close()
+                canvas.drawPath(path, paint)
+            }
+        }
+        val evicted = iconCacheModel.put(item, settingStyle)
+        if (evicted >= 0) iconBitmaps.remove(evicted)?.recycle()
+        iconBitmaps[key] = bmp
+        return bmp
+    }
+
+    private fun clearIconCache() {
+        iconCacheModel.invalidateAll()
+        for (bmp in iconBitmaps.values) bmp.recycle()
+        iconBitmaps.clear()
+        // Force every pooled cell to rebind its icon.
+        for (cell in chestBagCells + chestCells + chestHotbarCells) {
+            cell.shown = SlotStack(-1, -1)
+        }
+    }
+
+    private fun makeChestCell(cellDp: Int): ChestCell {
+        val root = FrameLayout(this)
+        root.background = rounded(0xB04A6E58.toInt(), 11)
+        val icon = android.widget.ImageView(this)
+        val iconDp = (cellDp * 0.84f).toInt().coerceAtLeast(24)
+        root.addView(
+            icon,
+            FrameLayout.LayoutParams(
+                dp(iconDp), dp(iconDp), Gravity.CENTER
+            )
+        )
+        val count = TextView(this)
+        count.textSize = fs(14f)
+        count.setTextColor(Color.WHITE)
+        count.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        count.setShadowLayer(3f, 0f, 1f, Color.BLACK)
+        count.background = rounded(0xCC0A1620.toInt(), 6)
+        count.setPadding(dp(5), 0, dp(5), 0)
+        root.addView(
+            count,
+            FrameLayout.LayoutParams(
+                -2, -2, Gravity.END or Gravity.BOTTOM
+            ).apply {
+                rightMargin = dp(3)
+                bottomMargin = dp(3)
+            }
+        )
+        root.layoutParams = LinearLayout.LayoutParams(
+            dp(cellDp), dp(cellDp)
+        ).apply {
+            leftMargin = dp(3)
+            rightMargin = dp(3)
+            topMargin = dp(3)
+            bottomMargin = dp(3)
+        }
+        return ChestCell(root, icon, count)
+    }
+
+    /** Bind one cell; skips work when nothing changed. */
+    private fun bindChestCell(
+        cell: ChestCell, stack: SlotStack,
+        selected: Boolean, creative: Boolean
+    ) {
+        if (cell.shown == stack &&
+            cell.shownSelected == selected &&
+            cell.shownCreative == creative
+        ) return
+        cell.shown = stack
+        cell.shownSelected = selected
+        cell.shownCreative = creative
+        cell.root.background = rounded(
+            when {
+                selected -> 0xCC3E8A4E.toInt()
+                stack.isEmpty -> 0x664A6E58
+                else -> 0xB04A6E58.toInt()
+            },
+            11,
+            if (selected) 0xFFE3B84A.toInt() else 0,
+            if (selected) 3 else 0
+        )
+        if (stack.item <= 0) {
+            cell.icon.setImageBitmap(null)
+            cell.count.text = ""
+            cell.count.visibility = View.GONE
+            cell.root.alpha = 1f
+        } else {
+            // Count 0 still shows the icon (hotbar slot you
+            // own none of), just dimmed.
+            cell.icon.setImageBitmap(itemIconBitmap(stack.item))
+            cell.count.text = if (creative) "∞" else "×${stack.count}"
+            cell.count.visibility = View.VISIBLE
+            cell.root.alpha =
+                if (!creative && stack.count <= 0) 0.55f else 1f
+        }
+    }
+
+    private fun chestHeader(
+        title: String, sortAction: () -> Unit
+    ): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        val label = TextView(this)
+        label.text = title
+        label.textSize = fs(20f)
+        label.setTextColor(Color.WHITE)
+        label.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        row.addView(
+            label,
+            LinearLayout.LayoutParams(0, dp(44), 1f)
+        )
+        val sort = menuButton("整理")
+        sort.textSize = fs(15f)
+        sort.layoutParams = LinearLayout.LayoutParams(dp(84), dp(42))
+        sort.setOnClickListener { sortAction() }
+        row.addView(sort)
+        return row
+    }
+
+    private fun buildChest(): FrameLayout {
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(0x99000000.toInt())
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.setPadding(dp(14), dp(10), dp(14), dp(10))
+        panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
+        // Tap blank panel space: put the held stack back.
+        panel.isClickable = true
+        panel.setOnClickListener {
+            val t = chestTransfer ?: return@setOnClickListener
+            if (t.clickBagEmpty()) {
+                SoundFx.playClick()
+                refreshChest()
+                scheduleSave()
+            }
+        }
+
+        val titleRow = LinearLayout(this)
+        titleRow.orientation = LinearLayout.HORIZONTAL
+        titleRow.gravity = Gravity.CENTER_VERTICAL
+        val title = TextView(this)
+        title.text = "箱子"
+        title.textSize = fs(23f)
+        title.setTextColor(Color.WHITE)
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        titleRow.addView(
+            title,
+            LinearLayout.LayoutParams(0, dp(46), 1f)
+        )
+        val hint = TextView(this)
+        hint.text = "点格拿起 · 再点放下 · 长按整组转移"
+        hint.textSize = fs(13f)
+        hint.setTextColor(0xFFBFE3F2.toInt())
+        titleRow.addView(hint)
+        val close = menuButton("关闭", primary = true)
+        close.textSize = fs(16f)
+        close.layoutParams = LinearLayout.LayoutParams(
+            dp(96), dp(44)
+        ).apply { leftMargin = dp(10) }
+        close.setOnClickListener { closeChest() }
+        titleRow.addView(close)
+        panel.addView(titleRow)
+
+        val middle = LinearLayout(this)
+        middle.orientation = LinearLayout.HORIZONTAL
+
+        val left = LinearLayout(this)
+        left.orientation = LinearLayout.VERTICAL
+        left.addView(chestHeader("背包") {
+            SoundFx.playClick()
+            chestBagGridScroll?.scrollTo(0, 0)
+            showPickupToast("背包已按类别整理")
+            refreshChest()
+        })
+        chestBagGrid = LinearLayout(this)
+        chestBagGrid.orientation = LinearLayout.VERTICAL
+        chestBagGrid.isClickable = true
+        chestBagGrid.setOnClickListener {
+            val t = chestTransfer ?: return@setOnClickListener
+            if (t.clickBagEmpty()) {
+                SoundFx.playClick()
+                refreshChest()
+                scheduleSave()
+            }
+        }
+        val bagScroll = ScrollView(this)
+        bagScroll.isFillViewport = false
+        bagScroll.addView(
+            chestBagGrid,
+            FrameLayout.LayoutParams(-1, -2)
+        )
+        chestBagGridScroll = bagScroll
+        left.addView(
+            bagScroll,
+            LinearLayout.LayoutParams(-1, 0, 1f)
+        )
+        middle.addView(
+            left,
+            LinearLayout.LayoutParams(0, -1, 1f)
+        )
+
+        val divider = View(this)
+        divider.setBackgroundColor(0x44FFFFFF)
+        middle.addView(
+            divider,
+            LinearLayout.LayoutParams(dp(2), -1).apply {
+                leftMargin = dp(8)
+                rightMargin = dp(8)
+            }
+        )
+
+        val right = LinearLayout(this)
+        right.orientation = LinearLayout.VERTICAL
+        right.addView(chestHeader("箱子") {
+            val t = chestTransfer ?: return@chestHeader
+            synchronized(state.chestLock) { t.sortChest() }
+            SoundFx.playClick()
+            showPickupToast("箱子已整理")
+            refreshChest()
+            scheduleSave()
+        })
+        chestGrid = LinearLayout(this)
+        chestGrid.orientation = LinearLayout.VERTICAL
+        val chestScroll = ScrollView(this)
+        chestScroll.isFillViewport = false
+        chestScroll.addView(
+            chestGrid,
+            FrameLayout.LayoutParams(-1, -2)
+        )
+        right.addView(
+            chestScroll,
+            LinearLayout.LayoutParams(-1, 0, 1f)
+        )
+        middle.addView(
+            right,
+            LinearLayout.LayoutParams(0, -1, 1f)
+        )
+        panel.addView(
+            middle,
+            LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                topMargin = dp(4)
+            }
+        )
+
+        chestDetail = TextView(this)
+        chestDetail.textSize = fs(14f)
+        chestDetail.setTextColor(0xFFBFE3F2.toInt())
+        chestDetail.maxLines = 2
+        chestDetail.background = rounded(0xCC16262E.toInt(), 12)
+        chestDetail.setPadding(dp(12), dp(5), dp(12), dp(5))
+        panel.addView(
+            chestDetail,
+            LinearLayout.LayoutParams(-1, dp(48)).apply {
+                topMargin = dp(6)
+            }
+        )
+
+        chestHotbarRow = LinearLayout(this)
+        chestHotbarRow.orientation = LinearLayout.HORIZONTAL
+        chestHotbarRow.gravity = Gravity.CENTER
+        panel.addView(
+            chestHotbarRow,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(6)
+            }
+        )
+
+        val lp = FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)
+        lp.leftMargin = dp(8)
+        lp.rightMargin = dp(8)
+        lp.topMargin = dp(6)
+        lp.bottomMargin = dp(6)
+        overlay.addView(panel, lp)
+
+        // Held stack follows the finger, semi-transparent.
+        chestCursorView = FrameLayout(this)
+        chestCursorView.alpha = 0.88f
+        chestCursorView.visibility = View.GONE
+        chestCursorView.isClickable = false
+        chestCursorIcon = android.widget.ImageView(this)
+        chestCursorView.addView(
+            chestCursorIcon,
+            FrameLayout.LayoutParams(dp(50), dp(50), Gravity.CENTER)
+        )
+        chestCursorCount = TextView(this)
+        chestCursorCount.textSize = fs(14f)
+        chestCursorCount.setTextColor(Color.WHITE)
+        chestCursorCount.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        chestCursorCount.setShadowLayer(3f, 0f, 1f, Color.BLACK)
+        chestCursorCount.background = rounded(0xCC0A1620.toInt(), 6)
+        chestCursorCount.setPadding(dp(5), 0, dp(5), 0)
+        chestCursorView.addView(
+            chestCursorCount,
+            FrameLayout.LayoutParams(
+                -2, -2, Gravity.END or Gravity.BOTTOM
+            )
+        )
+        overlay.addView(
+            chestCursorView,
+            FrameLayout.LayoutParams(dp(58), dp(58))
+        )
+        overlay.setOnTouchListener { _, event ->
+            if (chestCursorView.visibility == View.VISIBLE) {
+                chestCursorView.x = event.x - dp(29)
+                chestCursorView.y = event.y - dp(29)
+            }
+            false
+        }
+        return overlay
+    }
+
+    private var chestBagGridScroll: ScrollView? = null
+
+    private fun chestBagStacks(): List<SlotStack> {
+        if (state.inventory.creative) {
+            val variants = state.inventory.snapshot()
+                .filter { it.value > 0 && Enchants.isVariant(it.key) }
+                .keys.sorted()
+            return (Blocks.PLACEABLE + Items.ALL + variants)
+                .sortedWith(
+                    compareBy({ Items.categoryOf(it) }, { it })
+                )
+                .map { SlotStack(it, Inventory.MAX_STACK) }
+        }
+        return BagStacks.fromCounts(state.inventory.snapshot())
+    }
+
+    /** True when this tap is the second half of a double-tap. */
+    private fun chestDoubleTap(key: String): Boolean {
+        val now = System.currentTimeMillis()
+        val hit = key == chestLastTapKey && now - chestLastTapMs < 340L
+        chestLastTapKey = key
+        chestLastTapMs = now
+        return hit
+    }
+
+    /** Quick-move the held stack into the chest grid. */
+    private fun quickCursorToChest(t: ChestTransfer): Boolean {
+        val held = t.cursor ?: return false
+        var left = held.count
+        synchronized(state.chestLock) {
+            for (i in t.chest.indices) {
+                if (left <= 0) break
+                val slot = t.chest[i]
+                if (!slot.isEmpty && slot.item == held.item &&
+                    slot.count < Inventory.MAX_STACK
+                ) {
+                    val move = minOf(
+                        Inventory.MAX_STACK - slot.count, left
+                    )
+                    t.chest[i] = SlotStack(held.item, slot.count + move)
+                    left -= move
+                }
+            }
+            for (i in t.chest.indices) {
+                if (left <= 0) break
+                if (t.chest[i].isEmpty) {
+                    val move = minOf(Inventory.MAX_STACK, left)
+                    t.chest[i] = SlotStack(held.item, move)
+                    left -= move
+                }
+            }
+        }
+        if (left == held.count) return false
+        // Remainder (if any) stays in hand, exactly.
+        t.replaceCursor(
+            if (left > 0) SlotStack(held.item, left) else null
+        )
+        return true
+    }
+
+    private fun onChestCellTap(index: Int, view: View) {
+        val t = chestTransfer ?: return
+        val slotItem = synchronized(state.chestLock) {
+            t.chest.getOrNull(index)?.item ?: 0
+        }
+        if (slotItem > 0) chestDetailItem = slotItem
+        if (chestDoubleTap("chest:$index")) {
+            val moved = if (t.cursor != null) {
+                t.returnCursorToBag()
+                true
+            } else {
+                synchronized(state.chestLock) {
+                    t.quickChestToBag(index)
+                }
+            }
+            if (moved) {
+                SoundFx.playClick()
+                view.performHapticFeedback(1)
+            }
+            refreshChest()
+            scheduleSave()
+            return
+        }
+        val changed = synchronized(state.chestLock) {
+            t.clickChest(index)
+        }
+        if (changed) {
+            SoundFx.playClick()
+            view.performHapticFeedback(1)
+        }
+        refreshChest()
+        scheduleSave()
+    }
+
+    private fun onChestCellLong(index: Int, view: View): Boolean {
+        val t = chestTransfer ?: return false
+        val slotItem = synchronized(state.chestLock) {
+            t.chest.getOrNull(index)?.item ?: 0
+        }
+        if (slotItem > 0) chestDetailItem = slotItem
+        val moved = if (t.cursor != null) {
+            t.returnCursorToBag()
+            true
+        } else {
+            synchronized(state.chestLock) {
+                t.quickChestToBag(index)
+            }
+        }
+        if (moved) {
+            SoundFx.playClick()
+            view.performHapticFeedback(
+                android.view.HapticFeedbackConstants.LONG_PRESS
+            )
+        }
+        refreshChest()
+        scheduleSave()
+        return true
+    }
+
+    private fun onBagCellTap(stack: SlotStack, view: View) {
+        val t = chestTransfer ?: return
+        chestDetailItem = stack.item
+        if (chestDoubleTap("bag:${stack.item}")) {
+            val moved = if (t.cursor != null) {
+                quickCursorToChest(t)
+            } else {
+                synchronized(state.chestLock) {
+                    t.quickBagToChest(stack.item)
+                } > 0
+            }
+            if (moved) {
+                SoundFx.playClick()
+                view.performHapticFeedback(1)
+            } else {
+                view.performHapticFeedback(
+                    android.view.HapticFeedbackConstants.LONG_PRESS
+                )
+                showPickupToast("箱子满了，放不进去")
+            }
+            refreshChest()
+            scheduleSave()
+            return
+        }
+        if (t.clickBag(stack.item)) {
+            SoundFx.playClick()
+            view.performHapticFeedback(1)
+        }
+        refreshChest()
+        scheduleSave()
+    }
+
+    private fun onBagCellLong(stack: SlotStack, view: View): Boolean {
+        val t = chestTransfer ?: return false
+        chestDetailItem = stack.item
+        val moved = if (t.cursor != null) {
+            quickCursorToChest(t)
+        } else {
+            synchronized(state.chestLock) {
+                t.quickBagToChest(stack.item)
+            } > 0
+        }
+        if (moved) {
+            SoundFx.playClick()
+        } else {
+            showPickupToast("箱子满了，放不进去")
+        }
+        view.performHapticFeedback(
+            android.view.HapticFeedbackConstants.LONG_PRESS
+        )
+        refreshChest()
+        scheduleSave()
+        return true
+    }
+
+    private fun refreshChest() {
+        val t = chestTransfer ?: return
+        val screenWDp = resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density
+        val sideWDp = (screenWDp - 60f) / 2f
+        val cols = ChestGrid.colsFor(sideWDp).coerceIn(4, 6)
+        val cellDp = ChestGrid.cellSize(sideWDp, cols).toInt()
+            .coerceAtLeast(44)
+
+        // Bag side: pooled cells, dirty-only rebind.
+        val stacks = chestBagStacks()
+        val rows = if (stacks.isEmpty()) {
+            0
+        } else {
+            (stacks.size + cols - 1) / cols
+        }
+        if (cols != chestBagCols || rows != chestBagRowsBuilt) {
+            chestBagCols = cols
+            chestBagRowsBuilt = rows
+            chestBagGrid.removeAllViews()
+            while (chestBagCells.size < stacks.size) {
+                chestBagCells.add(makeChestCell(cellDp))
+            }
+            for (r in 0 until rows) {
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                for (c in 0 until cols) {
+                    val idx = r * cols + c
+                    if (idx < stacks.size) {
+                        val cell = chestBagCells[idx]
+                        (cell.root.parent as? android.view.ViewGroup)
+                            ?.removeView(cell.root)
+                        cell.root.layoutParams =
+                            LinearLayout.LayoutParams(
+                                dp(cellDp), dp(cellDp)
+                            ).apply {
+                                leftMargin = dp(3)
+                                rightMargin = dp(3)
+                                topMargin = dp(3)
+                                bottomMargin = dp(3)
+                            }
+                        row.addView(cell.root)
+                    }
+                }
+                chestBagGrid.addView(row)
+            }
+        }
+        while (chestBagCells.size < stacks.size) {
+            // Grew within the same row count: rebuild structure.
+            chestBagRowsBuilt = -1
+            refreshChest()
+            return
+        }
+        for ((idx, stack) in stacks.withIndex()) {
+            val cell = chestBagCells[idx]
+            bindChestCell(
+                cell, stack,
+                selected = t.cursor?.item == stack.item,
+                creative = state.inventory.creative
+            )
+            cell.root.setOnClickListener { v ->
+                onBagCellTap(stack, v)
+            }
+            cell.root.setOnLongClickListener { v ->
+                onBagCellLong(stack, v)
+            }
+        }
+
+        // Chest side: 27 fixed slots.
+        if (chestCells.isEmpty()) {
+            var row: LinearLayout? = null
+            for (i in 0 until ChestStore.SLOTS) {
+                if (i % ChestGrid.CHEST_COLS == 0) {
+                    row = LinearLayout(this)
+                    row.orientation = LinearLayout.HORIZONTAL
+                    chestGrid.addView(row)
+                }
+                val cell = makeChestCell(cellDp)
+                chestCells.add(cell)
+                row?.addView(cell.root)
+            }
+        }
+        val chestSlots = synchronized(state.chestLock) {
+            ArrayList(t.chest)
+        }
+        for ((idx, stack) in chestSlots.withIndex()) {
+            val cell = chestCells[idx]
+            bindChestCell(
+                cell, stack, selected = false, creative = false
+            )
+            cell.root.setOnClickListener { v ->
+                onChestCellTap(idx, v)
+            }
+            cell.root.setOnLongClickListener { v ->
+                onChestCellLong(idx, v)
+            }
+        }
+
+        // Hotbar: always each slot's own item (no stale label).
+        if (chestHotbarCells.isEmpty()) {
+            for (slot in state.hotbar.indices) {
+                val cell = makeChestCell(52)
+                chestHotbarCells.add(cell)
+                chestHotbarRow.addView(cell.root)
+            }
+        }
+        val hotbarCellDp = ((screenWDp - 60f) / 12f).toInt()
+            .coerceIn(36, 64)
+        for ((slot, item) in state.hotbar.withIndex()) {
+            val cell = chestHotbarCells[slot]
+            cell.root.layoutParams = LinearLayout.LayoutParams(
+                dp(hotbarCellDp), dp(56)
+            ).apply {
+                leftMargin = dp(2)
+                rightMargin = dp(2)
+            }
+            val hotIconDp = (hotbarCellDp - 8).coerceAtLeast(24)
+            cell.icon.layoutParams = FrameLayout.LayoutParams(
+                dp(hotIconDp), dp(hotIconDp), Gravity.CENTER
+            )
+            bindChestCell(
+                cell,
+                SlotStack(
+                    item,
+                    if (state.inventory.creative) {
+                        Inventory.MAX_STACK
+                    } else {
+                        state.inventory.count(item)
+                    }
+                ),
+                selected = slot == state.selected,
+                creative = state.inventory.creative
+            )
+            cell.root.setOnClickListener {
+                val held = t.cursor
+                if (held != null) {
+                    val next = state.hotbar.toMutableList()
+                    next[slot] = held.item
+                    state.hotbar = next
+                    state.selected = slot
+                    chestDetailItem = held.item
+                    t.returnCursorToBag()
+                    showPickupToast(
+                        itemName(held.item) + " 已放入快捷栏"
+                    )
+                } else {
+                    state.selected = slot
+                    chestDetailItem = item
+                }
+                SoundFx.playClick()
+                updateHotbar()
+                refreshChest()
+                scheduleSave()
+            }
+        }
+
+        // Detail bar follows cursor, else last tapped/held.
+        val detail = t.detailItem(chestDetailItem)
+        chestDetail.text = when {
+            detail <= 0 && stacks.isEmpty() &&
+                !state.inventory.creative ->
+                "背包是空的，去挖点方块吧；箱子里的东西点一下就能拿"
+            detail <= 0 ->
+                "点右边的格子拿东西，点左边的格子放回去"
+            else -> {
+                val held = t.cursor
+                val countText = when {
+                    held != null && held.item == detail ->
+                        "手上拿着 ×${held.count}"
+                    state.inventory.creative -> "创造模式 · 无限"
+                    else -> "背包里有 ${state.inventory.count(detail)} 个"
+                }
+                itemName(detail) + " · " + Items.describe(detail) +
+                    " · " + countText
+            }
+        }
+
+        // Cursor follow view.
+        val held = t.cursor
+        if (held == null) {
+            chestCursorView.visibility = View.GONE
+        } else {
+            chestCursorIcon.setImageBitmap(itemIconBitmap(held.item))
+            chestCursorCount.text = "×${held.count}"
+            if (chestCursorView.visibility != View.VISIBLE) {
+                chestCursorView.visibility = View.VISIBLE
+                chestCursorView.x =
+                    (chestOverlay.width - dp(58)) / 2f
+                chestCursorView.y = dp(90).toFloat()
+            }
+        }
+    }
+
+    private fun openChest(x: Int, y: Int, z: Int, loot: Boolean) {
+        if (!state.playing) return
+        state.frozen = true
+        state.digHeld = false
+        state.placeHeld = false
+        val key = ChestKey(
+            if (state.world.isDimension) 1 else 0, x, y, z
+        )
+        val slots = synchronized(state.chestLock) {
+            state.chestStore.slots(key)
+        }
+        val transfer = ChestTransfer(state.inventory, slots)
+        chestTransfer = transfer
+        if (loot) {
+            val reward = state.world.lootFor(x, y, z)
+            synchronized(state.chestLock) {
+                transfer.seedLoot(reward)
+            }
+            SoundFx.playClick()
+            showPickupToast(
+                "宝箱里有：" + reward.joinToString("、") {
+                    "${Items.name(it.first)}×${it.second}"
+                } + "，点格子拿走"
+            )
+        } else {
+            SoundFx.playClick()
+        }
+        chestDetailItem =
+            state.hotbar.getOrElse(state.selected) { -1 }
+        chestBagRowsBuilt = -1
+        try {
+            refreshChest()
+        } catch (e: Throwable) {
+            // Overlay failed to build: never crash the game,
+            // loot already seeded stays in the chest store.
+            Breadcrumbs.add("箱子界面打开失败已兜底")
+            state.frozen = false
+            showPickupToast("箱子界面打开失败，东西还在箱子里")
+            scheduleSave()
+            return
+        }
+        chestOverlay.visibility = View.VISIBLE
+        chestOverlay.alpha = 0f
+        chestOverlay.animate().alpha(1f).setDuration(160).start()
+        scheduleSave()
+    }
+
+    private fun closeChest() {
+        // Held stack goes back to the bag, never lost.
+        chestTransfer?.returnCursorToBag()
+        chestTransfer = null
+        chestOverlay.visibility = View.GONE
+        if (pauseOverlay.visibility != View.VISIBLE &&
+            inventoryOverlay.visibility != View.VISIBLE &&
             craftOverlay.visibility != View.VISIBLE
         ) state.frozen = false
         updateHotbar()
@@ -2568,6 +3384,9 @@ class MainActivity : Activity() {
         synchronized(state.mansionLock) {
             state.mansionEntries.clear()
         }
+        synchronized(state.chestLock) {
+            state.chestStore.clear()
+        }
         currentSaveId = saveStore.newId()
         currentSaveName = SaveStore.sanitizeName(
             name.ifBlank { "世界" + (saveEntries.size + 1) }
@@ -2661,6 +3480,9 @@ class MainActivity : Activity() {
             }
             meta.mansionState = synchronized(state.mansionLock) {
                 MansionState.encode(state.mansionEntries)
+            }
+            meta.chests = synchronized(state.chestLock) {
+                state.chestStore.encode()
             }
             val store = saveStore
             saveWriter.enqueue(id) {
@@ -2796,6 +3618,9 @@ class MainActivity : Activity() {
                 state.mansionEntries.putAll(
                     MansionState.decode(meta.mansionState)
                 )
+            }
+            synchronized(state.chestLock) {
+                state.chestStore.decode(meta.chests)
             }
             renderer.requestLoadCarts(meta.carts)
             renderer.markAllDirty()
@@ -3373,7 +4198,7 @@ class MainActivity : Activity() {
                 SoundFx.playClick()
             }
         })
-        parent.addView(seek, LinearLayout.LayoutParams(-1, dp(44)))
+        parent.addView(seek, LinearLayout.LayoutParams(-1, dp(56)))
         return seek
     }
 
@@ -3394,6 +4219,9 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
+        // Bottom padding (v1.87.0): last row scrolls fully
+        // into view instead of hugging the panel edge.
+        content.setPadding(0, 0, 0, dp(36))
         fun groupHeader(text: String) {
             val header = TextView(this)
             header.text = text
@@ -3676,13 +4504,14 @@ class MainActivity : Activity() {
         styleSwitch.setOnCheckedChangeListener { _, checked ->
             settingStyle = if (checked) 1 else 0
             Textures.setStyle(settingStyle)
+            clearIconCache()
             rebuildHotbar()
             persistSettings()
         }
         styleSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(styleSwitch)
         val nativeSwitch = Switch(this)
-        nativeSwitch.text = "原生网格构建（C++）"
+        nativeSwitch.text = "快速构建地形（关掉更慢但更稳）"
         nativeSwitch.textSize = fs(17f)
         nativeSwitch.setTextColor(Color.WHITE)
         nativeSwitch.isChecked = state.nativeMeshing
@@ -3703,7 +4532,7 @@ class MainActivity : Activity() {
             persistSettings()
         }
         simplifySwitch.layoutParams =
-            LinearLayout.LayoutParams(-1, dp(52))
+            LinearLayout.LayoutParams(-1, dp(60))
         content.addView(simplifySwitch)
         val layoutButton = menuButton("按钮布局")
         layoutButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
@@ -3760,7 +4589,7 @@ class MainActivity : Activity() {
                 onChange(value)
                 persistSettings()
             }
-            sw.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+            sw.layoutParams = LinearLayout.LayoutParams(-1, dp(60))
             content.addView(sw)
         }
         logSwitch("开启日志", DiagLog.enabled) {
@@ -4327,7 +5156,7 @@ class MainActivity : Activity() {
                         toggle("显示帧率", state.showFps)
                         toggle("小地图", state.showMinimap)
                         toggle("区域名称", state.showRegionLabel)
-                        toggle("原生网格构建（C++）", state.nativeMeshing)
+                        toggle("快速构建地形（关掉更慢但更稳）", state.nativeMeshing)
                         toggle("远处地形自动简化", state.autoSimplify)
                         rows.add(
                             NativeUi.PanelRow(
@@ -4957,6 +5786,7 @@ class MainActivity : Activity() {
                         7 -> {
                             settingStyle = if (settingStyle == 1) 0 else 1
                             Textures.setStyle(settingStyle)
+                            clearIconCache()
                             rebuildHotbar(); persistSettings(); refresh()
                         }
                         8 -> {

@@ -1461,16 +1461,18 @@ float panelRowHeight(const PanelRow &row) {
     }
     float textScale = 1.0f + (gFontScale - 1.0f) * 0.7f;
     switch (row.type) {
-        case ROW_SLIDER: return dp(68) * textScale;
-        case ROW_TOGGLE: return dp(54) * textScale;
+        // v1.87.0: taller rows = bigger whole-row touch
+        // targets (mirrors SettingsLayout in ChestLogic.kt).
+        case ROW_SLIDER: return dp(78) * textScale;
+        case ROW_TOGGLE: return dp(60) * textScale;
         case ROW_RECIPE: return dp(80) * textScale;
         case ROW_SAVE: return dp(74);
-        case ROW_TEXT: return dp(42) * textScale;
+        case ROW_TEXT: return dp(46) * textScale;
         case ROW_ITEM: return dp(108);
         case ROW_TABS: return dp(56) * textScale;
         case ROW_PREVIEW: return dp(150);
         case ROW_HOTBAR: return dp(96);
-        default: return dp(58) * textScale;
+        default: return dp(62) * textScale;
     }
 }
 
@@ -1506,7 +1508,9 @@ float panelContentHeight() {
         }
         h += dp(6);
     }
-    return h;
+    // Bottom padding (v1.87.0): the last row can scroll
+    // fully above the footer instead of hiding behind it.
+    return h + dp(30);
 }
 
 float panelMaxScroll(const PanelLayout &L) {
@@ -1725,10 +1729,10 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                        argb(0xFFFFD98A, alpha));
             float trackX = r.x + dp(8);
             float trackW = r.w - dp(16);
-            float trackY = r.y + dp(46);
-            bevel(trackX, trackY, trackW, dp(12), argb(0xAA0A1620, alpha), false);
+            float trackY = r.y + dp(50);
+            bevel(trackX, trackY, trackW, dp(16), argb(0xAA0A1620, alpha), false);
             rect(trackX + dp(2), trackY + dp(2), (trackW - dp(4)) * frac,
-                 dp(8), argb(0xFF57B84A, alpha));
+                 dp(12), argb(0xFF57B84A, alpha));
             // Grey zone past the cap (flag 32, dyn2 = cap
             // permille): render distance may not pass the view
             // distance (v1.27.0). Drawn over the fill so dragging
@@ -1738,19 +1742,19 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                 float capFrac = row.dyn2 / 1000.0f;
                 float capX = trackX + trackW * capFrac;
                 rect(capX, trackY + dp(1), trackX + trackW - capX,
-                     dp(10), argb(0xD9555555, alpha));
+                     dp(14), argb(0xD9555555, alpha));
                 // Hatch marks so it reads as disabled, not empty.
                 for (float hx = capX + dp(10);
                      hx < trackX + trackW - dp(4); hx += dp(18)) {
-                    seg(hx, trackY + dp(10), hx + dp(7),
+                    seg(hx, trackY + dp(14), hx + dp(7),
                         trackY + dp(2), dp(2.5f),
                         argb(0xFF8A8A8A, alpha));
                 }
-                rect(capX - dp(2), trackY - dp(4), dp(4), dp(20),
+                rect(capX - dp(2), trackY - dp(5), dp(4), dp(26),
                      argb(0xFFC8C8C8, alpha));
             }
             float knobX = trackX + trackW * frac;
-            bevel(knobX - dp(13), trackY - dp(7), dp(26), dp(26),
+            bevel(knobX - dp(18), trackY - dp(10), dp(36), dp(36),
                   argb(0xE62E5A3E, alpha), gPanelSliderRow == absRow);
             break;
         }
@@ -1760,7 +1764,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                 dynText(row.dyn1, r.x + dp(16), r.y + r.h * 0.5f, dp(30), white);
             }
             bool on = (row.flags & 4) != 0;
-            float pillW = dp(86), pillH = dp(36);
+            float pillW = dp(96), pillH = dp(42);
             float pillX = r.x + r.w - pillW - dp(14);
             float pillY = r.y + (r.h - pillH) * 0.5f;
             bevel(pillX, pillY, pillW, pillH,
@@ -1792,13 +1796,14 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             bool picked = (row.flags & 4) != 0;
             float cellAlpha = alpha * (row.count == 0 ? 0.58f : 1.0f);
             bevel(r.x, r.y, r.w, r.h,
-                  argb(picked || pressed ? 0xCC3E8A4E : 0x8A4A6E58,
+                  argb(picked || pressed ? 0xCC3E8A4E : 0xB04A6E58,
                        cellAlpha), pressed);
             if (picked) {
                 frame(r.x + dp(1), r.y + dp(1), r.w - dp(2), r.h - dp(2),
-                      dp(2.5f), argb(0xFFE3B84A));
+                      dp(3.5f), argb(0xFFE3B84A));
             }
-            float icon = std::min(r.w, r.h) * 0.88f;
+            float icon = std::min(r.w, r.h) *
+                         (picked ? 0.96f : 0.92f);
             drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.50f, icon,
                      row.item, cellAlpha);
             if (row.item >= 1000) {
@@ -1810,18 +1815,20 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                               r.w - dp(10), row.value);
             }
             if (row.count != 0) {
-                // Count badge with its own backing so it stays
-                // readable over the enlarged icon (v1.73.0).
-                rect(r.x + r.w - dp(30), r.y + dp(2), dp(28), dp(20),
-                     argb(0xCC0A1620, cellAlpha));
+                // Count badge bottom-right with its own backing
+                // so it stays readable over the enlarged icon
+                // (v1.87.0: bigger, white on dark).
+                rect(r.x + r.w - dp(36), r.y + r.h - dp(25),
+                     dp(34), dp(23), argb(0xCC0A1620, cellAlpha));
             }
             if (row.count < 0) {
-                label(L_INFINITY, r.x + r.w - dp(16), r.y + dp(12),
-                      dp(18), argb(0xFFFFD54A, cellAlpha));
+                label(L_INFINITY, r.x + r.w - dp(19),
+                      r.y + r.h - dp(13), dp(20),
+                      argb(0xFFFFFFFF, cellAlpha));
             } else if (row.count > 0) {
                 drawNumber((float) row.count, 0, false,
-                           r.x + r.w - dp(5), r.y + dp(12), dp(18),
-                           argb(0xFFFFD98A, cellAlpha));
+                           r.x + r.w - dp(6), r.y + r.h - dp(13),
+                           dp(20), argb(0xFFFFFFFF, cellAlpha));
             }
             break;
         }
