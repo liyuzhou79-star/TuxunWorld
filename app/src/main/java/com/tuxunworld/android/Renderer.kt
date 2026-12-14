@@ -1784,6 +1784,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // atomic swap. GL thread only.
         var upSeg = 0
         var upByteOffset = 0
+        // Packed segment table cache (v1.92.0): built
+        // once on the first slice, reused by every
+        // later slice instead of rebuilt per call.
+        var packedSegments: IntArray? = null
         var upPackedDone = false
         val newGroups = ArrayList<ChunkMesh.Group>()
     }
@@ -11836,54 +11840,32 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         floatBudget: Int, deadlineNs: Long
     ): Int {
         val plan = result.plan ?: return 0
-        // Segment table, rebuilt deterministically
-        // each call from bands + plan (bands are few):
-        // kind 0 = vertex segment of (band, pass),
-        // kind 1 = index segment of a group.
-        val segKind = ArrayList<Int>()
-        val segGroup = ArrayList<Int>()
-        val segBand = ArrayList<Int>()
-        val segPass = ArrayList<Int>()
-        val segDst = ArrayList<Int>()
-        val segBytes = ArrayList<Int>()
-        val groupDst = IntArray(plan.groups.size)
-        for (bi in result.bands.indices) {
-            val band = result.bands[bi]
-            if (band.opaqueFaces > 0) {
-                segKind.add(0); segGroup.add(band.group)
-                segBand.add(bi); segPass.add(0)
-                segDst.add(groupDst[band.group])
-                segBytes.add(band.opaqueFaces * 32)
-                groupDst[band.group] += band.opaqueFaces * 32
-            }
-            if (band.transFaces > 0) {
-                segKind.add(0); segGroup.add(band.group)
-                segBand.add(bi); segPass.add(1)
-                segDst.add(groupDst[band.group])
-                segBytes.add(band.transFaces * 32)
-                groupDst[band.group] += band.transFaces * 32
-            }
-        }
-        for (g in plan.groups.indices) {
-            segKind.add(1); segGroup.add(g)
-            segBand.add(-1); segPass.add(0)
-            segDst.add(0)
-            segBytes.add(plan.groups[g].indexBytes)
-        }
+        // Segment table (v1.92.0): a pure function of
+        // bands + plan, built once and cached on the
+        // result; the old shape rebuilt six ArrayLists
+        // with boxed adds on every slice call (about
+        // five calls per packed chunk, GL thread).
+        // Stride 6: kind, group, band, pass, dst, bytes.
+        val segs = result.packedSegments
+            ?: ChunkMesher.packedSegmentTable(
+                result.bands, plan
+            ).also { result.packedSegments = it }
+        val segCount = segs.size / ChunkMesher.SEG_STRIDE
         while (result.newGroups.size < plan.groups.size) {
             result.newGroups.add(ChunkMesh.Group())
         }
         var byteBudget = floatBudget * 4
         var usedBytes = 0
-        while (result.upSeg < segKind.size && byteBudget > 0) {
+        while (result.upSeg < segCount && byteBudget > 0) {
             if (usedBytes > 0 &&
                 System.nanoTime() >= deadlineNs
             ) {
                 break
             }
             val seg = result.upSeg
-            val group = result.newGroups[segGroup[seg]]
-            val isIndex = segKind[seg] == 1
+            val segAt = seg * ChunkMesher.SEG_STRIDE
+            val group = result.newGroups[segs[segAt + 1]]
+            val isIndex = segs[segAt] == 1
             // Allocate the group buffer on first touch.
             if (result.upByteOffset == 0) {
                 val existing = if (isIndex) group.ebo else group.vbo
@@ -11902,10 +11884,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         GLES30.glBufferData(
                             target,
                             if (isIndex) {
-                                plan.groups[segGroup[seg]]
+                                plan.groups[segs[segAt + 1]]
                                     .indexBytes
                             } else {
-                                plan.groups[segGroup[seg]]
+                                plan.groups[segs[segAt + 1]]
                                     .vertexBytes
                             },
                             null, GLES30.GL_STATIC_DRAW
@@ -11919,7 +11901,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     }
                 }
             }
-            val remaining = segBytes[seg] - result.upByteOffset
+            val remaining = segs[segAt + 5] - result.upByteOffset
             val slice = minOf(
                 remaining, byteBudget,
                 ChunkPipeline.MAX_UPLOAD_SLICE_FLOATS * 4
@@ -11933,11 +11915,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val bufferId = if (isIndex) group.ebo else group.vbo
             if (bufferId != 0) {
                 val src = if (isIndex) {
-                    plan.groups[segGroup[seg]].indexData
-                } else if (segPass[seg] == 0) {
-                    result.bands[segBand[seg]].packedOpaque
+                    plan.groups[segs[segAt + 1]].indexData
+                } else if (segs[segAt + 3] == 0) {
+                    result.bands[segs[segAt + 2]].packedOpaque
                 } else {
-                    result.bands[segBand[seg]].packedTrans
+                    result.bands[segs[segAt + 2]].packedTrans
                 }
                 if (src == null) {
                     result.upOk = false
@@ -11956,7 +11938,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     GLES30.glBindBuffer(target, bufferId)
                     GLES30.glBufferSubData(
                         target,
-                        segDst[seg] + result.upByteOffset,
+                        segs[segAt + 4] + result.upByteOffset,
                         slice, view
                     )
                     GLES30.glBindBuffer(target, 0)
@@ -11967,12 +11949,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             result.upByteOffset += slice
             byteBudget -= slice
             usedBytes += slice
-            if (result.upByteOffset >= segBytes[seg]) {
+            if (result.upByteOffset >= segs[segAt + 5]) {
                 result.upSeg++
                 result.upByteOffset = 0
             }
         }
-        if (result.upSeg < segKind.size) {
+        if (result.upSeg < segCount) {
             return (usedBytes + 3) / 4
         }
         // All bytes landed: build VAOs, then swap.

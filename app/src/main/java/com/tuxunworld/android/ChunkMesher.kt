@@ -243,13 +243,34 @@ object ChunkMesher {
         return band * 2 + if (deep) 0 else 1
     }
 
+    // Partition slot scratch (v1.92.0): countBands used
+    // to compute every face's slot and throw it away,
+    // then fillBands recomputed the same slot (band
+    // division + six-vertex top scan + deep verdict)
+    // for every face again -- about 6669 duplicate
+    // slot computations per depth-128 chunk on the
+    // meshing worker. The count pass now records each
+    // slot in a thread-local reusable array and the
+    // fill pass reads it back; bands and face order
+    // are unchanged.
+    private class PartitionScratch {
+        var opaqueSlots = IntArray(8192)
+        var transSlots = IntArray(1024)
+    }
+    private val partitionScratch =
+        ThreadLocal.withInitial { PartitionScratch() }
+
     private fun countBands(
         data: FloatArray, counts: IntArray, maxBands: Int,
-        surfaceMinY: Int
+        surfaceMinY: Int, slots: IntArray
     ) {
         var at = 0
+        var face = 0
         while (at + FACE_FLOATS <= data.size) {
-            counts[slotIndex(data, at, maxBands, surfaceMinY)]++
+            val slot =
+                slotIndex(data, at, maxBands, surfaceMinY)
+            slots[face++] = slot
+            counts[slot]++
             at += FACE_FLOATS
         }
     }
@@ -266,22 +287,36 @@ object ChunkMesher {
      * at its surface.
      */
     fun surfaceMinY(snapshot: FlatChunkSnapshot): Int {
+        // Direct stride walk (v1.92.0): every cell used
+        // to go through getLocal (call + bounds check +
+        // index multiply), about 6600 cells per chunk
+        // at topY 90 / surface 64. The column base is
+        // computed once and each layer step is a single
+        // -324 stride; a minimum of 0 cannot go lower,
+        // so the scan stops there. Same value.
+        val blocks = snapshot.blocks
         var min = Int.MAX_VALUE
         for (lz in 0..15) {
             for (lx in 0..15) {
                 var top = 0
                 var y = snapshot.topY
+                var idx = (y + 1) * 324 + (lz + 1) * 18 +
+                    (lx + 1)
                 while (y >= 0) {
-                    val b = snapshot.getLocal(lx, y, lz)
+                    val b = blocks[idx].toInt()
                     if (Blocks.isSolid(b) &&
                         !Blocks.isTransparent(b)
                     ) {
                         top = y
                         break
                     }
+                    idx -= 324
                     y--
                 }
-                if (top < min) min = top
+                if (top < min) {
+                    min = top
+                    if (min == 0) return 0
+                }
             }
         }
         return if (min == Int.MAX_VALUE) 0 else min
@@ -290,13 +325,15 @@ object ChunkMesher {
     private fun fillBands(
         data: FloatArray,
         bands: Array<FloatArray?>,
-        maxBands: Int,
-        surfaceMinY: Int
+        slots: IntArray,
+        slotCount: Int
     ) {
-        val cursors = IntArray(maxBands * 2)
+        val cursors = IntArray(slotCount)
         var at = 0
+        var face = 0
         while (at + FACE_FLOATS <= data.size) {
-            val slot = slotIndex(data, at, maxBands, surfaceMinY)
+            // Slot recorded by countBands (v1.92.0).
+            val slot = slots[face++]
             val out = bands[slot]!!
             val dst = cursors[slot]
             // Indexed form: unique corners 0,1,2,5 (the
@@ -337,8 +374,27 @@ object ChunkMesher {
         val slots = maxBands * 2
         val opaqueCounts = IntArray(slots)
         val transCounts = IntArray(slots)
-        countBands(mesh.opaque, opaqueCounts, maxBands, surfaceMinY)
-        countBands(mesh.trans, transCounts, maxBands, surfaceMinY)
+        val scratch = partitionScratch.get()
+        val opaqueFaces = mesh.opaque.size / FACE_FLOATS
+        val transFaces = mesh.trans.size / FACE_FLOATS
+        if (scratch.opaqueSlots.size < opaqueFaces) {
+            scratch.opaqueSlots = IntArray(
+                maxOf(opaqueFaces, scratch.opaqueSlots.size * 2)
+            )
+        }
+        if (scratch.transSlots.size < transFaces) {
+            scratch.transSlots = IntArray(
+                maxOf(transFaces, scratch.transSlots.size * 2)
+            )
+        }
+        countBands(
+            mesh.opaque, opaqueCounts, maxBands,
+            surfaceMinY, scratch.opaqueSlots
+        )
+        countBands(
+            mesh.trans, transCounts, maxBands,
+            surfaceMinY, scratch.transSlots
+        )
         val opaqueBands = arrayOfNulls<FloatArray>(slots)
         val transBands = arrayOfNulls<FloatArray>(slots)
         for (i in 0 until slots) {
@@ -351,8 +407,14 @@ object ChunkMesher {
                     FloatArray(transCounts[i] * INDEXED_FACE_FLOATS)
             }
         }
-        fillBands(mesh.opaque, opaqueBands, maxBands, surfaceMinY)
-        fillBands(mesh.trans, transBands, maxBands, surfaceMinY)
+        fillBands(
+            mesh.opaque, opaqueBands,
+            scratch.opaqueSlots, slots
+        )
+        fillBands(
+            mesh.trans, transBands,
+            scratch.transSlots, slots
+        )
         val result = ArrayList<BandData>()
         for (i in 0 until slots) {
             if (opaqueBands[i] == null && transBands[i] == null) {
@@ -503,6 +565,26 @@ object ChunkMesher {
         out[at + 6] = (w1 ushr 24).toFloat()
     }
 
+    // Pack scratch (v1.92.0): packPass put every vertex
+    // into the direct buffer with two bounds-checked
+    // IntBuffer.put calls (about 53k per chunk) and
+    // the index builder six ShortBuffer.put per face
+    // (about 40k). Words/indices now land in a
+    // thread-local reusable array first and cross into
+    // the direct buffer in one bulk put per segment.
+    // Retention is capped; a segment over the cap uses
+    // a temporary array that is not kept. Packed bytes
+    // are identical either way.
+    internal const val PACK_SCRATCH_MAX_WORDS = 131072
+    internal const val PACK_SCRATCH_MAX_SHORTS = 98304
+
+    private class PackScratch {
+        var words = IntArray(32768)
+        var shorts = ShortArray(24576)
+    }
+    private val packScratch =
+        ThreadLocal.withInitial { PackScratch() }
+
     private fun packPass(
         data: FloatArray, bandMinY: Float
     ): java.nio.ByteBuffer? {
@@ -511,22 +593,69 @@ object ChunkMesher {
         val buf = java.nio.ByteBuffer
             .allocateDirect(verts * PACKED_VERTEX_BYTES)
             .order(java.nio.ByteOrder.nativeOrder())
-        val words = buf.asIntBuffer()
-        val pair = IntArray(2)
+        val need = verts * 2
+        val scratch = packScratch.get()
+        val words = if (need <= PACK_SCRATCH_MAX_WORDS) {
+            if (scratch.words.size < need) {
+                scratch.words = IntArray(
+                    minOf(
+                        PACK_SCRATCH_MAX_WORDS,
+                        maxOf(need, scratch.words.size * 2)
+                    )
+                )
+            }
+            scratch.words
+        } else {
+            IntArray(need)
+        }
         var at = 0
+        var wordAt = 0
         while (at < data.size) {
             packVertex(
-                pair, 0, bandMinY,
+                words, wordAt, bandMinY,
                 data[at], data[at + 1], data[at + 2],
                 data[at + 3], data[at + 4], data[at + 5],
                 data[at + 6]
             )
-            words.put(pair[0])
-            words.put(pair[1])
+            wordAt += 2
             at += VERTEX_FLOATS
         }
+        buf.asIntBuffer().put(words, 0, need)
         buf.position(0)
         return buf
+    }
+
+    /** One index segment into [shorts] in bulk (v1.92.0). */
+    private fun writeIndexSegment(
+        shorts: java.nio.ShortBuffer, base: Int, faces: Int
+    ) {
+        if (faces <= 0) return
+        val need = faces * 6
+        val scratch = packScratch.get()
+        val arr = if (need <= PACK_SCRATCH_MAX_SHORTS) {
+            if (scratch.shorts.size < need) {
+                scratch.shorts = ShortArray(
+                    minOf(
+                        PACK_SCRATCH_MAX_SHORTS,
+                        maxOf(need, scratch.shorts.size * 2)
+                    )
+                )
+            }
+            scratch.shorts
+        } else {
+            ShortArray(need)
+        }
+        var at = 0
+        for (f in 0 until faces) {
+            val b = base + f * 4
+            arr[at++] = b.toShort()
+            arr[at++] = (b + 1).toShort()
+            arr[at++] = (b + 2).toShort()
+            arr[at++] = b.toShort()
+            arr[at++] = (b + 2).toShort()
+            arr[at++] = (b + 3).toShort()
+        }
+        shorts.put(arr, 0, need)
     }
 
     /**
@@ -613,27 +742,11 @@ object ChunkMesher {
             shorts.position(groupIndexAt[g] / 2)
             band.opaqueIndexOffset = groupIndexAt[g]
             var base = groupVertBase[g]
-            for (f in 0 until band.opaqueFaces) {
-                val b = base + f * 4
-                shorts.put(b.toShort())
-                shorts.put((b + 1).toShort())
-                shorts.put((b + 2).toShort())
-                shorts.put(b.toShort())
-                shorts.put((b + 2).toShort())
-                shorts.put((b + 3).toShort())
-            }
+            writeIndexSegment(shorts, base, band.opaqueFaces)
             groupIndexAt[g] += band.opaqueFaces * 12
             base += band.opaqueFaces * 4
             band.transIndexOffset = groupIndexAt[g]
-            for (f in 0 until band.transFaces) {
-                val b = base + f * 4
-                shorts.put(b.toShort())
-                shorts.put((b + 1).toShort())
-                shorts.put((b + 2).toShort())
-                shorts.put(b.toShort())
-                shorts.put((b + 2).toShort())
-                shorts.put((b + 3).toShort())
-            }
+            writeIndexSegment(shorts, base, band.transFaces)
             groupIndexAt[g] += band.transFaces * 12
             groupVertBase[g] =
                 base + band.transFaces * 4
@@ -658,6 +771,69 @@ object ChunkMesher {
             band.trans = FloatArray(0)
         }
         return PackedPlan(groups)
+    }
+
+    /**
+     * Packed upload segment table (v1.92.0): the GL
+     * uploader used to rebuild this table on every
+     * 64KB slice call -- six ArrayLists and six boxed
+     * adds per segment, about five calls per packed
+     * chunk. It is a pure function of the bands and
+     * plan, so it is built once into a flat IntArray
+     * (stride [SEG_STRIDE]: kind 0 vertex / 1 index,
+     * group, band, pass, destination byte offset,
+     * byte count) and cached by the upload result.
+     * Segment order is vertex segments in band order
+     * (opaque then translucent per band), then one
+     * index segment per group -- exactly the old
+     * rebuild order.
+     */
+    const val SEG_STRIDE = 6
+
+    fun packedSegmentTable(
+        bands: List<BandData>, plan: PackedPlan
+    ): IntArray {
+        var segCount = plan.groups.size
+        for (band in bands) {
+            if (band.opaqueFaces > 0) segCount++
+            if (band.transFaces > 0) segCount++
+        }
+        val out = IntArray(segCount * SEG_STRIDE)
+        val groupDst = IntArray(plan.groups.size)
+        var at = 0
+        for (bi in bands.indices) {
+            val band = bands[bi]
+            if (band.opaqueFaces > 0) {
+                out[at] = 0
+                out[at + 1] = band.group
+                out[at + 2] = bi
+                out[at + 3] = 0
+                out[at + 4] = groupDst[band.group]
+                out[at + 5] = band.opaqueFaces * 32
+                groupDst[band.group] += band.opaqueFaces * 32
+                at += SEG_STRIDE
+            }
+            if (band.transFaces > 0) {
+                out[at] = 0
+                out[at + 1] = band.group
+                out[at + 2] = bi
+                out[at + 3] = 1
+                out[at + 4] = groupDst[band.group]
+                out[at + 5] = band.transFaces * 32
+                groupDst[band.group] += band.transFaces * 32
+                at += SEG_STRIDE
+            }
+        }
+        for (g in plan.groups.indices) {
+            out[at] = 1
+            out[at + 1] = g
+            out[at + 2] = -1
+            out[at + 3] = 0
+            out[at + 4] = 0
+            out[at + 5] = plan.groups[g].indexBytes
+            at += SEG_STRIDE
+        }
+        return out
     }
 
     private class FloatList(initial: Int) {
