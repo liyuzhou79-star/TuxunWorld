@@ -891,6 +891,17 @@ class Hit(
  */
 class ChunkColumn {
     /**
+     * Edit generation (v1.84.0): bumped on every
+     * actual cell change so a worker-thread
+     * snapshot copy can detect a concurrent edit
+     * landing mid-copy and retry, instead of
+     * meshing a torn column. Volatile: writers are
+     * the GL/main thread, readers are mesh workers.
+     */
+    @Volatile var editStamp: Int = 0
+        private set
+
+    /**
      * Fixed section table (v1.31.0): HEIGHT/SECTION slots, null
      * when empty. The old HashMap cost two hash lookups per
      * voxel write, and generation writes every voxel of the
@@ -982,11 +993,13 @@ class ChunkColumn {
                 highestSection = sectionIndex
             }
             if (y > columnTops[col]) columnTops[col] = y
+            editStamp++
             return
         }
         val old = existing[local].toInt()
         if (old == block) return
         existing[local] = block.toShort()
+        editStamp++
         val count = sectionCounts[sectionIndex] +
             (if (block != Blocks.AIR) 1 else 0) -
             (if (old != Blocks.AIR) 1 else 0)
@@ -1047,6 +1060,7 @@ class ChunkColumn {
         val hi = minOf(World.HEIGHT - 1, toY)
         if (lo > hi) return
         val col = (lz shl 4) or lx
+        var changed = false
         var y = lo
         while (y <= hi) {
             // SECTION is 16 (v1.64.0): shifts, and the
@@ -1076,6 +1090,7 @@ class ChunkColumn {
             while (yy <= sectionEnd) {
                 val old = section[local].toInt()
                 if (old != block) {
+                    changed = true
                     section[local] = block.toShort()
                     count += (if (block != Blocks.AIR) 1 else 0) -
                         (if (old != Blocks.AIR) 1 else 0)
@@ -1101,6 +1116,7 @@ class ChunkColumn {
         } else if (columnTops[col] in lo..hi) {
             rescanColumnTop(lx, lz, lo - 1)
         }
+        if (changed) editStamp++
     }
 
     /** All allocated sections concatenated (tests/diagnostics). */
@@ -1332,10 +1348,16 @@ class FlatChunkSnapshot(
  * GC churn on the frame path. Buckets are keyed by layer
  * count (topY + 3) and only same-size arrays are reused, so
  * the native mesher's length checks see exactly the array
- * shape they always did. Borrowed arrays are zero-filled
- * before use: unwritten cells (border corners, the layer
- * above the centre top, missing sections) must read as air,
- * exactly as a fresh array does. Caps keep the pool from
+ * shape they always did. Borrowed arrays are NOT
+ * zero-filled (v1.84.0): the whole-array fill wrote
+ * 45545 cells at depth 128 (102073 at depth 312) on
+ * the GL thread per submission, and the snapshot copy
+ * then overwrote nearly all of them. The one borrower,
+ * chunkFlatSnapshot, now explicitly zeroes only the
+ * cells it does not write (bottom layer, corners,
+ * centre top layer, missing sections/borders, about
+ * 1142 cells at depth 128); a poisoned-pool unit test
+ * pins cell-for-cell equality. Caps keep the pool from
  * pinning memory: at most [MAX_PER_BUCKET] per size and
  * [MAX_TOTAL] arrays overall; surplus releases are dropped
  * for the GC. Borrow runs on the GL thread, release on
@@ -1353,7 +1375,11 @@ object SnapshotPool {
     private val borrows = AtomicInteger(0)
     private val reuses = AtomicInteger(0)
 
-    /** Array of exactly 18 x [layers] x 18, zero-filled. */
+    /**
+     * Array of exactly 18 x [layers] x 18, contents
+     * unspecified on reuse (v1.84.0): the borrower
+     * writes or explicitly zeroes every cell.
+     */
     fun borrow(layers: Int): ShortArray {
         borrows.incrementAndGet()
         val queue = buckets[layers]
@@ -1361,7 +1387,6 @@ object SnapshotPool {
         if (reused != null) {
             pooled.decrementAndGet()
             reuses.incrementAndGet()
-            reused.fill(0)
             return reused
         }
         return ShortArray(18 * layers * 18)
@@ -2192,8 +2217,63 @@ class World(
      * when the centre chunk is not loaded. GL/main thread only: the
      * copy is what makes the background read race-free.
      */
-    fun chunkFlatSnapshot(cx: Int, cz: Int): FlatChunkSnapshot? {
+    /**
+     * Column references for one mesh snapshot
+     * (v1.84.0): captured on the GL thread (five
+     * map lookups), copied on the mesh worker.
+     * The copy used to run whole on the GL thread
+     * inside submitMesh: 18x(topY+3)x18 shorts per
+     * submission, up to budget.submits times a
+     * frame, a direct stream-spike source. Holding
+     * references keeps the columns alive across
+     * unload; [stampSum] before/after the copy
+     * detects a concurrent edit (editStamp only
+     * grows, so any change moves the sum) and the
+     * worker retries. A neighbour installed after
+     * capture is missing from the border exactly
+     * as a same-frame capture would miss it, and
+     * its install marks this chunk for remesh.
+     */
+    class SnapshotSource(
+        val cx: Int, val cz: Int,
+        val centre: ChunkColumn,
+        val west: ChunkColumn?,
+        val east: ChunkColumn?,
+        val north: ChunkColumn?,
+        val south: ChunkColumn?
+    ) {
+        fun stampSum(): Long =
+            centre.editStamp.toLong() +
+                (west?.editStamp ?: 0) +
+                (east?.editStamp ?: 0) +
+                (north?.editStamp ?: 0) +
+                (south?.editStamp ?: 0)
+    }
+
+    /** Capture snapshot column refs; GL/main thread. */
+    fun snapshotSource(cx: Int, cz: Int): SnapshotSource? {
         val centre = chunks[chunkKey(cx, cz)] ?: return null
+        return SnapshotSource(
+            cx, cz, centre,
+            chunks[chunkKey(cx - 1, cz)],
+            chunks[chunkKey(cx + 1, cz)],
+            chunks[chunkKey(cx, cz - 1)],
+            chunks[chunkKey(cx, cz + 1)]
+        )
+    }
+
+    fun chunkFlatSnapshot(cx: Int, cz: Int): FlatChunkSnapshot? {
+        val source = snapshotSource(cx, cz) ?: return null
+        return chunkFlatSnapshot(source)
+    }
+
+    /** Copy a captured snapshot; any thread. */
+    fun chunkFlatSnapshot(
+        source: SnapshotSource
+    ): FlatChunkSnapshot {
+        val cx = source.cx
+        val cz = source.cz
+        val centre = source.centre
         // Actual top, not section-rounded (v1.48.0): see
         // ChunkColumn.actualTopY. Border columns below copy
         // one layer past it, which AO occlusion and top-face
@@ -2223,7 +2303,7 @@ class World(
                         src = (lz shl 4) or srcLx
                     }
                     val sec = section
-                    if (sec != null) out[dst] = sec[src]
+                    out[dst] = if (sec != null) sec[src] else 0
                     dst += 324
                     src += 256
                 }
@@ -2237,39 +2317,88 @@ class World(
                 if ((y and 15) == 0) {
                     section = column.sections[y shr 4]
                 }
-                val sec = section ?: continue
-                val src = ((y and 15) shl 8) or (srcLz shl 4)
                 val dst = ((y + 1) * 18 + (dstLz + 1)) * 18 + 1
-                sec.copyInto(out, dst, src, src + CHUNK)
+                val sec = section
+                if (sec == null) {
+                    out.fill(0, dst, dst + CHUNK)
+                } else {
+                    val src = ((y and 15) shl 8) or (srcLz shl 4)
+                    sec.copyInto(out, dst, src, src + CHUNK)
+                }
             }
         }
         // Centre: whole rows at once.
         for (sectionIndex in centre.sections.indices) {
-            val section = centre.sections[sectionIndex] ?: continue
             val baseY = sectionIndex * SECTION
             if (baseY > topY) continue
+            val section = centre.sections[sectionIndex]
             for (ly in 0 until SECTION) {
                 val y = baseY + ly
                 if (y > topY) break
                 for (lz in 0 until CHUNK) {
-                    val src = (ly * CHUNK + lz) * CHUNK
                     val dst = ((y + 1) * 18 + (lz + 1)) * 18 + 1
-                    section.copyInto(out, dst, src, src + CHUNK)
+                    if (section == null) {
+                        // Missing section reads as air;
+                        // explicit zero (v1.84.0, the
+                        // pool no longer pre-zeroes).
+                        out.fill(0, dst, dst + CHUNK)
+                    } else {
+                        val src = (ly * CHUNK + lz) * CHUNK
+                        section.copyInto(
+                            out, dst, src, src + CHUNK
+                        )
+                    }
                 }
             }
         }
-        // Borders: only the touching column/row of each neighbour.
-        chunks[chunkKey(cx - 1, cz)]?.let { west ->
-            copySide(west, CHUNK - 1, -1)
+        // Borders: only the touching column/row of each
+        // neighbour; a missing neighbour's border is air,
+        // zeroed explicitly (v1.84.0).
+        fun zeroSide(dstLx: Int) {
+            for (lz in 0 until CHUNK) {
+                var dst = ((18 + lz + 1) * 18) + dstLx + 1
+                for (y in 0..topY + 1) {
+                    out[dst] = 0
+                    dst += 324
+                }
+            }
         }
-        chunks[chunkKey(cx + 1, cz)]?.let { east ->
-            copySide(east, 0, CHUNK)
+        fun zeroRow(dstLz: Int) {
+            for (y in 0..topY + 1) {
+                val dst = ((y + 1) * 18 + (dstLz + 1)) * 18 + 1
+                out.fill(0, dst, dst + CHUNK)
+            }
         }
-        chunks[chunkKey(cx, cz - 1)]?.let { north ->
-            copyRow(north, CHUNK - 1, -1)
+        val west = source.west
+        if (west != null) copySide(west, CHUNK - 1, -1)
+        else zeroSide(-1)
+        val east = source.east
+        if (east != null) copySide(east, 0, CHUNK)
+        else zeroSide(CHUNK)
+        val north = source.north
+        if (north != null) copyRow(north, CHUNK - 1, -1)
+        else zeroRow(-1)
+        val south = source.south
+        if (south != null) copyRow(south, 0, CHUNK)
+        else zeroRow(CHUNK)
+        // Remaining unwritten cells (v1.84.0): the
+        // y=-1 layer, the four corner columns, and
+        // the centre layer above the top. Everything
+        // else was copied or zeroed above, so the
+        // snapshot is cell-for-cell the old
+        // pre-zeroed one (poisoned-pool test).
+        out.fill(0, 0, 324)
+        for (layer in 1..topY + 2) {
+            val base = layer * 324
+            out[base] = 0
+            out[base + 17] = 0
+            out[base + 17 * 18] = 0
+            out[base + 17 * 18 + 17] = 0
         }
-        chunks[chunkKey(cx, cz + 1)]?.let { south ->
-            copyRow(south, 0, CHUNK)
+        val topBase = (topY + 2) * 324
+        for (lz in 0 until CHUNK) {
+            val dst = topBase + (lz + 1) * 18 + 1
+            out.fill(0, dst, dst + CHUNK)
         }
         return FlatChunkSnapshot(cx, cz, topY, out)
     }

@@ -39,6 +39,20 @@ object DiagLog {
 
     private val lines = ArrayDeque<String>()
 
+    // Save events since the last perf line
+    // (v1.84.0 spike attribution): saveGame runs on
+    // the UI thread and captures edit snapshots;
+    // counting it beside the phase maxes separates
+    // save cost from stream/draw cost.
+    private val saveEvents =
+        java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun noteSave() {
+        saveEvents.incrementAndGet()
+    }
+
+    fun drainSaveEvents(): Int = saveEvents.getAndSet(0)
+
     @Synchronized
     fun add(line: String) {
         if (!enabled) return
@@ -375,7 +389,22 @@ class FrameStats {
         // keys, coalesced neighbour remeshes waiting,
         // unload deletions queued, visible bands.
         dirtyBacklog: Int = 0, neighbourDue: Int = 0,
-        unloadQueued: Int = 0, visibleBands: Int = 0
+        unloadQueued: Int = 0, visibleBands: Int = 0,
+        // Intake-cap hits and water-wake backlog
+        // (v1.84.0).
+        drainCapHits: Int = 0, flowWakeBacklog: Int = 0,
+        saves: Int = 0, panelKind: Int = 0,
+        heapDeltaMb: Long = 0,
+        // Stop-the-spike calibration (v1.84.0):
+        // upload bytes/time/worst slice, worker
+        // snapshot bytes/worst copy/retries, scan
+        // passes, tex readback cost. faceBytes and
+        // packedPath pin the vertex format in every
+        // log (112 = 28 floats, packed next version).
+        upBytesK: Int = 0, uploadUs: Long = 0,
+        upSliceMax: Int = 0, snapBytesK: Long = 0,
+        snapMaxUs: Long = 0, snapRetry: Int = 0,
+        scanPasses: Int = 0, texReadUs: Long = 0
     ): String {
         val means = drainPhaseMeansMs()
         val maxes = drainPhaseMaxMs()
@@ -415,6 +444,22 @@ class FrameStats {
             " due=" + neighbourDue +
             " unloadQ=" + unloadQueued +
             " visBands=" + visibleBands +
+            " drainCap=" + drainCapHits +
+            " flowWake=" + flowWakeBacklog +
+            " saves=" + saves +
+            " panel=" + panelKind +
+            " heapDelta=" + heapDeltaMb +
+            " faceBytes=112 packedPath=0" +
+            " vtxFetchMB=" +
+            (drawnFaces.toLong() * 112L / 1048576L) +
+            " upBytesK=" + upBytesK +
+            " uploadUs=" + uploadUs +
+            " upSliceMax=" + upSliceMax +
+            " snapBytesK=" + snapBytesK +
+            " snapMaxUs=" + snapMaxUs +
+            " snapRetry=" + snapRetry +
+            " scanPasses=" + scanPasses +
+            " texReadUs=" + texReadUs +
             " heapMb=" + heapUsedMb + "/" + heapMaxMb
     }
 

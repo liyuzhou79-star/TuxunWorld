@@ -82,9 +82,15 @@ class V182Test {
         val plain = ChunkMesher.partitionBands(mesh)
         assertTrue(plain.none { it.deep })
         // Low surface minimum (cave mouth chunk):
-        // band 0 is not deep.
+        // faces topping above surfaceMinY-2 stay
+        // rest; since v1.84.0 the buried faces in
+        // the same band split into a deep sub-band
+        // instead of forcing the whole band rest.
         val mouth = ChunkMesher.partitionBands(mesh, 90)
-        assertTrue(mouth.none { it.deep })
+        assertEquals(3, mouth.size)
+        assertTrue(mouth[0].deep)
+        assertFalse(mouth[1].deep)
+        assertFalse(mouth[2].deep)
     }
 
     @Test

@@ -127,30 +127,50 @@ object ChunkMesher {
         return (minY / BAND_HEIGHT).toInt().coerceAtLeast(0)
     }
 
+    /** Highest vertex y of one mesher face (v1.84.0). */
+    private fun faceTopY(data: FloatArray, faceAt: Int): Float {
+        var mx = data[faceAt + 1]
+        for (v in 1..5) {
+            val y = data[faceAt + v * VERTEX_FLOATS + 1]
+            if (y > mx) mx = y
+        }
+        return mx
+    }
+
+    /**
+     * Partition slot of one face (v1.84.0): each
+     * 128-band splits into a deep sub-band (slot
+     * band*2, faces whose actual top is at or below
+     * surfaceMinY-2, the v1.82.0 deep rule applied
+     * per face) and the rest (slot band*2+1). The
+     * surface band used to draw its buried cave /
+     * mountain-interior faces whole: local count
+     * 184 faces/chunk at depth 128 (12% of the faces
+     * left after whole-band deep culling), 1677 at
+     * exaggerated depth 256, 432 at depth 312.
+     * Without a surface minimum every face is rest,
+     * exactly the old partition.
+     */
+    private fun slotIndex(
+        data: FloatArray, faceAt: Int,
+        maxBands: Int, surfaceMinY: Int
+    ): Int {
+        val band = bandIndex(data, faceAt)
+            .coerceAtMost(maxBands - 1)
+        val deep = surfaceMinY != Int.MIN_VALUE &&
+            ChunkPipeline.isDeepBand(
+                faceTopY(data, faceAt), surfaceMinY
+            )
+        return band * 2 + if (deep) 0 else 1
+    }
+
     private fun countBands(
         data: FloatArray, counts: IntArray, maxBands: Int,
-        actualMaxY: FloatArray? = null
+        surfaceMinY: Int
     ) {
         var at = 0
         while (at + FACE_FLOATS <= data.size) {
-            val band = bandIndex(data, at)
-                .coerceAtMost(maxBands - 1)
-            counts[band]++
-            if (actualMaxY != null) {
-                // Actual highest vertex (v1.82.0 deep
-                // verdict): corners 2/3 are the top on
-                // side faces, flat faces share one y;
-                // scanning all six keeps shape boxes
-                // exact. Worker thread, six reads/face.
-                var mx = data[at + 1]
-                for (v in 1..5) {
-                    val y = data[at + v * VERTEX_FLOATS + 1]
-                    if (y > mx) mx = y
-                }
-                if (mx > actualMaxY[band]) {
-                    actualMaxY[band] = mx
-                }
-            }
+            counts[slotIndex(data, at, maxBands, surfaceMinY)]++
             at += FACE_FLOATS
         }
     }
@@ -191,15 +211,15 @@ object ChunkMesher {
     private fun fillBands(
         data: FloatArray,
         bands: Array<FloatArray?>,
-        maxBands: Int
+        maxBands: Int,
+        surfaceMinY: Int
     ) {
-        val cursors = IntArray(maxBands)
+        val cursors = IntArray(maxBands * 2)
         var at = 0
         while (at + FACE_FLOATS <= data.size) {
-            val band = bandIndex(data, at)
-                .coerceAtMost(maxBands - 1)
-            val out = bands[band]!!
-            val dst = cursors[band]
+            val slot = slotIndex(data, at, maxBands, surfaceMinY)
+            val out = bands[slot]!!
+            val dst = cursors[slot]
             // Indexed form: unique corners 0,1,2,5 (the
             // mesher emits ORDER 0,1,2,0,2,3, so slots 3
             // and 4 duplicate slots 0 and 2 exactly).
@@ -213,7 +233,7 @@ object ChunkMesher {
                 at + 5 * VERTEX_FLOATS,
                 at + 6 * VERTEX_FLOATS
             )
-            cursors[band] = dst + INDEXED_FACE_FLOATS
+            cursors[slot] = dst + INDEXED_FACE_FLOATS
             at += FACE_FLOATS
         }
     }
@@ -225,25 +245,24 @@ object ChunkMesher {
         // Two-pass exact partition (v1.31.0): the old split ran
         // a HashMap of growable lists, one intArrayOf allocation
         // per face and a copy per band on the meshing worker.
-        // Count faces per band, allocate exact arrays, fill by
-        // cursor; band order and face order inside a band are
-        // exactly what the old split produced.
+        // Count faces per slot, allocate exact arrays, fill by
+        // cursor; face order inside a slot is emission order.
+        // Slots are deep/rest sub-bands (v1.84.0, see
+        // slotIndex): a band gains a second BandData only
+        // when it holds both deep and rest faces, so the
+        // far above-ground draw count is unchanged (the
+        // deep sub-band is skipped, the rest draws) and
+        // near/underground views pay at most one extra
+        // draw per chunk for the complete interior.
         val maxBands = World.HEIGHT / BAND_HEIGHT + 1
-        val opaqueCounts = IntArray(maxBands)
-        val transCounts = IntArray(maxBands)
-        // Deep verdict needs each band's actual top
-        // (v1.82.0); without a surface minimum no band
-        // is deep, exactly the old behaviour.
-        val actualMaxY = if (surfaceMinY == Int.MIN_VALUE) {
-            null
-        } else {
-            FloatArray(maxBands) { Float.NEGATIVE_INFINITY }
-        }
-        countBands(mesh.opaque, opaqueCounts, maxBands, actualMaxY)
-        countBands(mesh.trans, transCounts, maxBands, actualMaxY)
-        val opaqueBands = arrayOfNulls<FloatArray>(maxBands)
-        val transBands = arrayOfNulls<FloatArray>(maxBands)
-        for (i in 0 until maxBands) {
+        val slots = maxBands * 2
+        val opaqueCounts = IntArray(slots)
+        val transCounts = IntArray(slots)
+        countBands(mesh.opaque, opaqueCounts, maxBands, surfaceMinY)
+        countBands(mesh.trans, transCounts, maxBands, surfaceMinY)
+        val opaqueBands = arrayOfNulls<FloatArray>(slots)
+        val transBands = arrayOfNulls<FloatArray>(slots)
+        for (i in 0 until slots) {
             if (opaqueCounts[i] > 0) {
                 opaqueBands[i] =
                     FloatArray(opaqueCounts[i] * INDEXED_FACE_FLOATS)
@@ -253,23 +272,39 @@ object ChunkMesher {
                     FloatArray(transCounts[i] * INDEXED_FACE_FLOATS)
             }
         }
-        fillBands(mesh.opaque, opaqueBands, maxBands)
-        fillBands(mesh.trans, transBands, maxBands)
+        fillBands(mesh.opaque, opaqueBands, maxBands, surfaceMinY)
+        fillBands(mesh.trans, transBands, maxBands, surfaceMinY)
         val result = ArrayList<BandData>()
-        for (i in 0 until maxBands) {
+        for (i in 0 until slots) {
             if (opaqueBands[i] == null && transBands[i] == null) {
                 continue
             }
+            val band = i / 2
+            val deep = i % 2 == 0 &&
+                surfaceMinY != Int.MIN_VALUE
+            val bandMinY = (band * BAND_HEIGHT).toFloat()
+            val bandMaxY = ((band + 1) * BAND_HEIGHT).toFloat()
             result.add(
                 BandData(
-                    minY = (i * BAND_HEIGHT).toFloat(),
-                    maxY = ((i + 1) * BAND_HEIGHT).toFloat(),
+                    minY = bandMinY,
+                    // Deep faces top out at surfaceMinY-2;
+                    // the tighter box also frustum-culls
+                    // sooner. Rest keeps the full band
+                    // box (its faces may start anywhere).
+                    maxY = if (deep) {
+                        min(
+                            bandMaxY,
+                            maxOf(
+                                bandMinY + 1f,
+                                surfaceMinY - 1f
+                            )
+                        )
+                    } else {
+                        bandMaxY
+                    },
                     opaque = opaqueBands[i] ?: FloatArray(0),
                     trans = transBands[i] ?: FloatArray(0),
-                    deep = actualMaxY != null &&
-                        ChunkPipeline.isDeepBand(
-                            actualMaxY[i], surfaceMinY
-                        )
+                    deep = deep
                 )
             )
         }

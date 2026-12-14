@@ -235,6 +235,113 @@ object ChunkPipeline {
      */
     const val MAX_FARM_PER_TICK = 512
 
+    /**
+     * Finished-result intake per frame (v1.84.0):
+     * the mesh-result queue used to drain whole
+     * every frame, each result linearly scanning
+     * the pending list (cap+16, about 48 at radius
+     * 26) for a same-chunk duplicate, with no time
+     * slice check; stale generation/far results
+     * likewise continued uncounted. After a hitch
+     * the workers deliver in a burst (model: 64
+     * results = about 3072 pending comparisons in
+     * one frame). Intake now caps at this many per
+     * queue per frame (model burst: 768), the rest
+     * stay queued in order, gate slots release as
+     * results are taken, nothing is dropped.
+     */
+    const val MAX_MESH_RESULTS_PER_FRAME = 16
+    const val MAX_GEN_RESULTS_PER_FRAME = 16
+    const val MAX_FAR_RESULTS_PER_FRAME = 16
+
+    /**
+     * Water-flow wakes processed per tick
+     * (v1.84.0): up to 256 remote edits land per
+     * tick and each queued a flow wake, all of
+     * which the same tick then scanned (about 81
+     * world reads per wake, model 20736 reads in
+     * one frame). Wakes now process at most this
+     * many per tick (model about 5184 reads), the
+     * rest stay queued; flow budget semantics are
+     * unchanged.
+     */
+    const val MAX_FLOW_WAKE_PER_TICK = 64
+
+    /**
+     * Self-heal rescan cooldown in milliseconds
+     * (v1.84.0): the missing/far scans cooled down
+     * 15 FRAMES after a full pass that submitted
+     * nothing, so at the device steady 99-143fps
+     * (v1.83 log, view 23/render 10, loaded full,
+     * queues 0) the rescan still ran every ~111ms
+     * and scanned 5558-8617 candidates/sec for
+     * nothing. The cooldown is now time-based:
+     * 500ms at any frame rate (unchanged at 30fps,
+     * model scanned/sec falls about 4.5x at
+     * 135fps). Centre/radius moves, edits and
+     * installs still act immediately; a failed
+     * chunk retry waits at most this long extra.
+     */
+    const val SCAN_COOLDOWN_MS = 500L
+
+    /** Longest rescan cooldown under backoff. */
+    const val SCAN_COOLDOWN_MAX_MS = 2000L
+
+    /**
+     * Next rescan cooldown (v1.84.0 exponential
+     * backoff): consecutive full passes that
+     * submit nothing double the wait 500 -> 1000
+     * -> 2000ms cap; a submitted pass or a centre
+     * move resets to [SCAN_COOLDOWN_MS]. Steady
+     * full-load scanned/sec falls another ~4x
+     * past the time-based cooldown.
+     */
+    fun nextScanCooldownMs(current: Long): Long =
+        minOf(SCAN_COOLDOWN_MAX_MS, maxOf(
+            SCAN_COOLDOWN_MS, current * 2
+        ))
+
+    /**
+     * One glBufferSubData slice cap (v1.84.0):
+     * 16384 floats = 64KB. A single call used to
+     * carry up to the whole frame float budget
+     * (256k floats = 1MB, doubled at radius 24+)
+     * in one driver call; slices now step at
+     * 64KB and the upload loop also honours
+     * [MAX_UPLOAD_TIME_US] between slices, so no
+     * single call or frame can spike stream the
+     * way the v1.83 streamMax 53-56ms window did.
+     * Total per-frame floats are unchanged.
+     */
+    const val MAX_UPLOAD_SLICE_FLOATS = 16_384
+
+    /**
+     * Upload time budget per frame (v1.84.0),
+     * checked between 64KB slices after the
+     * first: calibration value, with uploadUs in
+     * the perf line to measure the real
+     * glBufferSubData cost on device before
+     * tightening further. Loading may take a few
+     * frames longer; the target never shrinks.
+     */
+    const val MAX_UPLOAD_TIME_US = 3_000L
+
+    /**
+     * Pending-upload order key (v1.84.0): urgent
+     * first, then chunk distance clamped to 63,
+     * packed for a 128-bucket counting sort with
+     * reused scratch. The comparator sort it
+     * replaces recomputed both distances on every
+     * comparison (model n=48: 203 comparisons,
+     * 360 distance calls, plus a capturing lambda
+     * per sort); the bucket pass computes each
+     * distance once and is stable, so equal keys
+     * keep arrival order exactly as the stable
+     * comparator sort did.
+     */
+    fun pendingOrderKey(urgent: Boolean, distance: Int): Int =
+        (if (urgent) 0 else 64) + distance.coerceIn(0, 63)
+
     /** Entries of a rotating slice [start, start+cap). */
     fun sliceCount(total: Int, cap: Int): Int =
         minOf(total, cap).coerceAtLeast(0)

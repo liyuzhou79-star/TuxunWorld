@@ -2590,6 +2590,7 @@ class MainActivity : Activity() {
         // Guests play in the host's world; never write it over the
         // guest's own saves (v1.21.0).
         if (lanGuestMode) return
+        DiagLog.noteSave()
         try {
             val id = currentSaveId ?: saveStore.newId().also { currentSaveId = it }
             val main = mainWorld ?: state.world

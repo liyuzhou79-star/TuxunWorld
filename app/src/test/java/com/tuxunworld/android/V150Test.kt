@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * v1.50.0 performance round: flat snapshot arrays are pooled
- * (exact-size buckets, zero-filled on borrow, idempotent
+ * (exact-size buckets, idempotent
  * release, capped), save encode+write runs on a serial
  * background queue (same-id replacement, different ids never
  * dropped, flush drains, failures do not wedge it), and the
@@ -19,7 +19,11 @@ import java.util.concurrent.TimeUnit
 class V150Test {
 
     @Test
-    fun poolReusesSameSizeAndZeroFills() {
+    fun poolReusesSameSize() {
+        // Borrow no longer zero-fills (v1.84.0): the
+        // snapshot builder zeroes unwritten cells
+        // explicitly; V184Test poisons the pool and
+        // checks the snapshot cell for cell.
         val layers = 497
         val first = SnapshotPool.borrow(layers)
         assertEquals(18 * layers * 18, first.size)
@@ -29,7 +33,6 @@ class V150Test {
         val second = SnapshotPool.borrow(layers)
         assertSame(first, second)
         assertEquals(reusesBefore + 1, SnapshotPool.reuseCount())
-        assertTrue(second.all { it == 0.toShort() })
         SnapshotPool.giveBack(second)
     }
 
