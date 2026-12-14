@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 16
+    const val ROWS = 17
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -201,6 +201,10 @@ object Textures {
     // slot, no new row), original drawing in both art styles
     // (tools/paint_v153_tiles.py).
     private const val T_BLUESTONE_STAIRS = 127
+    // Building tile XII (v1.55.0); atlas slot 128, atlas grows
+    // to 8x17, original drawing in both art styles
+    // (tools/paint_v155_tiles.py).
+    private const val T_CHERRY_STAIRS = 128
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -287,6 +291,7 @@ object Textures {
                 Building.BLUE_PATTERN_BRICK -> T_BLUE_PATTERN_BRICK
                 Building.MAPLE_STAIRS -> T_MAPLE_STAIRS
                 Building.BLUESTONE_STAIRS -> T_BLUESTONE_STAIRS
+                Building.CHERRY_STAIRS -> T_CHERRY_STAIRS
                 Building.DISPLAY_CABINET -> {
                     // Glass doors on the facing side only;
                     // plank sides, top and back.
@@ -2417,6 +2422,26 @@ object Textures {
             }
             c.speckle(r, 40, argb(92, 112, 134), 1)
             c.speckle(r, 24, argb(146, 168, 186), 1)
+        }
+        // Cherry-wood stairs (v1.55.0), procedural fallback:
+        // pink-brown planks with dark grain lines and pale
+        // petal flecks.
+        tile(T_CHERRY_STAIRS) { c, r ->
+            c.noisy(196, 138, 122, 8, r)
+            for (y in intArrayOf(7, 15, 23)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(150, 96, 84))
+                }
+            }
+            for (i in 0 until 26) {
+                val y = r.nextInt(PTILE)
+                val x0 = r.nextInt(PTILE - 10)
+                for (x in x0 until x0 + 8) {
+                    c.set(x, y, argb(168, 110, 96))
+                }
+            }
+            c.speckle(r, 36, argb(244, 198, 206), 1)
+            c.speckle(r, 20, argb(226, 160, 168), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

@@ -402,6 +402,9 @@ object Animals {
     // v1.53.0 ecosystem additions.
     const val DUNE_FENNEC = 23
     const val MOSS_SLOTH = 24
+    // v1.55.0 ecosystem additions.
+    const val SNOW_YAK = 25
+    const val PLAINS_GAZELLE = 26
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -475,10 +478,12 @@ object Animals {
             roll < 0.75f -> LIZARD
             else -> FROG
         }
-        // Snow fox (v1.32.0) in snow country and on glaciers.
+        // Snow yak (v1.55.0) grazes the snowfields; snow fox
+        // (v1.32.0) keeps a share.
         Survival.Biome.SNOW -> when {
-            roll < 0.40f -> RABBIT
-            roll < 0.75f -> FOX
+            roll < 0.35f -> SNOW_YAK
+            roll < 0.65f -> RABBIT
+            roll < 0.85f -> FOX
             else -> GOAT
         }
         // Glacier penguin (v1.51.0) waddles the ice.
@@ -536,9 +541,11 @@ object Animals {
             roll < 0.88f -> SHEEP
             else -> CHICKEN
         }
+        // Plains gazelle (v1.55.0) bounds across the plains.
         else -> when {
-            roll < 0.45f -> SHEEP
-            roll < 0.80f -> CHICKEN
+            roll < 0.35f -> PLAINS_GAZELLE
+            roll < 0.65f -> SHEEP
+            roll < 0.85f -> CHICKEN
             else -> BIRD
         }
     }
@@ -597,6 +604,12 @@ object Animals {
         CHERRY_HEDGEHOG -> if (roll < 0.40f) 2 else 1
         DUNE_FENNEC -> if (roll < 0.35f) 3 else 2
         MOSS_SLOTH -> if (roll < 0.40f) 2 else 1
+        SNOW_YAK -> if (roll < 0.35f) 3 else 2
+        PLAINS_GAZELLE -> when {
+            roll < 0.30f -> 4
+            roll < 0.65f -> 3
+            else -> 2
+        }
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -653,6 +666,8 @@ object Animals {
         GLACIER_PENGUIN -> Items.RAW_FISH
         DUNE_FENNEC -> Items.BERRY_SEEDS
         MOSS_SLOTH -> Blocks.LEAVES.toInt()
+        SNOW_YAK -> Blocks.WOOL.toInt()
+        PLAINS_GAZELLE -> Items.BERRY_SEEDS
         else -> Items.BERRY
     }
 
@@ -675,6 +690,8 @@ object Animals {
         GLACIER_PENGUIN -> 6
         DUNE_FENNEC -> 5
         MOSS_SLOTH -> 7
+        SNOW_YAK -> 10
+        PLAINS_GAZELLE -> 5
         else -> CHICKEN_HEALTH
     }
 
@@ -698,6 +715,8 @@ object Animals {
         GLACIER_PENGUIN -> 1.0f
         DUNE_FENNEC -> 1.4f
         MOSS_SLOTH -> 0.5f
+        SNOW_YAK -> 0.8f
+        PLAINS_GAZELLE -> 1.6f
         else -> WANDER_SPEED
     }
 
@@ -721,6 +740,8 @@ object Animals {
         GLACIER_PENGUIN -> 4.2f
         DUNE_FENNEC -> 5.0f
         MOSS_SLOTH -> 2.6f
+        SNOW_YAK -> 3.4f
+        PLAINS_GAZELLE -> 5.2f
         else -> FLEE_SPEED
     }
 }

@@ -54,14 +54,14 @@ class V142Test {
             Animals.kindFor(Survival.Biome.MAPLE, 0.2f)
         )
         assertEquals(
-            Animals.SHEEP, Animals.kindFor(Survival.Biome.PLAINS, 0.2f)
+            Animals.PLAINS_GAZELLE, Animals.kindFor(Survival.Biome.PLAINS, 0.2f) // v1.55.0
         )
         // Every biome roll lands on a real kind.
         for (biome in Survival.Biome.values()) {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.MOSS_SLOTH)
+                assertTrue(kind in Animals.SHEEP..Animals.PLAINS_GAZELLE)
                 roll += 0.01f
             }
         }
@@ -97,7 +97,7 @@ class V142Test {
 
     @Test
     fun buildingFiveEncodingAndFacing() {
-        assertEquals(70, Building.COUNT) // v1.53.0 // v1.49.0
+        assertEquals(74, Building.COUNT) // v1.53.0 // v1.49.0
         val ids = (236..245).map { it }
         assertTrue(Building.allIds().containsAll(ids)) // v1.44.0
         for (b in ids) {
@@ -246,8 +246,8 @@ class V142Test {
 
     @Test
     fun tilesLabelsAndGreedy() {
-        assertEquals(16, Textures.ROWS)
-        assertEquals(193, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0
+        assertEquals(17, Textures.ROWS)
+        assertEquals(194, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0
         for (name in listOf("柜子", "苔石墙", "砖墙", "原木台阶")) {
             assertTrue(name in NativeUi.LABELS)
         }

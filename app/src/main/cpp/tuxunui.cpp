@@ -264,7 +264,9 @@ enum Label {
     // v1.51.0 building blocks X (191..)
     L_DISPLAY_CABINET,
     // v1.53.0 building blocks XI (192..)
-    L_BLUESTONE_STAIRS
+    L_BLUESTONE_STAIRS,
+    // v1.55.0 building blocks XII (193..)
+    L_CHERRY_STAIRS
 };
 
 int itemLabel(int item) {
@@ -364,6 +366,7 @@ int itemLabel(int item) {
     if (item == 166) return L_MAPLE_STAIRS;
     if (item == 167) return L_DISPLAY_CABINET;
     if (item == 168) return L_BLUESTONE_STAIRS;
+    if (item == 169) return L_CHERRY_STAIRS;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -395,7 +398,7 @@ int itemLabel(int item) {
 }
 
 // ---- block tiles -----------------------------------------------------------
-// Same tile numbers as Textures.kt (8x16 atlas).
+// Same tile numbers as Textures.kt (8x17 atlas).
 int tileTop(int block) {
     switch (block) {
         case 1: return 0;   // grass top
@@ -442,6 +445,7 @@ int tileTop(int block) {
         case 166: return 125; // maple stairs
         case 167: return 126; // display cabinet
         case 168: return 127; // bluestone stairs
+        case 169: return 128; // cherry-wood stairs
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -565,20 +569,21 @@ int tileSide(int block) {
         case 166: return 125; // maple stairs
         case 167: return 126; // display cabinet
         case 168: return 127; // bluestone stairs
+        case 169: return 128; // cherry-wood stairs
         default: return 3;
     }
 }
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
-    // Atlas is 8 columns x 16 rows (1024x2048) since v1.44.0;
+    // Atlas is 8 columns x 17 rows (1024x2176) since v1.55.0;
     // the row divisor must track Textures.ROWS or icons sample
     // the wrong tile band.
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 2048.0f;
+    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 2176.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
-    v0 = row / 16.0f + insetV;
-    v1 = (row + 1) / 16.0f - insetV;
+    v0 = row / 17.0f + insetV;
+    v1 = (row + 1) / 17.0f - insetV;
 }
 
 // Gold diamond(s) marking enchanted variants: one per enchantment,

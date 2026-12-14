@@ -16,8 +16,8 @@ class V151Test {
 
     @Test
     fun displayCabinetEncodingAndRules() {
-        assertEquals(70, Building.COUNT) // v1.53.0
-        assertEquals(70, Building.allIds().size) // v1.53.0
+        assertEquals(74, Building.COUNT) // v1.53.0
+        assertEquals(74, Building.allIds().size) // v1.53.0
         assertEquals(
             listOf(261, 262, 263, 264),
             Building.allIds().subList(62, 66)
@@ -90,7 +90,7 @@ class V151Test {
             ),
             recipe.cost
         )
-        assertEquals(76, Crafting.RECIPES.size) // v1.53.0
+        assertEquals(77, Crafting.RECIPES.size) // v1.53.0
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 4)
         inv.add(Blocks.GLASS.toInt(), 2)
@@ -98,8 +98,8 @@ class V151Test {
         assertEquals(1, inv.count(Items.DISPLAY_CABINET))
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(0, inv.count(Blocks.GLASS.toInt()))
-        assertEquals(16, Textures.ROWS)
-        assertEquals(193, NativeUi.LABELS.size) // v1.53.0
+        assertEquals(17, Textures.ROWS)
+        assertEquals(194, NativeUi.LABELS.size) // v1.53.0
         assertEquals("展示柜", NativeUi.LABELS[191])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -201,7 +201,7 @@ class V151Test {
             Animals.kindFor(Survival.Biome.MAPLE, 0.2f)
         )
         assertEquals(
-            Animals.FOX,
+            Animals.RABBIT, // v1.55.0 yak share
             Animals.kindFor(Survival.Biome.SNOW, 0.6f)
         )
         assertFalse(Animals.canSpawnIn(Survival.Biome.CAVE))
@@ -211,7 +211,7 @@ class V151Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.MOSS_SLOTH
+                    kind in Animals.SHEEP..Animals.PLAINS_GAZELLE
                 )
                 roll += 0.01f
             }

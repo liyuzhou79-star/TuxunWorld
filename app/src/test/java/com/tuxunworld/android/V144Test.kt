@@ -55,7 +55,7 @@ class V144Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.MOSS_SLOTH)
+                assertTrue(kind in Animals.SHEEP..Animals.PLAINS_GAZELLE)
                 roll += 0.01f
             }
         }
@@ -98,7 +98,7 @@ class V144Test {
 
     @Test
     fun carpetColoursEncodingAndRules() {
-        assertEquals(70, Building.COUNT) // v1.53.0 // v1.49.0 // v1.46.0
+        assertEquals(74, Building.COUNT) // v1.53.0 // v1.49.0 // v1.46.0
         val ids = (246..249).map { it }
         assertEquals(ids, Building.allIds().subList(52, 56)) // v1.46.0: 250 appended after
         val items = listOf(
@@ -188,8 +188,8 @@ class V144Test {
 
     @Test
     fun tilesLabelsAndMesh() {
-        assertEquals(16, Textures.ROWS)
-        assertEquals(193, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.46.0
+        assertEquals(17, Textures.ROWS)
+        assertEquals(194, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.46.0
         for (name in listOf("黄地毯", "绿地毯", "紫地毯", "白地毯")) {
             assertTrue(name in NativeUi.LABELS)
         }

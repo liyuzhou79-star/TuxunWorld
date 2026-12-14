@@ -198,7 +198,7 @@ class V132Test {
             Animals.LIZARD, Animals.kindFor(Survival.Biome.CANYON, 0.8f)
         )
         assertEquals(
-            Animals.FOX, Animals.kindFor(Survival.Biome.SNOW, 0.6f)
+            Animals.RABBIT, Animals.kindFor(Survival.Biome.SNOW, 0.6f) // v1.55.0 yak share
         )
         assertEquals(
             Animals.GLACIER_PENGUIN, // v1.51.0 penguin took <0.45
@@ -220,7 +220,7 @@ class V132Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.MOSS_SLOTH)
+                assertTrue(kind in Animals.SHEEP..Animals.PLAINS_GAZELLE)
                 roll += 0.01f
             }
         }

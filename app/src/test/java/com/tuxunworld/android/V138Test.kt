@@ -52,7 +52,7 @@ class V138Test {
             Animals.kindFor(Survival.Biome.CHERRY, 0.2f)
         )
         assertEquals(
-            Animals.FOX, Animals.kindFor(Survival.Biome.SNOW, 0.6f)
+            Animals.RABBIT, Animals.kindFor(Survival.Biome.SNOW, 0.6f) // v1.55.0 yak share
         )
         // Frame budget unchanged: same cap, radii and intervals.
         assertEquals(28, Animals.MAX_ANIMALS)
@@ -120,7 +120,7 @@ class V138Test {
 
     @Test
     fun buildingThreeEncodingAndFacing() {
-        assertEquals(70, Building.COUNT) // v1.53.0 // v1.49.0 // v1.42.0
+        assertEquals(74, Building.COUNT) // v1.53.0 // v1.49.0 // v1.42.0
         val ids = (218..228).map { it }
         assertEquals(ids, Building.allIds().subList(24, 35))
         for (b in ids) {
@@ -274,8 +274,8 @@ class V138Test {
 
     @Test
     fun tilesLabelsAndGreedy() {
-        assertEquals(16, Textures.ROWS)
-        assertEquals(193, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
+        assertEquals(17, Textures.ROWS)
+        assertEquals(194, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
         for (name in listOf("书架", "画框", "花盆", "砖楼梯")) {
             assertTrue(name in NativeUi.LABELS)
         }

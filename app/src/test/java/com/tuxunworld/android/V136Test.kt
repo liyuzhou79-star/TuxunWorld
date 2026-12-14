@@ -128,8 +128,8 @@ class V136Test {
     @Test
     fun newBuildingEncodingFacingAndGateState() {
         val ids = Building.allIds()
-        assertEquals(70, ids.size) // v1.53.0 // v1.49.0 // v1.42.0
-        assertEquals(70, ids.toSet().size) // v1.53.0 // v1.49.0
+        assertEquals(74, ids.size) // v1.53.0 // v1.49.0 // v1.42.0
+        assertEquals(74, ids.toSet().size) // v1.53.0 // v1.49.0
         for (item in Items.CARPET_RED..Items.GLASS_PINK) {
             for (facing in 0..3) {
                 val placed = Building.placedId(item, facing)
@@ -219,8 +219,8 @@ class V136Test {
 
     @Test
     fun tilesAndLabels() {
-        assertEquals(16, Textures.ROWS)
-        assertEquals(193, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
+        assertEquals(17, Textures.ROWS)
+        assertEquals(194, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
         val tiles = HashSet<Int>()
         for (item in Items.CARPET_RED..Items.GLASS_PINK) {
             val b = Building.iconBlock(item)
