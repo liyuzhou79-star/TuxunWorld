@@ -85,13 +85,23 @@ object FarTerrain {
         // share the surface block, and uvInto ran divisions
         // per cell. Same block, same rect, value for value.
         var lastBlock = Int.MIN_VALUE
+        // Row bases and edge float once (v1.99.0):
+        // every cell recomputed the corner-row
+        // multiplies, the centre multiplies and
+        // quadStep.toFloat; the centre now walks
+        // the row and the corner rows are bases.
+        // Same cells, same vertices.
+        val s = quadStep.toFloat()
+        val rowStride = cells + 1
         for (gz in 0 until cells) {
+            val row0 = gz * rowStride
+            val row1 = row0 + rowStride
+            var cx = x0 + quadStep / 2
+            val cz = z0 + gz * quadStep + quadStep / 2
             for (gx in 0 until cells) {
                 // Block only (v1.31.0): the estimate's height
                 // half and its IntArray were thrown away, and
                 // the vertex array below was allocated per cell.
-                val cx = x0 + gx * quadStep + quadStep / 2
-                val cz = z0 + gz * quadStep + quadStep / 2
                 // One pattern verdict (v1.93.0): the
                 // old height+block pair judged the
                 // carved band twice per cell.
@@ -100,22 +110,25 @@ object FarTerrain {
                     lastBlock = block.toInt()
                     Textures.uvInto(Textures.tileFor(block, 2), uv)
                 }
-                val y00 = heights[gz * (cells + 1) + gx]
-                val y10 = heights[gz * (cells + 1) + gx + 1]
-                val y01 = heights[(gz + 1) * (cells + 1) + gx]
-                val y11 = heights[(gz + 1) * (cells + 1) + gx + 1]
+                val y00 = heights[row0 + gx]
+                val y10 = heights[row0 + gx + 1]
+                val y01 = heights[row1 + gx]
+                val y11 = heights[row1 + gx + 1]
                 // Slope shading keeps ridges readable at distance.
+                // No coerce (v1.99.0): slope is a sum
+                // of absolutes, so shade already lies
+                // in [0.62, 1] and the old coerceIn
+                // (0.55, 1) never fired; NaN passed
+                // through it unchanged too.
                 val slope = max(
                     abs(y10 - y00), abs(y01 - y00)
                 ) + max(abs(y11 - y10), abs(y11 - y01))
-                val shade = (1f - min(0.38f, slope * 0.035f))
-                    .coerceIn(0.55f, 1f)
+                val shade = 1f - min(0.38f, slope * 0.035f)
                 // Chunk-local vertices (v1.81.0): 0..16,
                 // renderer restores the chunk origin via
                 // the uOrigin uniform (see ChunkMesher).
                 val px = (gx * quadStep).toFloat()
                 val pz = (gz * quadStep).toFloat()
-                val s = quadStep.toFloat()
                 // Indexed quad A,B,C,D (v1.28.0): pattern
                 // 0,1,2,0,2,3 gives the same two triangles,
                 // counter-clockwise seen from above.
@@ -127,6 +140,7 @@ object FarTerrain {
                 out[at++] = uv[2]; out[at++] = uv[1]; out[at++] = shade
                 out[at++] = px + s; out[at++] = y10; out[at++] = pz
                 out[at++] = uv[2]; out[at++] = uv[3]; out[at++] = shade
+                cx += quadStep
             }
         }
         return FarMeshData(out, minY, maxY)

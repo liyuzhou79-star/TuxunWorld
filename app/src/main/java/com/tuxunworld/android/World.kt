@@ -3456,6 +3456,39 @@ class World(
 
     private val seedMix: Long = strongMix(seed)
 
+    // Noise/hash version shape once (v1.99.0):
+    // valueNoise/valueNoiseAbove ask about five
+    // ten-thousand times a chunk whether this
+    // generator shifts noise by the seed offset,
+    // and the hash terms re-judged the version to
+    // pick multipliers on every call. The answers
+    // depend only on constructor inputs, so they
+    // are fields now: the shift is the exact seed
+    // offset for v10+ and 0f below (adding 0f is
+    // the identity for finite inputs, -0.0 + 0.0
+    // floors and fractions the same, NaN stays
+    // NaN), and the multipliers are the exact
+    // constants each branch used.
+    internal val strongNoise: Boolean =
+        generatorVersion >= 10
+    private val hashXMult: Long = if (strongNoise) {
+        -7046029254386353131L
+    } else {
+        374761393L
+    }
+    private val hashZMult: Long = if (strongNoise) {
+        -4658895280553007687L
+    } else {
+        668265263L
+    }
+    private val hash3YMult: Long = if (strongNoise) {
+        -7723592293110705685L
+    } else {
+        2246822519L
+    }
+    private val noiseOwnerKey: Long =
+        if (strongNoise) seedMix else seed
+
     /** Seed-derived domain offset for v10 noise fields. */
     private val noiseOffsetX: Float =
         ((strongMix(seed xor 0x4E4F49534558L) ushr 20) % 20000L)
@@ -3463,6 +3496,10 @@ class World(
     private val noiseOffsetZ: Float =
         ((strongMix(seed xor 0x4E4F4953455AL) ushr 20) % 20000L)
             .toFloat() - 10000f
+    private val noiseShiftX: Float =
+        if (strongNoise) noiseOffsetX else 0f
+    private val noiseShiftZ: Float =
+        if (strongNoise) noiseOffsetZ else 0f
 
     // Coordinate terms of [hash2] (v1.66.0): valueNoise
     // hashes the four corners of one lattice cell, and
@@ -3473,18 +3510,10 @@ class World(
     // associative under Long overflow, so every corner
     // hash is bit-identical.
     internal fun hash2XTerm(x: Int): Long =
-        if (generatorVersion >= 10) {
-            x.toLong() * -7046029254386353131L
-        } else {
-            x.toLong() * 374761393L
-        }
+        x.toLong() * hashXMult
 
     internal fun hash2ZTerm(z: Int): Long =
-        if (generatorVersion >= 10) {
-            z.toLong() * -4658895280553007687L
-        } else {
-            z.toLong() * 668265263L
-        }
+        z.toLong() * hashZMult
 
     /** [hash2] from precomputed coordinate terms. */
     internal fun hash2FromTerms(xTerm: Long, zTerm: Long): Float =
@@ -3503,7 +3532,7 @@ class World(
     internal fun hash2RawFromTerms(
         xTerm: Long, zTerm: Long
     ): Int {
-        if (generatorVersion >= 10) {
+        if (strongNoise) {
             // Strong per-seed mixing (v1.27.0): the seed is
             // avalanched first, coordinates multiply large
             // odd constants and xor in, then two more
@@ -3543,13 +3572,13 @@ class World(
      * overflow, so splitting the base out is bit-exact.
      */
     internal fun hash3ColumnBase(x: Int, z: Int): Long =
-        if (generatorVersion >= 10) {
+        if (strongNoise) {
             seedMix xor
-                (x.toLong() * -7046029254386353131L) xor
-                (z.toLong() * -4658895280553007687L)
+                (x.toLong() * hashXMult) xor
+                (z.toLong() * hashZMult)
         } else {
-            seed * 31L + x.toLong() * 374761393L +
-                z.toLong() * 668265263L
+            seed * 31L + x.toLong() * hashXMult +
+                z.toLong() * hashZMult
         }
 
     /**
@@ -3565,14 +3594,14 @@ class World(
      * the old float compare for every raw value.
      */
     internal fun hash3RawFromBase(base: Long, y: Int): Int {
-        if (generatorVersion >= 10) {
+        if (strongNoise) {
             var h = base xor
-                (y.toLong() * -7723592293110705685L)
+                (y.toLong() * hash3YMult)
             h = (h xor (h ushr 29)) * -4265267296055464877L
             h = h xor (h ushr 32)
             return (h and 0xFFFFFFL).toInt()
         }
-        var h = base + y.toLong() * 2246822519L
+        var h = base + y.toLong() * hash3YMult
         h = (h xor (h shr 13)) * 1274126177L
         h = h xor (h shr 16)
         return (h and 0xFFFFFFL).toInt()
@@ -3656,8 +3685,8 @@ class World(
      *  with valueNoiseAbove). */
     private fun noiseCacheFor(): NoiseCache {
         val cache = noiseCache.get()
-        val strong = generatorVersion >= 10
-        val owner = if (strong) seedMix else seed
+        val strong = strongNoise
+        val owner = noiseOwnerKey
         if (!cache.primed || cache.ownerKey != owner ||
             cache.ownerStrong != strong
         ) {
@@ -3750,8 +3779,8 @@ class World(
         // seed-derived offset, so continents, temperature,
         // humidity and ecosystem districts all move with the
         // seed instead of keeping one skeleton.
-        val x = if (generatorVersion >= 10) xIn + noiseOffsetX else xIn
-        val z = if (generatorVersion >= 10) zIn + noiseOffsetZ else zIn
+        val x = xIn + noiseShiftX
+        val z = zIn + noiseShiftZ
         val xi = floorToInt(x)
         val zi = floorToInt(z)
         val xf = smooth(x - xi)
@@ -3814,8 +3843,8 @@ class World(
     internal fun valueNoiseAbove(
         xIn: Float, zIn: Float, threshold: Float
     ): Boolean {
-        val x = if (generatorVersion >= 10) xIn + noiseOffsetX else xIn
-        val z = if (generatorVersion >= 10) zIn + noiseOffsetZ else zIn
+        val x = xIn + noiseShiftX
+        val z = zIn + noiseShiftZ
         val xi = floorToInt(x)
         val zi = floorToInt(z)
         val xf = smooth(x - xi)
@@ -5487,19 +5516,31 @@ class World(
                 val stalactiteYEnd = max(7, hi - 4)
                 val stalactiteColumn =
                     generatorVersion >= 9 && district >= 0.45f
+                // Cave-term cursor (v1.99.0): termAt
+                // walks y * 4 without the multiply
+                // (up to four a row); same slots.
+                var termAt = 8
                 for (y in 2 until max(3, hi - 3)) {
                     // Integer ore thresholds (v1.66.0):
                     // same decisions as the old float
                     // compares, no per-row float division.
+                    // Widest gate first (v1.99.0): the
+                    // coal cutoff is the widest (0.036),
+                    // so about 96% of rows paid all four
+                    // compares only to miss every ore.
+                    // Cutoffs are monotone, so r past
+                    // the coal bound matches no branch;
+                    // inside the gate the y gates and
+                    // ore order are the old ones.
                     val r = hash3RawFromBase(hashBase, y)
-                    when {
+                    if (r <= oreCut3) when {
                         y < 9 && r <= oreCut0 ->
                             data.setLocal(lx, y, lz, Blocks.CRYSTAL)
                         y < 16 && r <= oreCut1 ->
                             data.setLocal(lx, y, lz, Blocks.GOLD)
                         y < 30 && r <= oreCut2 ->
                             data.setLocal(lx, y, lz, Blocks.IRON_ORE)
-                        r <= oreCut3 ->
+                        else ->
                             data.setLocal(lx, y, lz, Blocks.COAL)
                     }
                     // Cave noise only inside its y range (v1.37.0):
@@ -5512,9 +5553,9 @@ class World(
                         // high cave threshold and skip most of
                         // the four corner hashes.
                         if (valueNoiseAbove(
-                                caveXBase + caveTerms[y * 4],
+                                caveXBase + caveTerms[termAt],
                                 caveZBase -
-                                    caveTerms[y * 4 + 1],
+                                    caveTerms[termAt + 1],
                                 caveThreshold
                             )
                         ) {
@@ -5526,9 +5567,9 @@ class World(
                     if (exaggerated && y >= 4 && y < cavernYEnd) {
                         if (valueNoiseAbove(
                                 cavernXBase +
-                                    caveTerms[y * 4 + 2],
+                                    caveTerms[termAt + 2],
                                 cavernZBase -
-                                    caveTerms[y * 4 + 3],
+                                    caveTerms[termAt + 3],
                                 cavernThreshold
                             )
                         ) {
@@ -5559,6 +5600,7 @@ class World(
                         scratch.caveCells[scratch.caveCellCount++] =
                             (y shl 8) or (lz shl 4) or lx
                     }
+                    termAt += 4
                 }
                 // Next sampling-grid cell (v1.64.0); this
                 // loop body has no continue/break, so the
@@ -5939,36 +5981,58 @@ class World(
                 val x = baseX + lx
                 val z = baseZ + lz
                 val hashBase = hash3ColumnBase(x, z)
+                // Cutoff cursor (v1.99.0): cutAt walks
+                // y * 7 without the multiply a cell;
+                // same slots.
+                var cutAt = 14
                 for (y in 2..top) {
                     // Layer and thresholds from the
                     // per-y table (v1.94.0); the coal
                     // bound is the iron bound plus coal,
                     // the old sum's last addition.
                     val flags = flagsByY[y]
-                    val cutAt = y * 7
                     // Raw integer compare (v1.95.0):
                     // same decisions as the old float
                     // quotient against the cumulative
                     // thresholds, no division per cell.
+                    // Widest gate first (v1.99.0): the
+                    // coal bound is the widest ore
+                    // cutoff (cumulative chance at most
+                    // about 0.043), so about 96% of
+                    // cells paid five table reads and
+                    // compares only to reach the fleck
+                    // checks. Cutoffs are monotone
+                    // (cumulative thresholds), so past
+                    // the coal bound only the fleck
+                    // branches could ever match, in
+                    // their old order; inside the gate
+                    // the ore order is the old one.
                     val r = hash3RawFromBase(hashBase, y)
-                    val ore = when {
-                        r <= rawCut[cutAt] -> Blocks.CRYSTAL
-                        r <= rawCut[cutAt + 1] ->
-                            Blocks.EMBER_ORE
-                        r <= rawCut[cutAt + 2] -> Blocks.GOLD
-                        r <= rawCut[cutAt + 3] ->
-                            Blocks.IRON_ORE
-                        r <= rawCut[cutAt + 4] ->
-                            Blocks.COAL
-                        flags and 1 != 0 &&
-                            r > rawCut[cutAt + 5] ->
-                            Blocks.EMBER_ROCK
-                        flags and 2 != 0 &&
-                            r > rawCut[cutAt + 6] ->
-                            Blocks.STONE
-                        else -> -1
+                    val ore = if (r <= rawCut[cutAt + 4]) {
+                        when {
+                            r <= rawCut[cutAt] ->
+                                Blocks.CRYSTAL
+                            r <= rawCut[cutAt + 1] ->
+                                Blocks.EMBER_ORE
+                            r <= rawCut[cutAt + 2] ->
+                                Blocks.GOLD
+                            r <= rawCut[cutAt + 3] ->
+                                Blocks.IRON_ORE
+                            else -> Blocks.COAL
+                        }
+                    } else {
+                        when {
+                            flags and 1 != 0 &&
+                                r > rawCut[cutAt + 5] ->
+                                Blocks.EMBER_ROCK
+                            flags and 2 != 0 &&
+                                r > rawCut[cutAt + 6] ->
+                                Blocks.STONE
+                            else -> -1
+                        }
                     }
                     if (ore >= 0) data.setLocal(lx, y, lz, ore)
+                    cutAt += 7
                 }
             }
         }
@@ -5989,11 +6053,15 @@ class World(
         // per-chunk allocation.
         val districts = scratch.deepDistricts
         val gridSize = CHUNK + GEN_MARGIN * 2
+        // District cursor (v1.99.0): row-major
+        // order is the old (bz / 2) * 8 + bx / 2
+        // sequence without the divisions.
+        var districtAt = 0
         for (bz in 0 until CHUNK step 2) {
             for (bx in 0 until CHUNK step 2) {
                 val cell = (bz + GEN_MARGIN) * gridSize +
                     (bx + GEN_MARGIN)
-                districts[(bz / 2) * 8 + bx / 2] =
+                districts[districtAt++] =
                     caveDistrictFrom(
                         scratch.mountainGrid[cell],
                         scratch.eco2Grid[cell]
@@ -6016,11 +6084,14 @@ class World(
             val byC = by * 0.13f
             val byD = by * 0.09f
             for (bz in 0 until CHUNK step 2) {
+                // District row cursor (v1.99.0):
+                // same slots as (bz / 2) * 8 + bx / 2.
+                var districtAt = (bz / 2) * 8
                 for (bx in 0 until CHUNK step 2) {
                     val gx = baseX + bx
                     val gz = baseZ + bz
                     val district =
-                        districts[(bz / 2) * 8 + bx / 2]
+                        districts[districtAt++]
                     val threshold = caveBase -
                         0.04f * district
                     val carved = valueNoiseAbove(

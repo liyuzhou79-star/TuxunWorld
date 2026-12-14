@@ -187,7 +187,7 @@ class V196Test {
         assertTrue(world.contains("flags and 1 != 0"))
         assertTrue(world.contains("flags and 2 != 0"))
         assertTrue(world.contains("scratch.caveTerms"))
-        assertTrue(world.contains("caveTerms[y * 4]"))
+        assertTrue(world.contains("caveTerms[termAt]"))
         assertTrue(world.contains("val cut82 ="))
         assertTrue(world.contains("val lavaPoolTop ="))
         // The per-cell loops must not read the layer
