@@ -105,7 +105,7 @@ class V143Test {
             Animals.kindFor(Survival.Biome.MEADOW, 0.2f)
         )
         assertEquals(
-            Animals.REED_HERON,
+            Animals.WETLAND_BEAVER, // v1.59.0 beaver took <0.35
             Animals.kindFor(Survival.Biome.WETLAND, 0.2f)
         )
     }

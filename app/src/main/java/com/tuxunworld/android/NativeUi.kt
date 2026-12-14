@@ -284,7 +284,8 @@ object NativeUi {
         // v1.55.0 building blocks XII (193..)
         "樱木台阶",
         // v1.57.0 building blocks XIII (194..)
-        "石砖台阶"
+        "石砖台阶",
+        "竹木台阶"
     )
 
     // Label indices used from Kotlin when building panels.

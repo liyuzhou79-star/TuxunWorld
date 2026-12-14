@@ -408,6 +408,9 @@ object Animals {
     // v1.57.0 ecosystem additions.
     const val BAMBOO_PANDA = 27
     const val MUSHROOM_SNAIL = 28
+    // v1.59.0 ecosystem additions.
+    const val MAPLE_SQUIRREL = 29
+    const val WETLAND_BEAVER = 30
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -462,10 +465,12 @@ object Animals {
             roll < 0.70f -> CRAB
             else -> FROG
         }
-        // Reed heron (v1.42.0) stalks the reed beds.
+        // Wetland beaver (v1.59.0) gnaws among the reeds;
+        // reed heron (v1.42.0) keeps a share.
         Survival.Biome.WETLAND -> when {
-            roll < 0.45f -> REED_HERON
-            roll < 0.70f -> CRAB
+            roll < 0.35f -> WETLAND_BEAVER
+            roll < 0.70f -> REED_HERON
+            roll < 0.85f -> CRAB
             else -> FROG
         }
         // Dune fennec (v1.53.0) sniffs the desert sand.
@@ -541,11 +546,13 @@ object Animals {
             roll < 0.90f -> CHICKEN
             else -> RABBIT
         }
-        // Maple deer (v1.40.0) graze the maple woods.
+        // Maple squirrel (v1.59.0) bounds through the maple
+        // woods; maple deer (v1.40.0) keep a share.
         Survival.Biome.MAPLE -> when {
-            roll < 0.45f -> MAPLE_DEER
-            roll < 0.70f -> BIRD
-            roll < 0.88f -> SHEEP
+            roll < 0.35f -> MAPLE_SQUIRREL
+            roll < 0.70f -> MAPLE_DEER
+            roll < 0.85f -> BIRD
+            roll < 0.95f -> SHEEP
             else -> CHICKEN
         }
         // Plains gazelle (v1.55.0) bounds across the plains.
@@ -619,6 +626,8 @@ object Animals {
         }
         BAMBOO_PANDA -> if (roll < 0.40f) 2 else 1
         MUSHROOM_SNAIL -> if (roll < 0.35f) 3 else 2
+        MAPLE_SQUIRREL -> if (roll < 0.40f) 2 else 1
+        WETLAND_BEAVER -> if (roll < 0.40f) 2 else 1
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -679,6 +688,8 @@ object Animals {
         PLAINS_GAZELLE -> Items.BERRY_SEEDS
         BAMBOO_PANDA -> Items.BERRY
         MUSHROOM_SNAIL -> Blocks.MUSHROOM_RED.toInt()
+        MAPLE_SQUIRREL -> Items.BERRY_SEEDS
+        WETLAND_BEAVER -> Blocks.LOG.toInt()
         else -> Items.BERRY
     }
 
@@ -705,6 +716,8 @@ object Animals {
         PLAINS_GAZELLE -> 5
         BAMBOO_PANDA -> 6
         MUSHROOM_SNAIL -> 5
+        MAPLE_SQUIRREL -> 4
+        WETLAND_BEAVER -> 7
         else -> CHICKEN_HEALTH
     }
 
@@ -732,6 +745,8 @@ object Animals {
         PLAINS_GAZELLE -> 1.6f
         BAMBOO_PANDA -> 1.0f
         MUSHROOM_SNAIL -> 0.4f
+        MAPLE_SQUIRREL -> 1.5f
+        WETLAND_BEAVER -> 0.9f
         else -> WANDER_SPEED
     }
 
@@ -759,6 +774,8 @@ object Animals {
         PLAINS_GAZELLE -> 5.2f
         BAMBOO_PANDA -> 4.0f
         MUSHROOM_SNAIL -> 1.8f
+        MAPLE_SQUIRREL -> 5.0f
+        WETLAND_BEAVER -> 3.2f
         else -> FLEE_SPEED
     }
 }

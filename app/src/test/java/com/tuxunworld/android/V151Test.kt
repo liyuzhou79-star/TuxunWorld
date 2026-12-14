@@ -16,8 +16,8 @@ class V151Test {
 
     @Test
     fun displayCabinetEncodingAndRules() {
-        assertEquals(78, Building.COUNT) // v1.53.0
-        assertEquals(78, Building.allIds().size) // v1.53.0
+        assertEquals(82, Building.COUNT) // v1.53.0
+        assertEquals(82, Building.allIds().size) // v1.53.0
         assertEquals(
             listOf(261, 262, 263, 264),
             Building.allIds().subList(62, 66)
@@ -90,7 +90,7 @@ class V151Test {
             ),
             recipe.cost
         )
-        assertEquals(78, Crafting.RECIPES.size) // v1.53.0
+        assertEquals(79, Crafting.RECIPES.size) // v1.53.0
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 4)
         inv.add(Blocks.GLASS.toInt(), 2)
@@ -99,7 +99,7 @@ class V151Test {
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(0, inv.count(Blocks.GLASS.toInt()))
         assertEquals(17, Textures.ROWS)
-        assertEquals(195, NativeUi.LABELS.size) // v1.53.0
+        assertEquals(196, NativeUi.LABELS.size) // v1.53.0
         assertEquals("展示柜", NativeUi.LABELS[191])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -197,7 +197,7 @@ class V151Test {
         )
         // Neighbours keep their residents; caves stay empty.
         assertEquals(
-            Animals.MAPLE_DEER,
+            Animals.MAPLE_SQUIRREL, // v1.59.0 squirrel took <0.35
             Animals.kindFor(Survival.Biome.MAPLE, 0.2f)
         )
         assertEquals(
@@ -211,7 +211,7 @@ class V151Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.MUSHROOM_SNAIL
+                    kind in Animals.SHEEP..Animals.WETLAND_BEAVER
                 )
                 roll += 0.01f
             }

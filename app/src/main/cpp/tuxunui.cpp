@@ -268,7 +268,9 @@ enum Label {
     // v1.55.0 building blocks XII (193..)
     L_CHERRY_STAIRS,
     // v1.57.0 building blocks XIII (194..)
-    L_STONE_BRICK_STAIRS
+    L_STONE_BRICK_STAIRS,
+    // v1.59.0 building blocks XIV (195..)
+    L_BAMBOO_STAIRS
 };
 
 int itemLabel(int item) {
@@ -370,6 +372,7 @@ int itemLabel(int item) {
     if (item == 168) return L_BLUESTONE_STAIRS;
     if (item == 169) return L_CHERRY_STAIRS;
     if (item == 170) return L_STONE_BRICK_STAIRS;
+    if (item == 171) return L_BAMBOO_STAIRS;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -450,6 +453,7 @@ int tileTop(int block) {
         case 168: return 127; // bluestone stairs
         case 169: return 128; // cherry-wood stairs
         case 170: return 129; // stone-brick stairs
+        case 171: return 130; // bamboo stairs
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -575,6 +579,7 @@ int tileSide(int block) {
         case 168: return 127; // bluestone stairs
         case 169: return 128; // cherry-wood stairs
         case 170: return 129; // stone-brick stairs
+        case 171: return 130; // bamboo stairs
         default: return 3;
     }
 }
