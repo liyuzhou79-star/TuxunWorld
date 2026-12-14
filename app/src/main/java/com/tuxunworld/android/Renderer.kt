@@ -203,6 +203,15 @@ private class ChunkMesh {
     var transCount = 0
     /** Edited while far/unloaded: remesh when back in range (v1.14.0). */
     var needsRemesh = false
+    /**
+     * At least one band can actually draw right now
+     * (v1.72.0): maintained on upload success/failure and
+     * buffer deletion. The far fallback arbitration and
+     * the missing scan judge this live flag instead of
+     * trusting counts or a cached covered flag, so a mesh
+     * whose VAOs died can never hide the world forever.
+     */
+    var drawable = false
     /** Mesh built and legitimately empty: never rebuild until edited. */
     var meshedEmpty = false
     /** First-upload time for the fade-in transition. Only the first
@@ -231,12 +240,6 @@ private class FarMesh {
     /** Chunk coordinates (v1.35.0 snapshot draw). */
     var cx = 0
     var cz = 0
-    /**
-     * A non-empty full-detail mesh covers this chunk
-     * (v1.71.0): the far fallback is only drawn where the
-     * full mesh is missing or empty, never under it.
-     */
-    var coveredByFull = false
 }
 
 private class DropItem(
@@ -1498,6 +1501,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         synchronized(dirty) { dirty.clear() }
         for ((_, mesh) in chunks) deleteMeshBuffers(mesh)
         chunks.clear()
+        chunkSnapshotDirty = true
         drops.clear()
         flowQueue.clear()
         flowQueued.clear()
@@ -1518,6 +1522,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             deleteFarBuffers(far)
         }
         farChunks.clear()
+        farSnapshotDirty = true
         farResults.clear()
         farGate.clear()
         farCenterX = Int.MIN_VALUE
@@ -1651,6 +1656,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // streaming remeshes loaded chunks in the background.
         chunks.clear()
         farChunks.clear()
+        chunkSnapshotDirty = true
+        farSnapshotDirty = true
         quadIbo = 0
         quadIboFaces = 0
         unloadCenterX = Int.MIN_VALUE
@@ -1904,6 +1911,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         for (mi in 0 until chunkSnapshotCount) {
             val mesh = chunkSnapshot[mi]!!
             if (mesh.opaqueCount == 0 && mesh.transCount == 0) continue
+            // Self-heal (v1.72.0): counts present but nothing
+            // drawable means dead VAOs / failed upload; flag
+            // a remesh immediately instead of showing void
+            // (the far fallback covers this chunk meanwhile
+            // via live arbitration).
+            if (!mesh.drawable && !mesh.needsRemesh) {
+                mesh.needsRemesh = true
+                synchronized(dirty) {
+                    dirty.add(key(mesh.cx, mesh.cz))
+                }
+            }
             val minX = mesh.cx * World.CHUNK.toFloat()
             val minZ = mesh.cz * World.CHUNK.toFloat()
             // Fog-end culling (v1.31.0): past the fog end the
@@ -1971,7 +1989,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             }
         }
-
         drawHorizonDisc(sky)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
@@ -1997,13 +2014,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (far.count == 0) continue
                 val cx = far.cx
                 val cz = far.cz
-                // Far fallback (v1.71.0): drawn wherever the
-                // full mesh is missing or empty (still
-                // generating, detail-shrink ring), skipped
-                // under a present full mesh so the seam
-                // never z-fights.
-                if (!ChunkPipeline.farDrawn(
-                        far.coveredByFull, false
+                // Far fallback (v1.71.0, live arbitration
+                // v1.72.0): drawn wherever the full mesh is
+                // missing, empty or not drawable right now
+                // (still generating, detail-shrink ring,
+                // dead VAOs), skipped only under a full mesh
+                // that can actually draw, so the seam never
+                // z-fights and a stale flag can never hide
+                // the whole world.
+                val fullMesh = chunks[key(cx, cz)]
+                if (!ChunkPipeline.farDrawnLive(
+                        fullMesh != null,
+                        fullMesh?.drawable == true
                     )
                 ) {
                     continue
@@ -8308,9 +8330,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     val dist = ChunkPipeline.distance(
                         cx, cz, ccx, ccz
                     )
+                    val farMesh = farChunks[k]
                     if (ChunkPipeline.keepFullUntilFar(
                             dist, viewRadius,
-                            farChunks.containsKey(k)
+                            farMesh != null &&
+                                ChunkPipeline.farUsable(
+                                    farMesh.count, farMesh.vao
+                                )
                         )
                     ) {
                         continue
@@ -8318,7 +8344,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     deleteMeshBuffers(entry.value)
                     chunkIt.remove()
                     chunkSnapshotDirty = true
-                    farChunks[k]?.coveredByFull = false
                     w.unloadChunk(cx, cz)
                 }
             }
@@ -8505,9 +8530,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val k = key(cx, cz)
                 val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
                 val mesh = chunks[k]
+                // Counts alone never prove a mesh can draw
+                // (v1.72.0): a present-but-undrawable mesh
+                // (dead VAOs, failed upload) must remesh,
+                // not block the chunk forever.
                 if (mesh != null && !mesh.needsRemesh &&
-                    (mesh.opaqueCount > 0 ||
-                        mesh.transCount > 0 || mesh.meshedEmpty)
+                    (((mesh.opaqueCount > 0 ||
+                        mesh.transCount > 0) && mesh.drawable) ||
+                        mesh.meshedEmpty)
                 ) {
                     continue
                 }
@@ -8672,16 +8702,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 far.maxY = result.data.maxY
                 far.step = result.step
                 farUploads++
-                // Fallback landed (v1.71.0): note whether a
-                // full mesh already covers this chunk, and
-                // if the chunk sits beyond the full-detail
-                // stream radius (kept only by the shrink
-                // guard), unload the full chunk now that
-                // the far mesh can take over.
+                // Fallback landed (v1.71.0): if the chunk
+                // sits beyond the full-detail stream radius
+                // (kept only by the shrink guard), unload
+                // the full chunk now that the far mesh can
+                // take over — but only when the far mesh is
+                // actually usable (v1.72.0); an unusable far
+                // entry must never evict the full mesh.
                 val full = chunks[farKey]
-                far.coveredByFull = full != null &&
-                    (full.opaqueCount > 0 || full.transCount > 0)
                 if (full != null &&
+                    ChunkPipeline.farUsable(far.count, far.vao) &&
                     ChunkPipeline.distance(
                         result.cx, result.cz, ccx, ccz
                     ) > streamRadius
@@ -8689,9 +8719,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     deleteMeshBuffers(full)
                     chunks.remove(farKey)
                     chunkSnapshotDirty = true
-                    far.coveredByFull = false
                     w.unloadChunk(result.cx, result.cz)
+                } else if (!ChunkPipeline.farUsable(
+                        far.count, far.vao
+                    )
+                ) {
+                    // Upload produced nothing drawable: arm
+                    // the retry delay; the far scan rebuilds
+                    // unusable entries instead of skipping
+                    // them forever (v1.72.0).
+                    farGate.fail(
+                        farKey, System.currentTimeMillis()
+                    )
                 }
+            } else {
+                farGate.fail(farKey, System.currentTimeMillis())
             }
         }
         // Submit nearest missing far chunks, low priority.
@@ -8718,8 +8760,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val cx = ccx + ChunkPipeline.candidateDx(candidate)
                 val cz = ccz + ChunkPipeline.candidateDz(candidate)
                 val k = key(cx, cz)
+                val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
                 val existingFar = farChunks[k]
-                if (existingFar != null && existingFar.step == farStep) {
+                if (existingFar != null &&
+                    existingFar.step == farStep &&
+                    ChunkPipeline.farUsable(
+                        existingFar.count, existingFar.vao
+                    )
+                ) {
                     continue
                 }
                 if (!farGate.tryAcquire(k, nowMs)) continue
@@ -8727,7 +8775,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 farCycleSubmitted = true
                 val token = worldToken
                 val worldRef = w
-                val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
                 // Priority (v1.71.0): behind generation and
                 // meshing (100+dist) but no longer starved
                 // at 500+ behind every queued chunk task;
@@ -8794,6 +8841,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         mesh.bands.clear()
         mesh.opaqueCount = 0
         mesh.transCount = 0
+        mesh.drawable = false
         mesh.uploadedAtMs = 0L
         mesh.topY = 0
     }
@@ -9039,6 +9087,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         if (!ok) {
+            mesh.drawable = false
+            mesh.needsRemesh = true
             synchronized(dirty) { dirty.add(key(result.cx, result.cz)) }
             return false
         }
@@ -9047,8 +9097,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         mesh.transCount =
             result.mesh.trans.size / ChunkMesher.FACE_FLOATS * 6
         mesh.meshedEmpty = result.mesh.isEmpty
-        // Far fallback arbitration (v1.71.0).
-        farChunks[meshKey]?.coveredByFull = !result.mesh.isEmpty
+        // Drawable right now (v1.72.0 live arbitration):
+        // at least one band with a VAO and indices.
+        mesh.drawable = mesh.bands.any { band ->
+            (band.opaqueVao != 0 && band.opaqueCount > 0) ||
+                (band.transVao != 0 && band.transCount > 0)
+        }
         mesh.needsRemesh = false
         mesh.topY = result.topY
         // Fade-in only for a chunk's first mesh (v1.16.0): resetting

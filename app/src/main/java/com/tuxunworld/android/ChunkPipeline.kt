@@ -298,11 +298,41 @@ object ChunkPipeline {
         !fullPresent || fullEmpty
 
     /**
+     * Live far arbitration (v1.72.0 emergency fix): the
+     * v1.71.0 draw loop trusted a cached coveredByFull flag
+     * written at upload/unload time. Once that flag and the
+     * full mesh's actual drawable state disagreed (counts
+     * present but band VAOs dead, upload failure, table
+     * cleared under a stale flag), the far fallback was
+     * skipped while the full mesh drew nothing — a whole
+     * invisible world with no self-heal, because the
+     * missing scan also skipped any mesh with counts > 0.
+     * Arbitration is now judged live at draw time: the far
+     * mesh draws unless a full mesh is present AND actually
+     * drawable right now.
+     */
+    fun farDrawnLive(
+        fullPresent: Boolean, fullDrawable: Boolean
+    ): Boolean = !(fullPresent && fullDrawable)
+
+    /**
+     * A far mesh only counts as landed when it can draw
+     * (v1.72.0): an entry left by a failed upload
+     * (count 0 or VAO 0) must neither release the unload
+     * guard nor satisfy the far scan, or the surrendered
+     * ring stays void forever.
+     */
+    fun farUsable(count: Int, vao: Int): Boolean =
+        count > 0 && vao != 0
+
+    /**
      * Detail-shrink unload guard (v1.71.0): a full chunk
      * inside the view area is kept (mesh and voxel data)
      * until its far replacement exists; the far upload
      * then unloads it. Chunks left far behind the view
-     * unload as before, far mesh or not.
+     * unload as before, far mesh or not. Since v1.72.0
+     * [farPresent] means a usable far mesh ([farUsable]),
+     * not merely a table entry.
      */
     fun keepFullUntilFar(
         distance: Int, viewRadius: Int, farPresent: Boolean
