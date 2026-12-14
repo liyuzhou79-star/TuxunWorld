@@ -280,7 +280,9 @@ enum Label {
     // v1.67.0 building blocks XVIII (199..)
     L_BASALT_STAIRS,
     // v1.69.0 building blocks XIX (200..)
-    L_AWNING
+    L_AWNING,
+    // v1.71.0 building blocks XX (201..)
+    L_BALUSTRADE
 };
 
 int itemLabel(int item) {
@@ -388,6 +390,7 @@ int itemLabel(int item) {
     if (item == 174) return L_SANDSTONE_STAIRS;
     if (item == 175) return L_BASALT_STAIRS;
     if (item == 176) return L_AWNING;
+    if (item == 177) return L_BALUSTRADE;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -419,7 +422,7 @@ int itemLabel(int item) {
 }
 
 // ---- block tiles -----------------------------------------------------------
-// Same tile numbers as Textures.kt (8x17 atlas).
+// Same tile numbers as Textures.kt (8x18 atlas).
 int tileTop(int block) {
     switch (block) {
         case 1: return 0;   // grass top
@@ -474,6 +477,7 @@ int tileTop(int block) {
         case 174: return 133; // sandstone stairs
         case 175: return 134; // basalt stairs
         case 176: return 135; // wooden awning
+        case 177: return 136; // stone balustrade
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -605,20 +609,21 @@ int tileSide(int block) {
         case 174: return 133; // sandstone stairs
         case 175: return 134; // basalt stairs
         case 176: return 135; // wooden awning
+        case 177: return 136; // stone balustrade
         default: return 3;
     }
 }
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
-    // Atlas is 8 columns x 17 rows (1024x2176) since v1.55.0;
+    // Atlas is 8 columns x 18 rows (1024x2304) since v1.71.0;
     // the row divisor must track Textures.ROWS or icons sample
     // the wrong tile band.
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 2176.0f;
+    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 2304.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
-    v0 = row / 17.0f + insetV;
-    v1 = (row + 1) / 17.0f - insetV;
+    v0 = row / 18.0f + insetV;
+    v1 = (row + 1) / 18.0f - insetV;
 }
 
 // Gold diamond(s) marking enchanted variants: one per enchantment,
@@ -765,9 +770,12 @@ void drawCube(float cx, float cy, float s, int item, float alpha) {
              argb(0xFF8A5A33, alpha));
         return;
     }
-    if (item > 100 && item != 128 && item != 129 &&
-        item != 130 && item != 131) {
-        // Tool / stick: bevelled square with handle and head strokes.
+    if (item >= 101 && item <= 120) {
+        // Tool / stick only (101..120; food/farm/fish/crystal
+        // handled above). Building items 133+ must fall through
+        // to the isometric tile cube below -- the old item > 100
+        // guard swallowed them into this grey square (v1.71.0).
+        // Bevelled square with handle and head strokes.
         uint32_t base = (item == 101) ? 0xFFB07F45
                         : (item == 102 || item == 104 || item == 108)
                               ? 0xFFC49A5C

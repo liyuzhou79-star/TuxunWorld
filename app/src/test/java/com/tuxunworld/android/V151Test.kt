@@ -16,8 +16,8 @@ class V151Test {
 
     @Test
     fun displayCabinetEncodingAndRules() {
-        assertEquals(102, Building.COUNT) // v1.53.0
-        assertEquals(102, Building.allIds().size) // v1.53.0
+        assertEquals(106, Building.COUNT) // v1.53.0
+        assertEquals(106, Building.allIds().size) // v1.53.0
         assertEquals(
             listOf(261, 262, 263, 264),
             Building.allIds().subList(62, 66)
@@ -90,7 +90,7 @@ class V151Test {
             ),
             recipe.cost
         )
-        assertEquals(84, Crafting.RECIPES.size) // v1.53.0
+        assertEquals(85, Crafting.RECIPES.size) // v1.53.0
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 4)
         inv.add(Blocks.GLASS.toInt(), 2)
@@ -98,8 +98,8 @@ class V151Test {
         assertEquals(1, inv.count(Items.DISPLAY_CABINET))
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(0, inv.count(Blocks.GLASS.toInt()))
-        assertEquals(17, Textures.ROWS)
-        assertEquals(201, NativeUi.LABELS.size) // v1.53.0
+        assertEquals(18, Textures.ROWS)
+        assertEquals(202, NativeUi.LABELS.size) // v1.53.0
         assertEquals("展示柜", NativeUi.LABELS[191])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -211,7 +211,7 @@ class V151Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.SNOW_REINDEER
+                    kind in Animals.SHEEP..Animals.LAVA_SALAMANDER
                 )
                 roll += 0.01f
             }

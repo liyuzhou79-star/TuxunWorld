@@ -703,6 +703,8 @@ object Blocks {
         val turns = when {
             Building.isBuildingStairs(b) -> Building.stairsFacing(b)
             Building.isAwning(b) -> Building.awningFacing(b)
+            Building.isBalustrade(b) ->
+                Building.balustradeFacing(b)
             Building.isChair(b) -> Building.chairFacing(b)
             isStairs(b) || isDoor(b) -> facingOf(b)
             else -> 0
@@ -725,6 +727,7 @@ object Blocks {
      */
     fun isTallBarrier(b: Int): Boolean =
         b == FENCE || b == STONE_WALL || Building.isWall(b) ||
+            Building.isBalustrade(b) ||
             (Building.isFenceGate(b) && !Building.isGateOpen(b))
 
     private fun computeCollisionHeight(b: Int): Float = when {
@@ -741,6 +744,8 @@ object Blocks {
         // the bench, chair back blocks like a panel.
         // Walls block jumps like the stone wall (v1.42.0).
         Building.isWall(b) -> 1.5f
+        // Balustrade (v1.71.0): jump-proof like the walls.
+        Building.isBalustrade(b) -> 1.5f
         Building.isTable(b) -> 0.75f
         Building.isBench(b) -> 0.5f
         Building.isChair(b) -> 1f

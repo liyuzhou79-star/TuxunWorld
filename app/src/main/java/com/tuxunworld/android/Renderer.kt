@@ -231,6 +231,12 @@ private class FarMesh {
     /** Chunk coordinates (v1.35.0 snapshot draw). */
     var cx = 0
     var cz = 0
+    /**
+     * A non-empty full-detail mesh covers this chunk
+     * (v1.71.0): the far fallback is only drawn where the
+     * full mesh is missing or empty, never under it.
+     */
+    var coveredByFull = false
 }
 
 private class DropItem(
@@ -1991,10 +1997,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (far.count == 0) continue
                 val cx = far.cx
                 val cz = far.cz
-                // Full-detail chunks cover the near field; far mesh
-                // under them would only z-fight at the seam.
-                if (ChunkPipeline.distance(cx, cz, streamCenterX, streamCenterZ) <=
-                    detailRadius
+                // Far fallback (v1.71.0): drawn wherever the
+                // full mesh is missing or empty (still
+                // generating, detail-shrink ring), skipped
+                // under a present full mesh so the seam
+                // never z-fights.
+                if (!ChunkPipeline.farDrawn(
+                        far.coveredByFull, false
+                    )
                 ) {
                     continue
                 }
@@ -5413,6 +5423,80 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.26f, lz + ph,
                         0.11f, 0.52f, 0.13f, mixFlash(0.50f, flash), mixFlash(0.42f, flash), mixFlash(0.35f, flash))
                 }
+            } else if (a.kind == Animals.PLAINS_MEERKAT) {
+                // Plains meerkat: sandy body, cream belly,
+                // dark eye patches, back stripes, long tail
+                // with a dark tip; hops about, dips its head
+                // to dig for grubs.
+                val dip = graze * 0.9f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, -0.02f,
+                    0.26f, 0.30f, 0.50f, mixFlash(0.82f, flash), mixFlash(0.68f, flash), mixFlash(0.46f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.26f, 0.06f,
+                    0.20f, 0.16f, 0.36f, mixFlash(0.95f, flash), mixFlash(0.88f, flash), mixFlash(0.70f, flash))
+                for (stripe in 0 until 3) {
+                    emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.50f,
+                        -0.18f + stripe * 0.14f,
+                        0.27f, 0.05f, 0.06f, mixFlash(0.52f, flash), mixFlash(0.40f, flash), mixFlash(0.26f, flash))
+                }
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.56f - dip, 0.32f,
+                    0.24f, 0.24f, 0.24f, mixFlash(0.86f, flash), mixFlash(0.72f, flash), mixFlash(0.50f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.50f - dip, 0.50f,
+                    0.14f, 0.12f, 0.14f, mixFlash(0.95f, flash), mixFlash(0.88f, flash), mixFlash(0.70f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.52f - dip, 0.59f,
+                    0.06f, 0.05f, 0.05f, mixFlash(0.30f, flash), mixFlash(0.22f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.10f, 0.62f - dip, 0.42f,
+                    0.07f, 0.09f, 0.04f, mixFlash(0.34f, flash), mixFlash(0.26f, flash), mixFlash(0.18f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.10f, 0.62f - dip, 0.42f,
+                    0.07f, 0.09f, 0.04f, mixFlash(0.34f, flash), mixFlash(0.26f, flash), mixFlash(0.18f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.13f, 0.70f - dip, 0.26f,
+                    0.06f, 0.08f, 0.04f, mixFlash(0.72f, flash), mixFlash(0.56f, flash), mixFlash(0.36f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.13f, 0.70f - dip, 0.26f,
+                    0.06f, 0.08f, 0.04f, mixFlash(0.72f, flash), mixFlash(0.56f, flash), mixFlash(0.36f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.30f, -0.48f,
+                    0.07f, 0.07f, 0.44f, mixFlash(0.78f, flash), mixFlash(0.62f, flash), mixFlash(0.40f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.32f, -0.72f,
+                    0.08f, 0.08f, 0.10f, mixFlash(0.34f, flash), mixFlash(0.26f, flash), mixFlash(0.18f, flash))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.09f else 0.09f
+                    val lz = if (leg < 2) 0.16f else -0.18f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.10f, lz + ph,
+                        0.07f, 0.20f, 0.08f, mixFlash(0.74f, flash), mixFlash(0.58f, flash), mixFlash(0.38f, flash))
+                }
+            } else if (a.kind == Animals.LAVA_SALAMANDER) {
+                // Lava salamander: flat ink-black body with
+                // orange ember spots, broad flat head, four
+                // short clawed legs, long trailing tail;
+                // creeps slowly, dips its head to sniff the
+                // ember rock.
+                val dip = graze * 0.5f
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.22f, -0.04f,
+                    0.36f, 0.22f, 0.72f, mixFlash(0.16f, flash), mixFlash(0.14f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, -0.06f,
+                    0.10f, 0.06f, 0.60f, mixFlash(0.94f, flash), mixFlash(0.42f, flash), mixFlash(0.14f, flash))
+                for (spot in 0 until 3) {
+                    val sx = if (spot % 2 == 0) -0.12f else 0.12f
+                    emitBox(data, a.x, a.y, a.z, a.facing, sx, 0.34f,
+                        -0.26f + spot * 0.20f,
+                        0.09f, 0.05f, 0.11f, mixFlash(0.98f, flash), mixFlash(0.55f, flash), mixFlash(0.16f, flash))
+                }
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.24f - dip, 0.44f,
+                    0.34f, 0.18f, 0.30f, mixFlash(0.20f, flash), mixFlash(0.17f, flash), mixFlash(0.19f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, -0.12f, 0.34f - dip, 0.52f,
+                    0.05f, 0.05f, 0.04f, mixFlash(0.98f, flash), mixFlash(0.62f, flash), mixFlash(0.18f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0.12f, 0.34f - dip, 0.52f,
+                    0.05f, 0.05f, 0.04f, mixFlash(0.98f, flash), mixFlash(0.62f, flash), mixFlash(0.18f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.16f, -0.62f,
+                    0.14f, 0.12f, 0.48f, mixFlash(0.16f, flash), mixFlash(0.14f, flash), mixFlash(0.16f, flash))
+                emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.13f, -0.92f,
+                    0.07f, 0.07f, 0.22f, mixFlash(0.94f, flash), mixFlash(0.42f, flash), mixFlash(0.14f, flash))
+                for (leg in 0 until 4) {
+                    val lx = if (leg % 2 == 0) -0.24f else 0.24f
+                    val lz = if (leg < 2) 0.24f else -0.30f
+                    val ph = if (leg == 0 || leg == 3) swing else -swing
+                    emitBox(data, a.x, a.y, a.z, a.facing, lx, 0.08f, lz + ph,
+                        0.16f, 0.12f, 0.10f, mixFlash(0.20f, flash), mixFlash(0.17f, flash), mixFlash(0.19f, flash))
+                }
             } else {
                 // Chicken: white body, orange beak, red comb, tail up.
                 emitBox(data, a.x, a.y, a.z, a.facing, 0f, 0.34f, 0f,
@@ -8216,9 +8300,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         cx - ccx, cz - ccz, radius
                     )
                 ) {
+                    // Detail-shrink guard (v1.71.0): keep
+                    // the full chunk until its far fallback
+                    // exists, so shrinking the detail radius
+                    // at altitude never opens a void ring;
+                    // the far upload unloads it then.
+                    val dist = ChunkPipeline.distance(
+                        cx, cz, ccx, ccz
+                    )
+                    if (ChunkPipeline.keepFullUntilFar(
+                            dist, viewRadius,
+                            farChunks.containsKey(k)
+                        )
+                    ) {
+                        continue
+                    }
                     deleteMeshBuffers(entry.value)
                     chunkIt.remove()
                     chunkSnapshotDirty = true
+                    farChunks[k]?.coveredByFull = false
                     w.unloadChunk(cx, cz)
                 }
             }
@@ -8493,16 +8593,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 viewRadius, state.renderChunks
             )
         )
-        if (viewRadius <= detail) {
-            if (farChunks.isNotEmpty()) {
-                for ((_, far) in farChunks) deleteFarBuffers(far)
-                farChunks.clear()
-                farSnapshotDirty = true
-            }
-            farScanCursor = 0
-            farCycleSubmitted = false
-            return
-        }
+        // No early exit when view <= detail (v1.71.0): the
+        // far heightfield is the anti-void fallback for
+        // full chunks still generating inside the detail
+        // radius too, so it streams at every view setting.
+        // It is only drawn where the full mesh is missing.
         // Unload far chunks left behind (only on centre/radius move,
         // never a full scan every frame). Detail radius counts
         // too (v1.33.0): altitude simplification shrinking the
@@ -8532,14 +8627,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             farScanCooldown = 0
             farScanCursor = 0
             farCycleSubmitted = false
-            // Packed candidates (v1.39.0), far ring only.
+            // Packed candidates (v1.39.0; whole view circle
+            // since v1.71.0 so the fallback covers the
+            // detail area too, nearest first).
             farCandidates = ChunkPipeline.streamCandidates(
-                viewRadius, minChebyshev = detail
+                viewRadius
             )
         }
-        // Upload finished far meshes (at most two, inside the slice).
+        // Upload finished far meshes (at most four, inside
+        // the slice; v1.71.0 fallback fills faster).
         var farUploads = 0
-        while (farUploads < 2) {
+        while (farUploads < 4) {
             val result = farResults.poll() ?: break
             farGate.release(key(result.cx, result.cz))
             if (result.world !== w || result.token != worldToken) continue
@@ -8574,6 +8672,26 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 far.maxY = result.data.maxY
                 far.step = result.step
                 farUploads++
+                // Fallback landed (v1.71.0): note whether a
+                // full mesh already covers this chunk, and
+                // if the chunk sits beyond the full-detail
+                // stream radius (kept only by the shrink
+                // guard), unload the full chunk now that
+                // the far mesh can take over.
+                val full = chunks[farKey]
+                far.coveredByFull = full != null &&
+                    (full.opaqueCount > 0 || full.transCount > 0)
+                if (full != null &&
+                    ChunkPipeline.distance(
+                        result.cx, result.cz, ccx, ccz
+                    ) > streamRadius
+                ) {
+                    deleteMeshBuffers(full)
+                    chunks.remove(farKey)
+                    chunkSnapshotDirty = true
+                    far.coveredByFull = false
+                    w.unloadChunk(result.cx, result.cz)
+                }
             }
         }
         // Submit nearest missing far chunks, low priority.
@@ -8593,7 +8711,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 farCandidates.size, farScanCursor
             )
             while (farScanCursor < scanEnd) {
-                if (farSubmits >= 2) break
+                if (farSubmits >= 4) break
                 if (System.nanoTime() >= sliceDeadlineNs) break
                 val candidate = farCandidates[farScanCursor]
                 farScanCursor++
@@ -8610,7 +8728,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val token = worldToken
                 val worldRef = w
                 val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
-                submitChunkTask(500 + dist) {
+                // Priority (v1.71.0): behind generation and
+                // meshing (100+dist) but no longer starved
+                // at 500+ behind every queued chunk task;
+                // nearest fallback first.
+                submitChunkTask(250 + dist) {
                     if (token != worldToken) {
                         farGate.release(k)
                     } else {
@@ -8925,6 +9047,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         mesh.transCount =
             result.mesh.trans.size / ChunkMesher.FACE_FLOATS * 6
         mesh.meshedEmpty = result.mesh.isEmpty
+        // Far fallback arbitration (v1.71.0).
+        farChunks[meshKey]?.coveredByFull = !result.mesh.isEmpty
         mesh.needsRemesh = false
         mesh.topY = result.topY
         // Fade-in only for a chunk's first mesh (v1.16.0): resetting

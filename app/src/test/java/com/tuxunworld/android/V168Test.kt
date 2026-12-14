@@ -124,6 +124,7 @@ class V168Test {
                 kind == Animals.OASIS_GERBIL ||
                 kind == Animals.RAINFOREST_TOUCAN ||
                 kind == Animals.CHERRY_PHEASANT || // v1.69.0
+                kind == Animals.PLAINS_MEERKAT || // v1.71.0
                 kind == Animals.CANYON_SWIFT
             if (!hops) return 0f
             return when (kind) {
@@ -142,6 +143,7 @@ class V168Test {
                 Animals.OASIS_GERBIL -> 5.8f
                 Animals.RAINFOREST_TOUCAN -> 6.6f
                 Animals.CHERRY_PHEASANT -> 6.2f // v1.69.0
+                Animals.PLAINS_MEERKAT -> 5.2f // v1.71.0
                 Animals.RABBIT -> 5.8f
                 else -> 5.2f
             }
@@ -155,7 +157,7 @@ class V168Test {
             )
             if (Animals.hopVy(kind) != 0f) hoppers++
         }
-        assertEquals(17, hoppers) // +pheasant v1.69.0
+        assertEquals(18, hoppers) // +meerkat v1.71.0
         // Cap / culling constants untouched by the table.
         assertEquals(28, Animals.MAX_ANIMALS)
         assertEquals(72f, Animals.DRAW_RADIUS, 0f)

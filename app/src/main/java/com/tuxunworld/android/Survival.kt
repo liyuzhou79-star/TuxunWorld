@@ -578,4 +578,108 @@ object RegionLabel {
         markerName: String, terrainName: String, distance: Int
     ): String = markerName + " · " + terrainName +
         " · " + distance.coerceAtLeast(0) + "格"
+
+    // Top-left layout (v1.71.0): the status capsule sits at
+    // the top margin; the resident region label goes on its
+    // own row below it. Both used to draw at the same
+    // top-left corner and overlapped. Sizes in dp, scaled
+    // by the font scale where text height matters.
+    const val CAPSULE_TOP_DP = 10f
+    const val CAPSULE_HEIGHT_DP = 34f
+    const val LABEL_GAP_DP = 6f
+    const val LABEL_LEFT_DP = 12f
+
+    /** Region-label top edge (dp) below the capsule. */
+    fun labelTopDp(fontScale: Float): Float =
+        CAPSULE_TOP_DP +
+            CAPSULE_HEIGHT_DP * fontScale.coerceAtLeast(0.5f) +
+            LABEL_GAP_DP
+
+    /**
+     * Precise current-terrain name (v1.71.0): where the
+     * player actually is, not just the surface biome.
+     * Water and underground states win over the surface
+     * name; cold spots (cave, stalactite cave, deep
+     * underground, lava cave, underwater, beach, ice)
+     * each get their own short label. Surface naming
+     * otherwise matches [name] exactly.
+     */
+    fun nameAt(
+        biome: Survival.Biome, height: Int, seaLevel: Int,
+        playerY: Float, inWater: Boolean = false,
+        nearStalactite: Boolean = false,
+        nearLava: Boolean = false,
+        surfaceBlock: Int = Blocks.AIR,
+        inDimension: Boolean = false
+    ): String {
+        if (inDimension) return "星砂原野"
+        if (inWater) {
+            return when {
+                biome == Survival.Biome.REEF -> "珊瑚礁水下"
+                height < seaLevel - 4 -> "深海水下"
+                height < seaLevel -> "浅海水下"
+                else -> "水下"
+            }
+        }
+        val depth = height - playerY
+        if (height > seaLevel && depth > 6f) {
+            return when {
+                nearLava -> "熔岩洞"
+                biome == Survival.Biome.STALACTITE ||
+                    nearStalactite -> "钟乳石洞"
+                biome == Survival.Biome.CAVE -> "地下溶洞"
+                depth > 55f -> "深层地下"
+                depth > 20f -> "地下溶洞"
+                else -> "山洞"
+            }
+        }
+        if (surfaceBlock == Blocks.ICE) return "冰面"
+        if (surfaceBlock == Blocks.SAND &&
+            height <= seaLevel + 1 &&
+            biome != Survival.Biome.DESERT &&
+            biome != Survival.Biome.OASIS
+        ) {
+            return "沙滩"
+        }
+        return name(biome, height, seaLevel)
+    }
+}
+
+/**
+ * Top-left status capsule text (v1.71.0): coordinates,
+ * frame rate and a short time/weather note only. The
+ * save name, LAN headcount and flying note were dropped
+ * so the capsule stays short and never crowds the
+ * region label below it. Clear weather is the default
+ * and is not spelled out.
+ */
+object InfoCapsule {
+    fun text(
+        px: Float, py: Float, pz: Float,
+        fps: Float, showFps: Boolean,
+        phase: String, weatherKind: Int,
+        weatherEnabled: Boolean, inDimension: Boolean
+    ): String {
+        val sb = StringBuilder()
+        sb.append(px.toInt()).append(", ")
+            .append(py.toInt()).append(", ")
+            .append(pz.toInt())
+        if (showFps) {
+            sb.append(" · ").append(fps.toInt()).append("帧")
+        }
+        sb.append(" · ").append(phase)
+        if (weatherEnabled && !inDimension) {
+            val weather = when (weatherKind) {
+                1 -> "雨天"
+                2 -> "雪天"
+                3 -> "雷雨"
+                4 -> "雾天"
+                else -> ""
+            }
+            if (weather.isNotEmpty()) {
+                sb.append(" · ").append(weather)
+            }
+        }
+        return sb.toString()
+    }
 }

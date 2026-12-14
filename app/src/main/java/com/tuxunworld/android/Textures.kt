@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 17
+    const val ROWS = 18
     const val TILE = 128
 
     private const val T_GRASS_TOP = 0
@@ -233,6 +233,10 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v169_tiles.py).
     private const val T_AWNING = 135
+    // Building tile XX (v1.71.0); atlas slot 136, atlas
+    // grows to 8x18, original drawing in both art styles
+    // (tools/paint_v171_tiles.py).
+    private const val T_BALUSTRADE = 136
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -330,6 +334,7 @@ object Textures {
                 Building.BASALT_STAIRS ->
                     T_BASALT_STAIRS
                 Building.AWNING -> T_AWNING
+                Building.BALUSTRADE -> T_BALUSTRADE
                 Building.DISPLAY_CABINET -> {
                     // Glass doors on the facing side only;
                     // plank sides, top and back.
@@ -2657,6 +2662,28 @@ object Textures {
             }
             c.speckle(r, 30, argb(220, 150, 128), 1)
             c.speckle(r, 18, argb(140, 52, 44), 1)
+        }
+        // Stone balustrade (v1.71.0), procedural fallback:
+        // pale stone with baluster silhouettes between two
+        // horizontal rails.
+        tile(T_BALUSTRADE) { c, r ->
+            c.noisy(184, 184, 192, 7, r)
+            for (y in intArrayOf(2, 3, 4, 26, 27, 28)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(140, 140, 150))
+                }
+            }
+            for (bx in intArrayOf(6, 14, 22)) {
+                for (y in 5 until 26) {
+                    val w = if (y in 12..18) 2 else 1
+                    for (x in bx - w..bx + w) {
+                        c.set(x, y, argb(214, 214, 220))
+                    }
+                    c.set(bx - w, y, argb(120, 120, 130))
+                }
+            }
+            c.speckle(r, 26, argb(226, 226, 232), 1)
+            c.speckle(r, 18, argb(110, 110, 120), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

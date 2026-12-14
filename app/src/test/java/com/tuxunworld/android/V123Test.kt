@@ -142,7 +142,7 @@ class V123Test {
             assertTrue("recipe for $id", id in results)
         }
         // Tiles 56..63 in the 8x8 atlas, distinct per state.
-        assertEquals(17, Textures.ROWS) // rows 8-9 added v1.24.0
+        assertEquals(18, Textures.ROWS) // rows 8-9 added v1.24.0
         val tiles = listOf(
             Blocks.SIGNAL_WIRE, Blocks.SIGNAL_WIRE_ON,
             Blocks.SIGNAL_LEVER, Blocks.SIGNAL_LEVER_ON,
@@ -151,7 +151,7 @@ class V123Test {
         ).map { Textures.tileFor(it, 2) }
         assertEquals((56..63).toList(), tiles)
         // Labels appended for the native panels.
-        assertEquals(201, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
+        assertEquals(202, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
         assertEquals("星辉线", NativeUi.LABELS[141])
         assertEquals("星辉灯", NativeUi.LABELS[144])
     }

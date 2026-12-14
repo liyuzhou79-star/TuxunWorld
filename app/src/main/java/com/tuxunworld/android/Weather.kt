@@ -426,6 +426,9 @@ object Animals {
     // v1.69.0 ecosystem additions.
     const val CHERRY_PHEASANT = 39
     const val SNOW_REINDEER = 40
+    // v1.71.0 ecosystem additions.
+    const val PLAINS_MEERKAT = 41
+    const val LAVA_SALAMANDER = 42
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -567,9 +570,13 @@ object Animals {
             roll < 0.85f -> CHICKEN
             else -> RABBIT
         }
-        // Reef fish and lava beast are their biomes' only fauna.
         Survival.Biome.REEF -> REEF_FISH
-        Survival.Biome.VOLCANO -> LAVA_BEAST
+        // Lava salamander (v1.71.0) creeps the ember rock;
+        // lava beast keeps the larger share.
+        Survival.Biome.VOLCANO -> when {
+            roll < 0.35f -> LAVA_SALAMANDER
+            else -> LAVA_BEAST
+        }
         // Cherry pheasant (v1.69.0) hops the petal floor;
         // cherry hedgehog (v1.51.0) keeps a share.
         Survival.Biome.CHERRY -> when {
@@ -588,11 +595,13 @@ object Animals {
             roll < 0.95f -> SHEEP
             else -> CHICKEN
         }
-        // Plains gazelle (v1.55.0) bounds across the plains.
+        // Plains meerkat (v1.71.0) hops and digs on the
+        // plains; plains gazelle keeps a share.
         else -> when {
-            roll < 0.35f -> PLAINS_GAZELLE
-            roll < 0.65f -> SHEEP
-            roll < 0.85f -> CHICKEN
+            roll < 0.35f -> PLAINS_MEERKAT
+            roll < 0.65f -> PLAINS_GAZELLE
+            roll < 0.85f -> SHEEP
+            roll < 0.95f -> CHICKEN
             else -> BIRD
         }
     }
@@ -679,6 +688,12 @@ object Animals {
         DESERT_CAMEL -> if (roll < 0.40f) 2 else 1
         CHERRY_PHEASANT -> if (roll < 0.35f) 3 else 2
         SNOW_REINDEER -> if (roll < 0.35f) 3 else 2
+        PLAINS_MEERKAT -> when {
+            roll < 0.30f -> 4
+            roll < 0.65f -> 3
+            else -> 2
+        }
+        LAVA_SALAMANDER -> if (roll < 0.40f) 2 else 1
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -751,6 +766,8 @@ object Animals {
         DESERT_CAMEL -> Blocks.WOOL.toInt()
         CHERRY_PHEASANT -> Items.BERRY_SEEDS
         SNOW_REINDEER -> Blocks.WOOL.toInt()
+        PLAINS_MEERKAT -> Items.BERRY_SEEDS
+        LAVA_SALAMANDER -> Blocks.COAL.toInt()
         else -> Items.BERRY
     }
 
@@ -789,6 +806,8 @@ object Animals {
         DESERT_CAMEL -> 9
         CHERRY_PHEASANT -> 4
         SNOW_REINDEER -> 8
+        PLAINS_MEERKAT -> 4
+        LAVA_SALAMANDER -> 7
         else -> CHICKEN_HEALTH
     }
 
@@ -828,6 +847,8 @@ object Animals {
         DESERT_CAMEL -> 0.9f
         CHERRY_PHEASANT -> 1.3f
         SNOW_REINDEER -> 1.0f
+        PLAINS_MEERKAT -> 1.4f
+        LAVA_SALAMANDER -> 0.7f
         else -> WANDER_SPEED
     }
 
@@ -867,6 +888,8 @@ object Animals {
         DESERT_CAMEL -> 3.6f
         CHERRY_PHEASANT -> 4.4f
         SNOW_REINDEER -> 4.0f
+        PLAINS_MEERKAT -> 4.8f
+        LAVA_SALAMANDER -> 3.0f
         else -> FLEE_SPEED
     }
 
@@ -881,7 +904,7 @@ object Animals {
         0f, 0f, 0f, 0f, 0f, 0f, 6.8f, 7.6f, 0f, 0f,
         6.0f, 0f, 4.6f, 5.0f, 0f, 0f, 6.4f, 0f, 0f, 5.6f,
         0f, 4.8f, 0f, 0f, 5.4f, 4.2f, 5.8f, 6.6f, 0f,
-        6.2f, 0f
+        6.2f, 0f, 5.2f, 0f
     )
 
     /** Hop launch speed for [kind], 0f when it never hops. */

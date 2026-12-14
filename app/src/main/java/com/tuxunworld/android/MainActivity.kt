@@ -1698,31 +1698,14 @@ class MainActivity : Activity() {
                     t < 0.54f -> "黄昏"
                     else -> "夜晚"
                 }
-                infoText.text = currentSaveName +
-                    " · 坐标 ${state.px.toInt()}, ${state.py.toInt()}, ${state.pz.toInt()}" +
-                    (if (state.showFps) {
-                        " · ${state.fps.toInt()} 帧"
-                    } else {
-                        ""
-                    }) +
-                    " · $phase" +
-                    (if (state.weatherEnabled && dimension == 0) {
-                        " · " + when (state.weatherKind) {
-                            1 -> "雨天"
-                            2 -> "雪天"
-                            3 -> "雷雨"
-                            4 -> "雾天"
-                            else -> "晴天"
-                        }
-                    } else {
-                        ""
-                    }) +
-                    (if (lanSession.isActive) {
-                        " · 联机" + (lanSession.peerCount + 1) + "人"
-                    } else {
-                        ""
-                    }) +
-                    if (state.fly) " · 飞行中" else ""
+                // Slim capsule (v1.71.0): coordinates, fps
+                // and short time/weather only.
+                infoText.text = InfoCapsule.text(
+                    state.px, state.py, state.pz,
+                    state.fps, state.showFps, phase,
+                    state.weatherKind, state.weatherEnabled,
+                    dimension == 1
+                )
                 if (!NativeUi.ready) hudView.invalidate()
                 val hit = state.hit
                 targetText.text = if (hit != null) Blocks.NAMES[hit.block] ?: "" else ""

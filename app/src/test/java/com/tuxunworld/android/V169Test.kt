@@ -17,8 +17,8 @@ class V169Test {
 
     @Test
     fun awningEncodingAndRules() {
-        assertEquals(102, Building.COUNT)
-        assertEquals(102, Building.allIds().size)
+        assertEquals(106, Building.COUNT)
+        assertEquals(106, Building.allIds().size)
         assertEquals(
             listOf(297, 298, 299, 300),
             Building.allIds().subList(98, 102)
@@ -109,7 +109,7 @@ class V169Test {
             mapOf(Blocks.WOOL to 3, Blocks.PLANKS to 3),
             recipe.cost
         )
-        assertEquals(84, Crafting.RECIPES.size)
+        assertEquals(85, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.WOOL, 3)
         inv.add(Blocks.PLANKS, 3)
@@ -117,10 +117,10 @@ class V169Test {
         assertEquals(2, inv.count(Items.AWNING))
         assertEquals(0, inv.count(Blocks.WOOL))
         assertEquals(0, inv.count(Blocks.PLANKS))
-        assertEquals(17, Textures.ROWS)
+        assertEquals(18, Textures.ROWS)
         // Label atlas has room: 201 labels, old indices
         // unchanged (basalt stairs still 199).
-        assertEquals(201, NativeUi.LABELS.size)
+        assertEquals(202, NativeUi.LABELS.size)
         assertEquals("玄武岩台阶", NativeUi.LABELS[199])
         assertEquals("木遮阳篷", NativeUi.LABELS[200])
         for (name in Building.KIND_NAMES) {
@@ -234,7 +234,7 @@ class V169Test {
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
                 assertTrue(
-                    kind in Animals.SHEEP..Animals.SNOW_REINDEER
+                    kind in Animals.SHEEP..Animals.LAVA_SALAMANDER
                 )
                 roll += 0.01f
             }

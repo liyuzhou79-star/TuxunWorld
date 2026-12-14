@@ -281,6 +281,32 @@ object ChunkPipeline {
     /** End index (exclusive) of this frame's missing scan. */
     fun missingScanEnd(total: Int, cursor: Int): Int =
         minOf(total, cursor + MISSING_SCAN_PER_FRAME)
+
+    /**
+     * Far-terrain fallback coverage (v1.71.0): the far
+     * heightfield used to start beyond the detail radius,
+     * so a full-detail chunk that was still generating (or
+     * had just been unloaded by an altitude detail shrink
+     * before its far replacement was built) showed as a
+     * void cliff face with ocean/horizon beside it. Far
+     * candidates now cover the whole view circle, nearest
+     * first, and the far mesh is drawn wherever the full
+     * mesh is missing or empty; a present full mesh always
+     * wins, so there is no seam z-fighting.
+     */
+    fun farDrawn(fullPresent: Boolean, fullEmpty: Boolean): Boolean =
+        !fullPresent || fullEmpty
+
+    /**
+     * Detail-shrink unload guard (v1.71.0): a full chunk
+     * inside the view area is kept (mesh and voxel data)
+     * until its far replacement exists; the far upload
+     * then unloads it. Chunks left far behind the view
+     * unload as before, far mesh or not.
+     */
+    fun keepFullUntilFar(
+        distance: Int, viewRadius: Int, farPresent: Boolean
+    ): Boolean = distance <= viewRadius + 1 && !farPresent
 }
 
 /**

@@ -151,7 +151,7 @@ class V146Test {
         // v1.47.0: storage widened, MAX_ID moved to 1023 and
         // wide id 256 joined; 251..255 stay free.
         assertEquals(1023, Blocks.MAX_ID)
-        assertEquals(300, Building.allIds().max()) // v1.63.0
+        assertEquals(304, Building.allIds().max()) // v1.63.0
         for (id in 251..255) assertFalse(Building.isAny(id))
     }
 
@@ -234,7 +234,7 @@ class V146Test {
         assertEquals(Items.CAT_BLOCKS, Items.categoryOf(item))
         assertEquals("苔纹石砖", Items.name(item))
         assertTrue(Items.describe(item).startsWith("方块"))
-        assertEquals(201, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0
+        assertEquals(202, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0
         assertEquals("苔纹石砖", NativeUi.LABELS[188])
         // Single variant: facing never changes the placed id.
         for (f in 0..3) {
@@ -270,7 +270,7 @@ class V146Test {
             mapOf(Blocks.STONE_BRICK to 4, Blocks.LEAVES to 2),
             recipe.cost
         )
-        assertEquals(84, Crafting.RECIPES.size) // v1.53.0 // v1.49.0 // v1.47.0
+        assertEquals(85, Crafting.RECIPES.size) // v1.53.0 // v1.49.0 // v1.47.0
         // Native tables carry it as an opaque cube.
         val t = ChunkMesher.buildNativeTables()
         assertEquals(0, t.flags[250].toInt())

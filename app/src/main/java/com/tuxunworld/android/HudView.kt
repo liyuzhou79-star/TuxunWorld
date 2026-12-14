@@ -451,14 +451,42 @@ class HudView(
             regionCheckAtMs = now
             val w = state.world
             val bx = kotlin.math.floor(state.px).toInt()
+            val by = kotlin.math.floor(state.py).toInt()
             val bz = kotlin.math.floor(state.pz).toInt()
             val height = w.terrainHeight(bx, bz)
-            val underground = !w.isDimension &&
-                state.py < height - 6f && height > World.SEA
-            val name = RegionLabel.name(
+            // Precise terrain (v1.71.0): water at feet or
+            // head, stalactite/lava in the immediate
+            // neighbourhood and the surface block refine
+            // the name (cave, underwater, beach...). The
+            // scan runs twice a second over 5x6x5 cells.
+            fun isWaterCell(b: Int): Boolean =
+                b == Blocks.WATER || WaterFlow.isFlowing(b)
+            val inWater = !w.isDimension && (
+                isWaterCell(w.get(bx, by, bz)) ||
+                    isWaterCell(w.get(bx, by + 1, bz))
+                )
+            var nearStalactite = false
+            var nearLava = false
+            if (!w.isDimension && state.py < height - 2f) {
+                for (dy in -2..3) for (dz in -2..2) {
+                    for (dx in -2..2) {
+                        val b = w.get(bx + dx, by + dy, bz + dz)
+                        if (b == Blocks.STALACTITE) {
+                            nearStalactite = true
+                        } else if (b == Blocks.LAVA) {
+                            nearLava = true
+                        }
+                    }
+                }
+            }
+            val name = RegionLabel.nameAt(
                 w.biomeAt(bx, bz), height, World.SEA,
-                inDimension = w.isDimension,
-                underground = underground
+                playerY = state.py,
+                inWater = inWater,
+                nearStalactite = nearStalactite,
+                nearLava = nearLava,
+                surfaceBlock = w.get(bx, height, bz),
+                inDimension = w.isDimension
             )
             if (name != regionName) {
                 if (regionName.isNotEmpty()) {
@@ -470,7 +498,11 @@ class HudView(
         }
         if (regionName.isEmpty()) return
         val fontScale = Perf.fontScale(state.fontScaleIndex)
-        // Resident small label, top-left under the status area.
+        // Resident small label on its own row below the
+        // status capsule (v1.71.0): both used to draw at
+        // the same top-left corner and overlapped.
+        val labelTop = dp(RegionLabel.labelTopDp(fontScale))
+        val labelLeft = dp(RegionLabel.LABEL_LEFT_DP)
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.textSize = dp(15f) * fontScale
         textPaint.color = 0xE6FFFFFF.toInt()
@@ -479,14 +511,15 @@ class HudView(
         paint.color = 0x66000000
         canvas.drawRoundRect(
             RectF(
-                dp(10f), dp(10f),
-                dp(10f) + tw + dp(18f), dp(10f) + dp(30f) * fontScale
+                labelLeft, labelTop,
+                labelLeft + tw + dp(18f),
+                labelTop + dp(30f) * fontScale
             ),
             dp(9f), dp(9f), paint
         )
         canvas.drawText(
-            regionName, dp(19f),
-            dp(10f) + dp(21f) * fontScale, textPaint
+            regionName, labelLeft + dp(9f),
+            labelTop + dp(21f) * fontScale, textPaint
         )
         // Region-change toast: bigger, centred top, fades out.
         val age = now - regionToastAtMs
