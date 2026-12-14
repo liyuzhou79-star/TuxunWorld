@@ -7066,28 +7066,37 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val heightAbove = (cy - groundY).coerceIn(0f, 3f)
                 val radius = 0.30f - heightAbove * 0.05f
                 val shade = 0.08f
+                val shadowY = groundY + 0.02f
                 // Static unit-circle table (v1.39.0): was 24
-                // trig calls per drop per frame.
+                // trig calls per drop per frame. Bulk write
+                // (v1.62.0): 216 floats through add() paid a
+                // bounds check and size update each; ensure
+                // once and write the array directly, exactly
+                // as emitBox does. Same values, same order.
+                shadowData.ensure(12 * 18)
+                val sArr = shadowData.arr
+                var sAt = shadowData.size
                 for (seg in 0 until 12) {
-                    shadowData.add(d.x); shadowData.add(groundY + 0.02f)
-                    shadowData.add(d.z)
-                    shadowData.add(shade); shadowData.add(shade)
-                    shadowData.add(shade)
-                    shadowData.add(d.x + Perf.SHADOW_COS[seg] * radius)
-                    shadowData.add(groundY + 0.02f)
-                    shadowData.add(d.z + Perf.SHADOW_SIN[seg] * radius)
-                    shadowData.add(shade); shadowData.add(shade)
-                    shadowData.add(shade)
-                    shadowData.add(
+                    sArr[sAt++] = d.x; sArr[sAt++] = shadowY
+                    sArr[sAt++] = d.z
+                    sArr[sAt++] = shade; sArr[sAt++] = shade
+                    sArr[sAt++] = shade
+                    sArr[sAt++] =
+                        d.x + Perf.SHADOW_COS[seg] * radius
+                    sArr[sAt++] = shadowY
+                    sArr[sAt++] =
+                        d.z + Perf.SHADOW_SIN[seg] * radius
+                    sArr[sAt++] = shade; sArr[sAt++] = shade
+                    sArr[sAt++] = shade
+                    sArr[sAt++] =
                         d.x + Perf.SHADOW_COS[seg + 1] * radius
-                    )
-                    shadowData.add(groundY + 0.02f)
-                    shadowData.add(
+                    sArr[sAt++] = shadowY
+                    sArr[sAt++] =
                         d.z + Perf.SHADOW_SIN[seg + 1] * radius
-                    )
-                    shadowData.add(shade); shadowData.add(shade)
-                    shadowData.add(shade)
+                    sArr[sAt++] = shade; sArr[sAt++] = shade
+                    sArr[sAt++] = shade
                 }
+                shadowData.size = sAt
             }
             val angle = d.age * 2.2f + d.item * 0.7f
             if (d.item in 1..127 && !Items.isTool(d.item) &&
@@ -7098,6 +7107,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val half = 0.21f
                 val cosA = cos(angle)
                 val sinA = sin(angle)
+                // Bulk write (v1.62.0): 216 floats through
+                // add() per drop per frame; ensure once and
+                // write directly. Same values, same order.
+                cubeData.ensure(6 * 6 * 6)
+                val cArr = cubeData.arr
+                var cAt = cubeData.size
                 for (dir in 0..5) {
                     val tile = Textures.tileFor(block, dir)
                     Textures.uvInto(tile, dropUvScratch)
@@ -7109,14 +7124,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         val lx = (c[0] - 0.5f) * half * 2f
                         val ly = (c[1] - 0.5f) * half * 2f
                         val lz = (c[2] - 0.5f) * half * 2f
-                        cubeData.add(d.x + lx * cosA + lz * sinA)
-                        cubeData.add(cy + ly)
-                        cubeData.add(d.z - lx * sinA + lz * cosA)
-                        cubeData.add(if (i == 0 || i == 3) uv[0] else uv[2])
-                        cubeData.add(if (i < 2) uv[3] else uv[1])
-                        cubeData.add(shade)
+                        cArr[cAt++] = d.x + lx * cosA + lz * sinA
+                        cArr[cAt++] = cy + ly
+                        cArr[cAt++] = d.z - lx * sinA + lz * cosA
+                        cArr[cAt++] =
+                            if (i == 0 || i == 3) uv[0] else uv[2]
+                        cArr[cAt++] = if (i < 2) uv[3] else uv[1]
+                        cArr[cAt++] = shade
                     }
                 }
+                cubeData.size = cAt
             } else {
                 // Coloured mini cube for tools/food/seeds.
                 val c = Items.color(d.item)

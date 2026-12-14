@@ -262,6 +262,9 @@ object ChunkMesher {
         var pos = IntArray(8192)
         var key = LongArray(8192)
         var order = IntArray(8192)
+        // Bucket per record, filled once in emitGreedy
+        // (v1.62.0): the counting sort derived it twice.
+        var bucket = IntArray(8192)
         var counts = IntArray(1088)
         val grid = IntArray(16 * 512) { -1 }
         var size = 0
@@ -271,6 +274,7 @@ object ChunkMesher {
                 pos = pos.copyOf(pos.size * 2)
                 key = key.copyOf(key.size * 2)
                 order = order.copyOf(order.size * 2)
+                bucket = bucket.copyOf(bucket.size * 2)
             }
             pos[size] = p
             key[size] = k
@@ -568,14 +572,28 @@ object ChunkMesher {
         )
     }
 
-    fun faceVisible(block: Int, neighbor: Int): Boolean {
+    fun faceVisible(block: Int, neighbor: Int): Boolean =
+        faceVisibleClass(
+            WaterFlow.isWater(block) || block == Blocks.LAVA,
+            block == Blocks.GLASS ||
+                Building.isColoredGlass(block),
+            neighbor
+        )
+
+    // Same decision with the block's water/glass class
+    // precomputed (v1.62.0): the scan judged it once per
+    // block instead of once per face. C++ mirrors this
+    // through its flags byte.
+    private fun faceVisibleClass(
+        blockWater: Boolean, blockGlass: Boolean, neighbor: Int
+    ): Boolean {
         if (neighbor == Blocks.AIR) return true
-        if (WaterFlow.isWater(block) || block == Blocks.LAVA) {
+        if (blockWater) {
             return !WaterFlow.isWater(neighbor) &&
                 neighbor != Blocks.LAVA &&
                 Blocks.isTransparent(neighbor)
         }
-        if (block == Blocks.GLASS || Building.isColoredGlass(block)) {
+        if (blockGlass) {
             return neighbor != Blocks.GLASS &&
                 !Building.isColoredGlass(neighbor) &&
                 Blocks.isTransparent(neighbor)
@@ -642,15 +660,22 @@ object ChunkMesher {
                 for (x in x0 until x0 + World.CHUNK) {
                     val b = get(x, y, z)
                     if (b == Blocks.AIR) continue
-                    val target = if (
-                        WaterFlow.isWater(b) ||
-                        b == Blocks.LAVA || b == Blocks.GLASS ||
+                    // Block class once per block (v1.62.0):
+                    // target pass, face visibility, water
+                    // surface and the AO gate all read it;
+                    // each used to re-judge per face.
+                    val blockIsWater = WaterFlow.isWater(b)
+                    val blockWater = blockIsWater ||
+                        b == Blocks.LAVA
+                    val blockGlass = b == Blocks.GLASS ||
                         Building.isColoredGlass(b)
-                    ) {
+                    val target = if (blockWater || blockGlass) {
                         trans
                     } else {
                         opaque
                     }
+                    val aoBase = aoStrength > 0f &&
+                        !Blocks.isTransparent(b)
                     // Torch light is lazy (v1.28.0): fully buried
                     // blocks emit no face and must not pay the
                     // torch scan — they are most of a chunk.
@@ -662,23 +687,26 @@ object ChunkMesher {
                     for (dir in 0..5) {
                         val n = DIRS[dir]
                         val nb = get(x + n[0], y + n[1], z + n[2])
-                        if (!faceVisible(b, nb)) continue
+                        if (!faceVisibleClass(
+                                blockWater, blockGlass, nb
+                            )
+                        ) {
+                            continue
+                        }
                         if (light < 0f) light = lightAt(x, y, z)
                         // Water surface sits below the block top,
                         // lower for weaker flow (v1.24.0): lakes no
                         // longer read as solid cubes flush with the
                         // shore, and streams visibly thin out.
                         val topH = if (
-                            WaterFlow.isWater(b) &&
+                            blockIsWater &&
                             !WaterFlow.isWater(get(x, y + 1, z))
                         ) {
                             WaterFlow.surfaceHeight(b)
                         } else {
                             1f
                         }
-                        val ao = if (
-                            aoStrength > 0f && !Blocks.isTransparent(b)
-                        ) {
+                        val ao = if (aoBase) {
                             faceAo(get, x, y, z, dir)
                         } else {
                             null
@@ -780,7 +808,13 @@ object ChunkMesher {
         }
         val counts = records.counts
         counts.fill(0, 0, bucketCount)
-        for (i in 0 until records.size) counts[bucketOf(records.pos[i])]++
+        // Bucket once per record (v1.62.0), reused by
+        // both counting-sort passes.
+        for (i in 0 until records.size) {
+            val bucket = bucketOf(records.pos[i])
+            records.bucket[i] = bucket
+            counts[bucket]++
+        }
         var sum = 0
         for (i in 0 until bucketCount) {
             val c = counts[i]
@@ -788,7 +822,7 @@ object ChunkMesher {
             sum += c
         }
         for (i in 0 until records.size) {
-            records.order[counts[bucketOf(records.pos[i])]++] = i
+            records.order[counts[records.bucket[i]]++] = i
         }
         // counts[b] is now the end of bucket b; walk buckets in
         // order, tracking the start.
@@ -881,6 +915,8 @@ object ChunkMesher {
         val bSign = DIR_B_SIGN[dir]
         val planeCoord = plane + DIR_PLANE_OFF[dir]
         out.ensure(FACE_FLOATS)
+        val arr = out.arr
+        var at = out.size
         for (i in ORDER) {
             val lu = if (i == 0 || i == 3) 0 else 1
             val lv = if (i < 2) 1 else 0
@@ -912,8 +948,6 @@ object ChunkMesher {
                 1 -> py = bCoord
                 else -> pz = bCoord
             }
-            val arr = out.arr
-            var at = out.size
             arr[at++] = (px + x0).toFloat()
             arr[at++] = py.toFloat()
             arr[at++] = (pz + z0).toFloat()
@@ -921,8 +955,8 @@ object ChunkMesher {
             arr[at++] = if (lv == 0) 0f else h - UV_EPS
             arr[at++] = shade
             arr[at++] = tile.toFloat()
-            out.size = at
         }
+        out.size = at
     }
 
     /**
@@ -989,6 +1023,10 @@ object ChunkMesher {
         out.ensure(FACE_FLOATS)
         val arr = out.arr
         var at = out.size
+        // No-AO shade is one value for all six vertices
+        // (v1.62.0): baseShade * 1f + glow, once.
+        val flatShade = baseShade + glow
+        val tileF = tile.toFloat()
         for (i in ORDER) {
             val c = corners[i]
             arr[at++] = x + c[0]
@@ -996,8 +1034,12 @@ object ChunkMesher {
             arr[at++] = z + c[2]
             arr[at++] = if (i == 0 || i == 3) 0f else 1f - UV_EPS
             arr[at++] = if (i < 2) 1f - UV_EPS else 0f
-            arr[at++] = baseShade * (ao?.get(i) ?: 1f) + glow
-            arr[at++] = tile.toFloat()
+            arr[at++] = if (ao != null) {
+                baseShade * ao[i] + glow
+            } else {
+                flatShade
+            }
+            arr[at++] = tileF
         }
         out.size = at
     }
@@ -1031,6 +1073,16 @@ object ChunkMesher {
         val shade4 = min(2f, SHADES[4] + light) + glow
         val shade5 = min(2f, SHADES[5] + light) + glow
         for (box in Blocks.shapeBoxes(block)) {
+            // Box origin/size once per box (v1.62.0): the
+            // same subtractions ran for every vertex of
+            // every face. Same expressions, same
+            // association, bit-identical.
+            val boxOx = x + box[0]
+            val boxOy = y + box[1]
+            val boxOz = z + box[2]
+            val boxW = box[3] - box[0]
+            val boxH = box[4] - box[1]
+            val boxD = box[5] - box[2]
             for (dir in 0..5) {
                 val tile = when (dir) {
                     0 -> tile0
@@ -1052,15 +1104,16 @@ object ChunkMesher {
                 out.ensure(FACE_FLOATS)
                 val arr = out.arr
                 var at = out.size
+                val tileF = tile.toFloat()
                 for (i in ORDER) {
                     val c = corners[i]
-                    arr[at++] = x + box[0] + c[0] * (box[3] - box[0])
-                    arr[at++] = y + box[1] + c[1] * (box[4] - box[1])
-                    arr[at++] = z + box[2] + c[2] * (box[5] - box[2])
+                    arr[at++] = boxOx + c[0] * boxW
+                    arr[at++] = boxOy + c[1] * boxH
+                    arr[at++] = boxOz + c[2] * boxD
                     arr[at++] = if (i == 0 || i == 3) 0f else 1f - UV_EPS
                     arr[at++] = if (i < 2) 1f - UV_EPS else 0f
                     arr[at++] = shade
-                    arr[at++] = tile.toFloat()
+                    arr[at++] = tileF
                 }
                 out.size = at
             }

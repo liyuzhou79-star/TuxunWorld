@@ -196,16 +196,19 @@ inline float torchBoost(float dist) {
     return dist >= 7.0f ? 0.0f : (1.0f - dist / 7.0f) * 1.05f;
 }
 
-inline bool faceVisible(uint16_t block, uint16_t neighbor,
+// [blockFlags] is the caller's already-read flags[block]
+// (v1.62.0): the scan read it once per block, and this
+// used to re-read it for every one of the six faces.
+inline bool faceVisible(uint8_t blockFlags, uint16_t neighbor,
                         const Tables& t) {
     if (neighbor == 0) return true;  // air
     const bool neighborTransparent =
         (t.flags[neighbor] & kFlagTransparent) != 0;
-    if ((t.flags[block] & kFlagWater) != 0) {
+    if ((blockFlags & kFlagWater) != 0) {
         return (t.flags[neighbor] & kFlagWater) == 0 &&
                neighborTransparent;
     }
-    if ((t.flags[block] & kFlagGlass) != 0) {
+    if ((blockFlags & kFlagGlass) != 0) {
         return (t.flags[neighbor] & kFlagGlass) == 0 &&
                neighborTransparent;
     }
@@ -231,9 +234,9 @@ inline bool build(int cx, int cz, int topY,
     if (blockCount != height * kBorder * kBorder) return false;
     if (torchFloats % 4 != 0) return false;
     if (torchFloats > 0 && torches == nullptr) return false;
-    for (size_t i = 0; i < torchFloats; i++) {
-        if (!std::isfinite(torches[i])) return false;
-    }
+    // Word-parallel finite check (v1.62.0), same
+    // rejection as the scalar loop it replaces.
+    if (!allFinite(torches, torchFloats)) return false;
     if (!tablesValid(tables, tablesPrevalidated)) return false;
     // Every cell must name a table row (v1.47.0): a malformed
     // snapshot rejects whole instead of reading past the tables.
@@ -272,13 +275,17 @@ inline bool build(int cx, int cz, int topY,
 
     const int x0 = cx * kChunk;
     const int z0 = cz * kChunk;
-    auto at = [&](int lx, int y, int lz) -> uint16_t {
-        // lx/lz are chunk-local (-1..16), y is world height.
-        const size_t index =
-            (static_cast<size_t>(y + 1) * kBorder +
-             static_cast<size_t>(lz + 1)) * kBorder +
-            static_cast<size_t>(lx + 1);
-        return blocks[index];
+    // Neighbour offsets in the snapshot (v1.62.0): the
+    // scan walks rows sequentially, and every neighbour /
+    // AO occluder sits at a constant offset from the
+    // centre cell (+-1, +-18, +-324 and combinations).
+    // The old at(lx, y, lz) recomputed the full index
+    // with two multiplies for the centre, each of the
+    // six neighbours and each of the twelve AO reads,
+    // buried blocks included. Same cells, same order.
+    static const int kNeighborOffset[6] = {
+        1, -1, kBorder * kBorder, -kBorder * kBorder,
+        kBorder, -kBorder,
     };
     auto lightAt = [&](int x, int y, int z) -> float {
         float best = 0.0f;
@@ -311,6 +318,10 @@ inline bool build(int cx, int cz, int topY,
                         float topH = 1.0f,
                         const float* ao = nullptr,
                         float glow = 0.0f) {
+        // No-AO shade is one value for all six vertices
+        // (v1.62.0): shade * 1.0f + glow, computed once.
+        const float flatShade = shade + glow;
+        const float tileF = static_cast<float>(tile);
         for (int oi = 0; oi < 6; oi++) {
             const int i = kOrder[oi];
             const float* c = kFaces[dir][i];
@@ -320,9 +331,10 @@ inline bool build(int cx, int cz, int topY,
             dst.push_back((i == 0 || i == 3) ? 0.0f
                                              : 1.0f - kUvEps);
             dst.push_back(i < 2 ? 1.0f - kUvEps : 0.0f);
-            dst.push_back(shade * (ao != nullptr ? ao[i] : 1.0f) +
-                          glow);
-            dst.push_back(static_cast<float>(tile));
+            dst.push_back(ao != nullptr
+                              ? shade * ao[i] + glow
+                              : flatShade);
+            dst.push_back(tileF);
         }
     };
 
@@ -331,6 +343,11 @@ inline bool build(int cx, int cz, int topY,
     // local so repeated builds reuse capacity.
     struct Record {
         int32_t pos;
+        // Bucket computed once at registration (v1.62.0):
+        // the counting sort used to derive it twice per
+        // record. It rides in the padding before [key],
+        // so the record size is unchanged.
+        int32_t bucket;
         int64_t key;
     };
     thread_local std::vector<Record> records;
@@ -339,9 +356,18 @@ inline bool build(int cx, int cz, int topY,
     for (int y = 0; y <= topY; y++) {
         for (int lz = 0; lz < kChunk; lz++) {
             const int z = z0 + lz;
+            // Row start in the snapshot (v1.62.0): centre
+            // cells advance one step per lx from here.
+            const uint16_t* row =
+                blocks +
+                (static_cast<size_t>(y + 1) * kBorder +
+                 static_cast<size_t>(lz + 1)) *
+                    kBorder +
+                1;
             for (int lx = 0; lx < kChunk; lx++) {
                 const int x = x0 + lx;
-                const uint16_t b = at(lx, y, lz);
+                const uint16_t* cell = row + lx;
+                const uint16_t b = *cell;
                 if (b == 0) continue;
                 const uint8_t flags = tables.flags[b];
                 std::vector<float>& target =
@@ -371,21 +397,31 @@ inline bool build(int cx, int cz, int topY,
                     for (int32_t bi = begin; bi < end; bi++) {
                         const float* box = tables.shapeBoxes +
                             static_cast<size_t>(bi) * 6;
+                        // Box origin/size once per box
+                        // (v1.62.0): the same subtractions
+                        // ran for every vertex of every
+                        // face. Same expressions, same
+                        // association, bit-identical.
+                        const float boxOx = x + box[0];
+                        const float boxOy = y + box[1];
+                        const float boxOz = z + box[2];
+                        const float boxW = box[3] - box[0];
+                        const float boxH = box[4] - box[1];
+                        const float boxD = box[5] - box[2];
                         for (int dir = 0; dir < 6; dir++) {
-                            const int32_t tile = shapeTiles[dir];
+                            const float tileF =
+                                static_cast<float>(
+                                    shapeTiles[dir]);
                             const float shade = shapeShades[dir];
                             for (int oi = 0; oi < 6; oi++) {
                                 const int i = kOrder[oi];
                                 const float* c = kFaces[dir][i];
                                 target.push_back(
-                                    x + box[0] +
-                                    c[0] * (box[3] - box[0]));
+                                    boxOx + c[0] * boxW);
                                 target.push_back(
-                                    y + box[1] +
-                                    c[1] * (box[4] - box[1]));
+                                    boxOy + c[1] * boxH);
                                 target.push_back(
-                                    z + box[2] +
-                                    c[2] * (box[5] - box[2]));
+                                    boxOz + c[2] * boxD);
                                 target.push_back(
                                     (i == 0 || i == 3)
                                         ? 0.0f
@@ -393,8 +429,7 @@ inline bool build(int cx, int cz, int topY,
                                 target.push_back(
                                     i < 2 ? 1.0f - kUvEps : 0.0f);
                                 target.push_back(shade);
-                                target.push_back(
-                                    static_cast<float>(tile));
+                                target.push_back(tileF);
                             }
                         }
                     }
@@ -406,10 +441,11 @@ inline bool build(int cx, int cz, int topY,
                         : (flags & kFlagLeavesLight) != 0 ? 1.22f
                                                            : 1.0f;
                 for (int dir = 0; dir < 6; dir++) {
-                    const uint16_t nb = at(lx + kDirs[dir][0],
-                                          y + kDirs[dir][1],
-                                          lz + kDirs[dir][2]);
-                    if (!faceVisible(b, nb, tables)) continue;
+                    const uint16_t nb =
+                        cell[kNeighborOffset[dir]];
+                    if (!faceVisible(flags, nb, tables)) {
+                        continue;
+                    }
                     if (light < 0.0f) light = lightAt(x, y, z);
                     const float shade =
                         std::min(2.0f, kShades[dir] + light) * tint;
@@ -429,7 +465,9 @@ inline bool build(int cx, int cz, int topY,
                         const int t2 = (axis + 2) % 3;
                         auto occludes = [&](int dx, int dy,
                                             int dz) -> bool {
-                            uint16_t ob = at(lx + dx, y + dy, lz + dz);
+                            uint16_t ob =
+                                cell[dy * kBorder * kBorder +
+                                     dz * kBorder + dx];
                             if (ob == 0) return false;
                             uint8_t of = tables.flags[ob];
                             return (of & kFlagTransparent) == 0 &&
@@ -463,7 +501,7 @@ inline bool build(int cx, int cz, int topY,
                     // ids: 10/85 source, 106..112 flow levels 1..7).
                     float topH = 1.0f;
                     if ((flags & kFlagWater) != 0 &&
-                        (tables.flags[at(lx, y + 1, lz)] &
+                        (tables.flags[cell[kBorder * kBorder]] &
                          kFlagWater) == 0) {
                         int level = 8;
                         if (b >= 106 && b <= 112) level = b - 105;
@@ -494,9 +532,31 @@ inline bool build(int cx, int cz, int topY,
                         // Greedy key (v1.47.0): shade bits |
                         // block id (12 bits) | tile (8 bits);
                         // ChunkMesher.kt mirrors this.
+                        const int bucket =
+                            dir == 0
+                                ? plane
+                                : dir == 1
+                                      ? 16 + plane
+                                      : dir == 2
+                                            ? 32 + plane
+                                            : dir == 3
+                                                  ? 32 + (topY + 1) +
+                                                        plane
+                                                  : dir == 4
+                                                        ? 32 +
+                                                              2 *
+                                                                  (topY +
+                                                                   1) +
+                                                              plane
+                                                        : 48 +
+                                                              2 *
+                                                                  (topY +
+                                                                   1) +
+                                                              plane;
                         records.push_back(Record{
                             (dir << 24) | (plane << 15) | (a << 11) |
                                 (bb << 2),
+                            bucket,
                             (static_cast<int64_t>(shadeBits) << 20) |
                                 (static_cast<int64_t>(b) << 8) |
                                 static_cast<int64_t>(tile)});
@@ -520,18 +580,6 @@ inline bool build(int cx, int cz, int topY,
         static const int kASign[6] = {-1, 1, 1, 1, 1, -1};
         static const int kBAxis[6] = {1, 1, 2, 2, 1, 1};
         static const int kBSign[6] = {-1, -1, 1, -1, -1, -1};
-        auto bucketOf = [&](int32_t pos) {
-            const int dir = static_cast<uint32_t>(pos) >> 24;
-            const int plane = (pos >> 15) & 0x1FF;
-            switch (dir) {
-                case 0: return plane;
-                case 1: return 16 + plane;
-                case 2: return 32 + plane;
-                case 3: return 32 + (topY + 1) + plane;
-                case 4: return 32 + 2 * (topY + 1) + plane;
-                default: return 48 + 2 * (topY + 1) + plane;
-            }
-        };
         const int bucketCount = 64 + 2 * (topY + 1);
         thread_local std::vector<int> counts;
         thread_local std::vector<int> order;
@@ -541,7 +589,7 @@ inline bool build(int cx, int cz, int topY,
         if (grid.size() < static_cast<size_t>(16 * 512)) {
             grid.assign(16 * 512, -1);
         }
-        for (const Record& r : records) counts[bucketOf(r.pos)]++;
+        for (const Record& r : records) counts[r.bucket]++;
         int sum = 0;
         for (int i = 0; i < bucketCount; i++) {
             const int c = counts[i];
@@ -549,7 +597,7 @@ inline bool build(int cx, int cz, int topY,
             sum += c;
         }
         for (size_t i = 0; i < records.size(); i++) {
-            order[counts[bucketOf(records[i].pos)]++] =
+            order[counts[records[i].bucket]++] =
                 static_cast<int>(i);
         }
         int bucketStart = 0;

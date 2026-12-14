@@ -3903,23 +3903,44 @@ class World(
         } else {
             30
         }
-        for (gz in baseZ - 2 until baseZ + CHUNK + 2) {
-            for (gx in baseX - 2 until baseX + CHUNK + 2) {
-                val hi = gridHeight(gx, gz)
+        // Direct grid indexing (v1.62.0): candidates walk
+        // the sampling grid in row order, so the cell
+        // index just advances; the old form recomputed
+        // cellOf's multiply inside gridHeight/gridRiver/
+        // gridBiome/gridTemp for every candidate. Same
+        // cells, same sampled values, same decisions.
+        val treeDensityCap = if (generatorVersion >= 10) {
+            0.075f
+        } else {
+            0.05f
+        }
+        for (gzOff in margin - 2 until margin + CHUNK + 2) {
+            val gz = baseZ - margin + gzOff
+            var treeCell = gzOff * gridSize + (margin - 2)
+            for (gxOff in margin - 2 until margin + CHUNK + 2) {
+                val gx = baseX - margin + gxOff
+                val cell = treeCell++
+                val hi = heightGrid[cell]
                 if (hi <= SEA + 1 || hi >= treeTop) continue
-                if (gridRiver(gx, gz) > 0.45f) continue
+                if (riverGrid[cell] > 0.45f) continue
                 // Hash early-reject (v1.28.0): no density branch
                 // exceeds the cap, so most candidates skip the
                 // biome/mask work entirely. Pure reorder: the
                 // same hash is compared to the same density.
                 val treeHash = hash2(gx * 13 + 5, gz * 13 + 9)
-                val densityCap = if (generatorVersion >= 10) {
-                    0.075f
+                if (treeHash > treeDensityCap) continue
+                val biome = if (hasEco) {
+                    biomeForGenSampled(
+                        tempGrid[cell], humidityGrid[cell], hi,
+                        ecoGrid[cell], eco2Grid[cell],
+                        ecoRareGrid[cell]
+                    )
                 } else {
-                    0.05f
+                    biomeForGen(
+                        gx, gz, tempGrid[cell],
+                        humidityGrid[cell], hi
+                    )
                 }
-                if (treeHash > densityCap) continue
-                val biome = gridBiome(gx, gz)
                 if (biome == Survival.Biome.DESERT ||
                     biome == Survival.Biome.VOLCANO ||
                     biome == Survival.Biome.GLACIER ||
@@ -3936,18 +3957,17 @@ class World(
                 // Grid mask equivalents of isValley /
                 // isSnowPlateau (v1.28.0, same booleans from
                 // the sampling grid; generator >= 10 here).
-                val treeCell = cellOf(gx, gz)
                 val gridValley = hasMasks &&
-                    valleyGrid[treeCell] > 0.55f &&
-                    plateauGrid[treeCell] <= 0.55f
+                    valleyGrid[cell] > 0.55f &&
+                    plateauGrid[cell] <= 0.55f
                 val gridSnowPlateau = hasMasks &&
-                    plateauGrid[treeCell] > 0.55f &&
+                    plateauGrid[cell] > 0.55f &&
                         if (generatorVersion >= 4) {
-                            gridTemp(gx, gz) < 0.34f ||
-                                hi >= snowLine() - 2
+                            tempGrid[cell] < 0.34f ||
+                                hi >= snowLineLocal - 2
                         } else {
-                            gridTemp(gx, gz) < 0.42f ||
-                                hi >= snowLine() - 6
+                            tempGrid[cell] < 0.42f ||
+                                hi >= snowLineLocal - 6
                         }
                 val density = if (generatorVersion >= 10) {
                     when {
@@ -4076,6 +4096,9 @@ class World(
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (data[i] == Blocks.AIR) data[i] = b
         }
+        // Snow line once per chunk (v1.62.0): every
+        // survivor branch below compared against it.
+        val snowLineLocal = snowLine()
         for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
             for (gx in baseX - 3 until baseX + CHUNK + 3) {
                 // Hash early-reject (v1.45.0): every branch
@@ -4121,7 +4144,7 @@ class World(
                     // flowers and hanging vines on the ground layer.
                     generatorVersion >= 8 &&
                         biome == Survival.Biome.RAINFOREST &&
-                        hi < snowLine() - 4 && roll2 > 0.90f -> {
+                        hi < snowLineLocal - 4 && roll2 > 0.90f -> {
                         put(
                             gx, hi + 1, gz,
                             when {
@@ -4134,7 +4157,7 @@ class World(
                     // Mushrooms under trees (v5): jungle richer.
                     v5 && (biome == Survival.Biome.PLAINS ||
                         biome == Survival.Biome.JUNGLE) &&
-                        hi < snowLine() - 4 &&
+                        hi < snowLineLocal - 4 &&
                         roll2 > if (biome == Survival.Biome.JUNGLE) {
                             0.982f
                         } else {
@@ -4156,7 +4179,7 @@ class World(
                     }
                     // Yellow / blue flower patches (v5).
                     v5 && biome == Survival.Biome.PLAINS &&
-                        hi < snowLine() - 4 && slope <= 2 &&
+                        hi < snowLineLocal - 4 && slope <= 2 &&
                         roll2 in 0.958f..0.982f -> {
                         put(
                             gx, hi + 1, gz,
@@ -4177,7 +4200,7 @@ class World(
                     }
                     // Extra jungle undergrowth (v5 density bump).
                     v5 && biome == Survival.Biome.JUNGLE &&
-                        hi < snowLine() - 4 && roll2 in 0.930f..0.958f -> {
+                        hi < snowLineLocal - 4 && roll2 in 0.930f..0.958f -> {
                         put(gx, hi + 1, gz, Blocks.LEAVES_DARK)
                     }
                     // Boulders on slopes / snow country / plains.
@@ -4214,7 +4237,7 @@ class World(
                     // Forest undergrowth bush.
                     (biome == Survival.Biome.PLAINS ||
                         biome == Survival.Biome.JUNGLE) &&
-                        hi < snowLine() - 4 && roll > 0.991f -> {
+                        hi < snowLineLocal - 4 && roll > 0.991f -> {
                         put(gx, hi + 1, gz, Blocks.LEAVES)
                         if (roll > 0.997f) {
                             put(gx + 1, hi + 1, gz, Blocks.BERRY_BUSH)
@@ -4223,7 +4246,7 @@ class World(
                     // Fallen log, 3 long, direction by hash.
                     (biome == Survival.Biome.PLAINS ||
                         biome == Survival.Biome.JUNGLE) &&
-                        hi < snowLine() - 4 && roll in 0.9885f..0.991f -> {
+                        hi < snowLineLocal - 4 && roll in 0.9885f..0.991f -> {
                         val alongX = hash2(gx * 7, gz * 7) > 0.5f
                         for (i in 0..2) {
                             put(
@@ -4235,7 +4258,7 @@ class World(
                     // Flowers and grass tufts: sparse ground cover.
                     (biome == Survival.Biome.PLAINS ||
                         biome == Survival.Biome.JUNGLE) &&
-                        hi < snowLine() - 4 && slope <= 2 &&
+                        hi < snowLineLocal - 4 && slope <= 2 &&
                         roll in 0.972f..0.984f -> {
                         put(
                             gx, hi + 1, gz,
