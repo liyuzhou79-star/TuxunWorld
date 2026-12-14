@@ -317,7 +317,7 @@ class V178Test {
             "repo/app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).map { java.io.File(it) }.first { it.exists() }.readText()
         assertEquals(
-            3, renderer.split("uniform float uOpaqueFallback;")
+            4, renderer.split("uniform float uOpaqueFallback;")
                 .size - 1
         )
         assertTrue(renderer.contains("isnan(c.a)"))

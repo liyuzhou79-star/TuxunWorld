@@ -148,7 +148,16 @@ object DiagLog {
         cull: Boolean, colorMask: Int,
         scissor: Boolean, viewportW: Int, viewportH: Int,
         rasterDiscard: Boolean, glError: Int,
-        playing: Boolean, panelKind: Int
+        playing: Boolean, panelKind: Int,
+        baseLevel: Int = -1, maxLevel: Int = -1,
+        framebuffer: Int = -1, sampler: Int = -1,
+        depthFunc: Int = -1, currentProgram: Int = -1,
+        atlasUniformX: Float = -1f,
+        atlasUniformY: Float = -1f,
+        mvpFinite: Boolean = true, eyeFinite: Boolean = true,
+        quadIbo: Int = -1, iboIsBuffer: Boolean = false,
+        iboBytes: Int = -1, quadIboFaces: Int = -1,
+        retiredIbos: Int = -1
     ): String {
         val sb = StringBuilder(320)
         sb.append("tex atlas=").append(atlasId)
@@ -186,6 +195,29 @@ object DiagLog {
         sb.append(" glErr=").append(glError)
         sb.append(" playing=").append(if (playing) 1 else 0)
         sb.append(" panel=").append(panelKind)
+        // v1.79.0 falsifiable extras: mip range readback,
+        // framebuffer/sampler bindings, depth function,
+        // program actually current at draw time, the
+        // atlas-size uniform value the driver holds, and
+        // camera/MVP finiteness.
+        sb.append(" mip=").append(baseLevel)
+            .append('/').append(maxLevel)
+        sb.append(" fb=").append(framebuffer)
+        sb.append(" sampler=").append(sampler)
+        sb.append(" depthFunc=").append(depthFunc)
+        sb.append(" curProg=").append(currentProgram)
+        sb.append(" atlasU=").append(atlasUniformX)
+            .append('/').append(atlasUniformY)
+        sb.append(" mvpFin=").append(if (mvpFinite) 1 else 0)
+        sb.append(" eyeFin=").append(if (eyeFinite) 1 else 0)
+        // Shared quad index buffer (v1.79.0): the
+        // scratch-alias root cause made this a dead name
+        // with a raised face capacity.
+        sb.append(" quadIbo=").append(quadIbo)
+            .append('/').append(if (iboIsBuffer) 1 else 0)
+        sb.append(" iboBytes=").append(iboBytes)
+        sb.append(" iboFaces=").append(quadIboFaces)
+        sb.append(" retiredIbo=").append(retiredIbos)
         return sb.toString()
     }
 

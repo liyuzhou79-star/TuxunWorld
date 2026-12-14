@@ -770,6 +770,24 @@ object GlWorldState {
             1.78f
         }
 
+    /**
+     * Finite camera coordinate (v1.79.0): yaw/pitch were
+     * sanitized in v1.74.0 but the player position never
+     * was. A NaN/Infinity position makes the whole MVP
+     * non-finite, so draws are issued and counted yet no
+     * fragment is ever produced and the opaque grey
+     * fallback cannot fire, while the menu preview
+     * (spawn-orbit camera) stays visible.
+     */
+    fun sanitizeCoord(v: Float, fallback: Float): Float =
+        if (v.isFinite()) v else fallback
+
+    /** True when every matrix element is finite. */
+    fun matrixFinite(m: FloatArray): Boolean {
+        for (v in m) if (!v.isFinite()) return false
+        return true
+    }
+
     /** FOV: cart speed widening, always finite and sane. */
     fun sanitizeFov(riding: Boolean, cartSpeed: Float): Float {
         val fov = if (riding && cartSpeed.isFinite()) {
@@ -824,4 +842,22 @@ object AtlasTextureState {
 
     fun fogStart(start: Float): Float =
         if (start.isFinite()) start.coerceAtLeast(1f) else 48f
+
+    /**
+     * Highest complete mip level for a [w]x[h] image
+     * (v1.79.0): floor(log2(max(w, h))). The atlas
+     * MAX_LEVEL used to be a hardcoded 11 that happened
+     * to match 1024x2304; deriving it from the image
+     * size keeps the texture complete if the atlas
+     * ever changes height again.
+     */
+    fun maxMipLevel(w: Int, h: Int): Int {
+        var m = maxOf(w, h)
+        var level = 0
+        while (m > 1) {
+            m = m shr 1
+            level++
+        }
+        return level
+    }
 }

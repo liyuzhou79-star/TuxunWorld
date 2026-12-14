@@ -1018,6 +1018,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var snapViewportH = -1
     private var snapRasterDiscard = false
     private var snapGlError = -1
+    // v1.79.0 draw-time readbacks: framebuffer and
+    // sampler-object bindings, depth function and the
+    // program current before the chunk pass.
+    private var snapFramebuffer = -1
+    private var snapSampler = -1
+    private var snapDepthFunc = -1
+    private var snapCurrentProgram = -1
+    private var mvpFallbacks = 0
     private var snapLastMs = 0L
     private val chunks = HashMap<Long, ChunkMesh>()
     private val dirty = HashSet<Long>()
@@ -1384,6 +1392,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * object, which stays alive inside them. */
     private var quadIbo = 0
     private var quadIboFaces = 0
+    /** Retired index buffers (v1.79.0): superseded EBO
+     * names stay alive until the surface/context
+     * generation ends, because live VAOs may still
+     * reference them. Cleared, never deleted, in
+     * onSurfaceCreated where the context may be new. */
+    private val retiredIbos = ArrayList<Int>()
     /** Streaming scan throttles (v1.28.0, see streamChunks). */
     private var unloadCenterX = Int.MIN_VALUE
     private var unloadCenterZ = Int.MIN_VALUE
@@ -1612,6 +1626,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             nextCartId = (carts.maxOfOrNull { it.id } ?: 0) + 1
             refreshCartSnapshot()
         }
+        // Index-buffer reconciliation (v1.79.0): world
+        // reset just deleted every VAO/VBO. If the shared
+        // EBO name no longer names a buffer, forget it so
+        // the next upload rebuilds instead of binding a
+        // dead name into every new VAO.
+        if (quadIbo != 0 && !GLES30.glIsBuffer(quadIbo)) {
+            DiagLog.add(
+                "texevent quadIbo dead after reset id=" +
+                    quadIbo + " faces=" + quadIboFaces +
+                    ", will rebuild"
+            )
+            quadIbo = 0
+            quadIboFaces = 0
+        }
     }
 
     fun markDirtyAt(x: Int, z: Int) {
@@ -1665,6 +1693,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
         program = buildProgram(VERT, FRAG, "far")
         programLink = linkStatus(program)
+        if (programLink != 1) {
+            // Same silent no-op trap as the chunk program
+            // (v1.78.0), on the far program (v1.79.0):
+            // retry with the plain fragment variant.
+            DiagLog.add(
+                "texevent farProgram link failed, " +
+                    "retrying simple shader"
+            )
+            program = buildProgram(VERT, FRAG_SIMPLE, "far-simple")
+            programLink = linkStatus(program)
+        }
         chunkProgram = buildProgram(VERT_CHUNK, FRAG_CHUNK, "chunk")
         chunkProgramLink = linkStatus(chunkProgram)
         chunkProgramSimple = false
@@ -1736,6 +1775,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         lineUAlpha = GLES30.glGetUniformLocation(lineProgram, "uAlpha")
         lineAPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
         lineAColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
+        // Critical uniform locations (v1.79.0): a -1 here
+        // means writes silently vanish; for cuAtlas the
+        // shader then divides by the default 0 and every
+        // chunk uv goes NaN. Name the missing ones.
+        val missing = StringBuilder()
+        if (uTex < 0) missing.append(" uTex")
+        if (uMvp < 0) missing.append(" uMvp")
+        if (cuTex < 0) missing.append(" cuTex")
+        if (cuMvp < 0) missing.append(" cuMvp")
+        if (cuAtlas < 0) missing.append(" cuAtlas")
+        if (cuTileInset < 0) missing.append(" cuTileInset")
+        if (lineUMvp < 0) missing.append(" lineUMvp")
+        if (missing.isNotEmpty()) {
+            DiagLog.add(
+                "texevent missing uniform locations:" + missing
+            )
+        }
         surfaceGen++
         DiagLog.add(
             "texevent surface gen=" + surfaceGen +
@@ -1763,6 +1819,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         farSnapshotDirty = true
         quadIbo = 0
         quadIboFaces = 0
+        // Old context generation: retired EBO names are
+        // meaningless here and may collide with live
+        // objects, so drop the list without deleting.
+        retiredIbos.clear()
         unloadCenterX = Int.MIN_VALUE
         missingScanCooldown = 0
         farScanCooldown = 0
@@ -1855,6 +1915,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glBlendEquation(GLES30.GL_FUNC_ADD)
         GLES30.glColorMask(true, true, true, true)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        // A sampler object bound to unit 0 would override
+        // the atlas parameters wholesale (v1.79.0); the
+        // world passes never use one, so clear it.
+        GLES30.glBindSampler(0, 0)
+        GLES30.glFrontFace(GLES30.GL_CCW)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindVertexArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
@@ -1968,6 +2033,28 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             ChunkPipeline.farPlane(state.viewChunks)
         )
         Matrix.multiplyMM(mvp, 0, proj, 0, view, 0)
+        if (!GlWorldState.matrixFinite(mvp)) {
+            // Non-finite MVP (v1.79.0): every vertex clips
+            // away, draw counters still rise and no
+            // fragment fallback can fire. Rebuild from a
+            // known-good spawn-orbit camera and log it.
+            mvpFallbacks++
+            if (mvpFallbacks == 1 || mvpFallbacks % 600 == 0) {
+                DiagLog.add(
+                    "texevent non-finite MVP, fallback camera" +
+                        " count=" + mvpFallbacks +
+                        " px=" + state.px + " py=" + state.py +
+                        " pz=" + state.pz
+                )
+            }
+            val cx = state.world.spawnX()
+            val cz = state.world.spawnZ()
+            Matrix.setLookAtM(
+                view, 0, cx + 42f, 34f, cz, cx, 18f, cz,
+                0f, 1f, 0f
+            )
+            Matrix.multiplyMM(mvp, 0, proj, 0, view, 0)
+        }
         drawSkyObjects(dt)
 
         // World uniforms go to both textured programs (v1.29.0):
@@ -2172,7 +2259,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniform1f(uQuality, quality)
         GLES30.glUniform3f(uSunTint, sunR, sunG, sunB)
         bandFadeCache = -1f
-        val nowMs = System.currentTimeMillis()
+        // Monotonic clock (v1.79.0): wall-clock jumps
+        // must not make chunk fade age negative/huge.
+        val nowMs = System.nanoTime() / 1_000_000L
         // Far simplified terrain first (depth-tested, no fade).
         // Uniforms were set once above (v1.31.0): they persist
         // per program, the line program in between does not
@@ -2236,7 +2325,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // pass (v1.78.0): nothing between here and the band
         // draws may leave a different texture or parameters
         // bound on unit 0.
-        bindAtlasForWorld()
+        bindAtlasForWorld(reassertParams = false)
         GLES30.glUseProgram(chunkProgram)
         GLES30.glUniform1i(cuTex, 0)
         GLES30.glUniformMatrix4fv(cuMvp, 1, false, mvp, 0)
@@ -2447,6 +2536,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, iv, 0)
         snapViewportW = iv[2]
         snapViewportH = iv[3]
+        GLES30.glGetIntegerv(
+            GLES30.GL_FRAMEBUFFER_BINDING, iv, 0
+        )
+        snapFramebuffer = iv[0]
+        GLES30.glGetIntegerv(GLES30.GL_SAMPLER_BINDING, iv, 0)
+        snapSampler = iv[0]
+        GLES30.glGetIntegerv(GLES30.GL_DEPTH_FUNC, iv, 0)
+        snapDepthFunc = iv[0]
+        GLES30.glGetIntegerv(GLES30.GL_CURRENT_PROGRAM, iv, 0)
+        snapCurrentProgram = iv[0]
         snapGlError = GLES30.glGetError()
     }
 
@@ -2479,6 +2578,43 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             GLES30.GL_TEXTURE_WRAP_T, iv, 0
         )
         val wrapT = iv[0]
+        GLES30.glGetTexParameteriv(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_BASE_LEVEL, iv, 0
+        )
+        val baseLevel = iv[0]
+        GLES30.glGetTexParameteriv(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MAX_LEVEL, iv, 0
+        )
+        val maxLevel = iv[0]
+        // Atlas-size uniform value the driver actually
+        // holds for the chunk program (v1.79.0).
+        val fv = FloatArray(2)
+        if (cuAtlas >= 0) {
+            GLES30.glGetUniformfv(chunkProgram, cuAtlas, fv, 0)
+        }
+        // Shared index buffer truth (v1.79.0): name,
+        // glIsBuffer and byte size read back once a
+        // second. A dead/empty EBO here is the
+        // transparent-world signature.
+        val iboIsBuffer = quadIbo != 0 &&
+            GLES30.glIsBuffer(quadIbo)
+        var iboBytes = -1
+        if (iboIsBuffer) {
+            GLES30.glBindVertexArray(0)
+            GLES30.glBindBuffer(
+                GLES30.GL_ELEMENT_ARRAY_BUFFER, quadIbo
+            )
+            GLES30.glGetBufferParameteriv(
+                GLES30.GL_ELEMENT_ARRAY_BUFFER,
+                GLES30.GL_BUFFER_SIZE, iv, 0
+            )
+            iboBytes = iv[0]
+            GLES30.glBindBuffer(
+                GLES30.GL_ELEMENT_ARRAY_BUFFER, 0
+            )
+        }
         return DiagLog.textureLine(
             textureId, boundId, activeUnit,
             minFilter, magFilter, wrapS, wrapT,
@@ -2493,7 +2629,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             snapCull, snapColorMask, snapScissor,
             snapViewportW, snapViewportH,
             snapRasterDiscard, snapGlError,
-            state.playing, state.panelKind
+            state.playing, state.panelKind,
+            baseLevel, maxLevel,
+            snapFramebuffer, snapSampler,
+            snapDepthFunc, snapCurrentProgram,
+            fv[0], fv[1],
+            GlWorldState.matrixFinite(mvp),
+            state.px.isFinite() && state.py.isFinite() &&
+                state.pz.isFinite(),
+            quadIbo, iboIsBuffer, iboBytes,
+            quadIboFaces, retiredIbos.size
         )
     }
 
@@ -2697,32 +2842,55 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return ((nowMs - mesh.uploadedAtMs) / 400f).coerceIn(0f, 1f)
     }
 
-    /** Grow the shared quad index buffer to cover [faces]. */
+    /**
+     * Grow the shared quad index buffer to cover [faces].
+     *
+     * Scratch-alias bug (fixed v1.79.0, the transparent-
+     * world root cause): this used `val ids = glIdScratch`,
+     * the same IntArray the old-buffer delete wrote into.
+     * Growth generated the new EBO into ids[0], then
+     * `glIdScratch[0] = quadIbo` overwrote it with the old
+     * id, the delete removed the old buffer, and finally
+     * `quadIbo = ids[0]` read back the just-deleted old
+     * name while quadIboFaces rose, so it never rebuilt.
+     * The new EBO leaked unnamed; once a world reset
+     * deleted every VAO/VBO, all new chunk/far VAOs bound
+     * a dead name/empty EBO and glDrawElements produced
+     * zero fragments while CPU face counters kept rising
+     * (preview visible, first entry partial, re-entry and
+     * new worlds fully transparent, grey fallback never
+     * reached because no fragment is ever shaded).
+     * Independent ids array, new id captured in a val,
+     * and the superseded EBO is retired, not deleted,
+     * until the surface generation ends.
+     */
     private fun ensureQuadIndexBuffer(faces: Int) {
         if (faces <= quadIboFaces && quadIbo != 0) return
         val target = max(faces, max(4096, quadIboFaces * 2))
         val pattern = ChunkMesher.indexPattern(target)
-        val ids = glIdScratch
+        val ids = IntArray(1)
         GLES30.glGenBuffers(1, ids, 0)
-        if (ids[0] == 0) return
+        val newId = ids[0]
+        if (newId == 0) return
         val buf = java.nio.ByteBuffer
             .allocateDirect(pattern.size * 4)
             .order(ByteOrder.nativeOrder()).asIntBuffer()
         buf.put(pattern).position(0)
-        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, ids[0])
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, newId)
         GLES30.glBufferData(
             GLES30.GL_ELEMENT_ARRAY_BUFFER, pattern.size * 4, buf,
             GLES30.GL_STATIC_DRAW
         )
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
-        // The old buffer object lives on inside VAOs that
-        // reference it; only its name is released here.
-        if (quadIbo != 0) {
-            glIdScratch[0] = quadIbo
-            GLES30.glDeleteBuffers(1, glIdScratch, 0)
-        }
-        quadIbo = ids[0]
+        val previous = quadIbo
+        if (previous != 0) retiredIbos.add(previous)
+        quadIbo = newId
         quadIboFaces = target
+        DiagLog.add(
+            "texevent quadIbo grow id=" + newId +
+                " faces=" + target + " retired=" +
+                retiredIbos.size
+        )
     }
 
     /**
@@ -2761,7 +2929,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (vbo == 0 || faces <= 0) return 0
         ensureQuadIndexBuffer(faces)
         if (quadIbo == 0) return 0
-        val ids = glIdScratch
+        // Independent array (v1.79.0 alias audit): never
+        // hold a generated name in shared scratch.
+        val ids = IntArray(1)
         GLES30.glGenVertexArrays(1, ids, 0)
         if (ids[0] == 0) return 0
         val vao = ids[0]
@@ -2816,9 +2986,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Eye position into [eyeScratch]; read immediately, do not retain. */
     private fun cameraPos(): FloatArray {
         if (state.playing) {
-            eyeScratch[0] = state.px
-            eyeScratch[1] = state.eyeY()
-            eyeScratch[2] = state.pz
+            // Position sanitized like yaw/pitch (v1.79.0):
+            // a non-finite saved/physics position must not
+            // poison the MVP and erase the world.
+            eyeScratch[0] = GlWorldState.sanitizeCoord(
+                state.px, state.world.spawnX()
+            )
+            eyeScratch[1] = GlWorldState.sanitizeCoord(
+                state.eyeY(), state.world.seaLevel + 12f
+            )
+            eyeScratch[2] = GlWorldState.sanitizeCoord(
+                state.pz, state.world.spawnZ()
+            )
         } else {
             val cx = state.world.spawnX()
             val cz = state.world.spawnZ()
@@ -2840,7 +3019,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             Matrix.setIdentityM(view, 0)
             Matrix.rotateM(view, 0, -Math.toDegrees(pitch.toDouble()).toFloat(), 1f, 0f, 0f)
             Matrix.rotateM(view, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
-            Matrix.translateM(view, 0, -state.px, -state.eyeY(), -state.pz)
+            Matrix.translateM(
+                view, 0,
+                -GlWorldState.sanitizeCoord(
+                    state.px, state.world.spawnX()
+                ),
+                -GlWorldState.sanitizeCoord(
+                    state.eyeY(), state.world.seaLevel + 12f
+                ),
+                -GlWorldState.sanitizeCoord(
+                    state.pz, state.world.spawnZ()
+                )
+            )
         } else {
             val eye = cameraPos()
             Matrix.setLookAtM(
@@ -2864,7 +3054,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var sunCosCache = 1f
 
     private fun refreshSunCache() {
-        val t = state.timeOfDay
+        // Non-finite time would NaN the sky/brightness
+        // and dye every fragment NaN (v1.79.0).
+        val t = if (state.timeOfDay.isFinite()) {
+            state.timeOfDay
+        } else {
+            0.12f
+        }
         if (t != sunCacheTime) {
             sunCacheTime = t
             val angle = t * Math.PI.toFloat() * 2f
@@ -9636,7 +9832,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // this on every edit remesh mixed the whole chunk toward fog
         // colour for 0.4s — the white flash around dug blocks.
         if (mesh.uploadedAtMs == 0L) {
-            mesh.uploadedAtMs = System.currentTimeMillis()
+            mesh.uploadedAtMs = System.nanoTime() / 1_000_000L
         }
         // Edited again while building: remesh with the fresh data.
         val k = key(result.cx, result.cz)
@@ -9657,7 +9853,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun upload(oldVbo: Int, oldCap: Int, data: FloatArray): Int {
         var vbo = oldVbo
         if (vbo == 0) {
-            val ids = glIdScratch
+            // Independent array (v1.79.0 alias audit).
+            val ids = IntArray(1)
             GLES30.glGenBuffers(1, ids, 0)
             vbo = ids[0]
             if (vbo == 0) {
@@ -9790,7 +9987,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         )
         GLES30.glTexParameteri(
             GLES30.GL_TEXTURE_2D,
-            GLES30.GL_TEXTURE_MAX_LEVEL, 11
+            GLES30.GL_TEXTURE_MAX_LEVEL,
+            AtlasTextureState.maxMipLevel(
+                Textures.COLS * Textures.TILE,
+                Textures.ROWS * Textures.TILE
+            )
         )
     }
 
@@ -9804,7 +10005,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLUtils.texImage2D(
             GLES30.GL_TEXTURE_2D, 0, Textures.atlas(), 0
         )
+        val upErr = GLES30.glGetError()
+        if (upErr != GLES30.GL_NO_ERROR) {
+            DiagLog.add(
+                "texevent atlas texImage glErr=" + upErr +
+                    " id=" + id
+            )
+        }
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+        val mipErr = GLES30.glGetError()
+        if (mipErr != GLES30.GL_NO_ERROR) {
+            // A failed mipmap build leaves the texture
+            // incomplete under a mipmap min filter
+            // (v1.79.0): name it separately.
+            DiagLog.add(
+                "texevent atlas mipmap glErr=" + mipErr +
+                    " id=" + id
+            )
+        }
         atlasTexParams()
         atlasUploadCount++
         val err = GLES30.glGetError()
@@ -9820,10 +10038,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      *  parameters (v1.75.0): four cheap calls per frame so no
      *  earlier draw in this context can leave chunk faces
      *  sampling a transparent or incomplete texture. */
-    private fun bindAtlasForWorld() {
+    private fun bindAtlasForWorld(
+        reassertParams: Boolean = true
+    ) {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId)
-        atlasTexParams()
+        // Parameters are texture-object state and nothing
+        // between the far and chunk passes changes them,
+        // so the second bind per frame only re-binds
+        // (v1.79.0): six fewer GL calls per frame, the
+        // full re-assert still runs before the far pass.
+        if (reassertParams) atlasTexParams()
     }
 
     private fun uploadTexture(): Int {
@@ -9991,6 +10216,44 @@ void main() {
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
+}
+"""
+        // Plain far fragment (v1.79.0): retry target when
+        // FRAG fails to build on a driver. Same opaque
+        // fallback, no water ripple/scroll branches.
+        private const val FRAG_SIMPLE = """#version 300 es
+precision mediump float;
+uniform sampler2D uTex;
+uniform float uBright;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uFogStart;
+uniform float uFogEnd;
+uniform float uTime;
+uniform float uChunkFade;
+uniform float uQuality;
+uniform vec3 uSunTint;
+uniform float uOpaqueFallback;
+in vec2 vUv;
+in float vShade;
+in float vDist;
+out vec4 fragColor;
+void main() {
+    vec4 c = texture(uTex, vUv);
+    if (uOpaqueFallback > 0.5 &&
+        (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
+         isnan(c.b) || isnan(c.a))) {
+        c = vec4(0.55, 0.55, 0.55, 1.0);
+    } else if (c.a < 0.05) {
+        discard;
+    }
+    vec3 col = c.rgb * vShade * uBright * uSunTint;
+    float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+    float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    float fadeFog = 1.0 - uChunkFade;
+    col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
+    fragColor = vec4(col,
+        uOpaqueFallback > 0.5 ? 1.0 : c.a);
 }
 """
         // Chunk-band shaders (v1.29.0): vertices carry tile-local
