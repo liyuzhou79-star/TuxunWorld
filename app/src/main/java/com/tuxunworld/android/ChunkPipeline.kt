@@ -208,6 +208,38 @@ object ChunkPipeline {
     const val MAX_UNLOADS_PER_FRAME = 16
 
     /**
+     * Dirty edit-remesh keys taken per frame
+     * (v1.83.0): the dirty set used to drain whole
+     * every frame and re-queue every key past the
+     * submit budget one synchronized add at a time
+     * (model: 512 dirty keys at 24 submits/frame =
+     * 5720 key visits over 22 frames). Now at most
+     * this many keys leave the set per frame; the
+     * rest stay queued untouched, and the submit
+     * loop also honours the slice deadline after
+     * its first submission (each submission copies
+     * a chunk snapshot on the GL thread).
+     */
+    const val MAX_DIRTY_PER_FRAME = 64
+
+    /**
+     * Farm targets processed per 1s tick (v1.83.0):
+     * moisture/growth used to walk every farmland
+     * and crop edit in one tick, unbounded for a
+     * large farm, and every change also marked
+     * chunks dirty into the same frame's stream
+     * work. Processing now rotates through the
+     * target list this many at a time; growth
+     * probability per processed crop is unchanged
+     * and a small farm still finishes in one tick.
+     */
+    const val MAX_FARM_PER_TICK = 512
+
+    /** Entries of a rotating slice [start, start+cap). */
+    fun sliceCount(total: Int, cap: Int): Int =
+        minOf(total, cap).coerceAtLeast(0)
+
+    /**
      * Heap-aware pending cap (v1.82.0): the device
      * heap sat at 218-255 of 256MB while the pending
      * cap ignored heap pressure, so finished-mesh

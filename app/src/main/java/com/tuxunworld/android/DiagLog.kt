@@ -47,6 +47,16 @@ object DiagLog {
         while (lines.size > cap) lines.removeFirst()
     }
 
+    /**
+     * Call-site guard (v1.83.0): detail() arguments
+     * are built before the call, so the stream hot
+     * path paid string concatenation per install /
+     * upload even with detailed logging off. Guard
+     * the call with this and the strings are only
+     * built when they will be recorded.
+     */
+    val detailOn: Boolean get() = enabled && detailed
+
     /** Detailed event; a no-op unless detailed logging is on. */
     fun detail(tag: String, message: String) {
         if (!enabled || !detailed) return
@@ -360,7 +370,12 @@ class FrameStats {
         scanned: Int = 0, unloaded: Int = 0,
         // Deep-band faces skipped last frame and
         // pending upload floats (v1.82.0).
-        deepCullFaces: Int = 0, pendingFloatsK: Int = 0
+        deepCullFaces: Int = 0, pendingFloatsK: Int = 0,
+        // Backlog counters (v1.83.0): dirty edit
+        // keys, coalesced neighbour remeshes waiting,
+        // unload deletions queued, visible bands.
+        dirtyBacklog: Int = 0, neighbourDue: Int = 0,
+        unloadQueued: Int = 0, visibleBands: Int = 0
     ): String {
         val means = drainPhaseMeansMs()
         val maxes = drainPhaseMaxMs()
@@ -374,6 +389,7 @@ class FrameStats {
             " updMax=" + fmt(maxes[0]) +
             " streamMax=" + fmt(maxes[1]) +
             " drawMax=" + fmt(maxes[2]) +
+            " entityUiMax=" + fmt(maxes[3]) +
             " p95=" + fmt(percentile(0.95f)) +
             " p99=" + fmt(percentile(0.99f)) +
             " draws=" + drawCalls +
@@ -395,6 +411,10 @@ class FrameStats {
             " unloaded=" + unloaded +
             " deepCull=" + deepCullFaces +
             " pendingFloatsK=" + pendingFloatsK +
+            " dirty=" + dirtyBacklog +
+            " due=" + neighbourDue +
+            " unloadQ=" + unloadQueued +
+            " visBands=" + visibleBands +
             " heapMb=" + heapUsedMb + "/" + heapMaxMb
     }
 
