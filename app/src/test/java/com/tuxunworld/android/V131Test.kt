@@ -55,11 +55,13 @@ class V131Test {
                     )
                 }
             }
+            // v1.76.0: margin tightened +2.75 -> +1.75
+            // (one hysteresis ring past the stream edge).
             assertTrue(
-                ChunkPipeline.shouldUnloadCircle(r + 3, 0, r)
+                ChunkPipeline.shouldUnloadCircle(r + 2, 0, r)
             )
             assertFalse(
-                ChunkPipeline.shouldUnloadCircle(r + 2, 0, r)
+                ChunkPipeline.shouldUnloadCircle(r + 1, 0, r)
             )
         }
     }

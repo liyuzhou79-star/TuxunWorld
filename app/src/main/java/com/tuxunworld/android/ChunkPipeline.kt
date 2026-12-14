@@ -180,14 +180,58 @@ object ChunkPipeline {
     }
 
     /**
-     * Circular unload with hysteresis (v1.31.0): a chunk leaves
-     * only well outside the stream circle, so walking a circle
-     * boundary never thrashes generate/unload.
+     * Circular unload with hysteresis (v1.31.0, tightened
+     * v1.76.0): a chunk leaves only outside the stream
+     * circle (radius + 0.75), so walking a circle boundary
+     * never thrashes generate/unload. The margin was
+     * +2.75, which kept a 1-3 ring shell of full-detail
+     * meshes/voxels/VBOs resident beyond the detail
+     * radius all session (detail 16: 1225 resident vs 989
+     * streamed); +1.75 still leaves a full ring of
+     * hysteresis and cuts residency ~10% at detail 16.
      */
     fun shouldUnloadCircle(dx: Int, dz: Int, radius: Int): Boolean {
-        val limit = radius + 2.75f
+        val limit = radius + 1.75f
         return dx * dx + dz * dz > limit * limit
     }
+
+    /**
+     * Overlap double-draw skip (v1.76.0): beyond the detail
+     * radius the far heightfield already draws, yet resident
+     * full meshes in the unload-hysteresis shell drew too,
+     * so the fps/altitude LOD gave back much of its saving
+     * to a double-drawn ring (196 chunks at detail 16).
+     * The full mesh is skipped only when the same chunk's
+     * far mesh is usable at draw time (live table lookup,
+     * never a cached flag — the v1.71.0 lesson); far
+     * missing or unusable keeps the full mesh, so no void
+     * ring can open.
+     */
+    fun fullDrawSkipped(
+        distance: Int, detail: Int, farUsable: Boolean
+    ): Boolean = distance > detail && farUsable
+
+    /** Stale far task (v1.76.0): far builds used to check
+     *  only the world token at run time, so fast flight
+     *  filled both workers with heightfields already left
+     *  behind while near generation queued. Same distance
+     *  skip generation/meshing already had. */
+    fun staleFarTask(distance: Int, viewRadius: Int): Boolean =
+        distance > viewRadius + 2
+
+    /** Explored-set cap (v1.76.0): trim oldest tenth
+     *  instead of clearing all 40000 (map blanking). */
+    const val EXPLORED_CAP = 40000
+    fun exploredTrimCount(size: Int): Int =
+        if (size > EXPLORED_CAP) EXPLORED_CAP / 10 else 0
+
+    /** Bounded-cache trim (v1.76.0): 512-entry caches used
+     *  to clear wholesale at the cap, so the next batch
+     *  recomputed everything; trimming half keeps ~50%
+     *  of hits. Returns entries to drop. */
+    const val CACHE_CAP = 512
+    fun cacheTrimCount(size: Int): Int =
+        if (size > CACHE_CAP) size / 2 else 0
 
     /**
      * Fog-end draw culling (v1.31.0): when the nearest point of
@@ -580,6 +624,17 @@ object DetailScale {
         // radius decayed far below the cap unprotected.
         // Auto-simplify only; the setting is never changed
         // and the radius grows back after the hysteresis.
+        // v1.76.0 one tier earlier: base>=16 below 100fps
+        // already sheds two rings (16->14 is 0.77x area)
+        // instead of waiting for <75, and base 11-12 gets
+        // a real cap below 60 (the <75 cap of 12 was a
+        // no-op there). Classic radius <=8 untouched.
+        if (base >= 16 && fps in 1f..<100f) {
+            cap = minOf(cap, maxOf(14, base - 2))
+        }
+        if (base > 10 && fps in 1f..<60f) {
+            cap = minOf(cap, 10)
+        }
         if (base > ChunkPipeline.FULL_DETAIL_RADIUS &&
             fps in 1f..<75f
         ) {

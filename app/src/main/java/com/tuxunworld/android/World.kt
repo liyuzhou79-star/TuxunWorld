@@ -2010,6 +2010,43 @@ class World(
         return data
     }
 
+    /**
+     * Sweep loaded voxel chunks outside the unload circle
+     * (v1.76.0): voxel data used to unload only alongside
+     * its mesh record, so a chunk installed but never
+     * meshed (pending-upload cap drop, upload failure, or
+     * the player leaving first) stayed resident for the
+     * whole session — long exploration only ever grew the
+     * table. Edits stay in [editsByChunk] and reapply on
+     * regeneration, exactly as [unloadChunk]. Returns how
+     * many chunks were dropped.
+     */
+    fun unloadChunksOutside(
+        centerX: Int, centerZ: Int, radius: Int
+    ): Int {
+        var dropped = 0
+        val it = chunks.keys.iterator()
+        while (it.hasNext()) {
+            val key = it.next()
+            val cx = (key shr 32).toInt()
+            val cz = key.toInt()
+            if (ChunkPipeline.shouldUnloadCircle(
+                    cx - centerX, cz - centerZ, radius
+                )
+            ) {
+                it.remove()
+                dropped++
+                val slot = columnCacheSlot(key)
+                if (columnCache.get(slot)?.key == key) {
+                    columnCache.set(
+                        slot, CachedColumn(key, null)
+                    )
+                }
+            }
+        }
+        return dropped
+    }
+
     /** Drop a chunk from memory. Its edits stay in [editsByChunk]. */
     fun unloadChunk(cx: Int, cz: Int) {
         val key = chunkKey(cx, cz)
@@ -4968,6 +5005,19 @@ class World(
     private val villageCenterCache = HashMap<Long, IntArray>()
     private val villageHousesCache = HashMap<Long, List<IntArray>>()
 
+    /** Trim half a bounded cache instead of clearing it
+     *  wholesale (v1.76.0); caller holds the cache lock.
+     *  Which half goes is arbitrary — values are pure
+     *  functions of the seed and recompute identically. */
+    private fun <V> trimCacheHalf(cache: HashMap<Long, V>) {
+        var drop = ChunkPipeline.cacheTrimCount(cache.size)
+        if (drop <= 0) return
+        val it = cache.keys.iterator()
+        while (drop > 0 && it.hasNext()) {
+            it.next(); it.remove(); drop--
+        }
+    }
+
     /** Village centre for a region, or null when the region has none. */
     private fun villageCenterRaw(rx: Int, rz: Int): IntArray? {
         if (isDimension) return null
@@ -4979,9 +5029,7 @@ class World(
         }
         val found = computeVillageCenter(rx, rz)
         synchronized(villageCenterCache) {
-            if (villageCenterCache.size > 512) {
-                villageCenterCache.clear()
-            }
+            trimCacheHalf(villageCenterCache)
             villageCenterCache[key] = found ?: IntArray(0)
         }
         return found
@@ -5015,9 +5063,7 @@ class World(
         }
         val found = computeVillageHouses(center)
         synchronized(villageHousesCache) {
-            if (villageHousesCache.size > 512) {
-                villageHousesCache.clear()
-            }
+            trimCacheHalf(villageHousesCache)
             villageHousesCache[key] = found
         }
         return found
@@ -5295,7 +5341,7 @@ class World(
         }
         val found = findWaterfallSite(rx, rz)
         synchronized(waterfallCache) {
-            if (waterfallCache.size > 512) waterfallCache.clear()
+            trimCacheHalf(waterfallCache)
             waterfallCache[key] = found ?: IntArray(0)
         }
         return found

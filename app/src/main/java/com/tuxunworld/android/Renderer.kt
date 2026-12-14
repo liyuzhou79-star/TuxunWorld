@@ -106,7 +106,9 @@ class GameState(var world: World) {
     @Volatile var minimapMode = 1
     /** Explored chunk keys for the fullscreen map (v1.24.0). */
     val exploredChunks: MutableSet<Long> =
-        java.util.Collections.synchronizedSet(HashSet())
+        java.util.Collections.synchronizedSet(
+            java.util.LinkedHashSet()
+        )
     /** Sleep black-fade 0..1, decays after waking. */
     @Volatile var sleepFade = 0f
     /** Hunger 0..20 (v1.0.0); old saves load full. */
@@ -1380,6 +1382,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     @Volatile private var streamCenterX = 0
     @Volatile private var streamCenterZ = 0
     @Volatile private var streamRadius = 8
+    /** View radius for stale far-task checks (v1.76.0). */
+    @Volatile private var streamViewRadius = 8
     // 24 edge vertices + up to 24 crack segments x2 vertices.
     // (v1.25.0 fix: the old (24+24) sizing overflowed once cracks
     // passed 12 segments, aborting the frame before the HUD drew
@@ -1965,6 +1969,30 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         for (mi in 0 until chunkSnapshotCount) {
             val mesh = chunkSnapshot[mi]!!
             if (mesh.opaqueCount == 0 && mesh.transCount == 0) continue
+            // Overlap double-draw (v1.76.0): beyond detail
+            // the far mesh already covers this chunk; skip
+            // the resident full mesh only when that far
+            // mesh is usable right now (live lookup). Far
+            // missing/unusable keeps the full mesh drawn.
+            if (ChunkPipeline.distance(
+                    mesh.cx, mesh.cz, streamCenterX, streamCenterZ
+                ) > detailRadius
+            ) {
+                val far = farChunks[key(mesh.cx, mesh.cz)]
+                if (ChunkPipeline.fullDrawSkipped(
+                        ChunkPipeline.distance(
+                            mesh.cx, mesh.cz,
+                            streamCenterX, streamCenterZ
+                        ),
+                        detailRadius,
+                        far != null && ChunkPipeline.farUsable(
+                            far.count, far.vao
+                        )
+                    )
+                ) {
+                    continue
+                }
+            }
             // Self-heal (v1.72.0): counts present but nothing
             // drawable means dead VAOs / failed upload; flag
             // a remesh immediately instead of showing void
@@ -2281,7 +2309,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 "entities",
                 "animals=" + animals.size +
                     " monsters=" + monsters.size +
-                    " drops=" + drops.size
+                    " drops=" + drops.size +
+                    " voxel=" + state.world.loadedChunkCount() +
+                    " explored=" + state.exploredChunks.size
             )
         }
     }
@@ -6287,8 +6317,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val pcx = w.chunkXOf(bx)
         val pcz = w.chunkZOf(bz)
         synchronized(state.exploredChunks) {
-            if (state.exploredChunks.size > 40000) {
-                state.exploredChunks.clear()
+            // Trim the oldest tenth (v1.76.0, insertion
+            // order) instead of clearing all 40000 and
+            // blanking the explored map mid-session.
+            var trim = ChunkPipeline.exploredTrimCount(
+                state.exploredChunks.size
+            )
+            if (trim > 0) {
+                val it = state.exploredChunks.iterator()
+                while (trim > 0 && it.hasNext()) {
+                    it.next(); it.remove(); trim--
+                }
             }
             for (dz in -2..2) for (dx in -2..2) {
                 state.exploredChunks.add(
@@ -8532,6 +8571,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         streamCenterX = ccx
         streamCenterZ = ccz
         streamRadius = radius
+        streamViewRadius = viewRadius
 
         // Unload far chunks (mesh VBOs + voxel data; edits are kept).
         // Near chunks are never unloaded, whatever the race. The
@@ -8560,6 +8600,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     w.unloadChunk(cx, cz)
                 }
             }
+            // Voxel orphans (v1.76.0): chunks installed but
+            // never meshed have no mesh record above, so
+            // they never unloaded and pinned voxel data all
+            // session. Same scan cadence, same circle.
+            w.unloadChunksOutside(ccx, ccz, radius)
         }
 
         // Install finished background generations (budgeted). Data is
@@ -8994,7 +9039,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val token = worldToken
                 val worldRef = w
                 submitChunkTask(ChunkPipeline.farPriority(dist)) {
-                    if (token != worldToken) {
+                    if (token != worldToken ||
+                        ChunkPipeline.staleFarTask(
+                            ChunkPipeline.distance(
+                                cx, cz,
+                                streamCenterX, streamCenterZ
+                            ),
+                            streamViewRadius
+                        )
+                    ) {
+                        // Left behind (v1.76.0): free the slot
+                        // instead of building a heightfield
+                        // nobody will see; the far scan
+                        // re-queues it if the player returns.
                         farGate.release(k)
                     } else {
                         try {
@@ -9167,8 +9224,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Structure lights are seed-determined: cache per chunk
         // instead of rescanning village regions per submission.
         val structureLights = structureLightCache.getOrPut(key(cx, cz)) {
-            if (structureLightCache.size > 512) {
-                structureLightCache.clear()
+            var drop = ChunkPipeline.cacheTrimCount(
+                structureLightCache.size
+            )
+            if (drop > 0) {
+                val it = structureLightCache.keys.iterator()
+                while (drop > 0 && it.hasNext()) {
+                    it.next(); it.remove(); drop--
+                }
             }
             w.structureLights(cx, cz)
         }
