@@ -411,6 +411,9 @@ object Animals {
     // v1.59.0 ecosystem additions.
     const val MAPLE_SQUIRREL = 29
     const val WETLAND_BEAVER = 30
+    // v1.61.0 ecosystem additions.
+    const val MANGROVE_MUDSKIPPER = 31
+    const val STONE_PANGOLIN = 32
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -459,10 +462,12 @@ object Animals {
             roll < 0.75f -> PARROT
             else -> FROG
         }
-        // Mangrove otter (v1.49.0) forages among the roots.
+        // Mangrove mudskipper (v1.61.0) hops the mudflats;
+        // mangrove otter (v1.49.0) keeps a share.
         Survival.Biome.MANGROVE -> when {
-            roll < 0.40f -> MANGROVE_OTTER
-            roll < 0.70f -> CRAB
+            roll < 0.35f -> MANGROVE_MUDSKIPPER
+            roll < 0.70f -> MANGROVE_OTTER
+            roll < 0.85f -> CRAB
             else -> FROG
         }
         // Wetland beaver (v1.59.0) gnaws among the reeds;
@@ -507,10 +512,12 @@ object Animals {
             roll < 0.85f -> SHEEP
             else -> BIRD
         }
-        // Stone-forest badger (v1.44.0) digs among the pillars.
+        // Stone-forest pangolin (v1.61.0) shuffles between
+        // the pillars; stone badger (v1.44.0) keeps a share.
         Survival.Biome.STONE_FOREST -> when {
-            roll < 0.45f -> STONE_BADGER
-            roll < 0.80f -> GOAT
+            roll < 0.35f -> STONE_PANGOLIN
+            roll < 0.70f -> STONE_BADGER
+            roll < 0.90f -> GOAT
             else -> SHEEP
         }
         // Canyon swift (v1.44.0) rides the canyon updrafts.
@@ -628,6 +635,8 @@ object Animals {
         MUSHROOM_SNAIL -> if (roll < 0.35f) 3 else 2
         MAPLE_SQUIRREL -> if (roll < 0.40f) 2 else 1
         WETLAND_BEAVER -> if (roll < 0.40f) 2 else 1
+        MANGROVE_MUDSKIPPER -> if (roll < 0.35f) 3 else 2
+        STONE_PANGOLIN -> if (roll < 0.40f) 2 else 1
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -690,6 +699,8 @@ object Animals {
         MUSHROOM_SNAIL -> Blocks.MUSHROOM_RED.toInt()
         MAPLE_SQUIRREL -> Items.BERRY_SEEDS
         WETLAND_BEAVER -> Blocks.LOG.toInt()
+        MANGROVE_MUDSKIPPER -> Items.RAW_FISH
+        STONE_PANGOLIN -> Blocks.STONE.toInt()
         else -> Items.BERRY
     }
 
@@ -718,6 +729,8 @@ object Animals {
         MUSHROOM_SNAIL -> 5
         MAPLE_SQUIRREL -> 4
         WETLAND_BEAVER -> 7
+        MANGROVE_MUDSKIPPER -> 4
+        STONE_PANGOLIN -> 8
         else -> CHICKEN_HEALTH
     }
 
@@ -747,6 +760,8 @@ object Animals {
         MUSHROOM_SNAIL -> 0.4f
         MAPLE_SQUIRREL -> 1.5f
         WETLAND_BEAVER -> 0.9f
+        MANGROVE_MUDSKIPPER -> 1.3f
+        STONE_PANGOLIN -> 0.7f
         else -> WANDER_SPEED
     }
 
@@ -776,6 +791,8 @@ object Animals {
         MUSHROOM_SNAIL -> 1.8f
         MAPLE_SQUIRREL -> 5.0f
         WETLAND_BEAVER -> 3.2f
+        MANGROVE_MUDSKIPPER -> 4.6f
+        STONE_PANGOLIN -> 2.8f
         else -> FLEE_SPEED
     }
 }

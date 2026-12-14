@@ -220,7 +220,7 @@ class V132Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.WETLAND_BEAVER)
+                assertTrue(kind in Animals.SHEEP..Animals.STONE_PANGOLIN)
                 roll += 0.01f
             }
         }

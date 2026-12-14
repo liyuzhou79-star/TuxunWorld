@@ -16,8 +16,8 @@ class V149Test {
 
     @Test
     fun mapleStairsEncodingAndRules() {
-        assertEquals(82, Building.COUNT) // v1.53.0
-        assertEquals(82, Building.allIds().size) // v1.53.0
+        assertEquals(86, Building.COUNT) // v1.53.0
+        assertEquals(86, Building.allIds().size) // v1.53.0
         assertEquals(
             listOf(257, 258, 259, 260),
             Building.allIds().subList(58, 62)
@@ -94,14 +94,14 @@ class V149Test {
         assertEquals(
             mapOf(Blocks.PLANKS.toInt() to 6), recipe.cost
         )
-        assertEquals(79, Crafting.RECIPES.size) // v1.53.0
+        assertEquals(80, Crafting.RECIPES.size) // v1.53.0
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 6)
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.MAPLE_STAIRS))
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(17, Textures.ROWS)
-        assertEquals(196, NativeUi.LABELS.size) // v1.53.0 // v1.51.0
+        assertEquals(197, NativeUi.LABELS.size) // v1.53.0 // v1.51.0
         assertEquals("枫木台阶", NativeUi.LABELS[190])
         for (name in Building.KIND_NAMES) {
             assertTrue(name in NativeUi.LABELS)
@@ -159,11 +159,11 @@ class V149Test {
     @Test
     fun newFaunaBiomesAndTables() {
         assertEquals(
-            Animals.MANGROVE_OTTER,
+            Animals.MANGROVE_MUDSKIPPER, // v1.61.0
             Animals.kindFor(Survival.Biome.MANGROVE, 0.2f)
         )
         assertEquals(
-            Animals.CRAB,
+            Animals.MANGROVE_OTTER, // v1.61.0 otter keeps 0.35..0.70
             Animals.kindFor(Survival.Biome.MANGROVE, 0.55f)
         )
         assertEquals(
@@ -197,7 +197,7 @@ class V149Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.WETLAND_BEAVER)
+                assertTrue(kind in Animals.SHEEP..Animals.STONE_PANGOLIN)
                 roll += 0.01f
             }
         }

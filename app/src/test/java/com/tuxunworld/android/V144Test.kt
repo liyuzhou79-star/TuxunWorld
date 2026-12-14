@@ -29,11 +29,11 @@ class V144Test {
             Animals.kindFor(Survival.Biome.CANYON, 0.9f)
         )
         assertEquals(
-            Animals.STONE_BADGER,
+            Animals.STONE_PANGOLIN, // v1.61.0 pangolin took <0.35
             Animals.kindFor(Survival.Biome.STONE_FOREST, 0.2f)
         )
         assertEquals(
-            Animals.GOAT,
+            Animals.STONE_BADGER, // v1.61.0 badger keeps 0.35..0.70
             Animals.kindFor(Survival.Biome.STONE_FOREST, 0.6f)
         )
         assertEquals(
@@ -55,7 +55,7 @@ class V144Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.WETLAND_BEAVER)
+                assertTrue(kind in Animals.SHEEP..Animals.STONE_PANGOLIN)
                 roll += 0.01f
             }
         }
@@ -98,7 +98,7 @@ class V144Test {
 
     @Test
     fun carpetColoursEncodingAndRules() {
-        assertEquals(82, Building.COUNT) // v1.53.0 // v1.49.0 // v1.46.0
+        assertEquals(86, Building.COUNT) // v1.53.0 // v1.49.0 // v1.46.0
         val ids = (246..249).map { it }
         assertEquals(ids, Building.allIds().subList(52, 56)) // v1.46.0: 250 appended after
         val items = listOf(
@@ -189,7 +189,7 @@ class V144Test {
     @Test
     fun tilesLabelsAndMesh() {
         assertEquals(17, Textures.ROWS)
-        assertEquals(196, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.46.0
+        assertEquals(197, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.46.0
         for (name in listOf("黄地毯", "绿地毯", "紫地毯", "白地毯")) {
             assertTrue(name in NativeUi.LABELS)
         }
