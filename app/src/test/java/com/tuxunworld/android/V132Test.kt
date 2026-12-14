@@ -191,7 +191,7 @@ class V132Test {
             Animals.LIZARD, Animals.kindFor(Survival.Biome.DESERT, 0.8f) // v1.53.0
         )
         assertEquals(
-            Animals.OASIS_JERBOA, // v1.49.0 jerboa took <0.45
+            Animals.OASIS_GERBIL, // gerbil took <0.35 in v1.65.0
             Animals.kindFor(Survival.Biome.OASIS, 0.2f)
         )
         assertEquals(
@@ -201,7 +201,7 @@ class V132Test {
             Animals.RABBIT, Animals.kindFor(Survival.Biome.SNOW, 0.6f) // v1.55.0 yak share
         )
         assertEquals(
-            Animals.GLACIER_PENGUIN, // v1.51.0 penguin took <0.45
+            Animals.GLACIER_SEAL, // seal took <0.35 in v1.65.0
             Animals.kindFor(Survival.Biome.GLACIER, 0.2f)
         )
         // Old residents keep their places.
@@ -220,7 +220,7 @@ class V132Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.MEADOW_PIKA)
+                assertTrue(kind in Animals.SHEEP..Animals.OASIS_GERBIL)
                 roll += 0.01f
             }
         }

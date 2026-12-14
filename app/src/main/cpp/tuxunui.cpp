@@ -132,11 +132,11 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 }
 
 // ---- label atlas -----------------------------------------------------------
-// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 33 rows
-// (193 labels since v1.53.0) in a 1536x3168 atlas.
+// Grid shared with NativeUi.kt: 6 columns, cell 256x96, 34 rows
+// (199 labels since v1.65.0) in a 1536x3264 atlas.
 constexpr int kLabelCols = 6;
 constexpr float kLabelCellW = 256.0f / 1536.0f;
-constexpr float kLabelCellH = 96.0f / 3168.0f;
+constexpr float kLabelCellH = 96.0f / 3264.0f;
 
 void label(int index, float cx, float cy, float heightPx, Color tint) {
     heightPx *= gFontScale;
@@ -274,7 +274,9 @@ enum Label {
     // v1.61.0 building blocks XV (196..)
     L_MOSSY_STAIRS,
     // v1.63.0 building blocks XVI (197..)
-    L_BLUE_PATTERN_STAIRS
+    L_BLUE_PATTERN_STAIRS,
+    // v1.65.0 building blocks XVII (198..)
+    L_SANDSTONE_STAIRS
 };
 
 int itemLabel(int item) {
@@ -379,6 +381,7 @@ int itemLabel(int item) {
     if (item == 171) return L_BAMBOO_STAIRS;
     if (item == 172) return L_MOSSY_STAIRS;
     if (item == 173) return L_BLUE_PATTERN_STAIRS;
+    if (item == 174) return L_SANDSTONE_STAIRS;
     // Enchanted variant ids label as their plain tool; dual
     // two-enchantment ids live above 10000 (v1.34.0).
     if (item >= 10000) item = 100 + (item - 10000) / 10000;
@@ -462,6 +465,7 @@ int tileTop(int block) {
         case 171: return 130; // bamboo stairs
         case 172: return 131; // mossy stairs
         case 173: return 132; // blue-pattern stairs
+        case 174: return 133; // sandstone stairs
         case 23: return 25; // jungle grass top
         case 58: return 33; // dry farmland top
         case 59: return 34; // wet farmland top
@@ -590,6 +594,7 @@ int tileSide(int block) {
         case 171: return 130; // bamboo stairs
         case 172: return 131; // mossy stairs
         case 173: return 132; // blue-pattern stairs
+        case 174: return 133; // sandstone stairs
         default: return 3;
     }
 }

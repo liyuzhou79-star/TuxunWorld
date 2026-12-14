@@ -352,7 +352,7 @@ class V147Test {
         assertEquals(Items.CAT_BLOCKS, Items.categoryOf(item))
         assertEquals("蓝纹石砖", Items.name(item))
         assertTrue(Items.describe(item).startsWith("方块"))
-        assertEquals(198, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0
+        assertEquals(199, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0
         assertEquals("蓝纹石砖", NativeUi.LABELS[189])
         for (f in 0..3) {
             assertEquals(256, Building.placedId(item, f))
@@ -384,10 +384,10 @@ class V147Test {
             mapOf(Blocks.STONE_BRICK to 4, Blocks.FLOWER_BLUE to 2),
             recipe.cost
         )
-        assertEquals(81, Crafting.RECIPES.size) // v1.53.0 // v1.49.0
-        assertEquals(90, Building.COUNT) // v1.53.0 // v1.49.0
-        assertEquals(90, Building.allIds().size) // v1.53.0 // v1.49.0
-        assertEquals(288, Building.allIds().last()) // v1.63.0
+        assertEquals(82, Crafting.RECIPES.size) // v1.53.0 // v1.49.0
+        assertEquals(94, Building.COUNT) // v1.53.0 // v1.49.0
+        assertEquals(94, Building.allIds().size) // v1.53.0 // v1.49.0
+        assertEquals(292, Building.allIds().last()) // v1.63.0
     }
 
     @Test

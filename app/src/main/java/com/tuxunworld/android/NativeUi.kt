@@ -204,7 +204,7 @@ object NativeUi {
         }
     }
 
-    // Fixed label atlas: 6 columns, 256x96 cells (194 labels, 33 rows).
+    // Fixed label atlas: 6 columns, 256x96 cells (199 labels, 34 rows).
     // Order must match the Label enum in tuxunui.cpp; append only.
     val LABELS = listOf(
         "跳", "降", "挖", "放", "飞", "停", "包", "合", "疾跑", "∞",
@@ -290,7 +290,9 @@ object NativeUi {
         // v1.61.0 building blocks XV (196..)
         "苔纹台阶",
         // v1.63.0 building blocks XVI (197..)
-        "蓝纹台阶"
+        "蓝纹台阶",
+        // v1.65.0 building blocks XVII (198..)
+        "沙岩台阶"
     )
 
     // Label indices used from Kotlin when building panels.

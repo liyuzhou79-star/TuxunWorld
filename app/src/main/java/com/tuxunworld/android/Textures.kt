@@ -221,6 +221,10 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v163_tiles.py).
     private const val T_BLUE_PATTERN_STAIRS = 132
+    // Building tile XVII (v1.65.0); atlas slot 133 (8x17, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v165_tiles.py).
+    private const val T_SANDSTONE_STAIRS = 133
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -313,6 +317,8 @@ object Textures {
                 Building.MOSSY_STAIRS -> T_MOSSY_STAIRS
                 Building.BLUE_PATTERN_STAIRS ->
                     T_BLUE_PATTERN_STAIRS
+                Building.SANDSTONE_STAIRS ->
+                    T_SANDSTONE_STAIRS
                 Building.DISPLAY_CABINET -> {
                     // Glass doors on the facing side only;
                     // plank sides, top and back.
@@ -2568,6 +2574,30 @@ object Textures {
             }
             c.speckle(r, 36, argb(112, 120, 134), 1)
             c.speckle(r, 20, argb(96, 126, 176), 1)
+        }
+        // Sandstone stairs (v1.65.0), procedural
+        // fallback: warm sand courses with bedding
+        // wave lines and carved ticks.
+        tile(T_SANDSTONE_STAIRS) { c, r ->
+            c.noisy(216, 196, 154, 7, r)
+            for (y in intArrayOf(7, 15, 23)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(178, 154, 112))
+                }
+            }
+            for (row in 0 until 4) {
+                val y0 = row * 8
+                for (x in 0 until PTILE) {
+                    val wave = if ((x / 4) % 2 == 0) 3 else 4
+                    c.set(x, y0 + wave, argb(196, 170, 124))
+                }
+                for (cx in intArrayOf(6, 14, 22, 30)) {
+                    c.set(cx, y0 + 5, argb(164, 138, 96))
+                    c.set(cx, y0 + 6, argb(164, 138, 96))
+                }
+            }
+            c.speckle(r, 36, argb(232, 216, 178), 1)
+            c.speckle(r, 20, argb(188, 162, 118), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

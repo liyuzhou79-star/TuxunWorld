@@ -417,6 +417,9 @@ object Animals {
     // v1.63.0 ecosystem additions.
     const val CANYON_HYRAX = 33
     const val MEADOW_PIKA = 34
+    // v1.65.0 ecosystem additions.
+    const val GLACIER_SEAL = 35
+    const val OASIS_GERBIL = 36
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -488,10 +491,12 @@ object Animals {
             roll < 0.90f -> LIZARD
             else -> CHICKEN
         }
-        // Oasis jerboa (v1.49.0) hops around the spring.
+        // Oasis gerbil (v1.65.0) hops the spring grass;
+        // oasis jerboa (v1.49.0) keeps a share.
         Survival.Biome.OASIS -> when {
-            roll < 0.45f -> OASIS_JERBOA
-            roll < 0.75f -> LIZARD
+            roll < 0.35f -> OASIS_GERBIL
+            roll < 0.70f -> OASIS_JERBOA
+            roll < 0.90f -> LIZARD
             else -> FROG
         }
         // Snow yak (v1.55.0) grazes the snowfields; snow fox
@@ -502,10 +507,12 @@ object Animals {
             roll < 0.85f -> FOX
             else -> GOAT
         }
-        // Glacier penguin (v1.51.0) waddles the ice.
+        // Glacier seal (v1.65.0) basks on the ice;
+        // glacier penguin (v1.51.0) keeps a share.
         Survival.Biome.GLACIER -> when {
-            roll < 0.45f -> GLACIER_PENGUIN
-            roll < 0.80f -> FOX
+            roll < 0.35f -> GLACIER_SEAL
+            roll < 0.70f -> GLACIER_PENGUIN
+            roll < 0.90f -> FOX
             else -> GOAT
         }
         // Meadow pika (v1.63.0) hops the high pasture;
@@ -650,6 +657,12 @@ object Animals {
             roll < 0.65f -> 3
             else -> 2
         }
+        GLACIER_SEAL -> if (roll < 0.35f) 3 else 2
+        OASIS_GERBIL -> when {
+            roll < 0.30f -> 4
+            roll < 0.65f -> 3
+            else -> 2
+        }
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -716,6 +729,8 @@ object Animals {
         STONE_PANGOLIN -> Blocks.STONE.toInt()
         CANYON_HYRAX -> Items.BERRY
         MEADOW_PIKA -> Items.BERRY_SEEDS
+        GLACIER_SEAL -> Items.RAW_FISH
+        OASIS_GERBIL -> Items.BERRY_SEEDS
         else -> Items.BERRY
     }
 
@@ -748,6 +763,8 @@ object Animals {
         STONE_PANGOLIN -> 8
         CANYON_HYRAX -> 6
         MEADOW_PIKA -> 4
+        GLACIER_SEAL -> 7
+        OASIS_GERBIL -> 4
         else -> CHICKEN_HEALTH
     }
 
@@ -781,6 +798,8 @@ object Animals {
         STONE_PANGOLIN -> 0.7f
         CANYON_HYRAX -> 1.0f
         MEADOW_PIKA -> 1.4f
+        GLACIER_SEAL -> 0.8f
+        OASIS_GERBIL -> 1.5f
         else -> WANDER_SPEED
     }
 
@@ -814,6 +833,8 @@ object Animals {
         STONE_PANGOLIN -> 2.8f
         CANYON_HYRAX -> 4.2f
         MEADOW_PIKA -> 4.8f
+        GLACIER_SEAL -> 3.8f
+        OASIS_GERBIL -> 4.8f
         else -> FLEE_SPEED
     }
 }
