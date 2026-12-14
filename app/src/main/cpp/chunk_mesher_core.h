@@ -473,6 +473,34 @@ inline bool build(int cx, int cz, int topY,
                     }
                     continue;
                 }
+                // Buried ordinary block early-out (v1.70.0,
+                // mirrors ChunkMesher.kt): underground most
+                // cells are ordinary blocks whose six
+                // neighbours are all opaque, so every face
+                // is invisible. One OR of the six neighbour
+                // flag bytes decides it instead of the
+                // six-face loop plus tint/light setup. A
+                // cell next to air never skips (faceVisible
+                // special-cases air whether or not its
+                // table row carries the transparent flag);
+                // water/glass take their own visibility
+                // rules and shapes returned above, so
+                // neither is skipped.
+                if ((flags & (kFlagWater | kFlagGlass)) == 0 &&
+                    cell[1] != 0 && cell[-1] != 0 &&
+                    cell[kBorder * kBorder] != 0 &&
+                    cell[-kBorder * kBorder] != 0 &&
+                    cell[kBorder] != 0 &&
+                    cell[-kBorder] != 0 &&
+                    ((tables.flags[cell[1]] |
+                      tables.flags[cell[-1]] |
+                      tables.flags[cell[kBorder * kBorder]] |
+                      tables.flags[cell[-kBorder * kBorder]] |
+                      tables.flags[cell[kBorder]] |
+                      tables.flags[cell[-kBorder]]) &
+                     kFlagTransparent) == 0) {
+                    continue;
+                }
                 const float tint =
                     (flags & kFlagLeavesDark) != 0
                         ? 0.68f

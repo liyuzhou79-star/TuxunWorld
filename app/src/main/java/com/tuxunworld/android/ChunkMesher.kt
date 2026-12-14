@@ -736,6 +736,26 @@ object ChunkMesher {
                         emitShape(target, x, y, z, b, lightAt(x, y, z))
                         continue
                     }
+                    // Buried ordinary block early-out
+                    // (v1.70.0, mirrors the C++ core):
+                    // underground most cells are ordinary
+                    // blocks whose six neighbours are all
+                    // opaque, so every face is invisible.
+                    // Air is transparent, so a cell next to
+                    // air never skips; water/glass take
+                    // their own visibility rules and shapes
+                    // returned above. Same faces, same
+                    // order for everything not skipped.
+                    if (!blockWater && !blockGlass &&
+                        !Blocks.isTransparent(get(x + 1, y, z)) &&
+                        !Blocks.isTransparent(get(x - 1, y, z)) &&
+                        !Blocks.isTransparent(get(x, y + 1, z)) &&
+                        !Blocks.isTransparent(get(x, y - 1, z)) &&
+                        !Blocks.isTransparent(get(x, y, z + 1)) &&
+                        !Blocks.isTransparent(get(x, y, z - 1))
+                    ) {
+                        continue
+                    }
                     for (dir in 0..5) {
                         val n = DIRS[dir]
                         val nb = get(x + n[0], y + n[1], z + n[2])

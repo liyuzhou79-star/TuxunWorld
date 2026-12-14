@@ -1433,6 +1433,13 @@ class World(
 
     fun exK(): Float = exKCached
 
+    // Climate stretch factors (v1.70.0): temperatureAt /
+    // humidityAt run per sampling-grid cell and recomputed
+    // (1 + c * k) every call for a per-world constant.
+    // Same expressions, same float values, computed once.
+    private val tempStretch: Float = 1f + 0.55f * exKCached
+    private val humidityStretch: Float = 1f + 0.45f * exKCached
+
     /**
      * Ecosystem patch noises: district / medium / rare.
      * v10 (v1.27.0) uses lower frequencies so patches are
@@ -2310,6 +2317,25 @@ class World(
 
     private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
 
+    /**
+     * Exact `floor(v).toInt()` without the double library
+     * call (v1.70.0): valueNoise/valueNoiseAbove take the
+     * lattice cell twice per call and generation pays it
+     * tens of thousands of times per chunk. Truncation
+     * toward zero plus a negative correction is floor for
+     * every finite in-range value; out-of-range, NaN and
+     * infinities keep the old saturating path, so the
+     * result (and the fractional part derived from it) is
+     * identical for every input.
+     */
+    internal fun floorToInt(v: Float): Int {
+        if (v > -2147483648f && v < 2147483648f) {
+            val t = v.toInt()
+            return if (v < 0f && t.toFloat() != v) t - 1 else t
+        }
+        return floor(v).toInt()
+    }
+
     internal fun valueNoise(xIn: Float, zIn: Float): Float {
         // v10: every noise field is domain-shifted by a
         // seed-derived offset, so continents, temperature,
@@ -2317,8 +2343,8 @@ class World(
         // seed instead of keeping one skeleton.
         val x = if (generatorVersion >= 10) xIn + noiseOffsetX else xIn
         val z = if (generatorVersion >= 10) zIn + noiseOffsetZ else zIn
-        val xi = floor(x).toInt()
-        val zi = floor(z).toInt()
+        val xi = floorToInt(x)
+        val zi = floorToInt(z)
         val xf = smooth(x - xi)
         val zf = smooth(z - zi)
         // Shared corner terms (v1.66.0): four coordinate
@@ -2354,8 +2380,8 @@ class World(
     ): Boolean {
         val x = if (generatorVersion >= 10) xIn + noiseOffsetX else xIn
         val z = if (generatorVersion >= 10) zIn + noiseOffsetZ else zIn
-        val xi = floor(x).toInt()
-        val zi = floor(z).toInt()
+        val xi = floorToInt(x)
+        val zi = floorToInt(z)
         val xf = smooth(x - xi)
         val zf = smooth(z - zi)
         // Corner weights in a/b/c/d order.
@@ -2477,15 +2503,20 @@ class World(
         return value > threshold
     }
 
-    private fun fbm(x: Float, z: Float): Float {
+    // Four octaves unrolled (v1.70.0): the repeat loop
+    // re-derived amp/freq by recurrence on every call.
+    // amp halves exactly (0.55, 0.275, 0.1375, 0.06875);
+    // freq stays written as the recurrence products
+    // because the decimal literals 4.41f/9.261f differ
+    // from 2.1f*2.1f / *2.1f by one ulp (checked), and
+    // the sum accumulates in the same order from 0f, so
+    // the result is bit-identical (V170Test pins it).
+    internal fun fbm(x: Float, z: Float): Float {
         var sum = 0f
-        var amp = 0.55f
-        var freq = 1f
-        repeat(4) {
-            sum += amp * valueNoise(x * freq, z * freq)
-            amp *= 0.5f
-            freq *= 2.1f
-        }
+        sum += 0.55f * valueNoise(x * 1f, z * 1f)
+        sum += 0.275f * valueNoise(x * 2.1f, z * 2.1f)
+        sum += 0.1375f * valueNoise(x * (2.1f * 2.1f), z * (2.1f * 2.1f))
+        sum += 0.06875f * valueNoise(x * (2.1f * 2.1f * 2.1f), z * (2.1f * 2.1f * 2.1f))
         return sum
     }
 
@@ -2498,14 +2529,14 @@ class World(
      *  Exaggerated worlds stretch it: deserts hotter, snow colder. */
     fun temperatureAt(x: Int, z: Int): Float {
         val t = fbm(x * 0.0028f + 700f, z * 0.0028f + 700f)
-        val stretched = 0.5f + (t - 0.5f) * (1f + 0.55f * exK())
+        val stretched = 0.5f + (t - 0.5f) * tempStretch
         return stretched.coerceIn(0f, 1f)
     }
 
     /** Low-frequency humidity 0..1 (independent noise field). */
     fun humidityAt(x: Int, z: Int): Float {
         val h = fbm(x * 0.0031f + 1400f, z * 0.0031f + 1400f)
-        val stretched = 0.5f + (h - 0.5f) * (1f + 0.45f * exK())
+        val stretched = 0.5f + (h - 0.5f) * humidityStretch
         return stretched.coerceIn(0f, 1f)
     }
 
@@ -3338,6 +3369,13 @@ class World(
         val hasEco = generatorVersion >= 9
         val hasMasks = generatorVersion >= 3
         val hasSpawnDist = generatorVersion >= 10
+        // Ore cutoffs hoisted (v1.70.0): the underground
+        // row loop indexed ORE_CUTOFFS (bounds check plus
+        // load) up to four times per row. Same values.
+        val oreCut0 = ORE_CUTOFFS[0]
+        val oreCut1 = ORE_CUTOFFS[1]
+        val oreCut2 = ORE_CUTOFFS[2]
+        val oreCut3 = ORE_CUTOFFS[3]
         for (gz in 0 until gridSize) {
             for (gx in 0 until gridSize) {
                 val x = baseX - margin + gx
@@ -3913,26 +3951,37 @@ class World(
                 val caveZBase = z * 0.11f
                 val cavernXBase = x * 0.045f
                 val cavernZBase = z * 0.045f
+                // Row-loop bounds/switches once per column
+                // (v1.70.0): each row built `y in a until b`
+                // range objects and re-judged the generator
+                // version, exaggerated flag and district.
+                // Plain comparisons against these exact
+                // bounds decide the same rows.
+                val caveYEnd = hi - 5
+                val cavernYEnd = hi - 10
+                val stalactiteYEnd = max(7, hi - 4)
+                val stalactiteColumn =
+                    generatorVersion >= 9 && district >= 0.45f
                 for (y in 2 until max(3, hi - 3)) {
                     // Integer ore thresholds (v1.66.0):
                     // same decisions as the old float
                     // compares, no per-row float division.
                     val r = hash3RawFromBase(hashBase, y)
                     when {
-                        y < 9 && r <= ORE_CUTOFFS[0] ->
+                        y < 9 && r <= oreCut0 ->
                             data.setLocal(lx, y, lz, Blocks.CRYSTAL)
-                        y < 16 && r <= ORE_CUTOFFS[1] ->
+                        y < 16 && r <= oreCut1 ->
                             data.setLocal(lx, y, lz, Blocks.GOLD)
-                        y < 30 && r <= ORE_CUTOFFS[2] ->
+                        y < 30 && r <= oreCut2 ->
                             data.setLocal(lx, y, lz, Blocks.IRON_ORE)
-                        r <= ORE_CUTOFFS[3] ->
+                        r <= oreCut3 ->
                             data.setLocal(lx, y, lz, Blocks.COAL)
                     }
                     // Cave noise only inside its y range (v1.37.0):
                     // rows outside 4 until hi-5 computed the full
                     // 4-hash valueNoise and discarded it.
                     var carved = false
-                    if (y in 4 until hi - 5) {
+                    if (y >= 4 && y < caveYEnd) {
                         // Early-rejecting exact compare
                         // (v1.48.0): most rows never reach the
                         // high cave threshold and skip most of
@@ -3948,7 +3997,7 @@ class World(
                         }
                     }
                     // Large caverns deep under exaggerated terrain.
-                    if (exaggerated && y in 4 until hi - 10) {
+                    if (exaggerated && y >= 4 && y < cavernYEnd) {
                         if (valueNoiseAbove(
                                 cavernXBase + y * 0.16f,
                                 cavernZBase - y * 0.11f,
@@ -3968,9 +4017,8 @@ class World(
                     // only air in that range is carved here:
                     // rows below the surface loop are stone
                     // or ore until this loop runs.
-                    if (carved && generatorVersion >= 9 &&
-                        district >= 0.45f &&
-                        y in 6 until max(7, hi - 4)
+                    if (carved && stalactiteColumn &&
+                        y >= 6 && y < stalactiteYEnd
                     ) {
                         if (scratch.caveCellCount ==
                             scratch.caveCells.size
