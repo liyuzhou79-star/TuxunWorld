@@ -90,6 +90,62 @@ object ChunkMesher {
      */
     const val UV_EPS = 1f / 512f
 
+    // Band of one face (member since v1.60.0: the local
+    // funs in partitionBands/nearTorches allocated a
+    // closure object per chunk mesh). Corners 0/1 are the
+    // lowest on every emitted face (cube, shape box and
+    // greedy rectangle alike: side faces start at the
+    // bottom edge, top/bottom faces are flat), so two
+    // reads replace the old six-vertex scan run in both
+    // passes (v1.35.0). Band assignment is unchanged; the
+    // expansion equivalence tests pin the corner order.
+    private fun bandIndex(data: FloatArray, faceAt: Int): Int {
+        val y0 = data[faceAt + 1]
+        val y1 = data[faceAt + VERTEX_FLOATS + 1]
+        val minY = if (y0 < y1) y0 else y1
+        return (minY / BAND_HEIGHT).toInt().coerceAtLeast(0)
+    }
+
+    private fun countBands(
+        data: FloatArray, counts: IntArray, maxBands: Int
+    ) {
+        var at = 0
+        while (at + FACE_FLOATS <= data.size) {
+            val band = bandIndex(data, at)
+                .coerceAtMost(maxBands - 1)
+            counts[band]++
+            at += FACE_FLOATS
+        }
+    }
+
+    private fun fillBands(
+        data: FloatArray,
+        bands: Array<FloatArray?>,
+        maxBands: Int
+    ) {
+        val cursors = IntArray(maxBands)
+        var at = 0
+        while (at + FACE_FLOATS <= data.size) {
+            val band = bandIndex(data, at)
+                .coerceAtMost(maxBands - 1)
+            val out = bands[band]!!
+            var dst = cursors[band]
+            // Indexed form: unique corners 0,1,2,5 (the
+            // mesher emits ORDER 0,1,2,0,2,3, so slots 3
+            // and 4 duplicate slots 0 and 2 exactly).
+            for (slot in INDEXED_SLOTS) {
+                data.copyInto(
+                    out, dst,
+                    at + slot * VERTEX_FLOATS,
+                    at + (slot + 1) * VERTEX_FLOATS
+                )
+                dst += VERTEX_FLOATS
+            }
+            cursors[band] = dst
+            at += FACE_FLOATS
+        }
+    }
+
     fun partitionBands(mesh: MeshData): List<BandData> {
         if (mesh.isEmpty) return emptyList()
         // Two-pass exact partition (v1.31.0): the old split ran
@@ -98,33 +154,11 @@ object ChunkMesher {
         // Count faces per band, allocate exact arrays, fill by
         // cursor; band order and face order inside a band are
         // exactly what the old split produced.
-        fun bandIndex(data: FloatArray, faceAt: Int): Int {
-            // Corners 0/1 are the lowest on every emitted face
-            // (cube, shape box and greedy rectangle alike:
-            // side faces start at the bottom edge, top/bottom
-            // faces are flat), so two reads replace the old
-            // six-vertex scan run in both passes (v1.35.0).
-            // Band assignment is unchanged; the expansion
-            // equivalence tests pin the corner order.
-            val y0 = data[faceAt + 1]
-            val y1 = data[faceAt + VERTEX_FLOATS + 1]
-            val minY = if (y0 < y1) y0 else y1
-            return (minY / BAND_HEIGHT).toInt().coerceAtLeast(0)
-        }
         val maxBands = World.HEIGHT / BAND_HEIGHT + 1
         val opaqueCounts = IntArray(maxBands)
         val transCounts = IntArray(maxBands)
-        fun count(data: FloatArray, counts: IntArray) {
-            var at = 0
-            while (at + FACE_FLOATS <= data.size) {
-                val band = bandIndex(data, at)
-                    .coerceAtMost(maxBands - 1)
-                counts[band]++
-                at += FACE_FLOATS
-            }
-        }
-        count(mesh.opaque, opaqueCounts)
-        count(mesh.trans, transCounts)
+        countBands(mesh.opaque, opaqueCounts, maxBands)
+        countBands(mesh.trans, transCounts, maxBands)
         val opaqueBands = arrayOfNulls<FloatArray>(maxBands)
         val transBands = arrayOfNulls<FloatArray>(maxBands)
         for (i in 0 until maxBands) {
@@ -137,31 +171,8 @@ object ChunkMesher {
                     FloatArray(transCounts[i] * INDEXED_FACE_FLOATS)
             }
         }
-        fun fill(data: FloatArray, bands: Array<FloatArray?>) {
-            val cursors = IntArray(maxBands)
-            var at = 0
-            while (at + FACE_FLOATS <= data.size) {
-                val band = bandIndex(data, at)
-                    .coerceAtMost(maxBands - 1)
-                val out = bands[band]!!
-                var dst = cursors[band]
-                // Indexed form: unique corners 0,1,2,5 (the
-                // mesher emits ORDER 0,1,2,0,2,3, so slots 3
-                // and 4 duplicate slots 0 and 2 exactly).
-                for (slot in INDEXED_SLOTS) {
-                    data.copyInto(
-                        out, dst,
-                        at + slot * VERTEX_FLOATS,
-                        at + (slot + 1) * VERTEX_FLOATS
-                    )
-                    dst += VERTEX_FLOATS
-                }
-                cursors[band] = dst
-                at += FACE_FLOATS
-            }
-        }
-        fill(mesh.opaque, opaqueBands)
-        fill(mesh.trans, transBands)
+        fillBands(mesh.opaque, opaqueBands, maxBands)
+        fillBands(mesh.trans, transBands, maxBands)
         val result = ArrayList<BandData>()
         for (i in 0 until maxBands) {
             if (opaqueBands[i] == null && transBands[i] == null) {
@@ -444,25 +455,31 @@ object ChunkMesher {
     /** Shared empty light array (v1.56.0). */
     val EMPTY_TORCHES = FloatArray(0)
 
+    // One light's reach test (member since v1.60.0, was
+    // a per-call local fun in nearTorches).
+    private fun torchNear(
+        torches: FloatArray, at: Int,
+        x0: Int, z0: Int, topY: Int
+    ): Boolean {
+        val reach = 7f * torches[at + 3] + 1f
+        return torches[at] >= x0 - reach &&
+            torches[at] <= x0 + World.CHUNK + reach &&
+            torches[at + 2] >= z0 - reach &&
+            torches[at + 2] <= z0 + World.CHUNK + reach &&
+            torches[at + 1] >= -reach &&
+            torches[at + 1] <= topY + 1 + reach
+    }
+
     fun nearTorches(
         cx: Int, cz: Int, topY: Int, torches: FloatArray
     ): FloatArray {
         if (torches.isEmpty()) return torches
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
-        fun near(at: Int): Boolean {
-            val reach = 7f * torches[at + 3] + 1f
-            return torches[at] >= x0 - reach &&
-                torches[at] <= x0 + World.CHUNK + reach &&
-                torches[at + 2] >= z0 - reach &&
-                torches[at + 2] <= z0 + World.CHUNK + reach &&
-                torches[at + 1] >= -reach &&
-                torches[at + 1] <= topY + 1 + reach
-        }
         var kept = 0
         var at = 0
         while (at + 4 <= torches.size) {
-            if (near(at)) kept++
+            if (torchNear(torches, at, x0, z0, topY)) kept++
             at += 4
         }
         if (kept * 4 == torches.size) return torches
@@ -470,7 +487,7 @@ object ChunkMesher {
         var dst = 0
         at = 0
         while (at + 4 <= torches.size) {
-            if (near(at)) {
+            if (torchNear(torches, at, x0, z0, topY)) {
                 torches.copyInto(out, dst, at, at + 4)
                 dst += 4
             }

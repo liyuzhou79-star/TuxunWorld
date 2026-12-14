@@ -374,6 +374,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // by the player or a monster, rescanned at 10Hz.
     private data class CellPos(val x: Int, val y: Int, val z: Int)
     private val pressedPlates = HashSet<CellPos>()
+    // Reused scan set (v1.60.0): the 10Hz plate scan used
+    // to allocate a fresh HashSet plus one CellPos per
+    // monster probe, plate or not.
+    private val nowPressedPlates = HashSet<CellPos>()
     private var plateScanTimer = 0f
 
     /**
@@ -906,18 +910,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (plateScanTimer > 0f) return
         plateScanTimer = 0.1f
         val w = state.world
-        val nowPressed = HashSet<CellPos>()
-        fun probe(px: Float, py: Float, pz: Float) {
-            val cell = CellPos(
-                floor(px).toInt(), floor(py + 0.05f).toInt(),
-                floor(pz).toInt()
-            )
-            if (Signal.isPlate(w.get(cell.x, cell.y, cell.z))) {
-                nowPressed.add(cell)
+        val nowPressed = nowPressedPlates
+        nowPressed.clear()
+        // Probe inline (v1.60.0): the cell object is only
+        // built when the block really is a plate, and no
+        // closure is allocated for the scan.
+        run {
+            val cx = floor(state.px).toInt()
+            val cy = floor(state.py + 0.05f).toInt()
+            val cz = floor(state.pz).toInt()
+            if (Signal.isPlate(w.get(cx, cy, cz))) {
+                nowPressed.add(CellPos(cx, cy, cz))
             }
         }
-        probe(state.px, state.py, state.pz)
-        for (m in monsters) probe(m.x, m.y, m.z)
+        for (m in monsters) {
+            val cx = floor(m.x).toInt()
+            val cy = floor(m.y + 0.05f).toInt()
+            val cz = floor(m.z).toInt()
+            if (Signal.isPlate(w.get(cx, cy, cz))) {
+                nowPressed.add(CellPos(cx, cy, cz))
+            }
+        }
         var changed = false
         for (cell in nowPressed) {
             if (cell !in pressedPlates &&
@@ -1354,6 +1367,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // passed 12 segments, aborting the frame before the HUD drew
     // and making the UI vanish for the rest of the dig.)
     private val highlightData = FloatArray((24 + 48) * 6)
+    // GL name scratch (v1.60.0): gen/delete calls took a
+    // fresh IntArray(1)/intArrayOf/List copy each time on
+    // the GL thread; one reused array serves them all
+    // (calls are synchronous and never retain it). The
+    // band-delete list grows on demand and is reused.
+    private val glIdScratch = IntArray(1)
+    private var glIdListScratch = IntArray(64)
+    private val crackPointA = FloatArray(3)
+    private val crackPointB = FloatArray(3)
     private val billboardData = FloatArray(36)
     private var coloredBuf: java.nio.FloatBuffer? = null
     private var lastFrameStartNs = 0L
@@ -2206,7 +2228,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (faces <= quadIboFaces && quadIbo != 0) return
         val target = max(faces, max(4096, quadIboFaces * 2))
         val pattern = ChunkMesher.indexPattern(target)
-        val ids = IntArray(1)
+        val ids = glIdScratch
         GLES30.glGenBuffers(1, ids, 0)
         if (ids[0] == 0) return
         val buf = java.nio.ByteBuffer
@@ -2222,7 +2244,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // The old buffer object lives on inside VAOs that
         // reference it; only its name is released here.
         if (quadIbo != 0) {
-            GLES30.glDeleteBuffers(1, intArrayOf(quadIbo), 0)
+            glIdScratch[0] = quadIbo
+            GLES30.glDeleteBuffers(1, glIdScratch, 0)
         }
         quadIbo = ids[0]
         quadIboFaces = target
@@ -2264,13 +2287,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (vbo == 0 || faces <= 0) return 0
         ensureQuadIndexBuffer(faces)
         if (quadIbo == 0) return 0
-        val ids = IntArray(1)
+        val ids = glIdScratch
         GLES30.glGenVertexArrays(1, ids, 0)
         if (ids[0] == 0) return 0
+        val vao = ids[0]
         // Chunk bands: 7 floats/vertex with tile index (v1.29.0);
         // far terrain: 6 floats/vertex atlas UV.
         val stride = if (chunkFormat) 28 else 24
-        GLES30.glBindVertexArray(ids[0])
+        GLES30.glBindVertexArray(vao)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vbo)
         GLES30.glEnableVertexAttribArray(aPosLoc)
         GLES30.glVertexAttribPointer(
@@ -2293,12 +2317,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, quadIbo)
         GLES30.glBindVertexArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
-        return ids[0]
+        return vao
     }
 
     private fun deleteVao(vao: Int) {
         if (vao != 0) {
-            GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
+            glIdScratch[0] = vao
+            GLES30.glDeleteVertexArrays(1, glIdScratch, 0)
         }
     }
 
@@ -2307,7 +2332,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         far.vao = 0
         far.vaoIbo = 0
         if (far.vbo != 0) {
-            GLES30.glDeleteBuffers(1, intArrayOf(far.vbo), 0)
+            glIdScratch[0] = far.vbo
+            GLES30.glDeleteBuffers(1, glIdScratch, 0)
             far.vbo = 0
         }
         far.count = 0
@@ -7133,6 +7159,45 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glDisableVertexAttribArray(aColor)
     }
 
+    /** Crack segment endpoint on the hit face (v1.60.0). */
+    private fun crackFacePoint(
+        hit: Hit, u: Float, v: Float, out: FloatArray
+    ) {
+        val off = 0.004f
+        when {
+            hit.nx > 0 -> {
+                out[0] = hit.x + 1f + off
+                out[1] = hit.y + v
+                out[2] = hit.z + u
+            }
+            hit.nx < 0 -> {
+                out[0] = hit.x - off
+                out[1] = hit.y + v
+                out[2] = hit.z + 1f - u
+            }
+            hit.ny > 0 -> {
+                out[0] = hit.x + u
+                out[1] = hit.y + 1f + off
+                out[2] = hit.z + v
+            }
+            hit.ny < 0 -> {
+                out[0] = hit.x + u
+                out[1] = hit.y - off
+                out[2] = hit.z + 1f - v
+            }
+            hit.nz > 0 -> {
+                out[0] = hit.x + 1f - u
+                out[1] = hit.y + v
+                out[2] = hit.z + 1f + off
+            }
+            else -> {
+                out[0] = hit.x + u
+                out[1] = hit.y + v
+                out[2] = hit.z - off
+            }
+        }
+    }
+
     private fun drawHighlight(hit: Hit) {
         val e = 0.002f
         val x0 = hit.x - e
@@ -7157,47 +7222,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val cracks = DigCracks.segmentCount(state.digProgress)
             .coerceAtMost((highlightData.size / 6 - edges.size) / 2)
         if (cracks > 0 && state.digHeld) {
-            val off = 0.004f
-            fun facePoint(u: Float, v: Float, out: FloatArray) {
-                when {
-                    hit.nx > 0 -> {
-                        out[0] = hit.x + 1f + off
-                        out[1] = hit.y + v
-                        out[2] = hit.z + u
-                    }
-                    hit.nx < 0 -> {
-                        out[0] = hit.x - off
-                        out[1] = hit.y + v
-                        out[2] = hit.z + 1f - u
-                    }
-                    hit.ny > 0 -> {
-                        out[0] = hit.x + u
-                        out[1] = hit.y + 1f + off
-                        out[2] = hit.z + v
-                    }
-                    hit.ny < 0 -> {
-                        out[0] = hit.x + u
-                        out[1] = hit.y - off
-                        out[2] = hit.z + 1f - v
-                    }
-                    hit.nz > 0 -> {
-                        out[0] = hit.x + 1f - u
-                        out[1] = hit.y + v
-                        out[2] = hit.z + 1f + off
-                    }
-                    else -> {
-                        out[0] = hit.x + u
-                        out[1] = hit.y + v
-                        out[2] = hit.z - off
-                    }
-                }
-            }
-            val a = FloatArray(3)
-            val b = FloatArray(3)
+            // Reused points + member facePoint (v1.60.0):
+            // was a closure plus two FloatArray(3) per
+            // frame while digging.
+            val a = crackPointA
+            val b = crackPointB
             for (c in 0 until cracks) {
                 val seg = DigCracks.segment(c)
-                facePoint(seg[0], seg[1], a)
-                facePoint(seg[2], seg[3], b)
+                crackFacePoint(hit, seg[0], seg[1], a)
+                crackFacePoint(hit, seg[2], seg[3], b)
                 data[i++] = a[0]; data[i++] = a[1]; data[i++] = a[2]
                 data[i++] = 0.05f; data[i++] = 0.04f; data[i++] = 0.03f
                 data[i++] = b[0]; data[i++] = b[1]; data[i++] = b[2]
@@ -8166,7 +8199,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private fun deleteMeshBuffers(mesh: ChunkMesh) {
-        val ids = ArrayList<Int>()
+        // Reused id list (v1.60.0): was an ArrayList plus
+        // a toIntArray copy per unloaded chunk.
+        var idCount = 0
         for (band in mesh.bands) {
             deleteVao(band.opaqueVao)
             deleteVao(band.transVao)
@@ -8174,11 +8209,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             band.transVao = 0
             band.opaqueVaoIbo = 0
             band.transVaoIbo = 0
-            if (band.opaqueVbo != 0) ids.add(band.opaqueVbo)
-            if (band.transVbo != 0) ids.add(band.transVbo)
+            if (band.opaqueVbo != 0) {
+                if (idCount == glIdListScratch.size) {
+                    glIdListScratch =
+                        glIdListScratch.copyOf(idCount * 2)
+                }
+                glIdListScratch[idCount++] = band.opaqueVbo
+            }
+            if (band.transVbo != 0) {
+                if (idCount == glIdListScratch.size) {
+                    glIdListScratch =
+                        glIdListScratch.copyOf(idCount * 2)
+                }
+                glIdListScratch[idCount++] = band.transVbo
+            }
         }
-        if (ids.isNotEmpty()) {
-            GLES30.glDeleteBuffers(ids.size, ids.toIntArray(), 0)
+        if (idCount > 0) {
+            GLES30.glDeleteBuffers(idCount, glIdListScratch, 0)
         }
         mesh.bands.clear()
         mesh.opaqueCount = 0
@@ -8258,36 +8305,38 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * of per-light arrays the mesher then re-filtered and
      * re-flattened. Same lights, same order, same values.
      */
-    private fun collectTorches(w: World, cx: Int, cz: Int): FloatArray {
-        var torches = FloatArray(32)
-        var count = 0
-        fun addLight(x: Float, y: Float, z: Float, scale: Float) {
-            if (count + 4 > torches.size) {
-                torches = torches.copyOf(torches.size * 2)
-            }
-            torches[count++] = x
-            torches[count++] = y
-            torches[count++] = z
-            torches[count++] = scale
+    // Kept test for one cached structure light: dropped
+    // only when its chunk is loaded and the block there
+    // is no longer a light (dug out since generation).
+    private fun structureLightKept(
+        w: World, light: FloatArray
+    ): Boolean {
+        val lx = floor(light[0]).toInt()
+        val ly = floor(light[1]).toInt()
+        val lz = floor(light[2]).toInt()
+        if (!w.isChunkLoaded(w.chunkXOf(lx), w.chunkZOf(lz))) {
+            return true
         }
-        // Placed lights from the world's light-edit index
-        // (v1.52.0): the old scan walked every player edit
-        // in the nine surrounding chunks on every mesh
-        // submission, so remeshing near a big build paid for
-        // the whole build each time. The index holds exactly
-        // the edits the scan matched.
+        val b = w.get(lx, ly, lz)
+        return b == Blocks.TORCH || b == Blocks.CAMPFIRE ||
+            b == Blocks.EMBER_BLOCK ||
+            b == Blocks.SIGNAL_LAMP_ON ||
+            Building.isLantern(b)
+    }
+
+    private fun collectTorches(w: World, cx: Int, cz: Int): FloatArray {
+        // Exact-size fill (v1.60.0): the old shape boxed a
+        // capturing addLight closure, snapshotted nine
+        // IntArrays from the light index, grew the result
+        // by doubling and trimmed it with a final copy.
+        // Now: count placed + kept structure lights, one
+        // allocation, direct writes. Same lights, same
+        // order (placed 3x3 chunks, then structure), same
+        // values.
         val placedScale = if (state.lightingIndex >= 2) 1.3f else 1f
+        var placed = 0
         for (dz in -1..1) for (dx in -1..1) {
-            for (index in w.lightEditIndices(cx + dx, cz + dz)) {
-                val ty = index shr 8
-                val rem = index and 255
-                addLight(
-                    (cx + dx) * World.CHUNK + (rem and 15) + 0.5f,
-                    ty + 0.5f,
-                    (cz + dz) * World.CHUNK + (rem shr 4) + 0.5f,
-                    placedScale
-                )
-            }
+            placed += w.lightEditCount(cx + dx, cz + dz)
         }
         // Structure lights are seed-determined: cache per chunk
         // instead of rescanning village regions per submission.
@@ -8297,24 +8346,36 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             w.structureLights(cx, cz)
         }
+        var kept = 0
         for (light in structureLights) {
-            val lx = floor(light[0]).toInt()
-            val ly = floor(light[1]).toInt()
-            val lz = floor(light[2]).toInt()
-            if (w.isChunkLoaded(w.chunkXOf(lx), w.chunkZOf(lz))) {
-                val b = w.get(lx, ly, lz)
-                if (b != Blocks.TORCH && b != Blocks.CAMPFIRE &&
-                    b != Blocks.EMBER_BLOCK &&
-                    b != Blocks.SIGNAL_LAMP_ON &&
-                    !Building.isLantern(b)
-                ) continue
-            }
-            addLight(light[0], light[1], light[2], light[3])
+            if (structureLightKept(w, light)) kept++
         }
-        return when {
-            count == 0 -> ChunkMesher.EMPTY_TORCHES
-            count == torches.size -> torches
-            else -> torches.copyOf(count)
+        if (placed + kept == 0) return ChunkMesher.EMPTY_TORCHES
+        val torches = FloatArray((placed + kept) * 4)
+        var count = 0
+        // Placed lights from the world's light-edit index
+        // (v1.52.0): the old scan walked every player edit
+        // in the nine surrounding chunks on every mesh
+        // submission, so remeshing near a big build paid for
+        // the whole build each time. The index holds exactly
+        // the edits the scan matched.
+        for (dz in -1..1) for (dx in -1..1) {
+            count = w.writeLightEdits(
+                cx + dx, cz + dz, placedScale, torches, count
+            )
+        }
+        for (light in structureLights) {
+            if (!structureLightKept(w, light)) continue
+            if (count + 4 > torches.size) break
+            torches[count++] = light[0]
+            torches[count++] = light[1]
+            torches[count++] = light[2]
+            torches[count++] = light[3]
+        }
+        return if (count == torches.size) {
+            torches
+        } else {
+            torches.copyOf(count)
         }
     }
 
@@ -8400,10 +8461,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val surplus = mesh.bands.removeAt(mesh.bands.size - 1)
             deleteVao(surplus.opaqueVao)
             deleteVao(surplus.transVao)
-            val ids = intArrayOf(surplus.opaqueVbo, surplus.transVbo)
-                .filter { it != 0 }.toIntArray()
-            if (ids.isNotEmpty()) {
-                GLES30.glDeleteBuffers(ids.size, ids, 0)
+            var idCount = 0
+            if (surplus.opaqueVbo != 0) {
+                glIdListScratch[idCount++] = surplus.opaqueVbo
+            }
+            if (surplus.transVbo != 0) {
+                glIdListScratch[idCount++] = surplus.transVbo
+            }
+            if (idCount > 0) {
+                GLES30.glDeleteBuffers(
+                    idCount, glIdListScratch, 0
+                )
             }
         }
         if (!ok) {
@@ -8442,7 +8510,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun upload(oldVbo: Int, oldCap: Int, data: FloatArray): Int {
         var vbo = oldVbo
         if (vbo == 0) {
-            val ids = IntArray(1)
+            val ids = glIdScratch
             GLES30.glGenBuffers(1, ids, 0)
             vbo = ids[0]
             if (vbo == 0) {

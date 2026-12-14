@@ -24,6 +24,23 @@ object FarTerrain {
     /** Blocks per far quad edge (normal mode). */
     const val STEP = 2
 
+    // Worker-thread scratch (v1.60.0): corner heights and
+    // the UV rect were allocated per far chunk, and large
+    // view distances build them in batches on the chunk
+    // workers. Same reuse shape as the mesher scratch;
+    // the vertex array stays per-chunk because the GL
+    // thread uploads it later. Heights are fully rewritten
+    // for the (cells+1)^2 prefix each build, so no stale
+    // value is ever read.
+    private class Scratch {
+        val heights = FloatArray(
+            (World.CHUNK + 1) * (World.CHUNK + 1)
+        )
+        val uv = FloatArray(4)
+    }
+    private val scratch =
+        ThreadLocal.withInitial { Scratch() }
+
     /**
      * Build one far chunk. [step] is the quad edge in blocks:
      * 2 normally, 4 while altitude simplification is active
@@ -37,8 +54,10 @@ object FarTerrain {
         val x0 = cx * World.CHUNK
         val z0 = cz * World.CHUNK
         val cells = World.CHUNK / quadStep
-        // Corner heights, (cells+1) x (cells+1).
-        val heights = FloatArray((cells + 1) * (cells + 1))
+        // Corner heights, (cells+1) x (cells+1), in the
+        // thread scratch (v1.60.0).
+        val sc = scratch.get()!!
+        val heights = sc.heights
         var minY = Float.MAX_VALUE
         var maxY = -Float.MAX_VALUE
         for (gz in 0..cells) {
@@ -61,7 +80,7 @@ object FarTerrain {
         }
         val out = FloatArray(cells * cells * 4 * 6)
         var at = 0
-        val uv = FloatArray(4)
+        val uv = sc.uv
         // UV reuse (v1.41.0): neighbouring far cells usually
         // share the surface block, and uvInto ran divisions
         // per cell. Same block, same rect, value for value.

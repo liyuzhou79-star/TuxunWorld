@@ -1648,6 +1648,45 @@ class World(
             }
         }
 
+    /** How many placed lights one chunk holds (v1.60.0). */
+    fun lightEditCount(cx: Int, cz: Int): Int =
+        synchronized(editsLock) {
+            lightEditsByChunk[chunkKey(cx, cz)]?.size ?: 0
+        }
+
+    /**
+     * Write this chunk's placed lights as flat (x, y, z,
+     * scale) quadruples into [out] at [offset], returning
+     * the next free offset (v1.60.0). Mesh submission used
+     * to snapshot nine IntArrays and grow/trim a FloatArray
+     * through a capturing local fun; now the caller counts
+     * first, allocates once exactly, and fills directly.
+     * Same lights, same set-iteration order, same values
+     * as [lightEditIndices] decoded. Writes stop at the
+     * array end, so a racing edit can only drop a light
+     * until the next remesh, never overflow.
+     */
+    fun writeLightEdits(
+        cx: Int, cz: Int, scale: Float,
+        out: FloatArray, offset: Int
+    ): Int = synchronized(editsLock) {
+        var at = offset
+        val lights = lightEditsByChunk[chunkKey(cx, cz)]
+        if (!lights.isNullOrEmpty()) {
+            val baseX = cx * CHUNK
+            val baseZ = cz * CHUNK
+            for (index in lights) {
+                if (at + 4 > out.size) break
+                val rem = index and 255
+                out[at++] = baseX + (rem and 15) + 0.5f
+                out[at++] = (index shr 8) + 0.5f
+                out[at++] = baseZ + (rem shr 4) + 0.5f
+                out[at++] = scale
+            }
+        }
+        at
+    }
+
     /**
      * Derived index of farmland/crop edits per chunk
      * (v1.54.0), same shape as the light index above: the
@@ -2293,24 +2332,39 @@ class World(
         var d = 0f
         var known = 0f
         var remaining = 1f
-        // One corner step; true when the bound already proves
-        // the value cannot reach the threshold. No arrays or
-        // lambdas: this runs per underground row.
-        fun step(index: Int, weight: Float): Boolean {
+        // Corner steps inlined (v1.60.0): the old local fun
+        // captured six mutable locals, so Kotlin boxed them
+        // into Ref wrappers plus a closure object on every
+        // call — and this runs per underground row (hundreds
+        // of thousands of calls per peak chunk). Same corner
+        // order, same bound arithmetic, zero allocation; a
+        // step returns early when the bound already proves
+        // the value cannot reach the threshold.
+        for (s in 0..3) {
+            val index = when (s) {
+                0 -> i0
+                1 -> i1
+                2 -> i2
+                else -> i3
+            }
+            val weight = when (s) {
+                0 -> w0
+                1 -> w1
+                2 -> w2
+                else -> w3
+            }
             val corner = when (index) {
-                0 -> hash2(xi, zi).also { a = it }
-                1 -> hash2(xi + 1, zi).also { b = it }
-                2 -> hash2(xi, zi + 1).also { c = it }
-                else -> hash2(xi + 1, zi + 1).also { d = it }
+                0 -> { a = hash2(xi, zi); a }
+                1 -> { b = hash2(xi + 1, zi); b }
+                2 -> { c = hash2(xi, zi + 1); c }
+                else -> { d = hash2(xi + 1, zi + 1); d }
             }
             known += weight * corner
             remaining -= weight
-            return known + remaining < threshold - 0.0001f
+            if (known + remaining < threshold - 0.0001f) {
+                return false
+            }
         }
-        if (step(i0, w0)) return false
-        if (step(i1, w1)) return false
-        if (step(i2, w2)) return false
-        if (step(i3, w3)) return false
         val value = a + (b - a) * xf + (c - a) * zf +
             (a - b - c + d) * xf * zf
         return value > threshold
@@ -3267,17 +3321,6 @@ class World(
                 val z = baseZ + lz
                 val hi = gridHeight(x, z)
                 heights[lz * CHUNK + lx] = hi
-                // Biome borders blend via a small per-column jitter (v2);
-                // hard material rules below still win over the blend.
-                val jitter = when {
-                    // Wider dither band in v4: biome borders mix
-                    // grass/sand/snow over several blocks, no hard cut.
-                    generatorVersion >= 4 ->
-                        (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) * 0.16f
-                    generatorVersion >= 2 ->
-                        (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) * 0.07f
-                    else -> 0f
-                }
                 val cell = cellOf(x, z)
                 // Column climate once (v1.41.0): gridTemp/
                 // gridHumidity recomputed cellOf on every one
@@ -3295,29 +3338,50 @@ class World(
                         x, z, colTemp, colHumidity, hi
                     )
                 }
-                val biomeJittered = if (hasEco) {
-                    biomeForGenSampled(
-                        colTemp + jitter,
-                        colHumidity - jitter, hi,
-                        ecoGrid[cell], eco2Grid[cell],
-                        ecoRareGrid[cell]
-                    )
-                } else {
-                    biomeForGen(
-                        x, z,
-                        colTemp + jitter,
-                        colHumidity - jitter, hi
-                    )
-                }
                 // Hard rule: desert columns never get grass, so the
                 // border blend may not jitter a desert column away.
+                // Exact short-circuits (v1.60.0): a raw-desert
+                // column is desert whatever the jittered biome
+                // says, and pre-v2 jitter is exactly zero so the
+                // jittered decision repeats the raw one — both
+                // used to pay the jitter hash plus a second
+                // biome decision per column for nothing.
                 val biome = if (
                     biomeRaw == Survival.Biome.DESERT ||
-                    biomeJittered == Survival.Biome.DESERT
+                    generatorVersion < 2
                 ) {
-                    Survival.Biome.DESERT
+                    biomeRaw
                 } else {
-                    biomeJittered
+                    // Biome borders blend via a small
+                    // per-column jitter (v2); wider dither
+                    // band in v4 so borders mix grass/sand/
+                    // snow over several blocks, no hard cut.
+                    val jitter = if (generatorVersion >= 4) {
+                        (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) *
+                            0.16f
+                    } else {
+                        (hash2(x * 31 + 7, z * 31 + 3) - 0.5f) *
+                            0.07f
+                    }
+                    val biomeJittered = if (hasEco) {
+                        biomeForGenSampled(
+                            colTemp + jitter,
+                            colHumidity - jitter, hi,
+                            ecoGrid[cell], eco2Grid[cell],
+                            ecoRareGrid[cell]
+                        )
+                    } else {
+                        biomeForGen(
+                            x, z,
+                            colTemp + jitter,
+                            colHumidity - jitter, hi
+                        )
+                    }
+                    if (biomeJittered == Survival.Biome.DESERT) {
+                        Survival.Biome.DESERT
+                    } else {
+                        biomeJittered
+                    }
                 }
                 val plateau = (if (hasMasks) {
                     plateauGrid[cell]
@@ -3346,8 +3410,11 @@ class World(
                 } else {
                     1f
                 }
+                // Zero cover can never pass hash < 0 (v1.60.0
+                // exact short-circuit, warm columns skip it).
                 val snowHere = snowCover >= 1f ||
-                    hash2(x * 19 + 11, z * 19 + 5) < snowCover
+                    (snowCover > 0f &&
+                        hash2(x * 19 + 11, z * 19 + 5) < snowCover)
                 val valley = generatorVersion >= 3 && !plateau &&
                     valleyGrid[cell] > 0.55f
                 val snowPeak = hi >= snowLineLocal
