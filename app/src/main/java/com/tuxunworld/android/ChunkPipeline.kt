@@ -265,6 +265,22 @@ object ChunkPipeline {
     /** End index (exclusive) of this frame's far scan slice. */
     fun farScanEnd(total: Int, cursor: Int): Int =
         minOf(total, cursor + FAR_SCAN_PER_FRAME)
+
+    /**
+     * Missing-chunk candidates scanned per frame at most
+     * (v1.52.0): at render radius 32 the candidate list is
+     * ~3.6k entries and the old scan walked all of them in
+     * one frame every 16 frames, loaded or not — a periodic
+     * frame spike. Same cursor amortization as the far
+     * scan: nearest-first order holds within a pass, a full
+     * pass that submits nothing still cools down, and edit
+     * remeshes/installs never wait on this scan.
+     */
+    const val MISSING_SCAN_PER_FRAME = 640
+
+    /** End index (exclusive) of this frame's missing scan. */
+    fun missingScanEnd(total: Int, cursor: Int): Int =
+        minOf(total, cursor + MISSING_SCAN_PER_FRAME)
 }
 
 /**

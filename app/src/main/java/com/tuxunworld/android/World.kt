@@ -1555,6 +1555,54 @@ class World(
     val editsByChunk = HashMap<Long, HashMap<Int, Int>>()
     val editsLock = Any()
 
+    /**
+     * Derived index of player-placed light edits per chunk
+     * (v1.52.0): chunkKey -> local indices whose edit block
+     * emits baked torch light. Mesh submission used to scan
+     * every edit in the nine surrounding chunks to find the
+     * few lights, so a big build taxed every remesh around
+     * it. Maintained at the two edit-table entry points
+     * ([set] and save loading) under [editsLock]; never
+     * persisted, rebuilt from the save like the edit table
+     * itself. The block set is exactly the old scan's.
+     */
+    val lightEditsByChunk = HashMap<Long, HashSet<Int>>()
+
+    /** True for edit blocks that bake light into meshes. */
+    fun isLightEdit(block: Int): Boolean =
+        block == Blocks.TORCH || Building.isLantern(block) ||
+            block == Blocks.EMBER_BLOCK ||
+            block == Blocks.SIGNAL_LAMP_ON
+
+    /** Record one edit in the light index. Caller holds
+     *  [editsLock]. */
+    private fun noteLightEdit(key: Long, index: Int, block: Int) {
+        if (isLightEdit(block)) {
+            lightEditsByChunk.getOrPut(key) { HashSet() }
+                .add(index)
+        } else {
+            val lights = lightEditsByChunk[key] ?: return
+            lights.remove(index)
+            if (lights.isEmpty()) lightEditsByChunk.remove(key)
+        }
+    }
+
+    /**
+     * Snapshot of the light-edit local indices in one chunk
+     * (v1.52.0), empty when the chunk has no placed lights.
+     * Equivalent to scanning the chunk's whole edit table
+     * for [isLightEdit] blocks.
+     */
+    fun lightEditIndices(cx: Int, cz: Int): IntArray =
+        synchronized(editsLock) {
+            val lights = lightEditsByChunk[chunkKey(cx, cz)]
+            if (lights.isNullOrEmpty()) {
+                EMPTY_INDICES
+            } else {
+                lights.toIntArray()
+            }
+        }
+
     fun chunkKey(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
@@ -1649,27 +1697,45 @@ class World(
         // Pooled backing array (v1.50.0): the caller
         // releases the snapshot when meshing is done.
         val out = SnapshotPool.borrow(topY + 3)
-        fun copyColumn(
-            column: ChunkColumn, srcLx: Int, srcLz: Int,
-            dstLx: Int, dstLz: Int
+        // Border copies (v1.52.0): north/south rows are
+        // contiguous in both arrays, so they copy whole;
+        // east/west columns stride, so their indices advance
+        // incrementally (source +256 per layer, target +324)
+        // instead of recomputing the flat index per cell.
+        // The array produced is cell-for-cell the old one,
+        // including the border layer at topY + 1 (AO
+        // occlusion reads it) and air corners.
+        fun copySide(
+            column: ChunkColumn, srcLx: Int, dstLx: Int
         ) {
-            for (sectionIndex in column.sections.indices) {
-                val section = column.sections[sectionIndex] ?: continue
-                val baseY = sectionIndex * SECTION
-                if (baseY > topY) continue
-                for (ly in 0 until SECTION) {
-                    val y = baseY + ly
-                    // Border reaches topY + 1 (v1.48.0): a
-                    // neighbour block one above the centre top
-                    // still occludes AO corners. The old
-                    // section-rounded top usually covered it,
-                    // except exactly on a section boundary,
-                    // where the flat snapshot disagreed with
-                    // ChunkSnapshot.exportFlat.
-                    if (y > topY + 1) break
-                    out[((y + 1) * 18 + (dstLz + 1)) * 18 + (dstLx + 1)] =
-                        section[(ly * CHUNK + srcLz) * CHUNK + srcLx]
+            for (lz in 0 until CHUNK) {
+                var dst = ((18 + lz + 1) * 18) + dstLx + 1
+                var section: ShortArray? = null
+                var src = 0
+                for (y in 0..topY + 1) {
+                    if ((y and 15) == 0) {
+                        section = column.sections[y shr 4]
+                        src = (lz shl 4) or srcLx
+                    }
+                    val sec = section
+                    if (sec != null) out[dst] = sec[src]
+                    dst += 324
+                    src += 256
                 }
+            }
+        }
+        fun copyRow(
+            column: ChunkColumn, srcLz: Int, dstLz: Int
+        ) {
+            var section: ShortArray? = null
+            for (y in 0..topY + 1) {
+                if ((y and 15) == 0) {
+                    section = column.sections[y shr 4]
+                }
+                val sec = section ?: continue
+                val src = ((y and 15) shl 8) or (srcLz shl 4)
+                val dst = ((y + 1) * 18 + (dstLz + 1)) * 18 + 1
+                sec.copyInto(out, dst, src, src + CHUNK)
             }
         }
         // Centre: whole rows at once.
@@ -1689,16 +1755,16 @@ class World(
         }
         // Borders: only the touching column/row of each neighbour.
         chunks[chunkKey(cx - 1, cz)]?.let { west ->
-            for (lz in 0 until CHUNK) copyColumn(west, CHUNK - 1, lz, -1, lz)
+            copySide(west, CHUNK - 1, -1)
         }
         chunks[chunkKey(cx + 1, cz)]?.let { east ->
-            for (lz in 0 until CHUNK) copyColumn(east, 0, lz, CHUNK, lz)
+            copySide(east, 0, CHUNK)
         }
         chunks[chunkKey(cx, cz - 1)]?.let { north ->
-            for (lx in 0 until CHUNK) copyColumn(north, lx, CHUNK - 1, lx, -1)
+            copyRow(north, CHUNK - 1, -1)
         }
         chunks[chunkKey(cx, cz + 1)]?.let { south ->
-            for (lx in 0 until CHUNK) copyColumn(south, lx, 0, lx, CHUNK)
+            copyRow(south, 0, CHUNK)
         }
         return FlatChunkSnapshot(cx, cz, topY, out)
     }
@@ -1821,7 +1887,9 @@ class World(
         val index = localIndex(x, y, z)
         data[index] = b
         synchronized(editsLock) {
-            editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }[index] = b
+            val key = chunkKey(cx, cz)
+            editsByChunk.getOrPut(key) { HashMap() }[index] = b
+            noteLightEdit(key, index, b)
         }
     }
 
@@ -2695,20 +2763,34 @@ class World(
         return h.toInt().coerceIn(3, HEIGHT - 16)
     }
 
-    private fun generateStarChunk(cx: Int, cz: Int): ChunkColumn {
+    private fun generateStarChunk(
+        cx: Int, cz: Int, scratch: GenScratch
+    ): ChunkColumn {
         val data = ChunkColumn()
         fun idx(lx: Int, y: Int, lz: Int) = (y * CHUNK + lz) * CHUNK + lx
         val baseX = cx * CHUNK
         val baseZ = cz * CHUNK
         val spawn = spawnBlock()
+        // Height grid (v1.52.0): slope reads the east/south
+        // neighbour heights, which are the next columns' own
+        // heights; sampling a 17x17 grid once replaces 768
+        // starHeight calls (three fbm groups each) with 289,
+        // value for value.
+        val grid = scratch.starHeights
+        for (gz in 0..CHUNK) {
+            for (gx in 0..CHUNK) {
+                grid[gz * (CHUNK + 1) + gx] =
+                    starHeight(baseX + gx, baseZ + gz)
+            }
+        }
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
                 val z = baseZ + lz
-                val hi = starHeight(x, z)
+                val hi = grid[lz * (CHUNK + 1) + lx]
                 val slope = maxOf(
-                    abs(starHeight(x + 1, z) - hi),
-                    abs(starHeight(x, z + 1) - hi)
+                    abs(grid[lz * (CHUNK + 1) + lx + 1] - hi),
+                    abs(grid[(lz + 1) * (CHUNK + 1) + lx] - hi)
                 )
                 for (y in 0..hi) {
                     val b: Int = when {
@@ -2835,6 +2917,8 @@ class World(
         val spawnDistGrid = FloatArray(GEN_GRID_CELLS)
         val caveDistrictGrid = FloatArray(CHUNK * CHUNK)
         val heights = IntArray(CHUNK * CHUNK)
+        /** Star-dimension 17x17 height grid (v1.52.0). */
+        val starHeights = IntArray((CHUNK + 1) * (CHUNK + 1))
         val sample =
             ColumnSample(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
     }
@@ -2889,14 +2973,22 @@ class World(
     }
 
     private fun generateChunk(cx: Int, cz: Int): ChunkColumn {
-        if (isDimension) return generateStarChunk(cx, cz)
         val scratch = genScratch.get()
         if (scratch.inUse) {
-            return generateChunkWith(cx, cz, GenScratch())
+            val fresh = GenScratch()
+            return if (isDimension) {
+                generateStarChunk(cx, cz, fresh)
+            } else {
+                generateChunkWith(cx, cz, fresh)
+            }
         }
         scratch.inUse = true
         try {
-            return generateChunkWith(cx, cz, scratch)
+            return if (isDimension) {
+                generateStarChunk(cx, cz, scratch)
+            } else {
+                generateChunkWith(cx, cz, scratch)
+            }
         } finally {
             scratch.inUse = false
         }
@@ -5296,7 +5388,12 @@ class World(
                 if (index in 0 until maxPerChunk &&
                     block in 0..Blocks.MAX_ID
                 ) {
-                    synchronized(editsLock) { edits[index] = block }
+                    synchronized(editsLock) {
+                        edits[index] = block
+                        noteLightEdit(
+                            chunkKey(cx, cz), index, block
+                        )
+                    }
                 }
             }
             // If the chunk is already loaded, refresh it with the edits.
@@ -5366,6 +5463,9 @@ class World(
             Survival.Biome.PLAINS, Survival.Biome.CHERRY
         )
         const val CHUNK = 16
+
+        /** Shared empty result for [lightEditIndices]. */
+        private val EMPTY_INDICES = IntArray(0)
 
         /**
          * Encode an edit table snapshot (v1.50.0): the exact

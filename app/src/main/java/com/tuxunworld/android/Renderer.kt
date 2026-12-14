@@ -1432,6 +1432,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Bumped on world switch; stale background results are discarded. */
     @Volatile private var worldToken = 0L
     private var missingCache: IntArray = IntArray(0)
+    /** Missing-scan cursor + pass flag (v1.52.0). */
+    private var missingScanCursor = 0
+    private var missingCycleSubmitted = false
     private var missingCenterX = Int.MIN_VALUE
     private var missingCenterZ = Int.MIN_VALUE
     private var missingRadius = -1
@@ -7439,7 +7442,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // installs and edits above still act immediately.
         val centerMoved = ccx != missingCenterX ||
             ccz != missingCenterZ || radius != missingRadius
-        if (centerMoved) missingScanCooldown = 0
+        if (centerMoved) {
+            missingScanCooldown = 0
+            missingScanCursor = 0
+            missingCycleSubmitted = false
+        }
         if (centerMoved) {
             missingCenterX = ccx
             missingCenterZ = ccz
@@ -7449,76 +7456,100 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // instead of thousands of two-element arrays.
             missingCache = ChunkPipeline.streamCandidates(radius)
         }
-        var missingSubmitted = 0
-        var missingScanComplete = true
+        // Cursor-amortized scan (v1.52.0): a full pass over
+        // the candidate list spreads across frames instead
+        // of landing thousands of map lookups on one frame
+        // every 16 frames. Same 15-frame cooldown after a
+        // full pass that submitted nothing, same submit
+        // budget and time-slice gates; the cursor pauses
+        // where it stopped and resumes next frame, so
+        // nearest-first order holds within a pass. Centre
+        // or radius changes restart the pass at the nearest
+        // candidate.
         if (missingScanCooldown > 0) {
             missingScanCooldown--
-            missingScanComplete = false
-        }
-        for (candidate in if (missingScanComplete) {
-            missingCache
         } else {
-            EMPTY_CANDIDATES
-        }) {
-            if (submits >= budget.submits) {
-                missingScanComplete = false
-                break
-            }
-            if (submits > 0 && System.nanoTime() >= sliceDeadlineNs) {
-                missingScanComplete = false
-                break
-            }
-            val cx = ccx + ChunkPipeline.candidateDx(candidate)
-            val cz = ccz + ChunkPipeline.candidateDz(candidate)
-            val k = key(cx, cz)
-            val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
-            val mesh = chunks[k]
-            if (mesh != null && !mesh.needsRemesh &&
-                (mesh.opaqueCount > 0 ||
-                    mesh.transCount > 0 || mesh.meshedEmpty)
-            ) {
-                continue
-            }
-            if (w.isChunkLoaded(cx, cz)) {
-                // Voxel data present but no (or an empty) mesh: mesh it
-                // in the background. This also self-heals any chunk
-                // whose mesh came back empty or failed to upload.
-                if (meshGate.isInFlight(k)) continue
-                if (submitMesh(cx, cz, dist, urgent = dist <= 1)) {
-                    submits++
-                    missingSubmitted++
-                }
-                continue
-            }
-            if (!genGate.tryAcquire(k, nowMs)) continue
-            submits++
-            missingSubmitted++
-            val worldRef = w
-            val token = worldToken
-            submitChunkTask(ChunkPipeline.priority(dist, urgent = false)) {
-                // Fast flight left this chunk behind (or the world
-                // switched): skip the work and free the gate slot
-                // for a near chunk instead of generating into void.
-                if (token != worldToken ||
-                    ChunkPipeline.distance(
-                        cx, cz, streamCenterX, streamCenterZ
-                    ) > streamRadius + 2
+            val scanEnd = ChunkPipeline.missingScanEnd(
+                missingCache.size, missingScanCursor
+            )
+            while (missingScanCursor < scanEnd) {
+                if (submits >= budget.submits) break
+                if (submits > 0 &&
+                    System.nanoTime() >= sliceDeadlineNs
                 ) {
-                    genGate.release(k)
-                } else {
-                    try {
-                        val data = worldRef.generateChunkData(cx, cz)
-                        genResults.add(
-                            GenResult(worldRef, token, cx, cz, data)
+                    break
+                }
+                val candidate = missingCache[missingScanCursor]
+                missingScanCursor++
+                val cx = ccx + ChunkPipeline.candidateDx(candidate)
+                val cz = ccz + ChunkPipeline.candidateDz(candidate)
+                val k = key(cx, cz)
+                val dist = ChunkPipeline.distance(cx, cz, ccx, ccz)
+                val mesh = chunks[k]
+                if (mesh != null && !mesh.needsRemesh &&
+                    (mesh.opaqueCount > 0 ||
+                        mesh.transCount > 0 || mesh.meshedEmpty)
+                ) {
+                    continue
+                }
+                if (w.isChunkLoaded(cx, cz)) {
+                    // Voxel data present but no (or an empty)
+                    // mesh: mesh it in the background. This
+                    // also self-heals any chunk whose mesh
+                    // came back empty or failed to upload.
+                    if (meshGate.isInFlight(k)) continue
+                    if (submitMesh(
+                            cx, cz, dist, urgent = dist <= 1
                         )
-                    } catch (e: Throwable) {
-                        genGate.fail(k, System.currentTimeMillis())
+                    ) {
+                        submits++
+                        missingCycleSubmitted = true
+                    }
+                    continue
+                }
+                if (!genGate.tryAcquire(k, nowMs)) continue
+                submits++
+                missingCycleSubmitted = true
+                val worldRef = w
+                val token = worldToken
+                submitChunkTask(
+                    ChunkPipeline.priority(dist, urgent = false)
+                ) {
+                    // Fast flight left this chunk behind (or
+                    // the world switched): skip the work and
+                    // free the gate slot for a near chunk
+                    // instead of generating into void.
+                    if (token != worldToken ||
+                        ChunkPipeline.distance(
+                            cx, cz, streamCenterX, streamCenterZ
+                        ) > streamRadius + 2
+                    ) {
+                        genGate.release(k)
+                    } else {
+                        try {
+                            val data = worldRef.generateChunkData(
+                                cx, cz
+                            )
+                            genResults.add(
+                                GenResult(
+                                    worldRef, token, cx, cz, data
+                                )
+                            )
+                        } catch (e: Throwable) {
+                            genGate.fail(
+                                k, System.currentTimeMillis()
+                            )
+                        }
                     }
                 }
             }
-        }
-        if (missingScanComplete && missingSubmitted == 0) {
-            missingScanCooldown = 15
+            if (missingScanCursor >= missingCache.size) {
+                missingScanCursor = 0
+                if (!missingCycleSubmitted) {
+                    missingScanCooldown = 15
+                }
+                missingCycleSubmitted = false
+            }
         }
         streamFarTerrain(
             w, ccx, ccz, viewRadius, detailRadius, nowMs,
@@ -7778,37 +7809,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Torch/campfire light sources around a chunk (simplified light). */
     private fun collectTorches(w: World, cx: Int, cz: Int): List<FloatArray> {
         val torches = ArrayList<FloatArray>()
+        // Placed lights from the world's light-edit index
+        // (v1.52.0): the old scan walked every player edit
+        // in the nine surrounding chunks on every mesh
+        // submission, so remeshing near a big build paid for
+        // the whole build each time. The index holds exactly
+        // the edits the scan matched.
         for (dz in -1..1) for (dx in -1..1) {
-            // Read under the lock instead of copying the whole edit
-            // map on every mesh submission (v1.14.0 audit).
-            val torchIndices = synchronized(w.editsLock) {
-                val edits = w.editsByChunk[w.chunkKey(cx + dx, cz + dz)]
-                if (edits == null) {
-                    null
-                } else {
-                    val found = ArrayList<Int>()
-                    for ((index, block) in edits) {
-                        if (block == Blocks.TORCH ||
-                            Building.isLantern(block) ||
-                            block == Blocks.EMBER_BLOCK ||
-                            block == Blocks.SIGNAL_LAMP_ON
-                        ) {
-                            found.add(index)
-                        }
-                    }
-                    found
-                }
-            } ?: continue
-            for (index in torchIndices) {
-                val ty = index / (World.CHUNK * World.CHUNK)
-                val rem = index % (World.CHUNK * World.CHUNK)
-                val tz = rem / World.CHUNK
-                val tx = rem % World.CHUNK
+            for (index in w.lightEditIndices(cx + dx, cz + dz)) {
+                val ty = index shr 8
+                val rem = index and 255
                 torches.add(
                     floatArrayOf(
-                        (cx + dx) * World.CHUNK + tx + 0.5f,
+                        (cx + dx) * World.CHUNK + (rem and 15) + 0.5f,
                         ty + 0.5f,
-                        (cz + dz) * World.CHUNK + tz + 0.5f,
+                        (cz + dz) * World.CHUNK + (rem shr 4) + 0.5f,
                         if (state.lightingIndex >= 2) 1.3f else 1f
                     )
                 )
@@ -8036,7 +8051,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     companion object {
-        private val EMPTY_CANDIDATES = IntArray(0)
         private val RAINBOW_COLORS = arrayOf(
             floatArrayOf(0.92f, 0.25f, 0.22f),
             floatArrayOf(0.95f, 0.55f, 0.18f),
