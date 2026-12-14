@@ -126,10 +126,12 @@ class V152Test {
         for (cz in -10..10) {
             for (cx in -10..10) {
                 val d = w.generateChunkData(cx, cz)
-                for (section in d.sections) {
-                    if (section != null) {
-                        for (v in section) s = s * 31 + v.toInt()
-                    }
+                // Packed sections (v1.89.0): snapshot()
+                // walks the same non-empty sections in
+                // the same order, decoding packed ones,
+                // so the checksum sequence is identical.
+                for (v in d.snapshot()) {
+                    s = s * 31 + v.toInt()
                 }
             }
         }

@@ -902,6 +902,52 @@ class Hit(
 )
 
 /**
+ * Palette-packed section (v1.89.0): the distinct block ids
+ * of one 16x16x16 section (median 7-8 in generated terrain,
+ * 1-16 for 99.7% of sections) plus 1-6 bits per cell.
+ * Immutable once packed: a write unpacks the section back
+ * to a ShortArray first, so copies may share the packed
+ * form. Resident size is data + palette instead of the
+ * flat 8KB ShortArray (about -80% of voxel residency).
+ */
+class PackedSection(
+    val palette: ShortArray,
+    val bits: Int,
+    val data: LongArray
+) {
+    fun get(local: Int): Int {
+        val bitPos = local * bits
+        val word = bitPos ushr 6
+        val shift = bitPos and 63
+        var v = data[word] ushr shift
+        if (shift + bits > 64) {
+            v = v or (data[word + 1] shl (64 - shift))
+        }
+        return palette[
+            (v and ((1L shl bits) - 1L)).toInt()
+        ].toInt()
+    }
+
+    /** Resident bytes estimate (data + palette + header). */
+    fun residentBytes(): Long =
+        data.size * 8L + palette.size * 2L + 32L
+
+    companion object {
+        /** Bits per cell for a palette of [size], or 0 when
+         *  the section stays unpacked (over 64 kinds). */
+        fun bitsFor(size: Int): Int = when {
+            size <= 2 -> 1
+            size <= 4 -> 2
+            size <= 8 -> 3
+            size <= 16 -> 4
+            size <= 32 -> 5
+            size <= 64 -> 6
+            else -> 0
+        }
+    }
+}
+
+/**
  * One chunk column stored as vertical 16x16x16 sections (v1.2.0).
  * Only sections containing blocks are allocated, so a 1024-tall world
  * costs no more memory than the old 48-tall one for normal terrain.
@@ -928,6 +974,16 @@ class ChunkColumn {
      */
     val sections = arrayOfNulls<ShortArray>(World.HEIGHT / World.SECTION)
 
+    /**
+     * Palette-packed sections (v1.89.0): exactly one of
+     * [sections]/[packed] is non-null for a non-empty
+     * section. Generation writes unpacked, [compact]
+     * packs before the column becomes resident, and the
+     * first write to a packed section unpacks it.
+     */
+    private val packed =
+        arrayOfNulls<PackedSection>(World.HEIGHT / World.SECTION)
+
     /** Non-air cells per section, so empty sections can be freed. */
     private val sectionCounts = IntArray(World.HEIGHT / World.SECTION)
 
@@ -953,10 +1009,9 @@ class ChunkColumn {
     private fun rescanColumnTop(lx: Int, lz: Int, belowY: Int) {
         var y = belowY
         while (y >= 0) {
-            val section = sections[y shr 4]
-            if (section != null) {
-                val local = ((y and 15) shl 8) or (lz shl 4) or lx
-                if (section[local].toInt() != Blocks.AIR) break
+            val local = ((y and 15) shl 8) or (lz shl 4) or lx
+            if (cellInSection(y shr 4, local) != Blocks.AIR) {
+                break
             }
             y--
         }
@@ -966,8 +1021,151 @@ class ChunkColumn {
     /** Allocated section count (memory checks/tests). */
     fun sectionCount(): Int {
         var n = 0
+        for (i in sections.indices) {
+            if (sections[i] != null || packed[i] != null) n++
+        }
+        return n
+    }
+
+    /** Packed section count (v1.89.0 diagnostics). */
+    fun packedSectionCount(): Int {
+        var n = 0
+        for (p in packed) if (p != null) n++
+        return n
+    }
+
+    /** Unpacked section count (v1.89.0 diagnostics). */
+    fun unpackedSectionCount(): Int {
+        var n = 0
         for (section in sections) if (section != null) n++
         return n
+    }
+
+    /** Resident voxel bytes of this column (v1.89.0):
+     *  unpacked sections at the flat 8KB, packed at
+     *  their data + palette size. */
+    fun residentBytes(): Long {
+        var bytes = 0L
+        for (i in sections.indices) {
+            if (sections[i] != null) {
+                bytes += World.SECTION * 16L * 16L * 2L
+            } else {
+                bytes += packed[i]?.residentBytes() ?: 0L
+            }
+        }
+        return bytes
+    }
+
+    /** Cell [local] of section [sectionIndex], packed or
+     *  not; air for an empty section (v1.89.0). */
+    fun cellInSection(sectionIndex: Int, local: Int): Int {
+        val section = sections[sectionIndex]
+        if (section != null) return section[local].toInt()
+        return packed[sectionIndex]?.get(local) ?: Blocks.AIR
+    }
+
+    /**
+     * Copy 16 cells starting at [src] of one section into
+     * [out] at [dst] (v1.89.0 snapshot rows). False when
+     * the section is empty (caller zeroes the row).
+     */
+    fun copySectionRow(
+        sectionIndex: Int, src: Int, out: ShortArray, dst: Int
+    ): Boolean {
+        val section = sections[sectionIndex]
+        if (section != null) {
+            section.copyInto(out, dst, src, src + 16)
+            return true
+        }
+        val p = packed[sectionIndex] ?: return false
+        for (i in 0 until 16) {
+            out[dst + i] = p.get(src + i).toShort()
+        }
+        return true
+    }
+
+    /** Materialise a packed section for writing. The
+     *  unpacked array is hung before the packed reference
+     *  clears, so a concurrent snapshot reader sees one
+     *  form or the other (a torn read is caught by the
+     *  editStamp retry), never a crash. */
+    private fun unpackSection(sectionIndex: Int): ShortArray {
+        sections[sectionIndex]?.let { return it }
+        val p = packed[sectionIndex]
+            ?: return ShortArray(World.SECTION * 16 * 16)
+                .also { sections[sectionIndex] = it }
+        val out = ShortArray(World.SECTION * 16 * 16)
+        for (local in out.indices) {
+            out[local] = p.get(local).toShort()
+        }
+        sections[sectionIndex] = out
+        packed[sectionIndex] = null
+        return out
+    }
+
+    /**
+     * Pack every unpacked section whose palette fits
+     * (v1.89.0). Representation only: cell values,
+     * counts, column tops and editStamp are untouched.
+     * Called on the generation worker before the column
+     * is resident, and at install for the few sections
+     * edit replay unpacked. Idempotent.
+     */
+    fun compact() {
+        for (i in sections.indices) {
+            val section = sections[i] ?: continue
+            if (sectionCounts[i] <= 0) {
+                sections[i] = null
+                continue
+            }
+            val packedSection = packSection(section)
+                ?: continue
+            packed[i] = packedSection
+            sections[i] = null
+        }
+    }
+
+    /** Palette-pack one section, or null over 64 kinds. */
+    private fun packSection(
+        section: ShortArray
+    ): PackedSection? {
+        val scratch = packScratch.get()!!
+        val stamp = ++scratch.stamp
+        if (stamp == Int.MAX_VALUE) {
+            scratch.seenStamp.fill(0)
+            scratch.stamp = 1
+        }
+        val useStamp = scratch.stamp
+        var paletteSize = 0
+        for (v in section) {
+            val id = v.toInt()
+            if (scratch.seenStamp[id] != useStamp) {
+                if (paletteSize >= 64) return null
+                scratch.seenStamp[id] = useStamp
+                scratch.seenIndex[id] = paletteSize
+                scratch.palette[paletteSize++] = v
+            }
+        }
+        val bits = PackedSection.bitsFor(paletteSize)
+        if (bits == 0) return null
+        // One pad word so the last cell's straddle read
+        // never needs a bounds branch.
+        val data = LongArray((4096 * bits + 63) / 64 + 1)
+        for (local in section.indices) {
+            val index = scratch.seenIndex[section[local].toInt()]
+            val bitPos = local * bits
+            val word = bitPos ushr 6
+            val shift = bitPos and 63
+            data[word] = data[word] or
+                (index.toLong() shl shift)
+            if (shift + bits > 64) {
+                data[word + 1] = data[word + 1] or
+                    (index.toLong() ushr (64 - shift))
+            }
+        }
+        return PackedSection(
+            scratch.palette.copyOf(paletteSize), bits, data
+        )
     }
 
     // Index math is shifts/masks (v1.41.0): SECTION and CHUNK
@@ -979,9 +1177,9 @@ class ChunkColumn {
     // for every in-range index.
     operator fun get(index: Int): Int {
         val y = index shr 8
-        val section = sections[y shr 4] ?: return Blocks.AIR
-        return section[((y and 15) shl 8) or (index and 255)]
-            .toInt()
+        return cellInSection(
+            y shr 4, ((y and 15) shl 8) or (index and 255)
+        )
     }
 
     operator fun set(index: Int, block: Int) {
@@ -998,7 +1196,15 @@ class ChunkColumn {
     ) {
         // Short storage (v1.47.0): never truncate an id.
         if (block !in 0..Blocks.MAX_ID) return
-        val existing = sections[sectionIndex]
+        var existing = sections[sectionIndex]
+        if (existing == null && packed[sectionIndex] != null) {
+            // Packed section (v1.89.0): a same-value write
+            // stays packed; a real change unpacks first.
+            if (packed[sectionIndex]!!.get(local) == block) {
+                return
+            }
+            existing = unpackSection(sectionIndex)
+        }
         if (existing == null) {
             // Writing air into empty space must not allocate a 4KB
             // section (v1.14.0 audit: cave carving / edits did).
@@ -1028,7 +1234,8 @@ class ChunkColumn {
             sectionCounts[sectionIndex] = 0
             if (sectionIndex == highestSection) {
                 var i = sectionIndex - 1
-                while (i >= 0 && sections[i] == null) i--
+                while (i >= 0 && sections[i] == null &&
+                    packed[i] == null) i--
                 highestSection = i
             }
         } else {
@@ -1043,11 +1250,10 @@ class ChunkColumn {
 
     /** Local-coordinate read (v1.39.0): same cell as the index
      *  operator without the index division/modulo per call. */
-    fun getLocal(lx: Int, y: Int, lz: Int): Int {
-        val section = sections[y shr 4] ?: return Blocks.AIR
-        return section[((y and 15) shl 8) or (lz shl 4) or lx]
-            .toInt()
-    }
+    fun getLocal(lx: Int, y: Int, lz: Int): Int =
+        cellInSection(
+            y shr 4, ((y and 15) shl 8) or (lz shl 4) or lx
+        )
 
     /**
      * Local-coordinate write; semantics identical to [set]
@@ -1091,6 +1297,9 @@ class ChunkColumn {
                 hi, ((sectionIndex + 1) shl 4) - 1
             )
             var section = sections[sectionIndex]
+            if (section == null && packed[sectionIndex] != null) {
+                section = unpackSection(sectionIndex)
+            }
             if (section == null) {
                 if (block == Blocks.AIR) {
                     y = sectionEnd + 1
@@ -1121,7 +1330,8 @@ class ChunkColumn {
                 sectionCounts[sectionIndex] = 0
                 if (sectionIndex == highestSection) {
                     var i = sectionIndex - 1
-                    while (i >= 0 && sections[i] == null) i--
+                    while (i >= 0 && sections[i] == null &&
+                    packed[i] == null) i--
                     highestSection = i
                 }
             } else {
@@ -1141,10 +1351,18 @@ class ChunkColumn {
     fun snapshot(): ShortArray {
         val out = ShortArray(sectionCount() * World.SECTION * 16 * 16)
         var at = 0
-        for (section in sections) {
-            if (section == null) continue
-            section.copyInto(out, at)
-            at += section.size
+        for (i in sections.indices) {
+            val section = sections[i]
+            val p = packed[i]
+            if (section != null) {
+                section.copyInto(out, at)
+                at += section.size
+            } else if (p != null) {
+                for (local in 0 until World.SECTION * 16 * 16) {
+                    out[at + local] = p.get(local).toShort()
+                }
+                at += World.SECTION * 16 * 16
+            }
         }
         return out
     }
@@ -1178,6 +1396,10 @@ class ChunkColumn {
         val out = ChunkColumn()
         for (i in sections.indices) {
             out.sections[i] = sections[i]?.copyOf()
+            // Packed sections are immutable (v1.89.0):
+            // sharing is safe, a write on either column
+            // unpacks into its own array.
+            out.packed[i] = packed[i]
         }
         sectionCounts.copyInto(out.sectionCounts)
         columnTops.copyInto(out.columnTops)
@@ -1195,6 +1417,12 @@ class ChunkColumn {
      */
     fun shiftUp(offset: Int) {
         if (offset <= 0) return
+        // Generation-time only (pre-compact in practice);
+        // unpack defensively so the moves below see the
+        // flat form they were written against (v1.89.0).
+        for (i in packed.indices) {
+            if (packed[i] != null) unpackSection(i)
+        }
         val secShift = offset shr 4
         val rowShift = offset and 15
         val old = sections.copyOf()
@@ -1261,6 +1489,21 @@ class ChunkColumn {
                 minOf(World.HEIGHT - 1, t + offset)
             }
         }
+    }
+
+    /** Per-thread palette scratch for [packSection]:
+     *  stamp/index tables over the id space, so packing
+     *  allocates only the palette and data it keeps. */
+    private class PackScratch {
+        val seenStamp = IntArray(Blocks.MAX_ID + 1)
+        val seenIndex = IntArray(Blocks.MAX_ID + 1)
+        val palette = ShortArray(64)
+        var stamp = 0
+    }
+
+    companion object {
+        private val packScratch =
+            ThreadLocal.withInitial { PackScratch() }
     }
 }
 
@@ -2159,11 +2402,29 @@ class World(
      * diagnostic walk, never per frame.
      */
     fun residentVoxelBytes(): Long {
-        var sections = 0L
+        var bytes = 0L
         for (column in chunks.values) {
-            sections += column.sectionCount()
+            bytes += column.residentBytes()
         }
-        return sections * SECTION * 16L * 16L * 2L
+        return bytes
+    }
+
+    /**
+     * Voxel packing stats (v1.89.0 heap composition):
+     * [packedSections, unpackedSections, residentBytes]
+     * across resident columns. Once-a-second diagnostic
+     * walk, never per frame.
+     */
+    fun voxelPackStats(): LongArray {
+        var packedSecs = 0L
+        var unpackedSecs = 0L
+        var bytes = 0L
+        for (column in chunks.values) {
+            packedSecs += column.packedSectionCount()
+            unpackedSecs += column.unpackedSectionCount()
+            bytes += column.residentBytes()
+        }
+        return longArrayOf(packedSecs, unpackedSecs, bytes)
     }
 
     /** Player-edit entries retained (diagnostics). */
@@ -2190,7 +2451,16 @@ class World(
      * touched (spawn search is synchronized), so this is safe to run on a
      * background thread. The result is not installed; see [installChunk].
      */
-    fun generateChunkData(cx: Int, cz: Int): ChunkColumn = generateChunk(cx, cz)
+    fun generateChunkData(cx: Int, cz: Int): ChunkColumn {
+        val data = generateChunk(cx, cz)
+        // Palette-pack before residency (v1.89.0): the
+        // packing scan runs here, on the generation
+        // worker, in parallel with other chunks; the
+        // resident column then holds about a fifth of
+        // the flat voxel bytes. Values are untouched.
+        data.compact()
+        return data
+    }
 
     /** Install generated data, reapplying player edits. GL/main thread. */
     fun installChunk(cx: Int, cz: Int, data: ChunkColumn): ChunkColumn {
@@ -2206,6 +2476,11 @@ class World(
                 }
             }
         }
+        // Re-pack the sections edit replay unpacked
+        // (v1.89.0); untouched sections are already
+        // packed, so this is a table scan plus the few
+        // edited sections, before the column is visible.
+        data.compact()
         chunks[key] = data
         noteColumnCached(key, data)
         return data
@@ -2362,15 +2637,15 @@ class World(
         ) {
             for (lz in 0 until CHUNK) {
                 var dst = ((18 + lz + 1) * 18) + dstLx + 1
-                var section: ShortArray? = null
                 var src = 0
                 for (y in 0..topY + 1) {
                     if ((y and 15) == 0) {
-                        section = column.sections[y shr 4]
                         src = (lz shl 4) or srcLx
                     }
-                    val sec = section
-                    out[dst] = if (sec != null) sec[src] else 0
+                    // Packed-aware cell read (v1.89.0).
+                    out[dst] = column.cellInSection(
+                        y shr 4, src
+                    ).toShort()
                     dst += 324
                     src += 256
                 }
@@ -2379,18 +2654,15 @@ class World(
         fun copyRow(
             column: ChunkColumn, srcLz: Int, dstLz: Int
         ) {
-            var section: ShortArray? = null
             for (y in 0..topY + 1) {
-                if ((y and 15) == 0) {
-                    section = column.sections[y shr 4]
-                }
                 val dst = ((y + 1) * 18 + (dstLz + 1)) * 18 + 1
-                val sec = section
-                if (sec == null) {
+                val src = ((y and 15) shl 8) or (srcLz shl 4)
+                // Packed-aware row copy (v1.89.0).
+                if (!column.copySectionRow(
+                        y shr 4, src, out, dst
+                    )
+                ) {
                     out.fill(0, dst, dst + CHUNK)
-                } else {
-                    val src = ((y and 15) shl 8) or (srcLz shl 4)
-                    sec.copyInto(out, dst, src, src + CHUNK)
                 }
             }
         }
@@ -2398,22 +2670,21 @@ class World(
         for (sectionIndex in centre.sections.indices) {
             val baseY = sectionIndex * SECTION
             if (baseY > topY) continue
-            val section = centre.sections[sectionIndex]
             for (ly in 0 until SECTION) {
                 val y = baseY + ly
                 if (y > topY) break
                 for (lz in 0 until CHUNK) {
                     val dst = ((y + 1) * 18 + (lz + 1)) * 18 + 1
-                    if (section == null) {
-                        // Missing section reads as air;
-                        // explicit zero (v1.84.0, the
-                        // pool no longer pre-zeroes).
-                        out.fill(0, dst, dst + CHUNK)
-                    } else {
-                        val src = (ly * CHUNK + lz) * CHUNK
-                        section.copyInto(
-                            out, dst, src, src + CHUNK
+                    val src = (ly * CHUNK + lz) * CHUNK
+                    // Packed-aware row copy (v1.89.0);
+                    // missing section reads as air,
+                    // explicit zero (v1.84.0, the pool
+                    // no longer pre-zeroes).
+                    if (!centre.copySectionRow(
+                            sectionIndex, src, out, dst
                         )
+                    ) {
+                        out.fill(0, dst, dst + CHUNK)
                     }
                 }
             }
@@ -2626,13 +2897,13 @@ class World(
         // starting at the whole chunk's top section.
         var y = column.columnTopY(lx, lz)
         while (y >= 0) {
-            val section = column.sections[y shr 4]
-            if (section != null) {
-                val b = section[
-                    ((y and 15) shl 8) or (lz shl 4) or lx
-                ].toInt()
-                if (Blocks.isSolid(b)) return y
-            }
+            // Packed-aware read (v1.89.0): a packed
+            // section has no flat array to index.
+            val b = column.cellInSection(
+                y shr 4,
+                ((y and 15) shl 8) or (lz shl 4) or lx
+            )
+            if (Blocks.isSolid(b)) return y
             y--
         }
         return terrainHeight(x, z)

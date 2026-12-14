@@ -860,7 +860,23 @@ object ChunkPipeline {
      * stream circle. Ties order by offset instead of scan
      * order: submission order only, never the picture.
      */
+    /**
+     * Candidate-table cache (v1.89.0): the table depends
+     * only on (radius, minChebyshev) and callers only
+     * read it, yet every chunk-border crossing rebuilt
+     * it on the GL thread (radius 33: two 67x67 scans
+     * plus a 3421-entry sort, far view 32 the same
+     * again). Shared tables make a crossing a lookup;
+     * contents and order are the old builder's exactly.
+     * Callers must never mutate the returned array.
+     */
+    private val candidateCache = HashMap<Int, IntArray>()
+
     fun streamCandidates(radius: Int, minChebyshev: Int = -1): IntArray {
+        val cacheKey = (radius shl 8) or (minChebyshev + 1)
+        synchronized(candidateCache) {
+            candidateCache[cacheKey]?.let { return it }
+        }
         var count = 0
         for (dz in -radius..radius) {
             for (dx in -radius..radius) {
@@ -883,6 +899,9 @@ object ChunkPipeline {
             }
         }
         out.sort()
+        synchronized(candidateCache) {
+            candidateCache[cacheKey] = out
+        }
         return out
     }
 

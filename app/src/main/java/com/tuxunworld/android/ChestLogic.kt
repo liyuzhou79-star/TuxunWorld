@@ -49,10 +49,34 @@ class ChestStore {
      * "dim,x,y,z:item.count,item.count;dim,x,y,z:..."
      * Empty chests are dropped. At most [MAX_CHESTS] chests.
      */
-    fun encode(): String {
+    /**
+     * Detached snapshot for off-thread encoding
+     * (v1.89.0): slot stacks are immutable, so copying
+     * the per-chest lists under the caller's lock is
+     * enough; the string building then runs on the
+     * save worker instead of the main thread (worst
+     * case 512 chests x 27 slots of formatting).
+     * Later chest edits never leak into the snapshot.
+     */
+    fun snapshot(): List<Pair<ChestKey, List<SlotStack>>> =
+        chests.entries.map { (key, slots) ->
+            key to ArrayList(slots)
+        }
+
+    fun encode(): String = encodeSnapshot(snapshot())
+
+    companion object {
+        const val SLOTS = 27
+        const val MAX_CHESTS = 512
+
+        /** Encode a [snapshot]; byte-identical to the
+         *  old in-place [encode] (v1.89.0). */
+        fun encodeSnapshot(
+            snapshot: List<Pair<ChestKey, List<SlotStack>>>
+        ): String {
         val sb = StringBuilder()
         var written = 0
-        for ((key, slots) in chests) {
+        for ((key, slots) in snapshot) {
             if (written >= MAX_CHESTS) break
             if (slots.all { it.isEmpty }) continue
             if (written > 0) sb.append(';')
@@ -71,6 +95,7 @@ class ChestStore {
             written++
         }
         return sb.toString()
+        }
     }
 
     /** Load from [encode] output. Bad entries are skipped, never
@@ -112,10 +137,8 @@ class ChestStore {
         }
     }
 
-    companion object {
-        const val SLOTS = 27
-        const val MAX_CHESTS = 512
-    }
+    // SLOTS / MAX_CHESTS live in the companion above
+    // alongside encodeSnapshot (v1.89.0).
 }
 
 /** Bag display stacks + chest sort order (v1.87.0). */

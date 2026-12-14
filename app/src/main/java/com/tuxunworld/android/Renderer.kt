@@ -3324,10 +3324,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // it pins near the cap. Voxel sections,
             // edit entries, pending mesh bytes,
             // snapshot pool, explored set, tables.
+            val voxelStats = state.world.voxelPackStats()
             DiagLog.add(
                 "heapParts voxelMB=" +
-                    state.world.residentVoxelBytes() /
-                    1048576L +
+                    voxelStats[2] / 1048576L +
+                    " packedSecs=" + voxelStats[0] +
+                    " unpackedSecs=" + voxelStats[1] +
                     " voxelChunks=" +
                     state.world.loadedChunkCount() +
                     " edits=" +
@@ -10487,7 +10489,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // still queued: keep only the newest (v1.74.0
             // duplicate-upload dedup).
             var replaced = false
-            for (pi in pendingMeshUploads.indices) {
+            // Key-set gate (v1.89.0): most results are
+            // not duplicates, and the old shape linearly
+            // scanned the whole pending table for each
+            // one (worst 16 results x 48 entries = 768
+            // comparisons a frame). The v1.88 key set
+            // answers existence in O(1); the scan below
+            // now runs only for a true duplicate, where
+            // the index is actually needed.
+            val mayDuplicate = pendingMeshKeys.contains(
+                key(result.cx, result.cz)
+            )
+            for (pi in if (mayDuplicate) {
+                pendingMeshUploads.indices
+            } else {
+                IntRange.EMPTY
+            }) {
                 val old = pendingMeshUploads[pi]
                 if (old.cx == result.cx && old.cz == result.cz) {
                     if (old.upStarted && !old.uploadDone) {

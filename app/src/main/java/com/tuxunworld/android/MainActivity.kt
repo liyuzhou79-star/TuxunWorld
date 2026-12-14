@@ -3482,14 +3482,23 @@ class MainActivity : Activity() {
             val exploredCopy = synchronized(state.exploredChunks) {
                 ExploredMap.snapshotForSave(state.exploredChunks)
             }
-            meta.mansionState = synchronized(state.mansionLock) {
-                MansionState.encode(state.mansionEntries)
+            // Snapshot under lock, encode on the save
+            // worker (v1.89.0): chest encoding formats
+            // up to 512x27 slots and used to run whole
+            // on the main thread inside the save frame.
+            // Bytes are identical (encodeSnapshot).
+            val mansionCopy = synchronized(state.mansionLock) {
+                LinkedHashMap(state.mansionEntries)
             }
-            meta.chests = synchronized(state.chestLock) {
-                state.chestStore.encode()
+            val chestCopy = synchronized(state.chestLock) {
+                state.chestStore.snapshot()
             }
             val store = saveStore
             saveWriter.enqueue(id) {
+                meta.mansionState =
+                    MansionState.encode(mansionCopy)
+                meta.chests =
+                    ChestStore.encodeSnapshot(chestCopy)
                 meta.explored = ExploredMap.encode(exploredCopy)
                 store.write(
                     id, World.encodeEditsFrom(mainSeed, mainEdits),
