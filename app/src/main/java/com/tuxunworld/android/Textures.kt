@@ -189,6 +189,10 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v147_tiles.py).
     private const val T_BLUE_PATTERN_BRICK = 124
+    // Building tile IX (v1.49.0); atlas slot 125 (8x16, no
+    // new row), original drawing in both art styles
+    // (tools/paint_v149_tiles.py).
+    private const val T_MAPLE_STAIRS = 125
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -273,6 +277,7 @@ object Textures {
                 Building.CARPET_WHITE -> T_CARPET_WHITE
                 Building.MOSSY_STONE_BRICK -> T_MOSSY_STONE_BRICK
                 Building.BLUE_PATTERN_BRICK -> T_BLUE_PATTERN_BRICK
+                Building.MAPLE_STAIRS -> T_MAPLE_STAIRS
                 else -> T_CHIMNEY_BRICK
             }
         }
@@ -2302,6 +2307,28 @@ object Textures {
                 }
             }
             c.speckle(r, 40, argb(96, 128, 196), 1)
+        }
+        // Maple stairs (v1.49.0), procedural fallback: warm
+        // maple planks with red-brown grain and a pale worn
+        // tread band across the middle.
+        tile(T_MAPLE_STAIRS) { c, r ->
+            c.noisy(168, 92, 58, 8, r)
+            for (y in intArrayOf(7, 15, 23)) {
+                for (x in 0 until PTILE) {
+                    c.set(x, y, argb(128, 62, 38))
+                }
+            }
+            for (i in 0 until 26) {
+                val gx = r.nextInt(PTILE - 8)
+                val gy = r.nextInt(PTILE)
+                for (dx in 0 until 6) {
+                    c.set(gx + dx, gy, argb(196, 118, 72))
+                }
+            }
+            for (y in 13..14) for (x in 0 until PTILE) {
+                c.set(x, y, argb(222, 158, 104))
+            }
+            c.speckle(r, 36, argb(148, 52, 36), 1)
         }
         tile(T_FENCE_GATE) { c, r ->
             c.noisy(196, 154, 92, 8, r)

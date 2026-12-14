@@ -58,7 +58,7 @@ class V140Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.STONE_BADGER)
+                assertTrue(kind in Animals.SHEEP..Animals.OASIS_JERBOA)
                 roll += 0.01f
             }
         }
@@ -98,7 +98,7 @@ class V140Test {
 
     @Test
     fun furnitureEncodingAndFacing() {
-        assertEquals(58, Building.COUNT) // v1.42.0
+        assertEquals(62, Building.COUNT) // v1.49.0 // v1.42.0
         val ids = (229..235).map { it }
         assertEquals(ids, Building.allIds().subList(35, 42))
         for (b in ids) {
@@ -217,7 +217,7 @@ class V140Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(190, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(191, NativeUi.LABELS.size) // v1.49.0 // v1.42.0
         for (name in listOf("木桌", "木椅", "长凳")) {
             assertTrue(name in NativeUi.LABELS)
         }

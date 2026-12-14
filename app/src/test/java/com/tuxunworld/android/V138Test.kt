@@ -119,7 +119,7 @@ class V138Test {
 
     @Test
     fun buildingThreeEncodingAndFacing() {
-        assertEquals(58, Building.COUNT) // v1.42.0
+        assertEquals(62, Building.COUNT) // v1.49.0 // v1.42.0
         val ids = (218..228).map { it }
         assertEquals(ids, Building.allIds().subList(24, 35))
         for (b in ids) {
@@ -274,7 +274,7 @@ class V138Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(190, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(191, NativeUi.LABELS.size) // v1.49.0 // v1.42.0
         for (name in listOf("书架", "画框", "花盆", "砖楼梯")) {
             assertTrue(name in NativeUi.LABELS)
         }

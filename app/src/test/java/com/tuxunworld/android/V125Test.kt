@@ -281,7 +281,7 @@ class V125Test {
         }
         assertTrue(Blocks.PLACEABLE.contains(Blocks.CHERRY_LEAVES.toInt()))
         assertTrue(Blocks.PLACEABLE.contains(Blocks.BAMBOO.toInt()))
-        assertEquals(190, NativeUi.LABELS.size) // v1.42.0
+        assertEquals(191, NativeUi.LABELS.size) // v1.49.0 // v1.42.0
     }
 
     @Test
@@ -352,7 +352,7 @@ class V125Test {
         assertTrue(Survival.MAX_MONSTERS >= 8)
         assertTrue(Animals.SPAWN_CANDIDATES >= 4)
         assertEquals(
-            Animals.CRAB,
+            Animals.MANGROVE_OTTER, // v1.49.0 otter took <0.40
             Animals.kindFor(Survival.Biome.MANGROVE, 0.2f)
         )
         assertEquals(

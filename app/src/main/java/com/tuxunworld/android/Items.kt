@@ -84,6 +84,9 @@ object Items {
     // Building expansion VIII (v1.47.0): blue-pattern stone
     // brick, block id 256 (first past the old byte ceiling).
     const val BLUE_PATTERN_BRICK = 165
+    // Building expansion IX (v1.49.0): maple stairs, block
+    // ids 257..260 (facing variants, see Building.kt).
+    const val MAPLE_STAIRS = 166
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -99,7 +102,7 @@ object Items {
         TABLE, CHAIR, BENCH,
         CABINET, MOSSY_WALL, BRICK_WALL, LOG_STAIRS,
         CARPET_YELLOW, CARPET_GREEN, CARPET_PURPLE, CARPET_WHITE,
-        MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK
+        MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK, MAPLE_STAIRS
     )
 
     val NAMES = mapOf(
@@ -161,7 +164,8 @@ object Items {
         CARPET_PURPLE to "紫地毯",
         CARPET_WHITE to "白地毯",
         MOSSY_STONE_BRICK to "苔纹石砖",
-        BLUE_PATTERN_BRICK to "蓝纹石砖"
+        BLUE_PATTERN_BRICK to "蓝纹石砖",
+        MAPLE_STAIRS to "枫木台阶"
     )
 
     fun name(item: Int): String = when {
@@ -228,6 +232,7 @@ object Items {
         CARPET_WHITE -> 0xFFF2EEE4.toInt()
         MOSSY_STONE_BRICK -> 0xFF75806A.toInt()
         BLUE_PATTERN_BRICK -> 0xFF6A7A96.toInt()
+        MAPLE_STAIRS -> 0xFFA85A3A.toInt()
         else -> Blocks.color(item)
     }
 
@@ -415,6 +420,8 @@ object Items {
                 "方块 · 苔纹石砖，砌旧墙和庭院地面"
             base == BLUE_PATTERN_BRICK ->
                 "方块 · 蓝纹石砖，灰砖上描蓝纹，砌墙铺地都好看"
+            base == MAPLE_STAIRS ->
+                "方块 · 枫木台阶，朝向看放置方向，搭门廊楼梯"
             base in 1..127 -> {
                 val h = Blocks.hardness(base)
                 when {
@@ -767,6 +774,11 @@ object Crafting {
         Recipe(
             Items.BLUE_PATTERN_BRICK, 4,
             mapOf(Blocks.STONE_BRICK to 4, Blocks.FLOWER_BLUE to 2)
+        ),
+        // Maple stairs (v1.49.0), original ratio.
+        Recipe(
+            Items.MAPLE_STAIRS, 4,
+            mapOf(Blocks.PLANKS.toInt() to 6)
         )
     )
 

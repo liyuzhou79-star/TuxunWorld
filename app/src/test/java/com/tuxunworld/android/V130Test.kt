@@ -17,11 +17,11 @@ class V130Test {
     @Test
     fun encodingRoundTripsAndDoesNotCollide() {
         val ids = Building.allIds()
-        assertEquals(58, ids.size) // v1.46.0
-        assertEquals(58, ids.toSet().size)
+        assertEquals(62, ids.size) // v1.49.0 // v1.46.0
+        assertEquals(62, ids.toSet().size) // v1.49.0
         for (b in ids) {
             // v1.47.0: 194..250 plus wide id 256.
-            assertTrue(b in 194..250 || b == 256)
+            assertTrue(b in 194..250 || b in 256..260) // v1.49.0
             assertTrue(Building.isAny(b))
             assertFalse(Piston.isAny(b))
             assertFalse(Rail.isRail(b))
@@ -179,7 +179,7 @@ class V130Test {
     @Test
     fun tilesAndLabels() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(190, NativeUi.LABELS.size) // v1.46.0
+        assertEquals(191, NativeUi.LABELS.size) // v1.49.0 // v1.46.0
         val tiles = HashSet<Int>()
         for (item in Items.WOOL_RED..Items.LANTERN) {
             val b = Building.iconBlock(item)

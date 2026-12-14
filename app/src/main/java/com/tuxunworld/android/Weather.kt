@@ -393,6 +393,9 @@ object Animals {
     // v1.44.0 ecosystem additions.
     const val CANYON_SWIFT = 17
     const val STONE_BADGER = 18
+    // v1.49.0 ecosystem additions.
+    const val MANGROVE_OTTER = 19
+    const val OASIS_JERBOA = 20
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -437,8 +440,12 @@ object Animals {
     fun kindFor(biome: Survival.Biome, roll: Float): Int = when (biome) {
         Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE ->
             if (roll < 0.5f) PARROT else FROG
-        Survival.Biome.MANGROVE ->
-            if (roll < 0.55f) CRAB else FROG
+        // Mangrove otter (v1.49.0) forages among the roots.
+        Survival.Biome.MANGROVE -> when {
+            roll < 0.40f -> MANGROVE_OTTER
+            roll < 0.70f -> CRAB
+            else -> FROG
+        }
         // Reed heron (v1.42.0) stalks the reed beds.
         Survival.Biome.WETLAND -> when {
             roll < 0.45f -> REED_HERON
@@ -451,8 +458,12 @@ object Animals {
             roll < 0.80f -> LIZARD
             else -> CHICKEN
         }
-        Survival.Biome.OASIS ->
-            if (roll < 0.5f) LIZARD else FROG
+        // Oasis jerboa (v1.49.0) hops around the spring.
+        Survival.Biome.OASIS -> when {
+            roll < 0.45f -> OASIS_JERBOA
+            roll < 0.75f -> LIZARD
+            else -> FROG
+        }
         // Snow fox (v1.32.0) in snow country and on glaciers.
         Survival.Biome.SNOW -> when {
             roll < 0.40f -> RABBIT
@@ -561,6 +572,11 @@ object Animals {
             roll < 0.65f -> 2
             else -> 1
         }
+        MANGROVE_OTTER -> if (roll < 0.40f) 2 else 1
+        OASIS_JERBOA -> when {
+            roll < 0.35f -> 3
+            else -> 2
+        }
         CHICKEN, RABBIT -> when {
             roll < 0.25f -> 4
             roll < 0.55f -> 3
@@ -606,6 +622,8 @@ object Animals {
         REED_HERON -> Items.RAW_FISH
         CANYON_SWIFT -> Items.BERRY_SEEDS
         STONE_BADGER -> Blocks.STONE.toInt()
+        MANGROVE_OTTER -> Items.RAW_FISH
+        OASIS_JERBOA -> Items.BERRY_SEEDS
         else -> Items.BERRY
     }
 
@@ -622,6 +640,8 @@ object Animals {
         REED_HERON -> 5
         CANYON_SWIFT -> 3
         STONE_BADGER -> 8
+        MANGROVE_OTTER -> 7
+        OASIS_JERBOA -> 4
         else -> CHICKEN_HEALTH
     }
 
@@ -639,6 +659,8 @@ object Animals {
         REED_HERON -> 0.7f
         CANYON_SWIFT -> 1.8f
         STONE_BADGER -> 0.9f
+        MANGROVE_OTTER -> 1.2f
+        OASIS_JERBOA -> 1.5f
         else -> WANDER_SPEED
     }
 
@@ -656,6 +678,8 @@ object Animals {
         REED_HERON -> 4.8f
         CANYON_SWIFT -> 5.4f
         STONE_BADGER -> 3.6f
+        MANGROVE_OTTER -> 4.0f
+        OASIS_JERBOA -> 4.6f
         else -> FLEE_SPEED
     }
 }

@@ -40,9 +40,9 @@ class V142Test {
         assertEquals(
             Animals.FROG, Animals.kindFor(Survival.Biome.WETLAND, 0.9f)
         )
-        // Mangrove keeps its old residents; caves stay empty.
+        // Mangrove otter arrived v1.49.0; crab keeps 0.40..0.70.
         assertEquals(
-            Animals.CRAB, Animals.kindFor(Survival.Biome.MANGROVE, 0.2f)
+            Animals.CRAB, Animals.kindFor(Survival.Biome.MANGROVE, 0.55f)
         )
         assertEquals(
             Animals.FROG, Animals.kindFor(Survival.Biome.MANGROVE, 0.9f)
@@ -61,7 +61,7 @@ class V142Test {
             var roll = 0f
             while (roll < 1f) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in Animals.SHEEP..Animals.STONE_BADGER)
+                assertTrue(kind in Animals.SHEEP..Animals.OASIS_JERBOA)
                 roll += 0.01f
             }
         }
@@ -97,7 +97,7 @@ class V142Test {
 
     @Test
     fun buildingFiveEncodingAndFacing() {
-        assertEquals(58, Building.COUNT)
+        assertEquals(62, Building.COUNT) // v1.49.0
         val ids = (236..245).map { it }
         assertTrue(Building.allIds().containsAll(ids)) // v1.44.0
         for (b in ids) {
@@ -247,7 +247,7 @@ class V142Test {
     @Test
     fun tilesLabelsAndGreedy() {
         assertEquals(16, Textures.ROWS)
-        assertEquals(190, NativeUi.LABELS.size)
+        assertEquals(191, NativeUi.LABELS.size) // v1.49.0
         for (name in listOf("柜子", "苔石墙", "砖墙", "原木台阶")) {
             assertTrue(name in NativeUi.LABELS)
         }
