@@ -360,14 +360,18 @@ class V126Test {
     fun detailRadiusGrowHysteresis() {
         val c = DetailRadiusController()
         assertEquals(4, c.update(4, 0f, 80f, true, 0L))
-        // Shrink is immediate.
-        assertEquals(1, c.update(4, 200f, 80f, true, 100L))
+        // Shrink steps one ring per 200ms (v1.74.0).
+        assertEquals(3, c.update(4, 200f, 80f, true, 100L))
+        assertEquals(2, c.update(4, 200f, 80f, true, 300L))
+        assertEquals(1, c.update(4, 200f, 80f, true, 500L))
         // Descent: radius waits out the hysteresis delay.
         assertEquals(1, c.update(4, 0f, 80f, true, 1000L))
         assertEquals(1, c.update(4, 0f, 80f, true, 3999L))
         assertEquals(4, c.update(4, 0f, 80f, true, 4000L))
         // Bouncing at a threshold restarts the wait.
-        assertEquals(1, c.update(4, 200f, 80f, true, 5000L))
+        assertEquals(3, c.update(4, 200f, 80f, true, 5000L))
+        assertEquals(2, c.update(4, 200f, 80f, true, 5200L))
+        assertEquals(1, c.update(4, 200f, 80f, true, 5400L))
         assertEquals(1, c.update(4, 0f, 80f, true, 6000L))
         assertEquals(1, c.update(4, 200f, 80f, true, 7000L))
         assertEquals(1, c.update(4, 0f, 80f, true, 8000L))

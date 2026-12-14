@@ -293,3 +293,298 @@ object ExploredMap {
         return out
     }
 }
+
+/**
+ * Inventory one-screen layout (v1.73.0): four fixed zones --
+ * mode + category tabs, the item array (the only scrolling
+ * region, clipped to its viewport), the selected-item info
+ * line and the hotbar -- stacked without overlap under the
+ * title band and above the footer. All units are dp; the C++
+ * panel mirrors these formulas exactly. Pure and unit tested.
+ */
+object BagLayout {
+    const val TITLE_H = 60f
+    const val FOOTER_H = 56f
+    const val SIDE_PAD = 18f
+    const val GAP = 6f
+    const val CELL_TARGET = 60f
+    const val MIN_COLS = 8
+    const val MAX_COLS = 16
+    const val HOTBAR_SLOTS = 12
+
+    /** Text-zone growth with the font setting (capped). */
+    fun textScale(fontScale: Float): Float =
+        1f + (fontScale.coerceIn(0.8f, 1.6f) - 1f) * 0.7f
+
+    fun panelW(screenWDp: Float): Float = min(920f, screenWDp - 12f)
+    fun panelH(screenHDp: Float): Float = min(640f, screenHDp - 8f)
+    fun contentW(panelWDp: Float): Float = panelWDp - SIDE_PAD * 2f
+
+    /**
+     * Compact zone scale for short panels (v1.74.0): in
+     * landscape the panel is ~312-404dp tall and the four
+     * fixed zones at full height left the array viewport
+     * overlapping the info line. Below 560dp the zones
+     * shrink proportionally (floor 0.55) so the zones
+     * never overlap and the viewport keeps >= 48dp.
+     */
+    fun compact(panelHDp: Float): Float =
+        (panelHDp / 560f).coerceIn(0.55f, 1f)
+
+    fun modeH(fontScale: Float, panelHDp: Float = 640f): Float =
+        38f * textScale(fontScale) * compact(panelHDp)
+    fun tabsH(fontScale: Float, panelHDp: Float = 640f): Float =
+        40f * textScale(fontScale) * compact(panelHDp)
+    fun infoH(fontScale: Float, panelHDp: Float = 640f): Float =
+        38f * textScale(fontScale) * compact(panelHDp)
+    fun hotbarH(fontScale: Float, panelHDp: Float = 640f): Float =
+        (50f + 6f * (textScale(fontScale) - 1f)) * compact(panelHDp)
+
+    /** Y (panel space) of each fixed zone. */
+    fun modeY(): Float = TITLE_H + 4f
+    fun tabsY(fontScale: Float, panelHDp: Float = 640f): Float =
+        modeY() + modeH(fontScale, panelHDp) + GAP
+    fun gridY(fontScale: Float, panelHDp: Float = 640f): Float =
+        tabsY(fontScale, panelHDp) + tabsH(fontScale, panelHDp) + 8f
+    fun footerY(panelHDp: Float): Float = panelHDp - FOOTER_H
+    fun hotbarY(panelHDp: Float, fontScale: Float): Float =
+        footerY(panelHDp) - GAP - hotbarH(fontScale, panelHDp)
+    fun infoY(panelHDp: Float, fontScale: Float): Float =
+        hotbarY(panelHDp, fontScale) - GAP - infoH(fontScale, panelHDp)
+
+    /** Height of the scrolling array viewport (never negative). */
+    fun gridH(panelHDp: Float, fontScale: Float): Float =
+        max(
+            48f,
+            infoY(panelHDp, fontScale) - 8f -
+                gridY(fontScale, panelHDp)
+        )
+
+    fun cols(contentWDp: Float): Int =
+        (contentWDp / CELL_TARGET).toInt().coerceIn(MIN_COLS, MAX_COLS)
+
+    /** Square cell pitch: cell + gap, same across and down. */
+    fun cellPitch(contentWDp: Float): Float =
+        contentWDp / cols(contentWDp)
+
+    fun rows(itemCount: Int, contentWDp: Float): Int =
+        if (itemCount <= 0) 0
+        else (itemCount + cols(contentWDp) - 1) / cols(contentWDp)
+
+    fun gridContentH(itemCount: Int, contentWDp: Float): Float =
+        if (itemCount <= 0) 0f
+        else rows(itemCount, contentWDp) * cellPitch(contentWDp) - GAP
+
+    fun maxScroll(
+        itemCount: Int, contentWDp: Float,
+        panelHDp: Float, fontScale: Float
+    ): Float = max(
+        0f,
+        gridContentH(itemCount, contentWDp) - gridH(panelHDp, fontScale)
+    )
+
+    fun clampScroll(
+        scroll: Float, itemCount: Int, contentWDp: Float,
+        panelHDp: Float, fontScale: Float
+    ): Float = scroll.coerceIn(
+        0f, maxScroll(itemCount, contentWDp, panelHDp, fontScale)
+    )
+
+    /**
+     * Rect (x, y, w, h in panel dp) of array cell [index] at
+     * [scroll]. Cells are square, row/column aligned and never
+     * overlap each other or the fixed zones once clipped to
+     * the grid viewport [gridY, gridY + gridH].
+     */
+    fun cellRect(
+        index: Int, scroll: Float,
+        contentWDp: Float, fontScale: Float
+    ): FloatArray {
+        val c = cols(contentWDp)
+        val pitch = cellPitch(contentWDp)
+        val col = index % c
+        val row = index / c
+        return floatArrayOf(
+            SIDE_PAD + col * pitch + GAP / 2f,
+            gridY(fontScale) + row * pitch + GAP / 2f - scroll,
+            pitch - GAP, pitch - GAP
+        )
+    }
+
+    /** Rect of hotbar slot [slot] (fixed zone, never scrolls). */
+    fun hotbarRect(
+        slot: Int, contentWDp: Float,
+        panelHDp: Float, fontScale: Float
+    ): FloatArray {
+        val pitch = contentWDp / HOTBAR_SLOTS
+        return floatArrayOf(
+            SIDE_PAD + slot * pitch + GAP / 2f,
+            hotbarY(panelHDp, fontScale),
+            pitch - GAP, hotbarH(fontScale, panelHDp)
+        )
+    }
+
+    /** Hotbar name text height that fits a slot at any font. */
+    fun hotbarNameH(contentWDp: Float, fontScale: Float): Float =
+        min(13f * fontScale, contentWDp / HOTBAR_SLOTS * 0.24f)
+
+    /** Category tab text height that fits a tab. */
+    fun tabTextH(contentWDp: Float, fontScale: Float): Float =
+        min(24f * fontScale, contentWDp / 4f * 0.16f)
+
+    /** Icon size inside a cell: large and clear (v1.73.0). */
+    fun iconSize(cellDp: Float): Float = cellDp * 0.88f
+}
+
+/**
+ * Inventory selection state (v1.73.0): the single source for
+ * what is picked and what the info line shows. Opening the
+ * bag clears the pick and shows the held item; tapping a
+ * cell makes the info line follow that exact cell; swapping
+ * into the hotbar shows the swapped-in item. Nothing reads
+ * a stale previous pick. Pure and unit tested.
+ */
+class BagSelection {
+    var selected: Int = -1
+        private set
+    var info: Int = -1
+        private set
+
+    fun open(heldItem: Int) {
+        selected = -1
+        info = heldItem
+    }
+
+    /** Tap an array cell: info follows it, pick toggles. */
+    fun clickItem(item: Int) {
+        info = item
+        selected = if (selected == item) -1 else item
+    }
+
+    /** Show an item in the info line without picking it. */
+    fun showInfo(item: Int) {
+        info = item
+    }
+
+    /** Category switch clears the pick, info stays truthful. */
+    fun categoryChanged() {
+        selected = -1
+    }
+
+    /**
+     * Tap hotbar [slot]. With a pick, returns the new hotbar
+     * with the picked item swapped into that slot (other
+     * slots untouched) and the info line shows it; without a
+     * pick, returns null and the info line shows the slot's
+     * own item.
+     */
+    fun clickHotbar(slot: Int, hotbar: List<Int>): List<Int>? {
+        if (slot !in hotbar.indices) return null
+        val pick = selected
+        if (pick <= 0) {
+            info = hotbar[slot]
+            return null
+        }
+        val next = hotbar.toMutableList()
+        next[slot] = pick
+        info = pick
+        selected = -1
+        return next
+    }
+}
+
+/** Fullscreen-map zoom maths (v1.73.0), pure and tested. */
+object MapZoom {
+    /**
+     * Centre after zooming from [oldScale] to [newScale] with
+     * the pinch focus at ([focusX], [focusY]) px: the world
+     * point under the focus stays under the focus (no jump).
+     * Returns [centerX, centerZ].
+     */
+    fun anchoredCenter(
+        centerX: Float, centerZ: Float,
+        oldScale: Float, newScale: Float,
+        focusX: Float, focusY: Float,
+        widthPx: Float, heightPx: Float
+    ): FloatArray {
+        if (oldScale <= 0f || newScale <= 0f) {
+            return floatArrayOf(centerX, centerZ)
+        }
+        val worldX = centerX + (focusX - widthPx / 2f) / oldScale
+        val worldZ = centerZ + (focusY - heightPx / 2f) / oldScale
+        return floatArrayOf(
+            worldX - (focusX - widthPx / 2f) / newScale,
+            worldZ - (focusY - heightPx / 2f) / newScale
+        )
+    }
+
+    /** World point under a screen point (px -> blocks). */
+    fun worldAt(
+        centerX: Float, centerZ: Float, scale: Float,
+        xPx: Float, yPx: Float, widthPx: Float, heightPx: Float
+    ): FloatArray = floatArrayOf(
+        centerX + (xPx - widthPx / 2f) / scale,
+        centerZ + (yPx - heightPx / 2f) / scale
+    )
+
+    /**
+     * Height/slope shading factor for the map base bitmap:
+     * higher and steeper ground reads brighter, deep water
+     * darker. Bounded so colours never blow out.
+     */
+    fun shade(height: Int, slope: Int, sea: Int): Float {
+        val byHeight = 1f + (height - sea).coerceIn(-24, 90) * 0.0022f
+        val bySlope = 1f + slope.coerceIn(0, 24) * 0.006f
+        return (byHeight * bySlope).coerceIn(0.72f, 1.28f)
+    }
+}
+
+/** Creative/survival switching rules (v1.73.0). */
+object ModeSwitch {
+    /** LAN guests may not switch: the host world sets the mode. */
+    fun canSwitch(lanGuest: Boolean): Boolean = !lanGuest
+
+    fun label(creative: Boolean, lanGuest: Boolean): String = when {
+        lanGuest && creative -> "模式：创造（联机客人不能切换）"
+        lanGuest -> "模式：生存（联机客人不能切换）"
+        creative -> "模式：创造（放方块不消耗）"
+        else -> "模式：生存（放方块消耗数量）"
+    }
+
+    class Result(
+        val creative: Boolean,
+        val fly: Boolean,
+        val fallProtect: Boolean
+    )
+
+    /**
+     * Toggle the mode. Switching to survival forces flight
+     * off and grants fall protection for the drop; switching
+     * to creative keeps the current flight state (flight
+     * becomes available immediately).
+     */
+    fun toggle(creative: Boolean, fly: Boolean): Result {
+        val next = !creative
+        return Result(
+            creative = next,
+            fly = if (next) fly else false,
+            fallProtect = !next && fly
+        )
+    }
+}
+
+/** Creative map teleport rules (v1.73.0). */
+object MapTeleport {
+    fun canTeleport(creative: Boolean): Boolean = creative
+
+    /**
+     * Safe landing feet Y for a map point: one block above
+     * the highest solid surface (terrain or a loaded
+     * building top, whichever is higher), never below the
+     * water surface. [topSolidY] is -1 when unloaded.
+     */
+    fun landingY(terrainH: Int, topSolidY: Int, sea: Int): Float {
+        val surface = max(terrainH, topSolidY)
+        return max(surface, sea) + 1.01f
+    }
+}

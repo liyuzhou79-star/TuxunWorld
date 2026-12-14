@@ -1596,6 +1596,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
+    /** Dirty only meshed neighbours of ([cx], [cz]). */
+    private fun markMeshedNeighboursDirty(cx: Int, cz: Int) {
+        synchronized(dirty) {
+            val offsets = intArrayOf(1, 0, -1, 0, 0, 1, 0, -1)
+            var i = 0
+            while (i < offsets.size) {
+                val nx = cx + offsets[i]
+                val nz = cz + offsets[i + 1]
+                val mesh = chunks[key(nx, nz)]
+                if (mesh != null &&
+                    (mesh.drawable || mesh.meshedEmpty)
+                ) {
+                    dirty.add(key(nx, nz))
+                }
+                i += 2
+            }
+        }
+    }
+
     private fun key(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
@@ -1678,10 +1697,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private var surfaceAspect = 1f
+    private var surfaceWidth = 0
+    private var surfaceHeight = 0
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        surfaceWidth = width
+        surfaceHeight = height
         GLES30.glViewport(0, 0, width, height)
-        val aspect = if (height == 0) 1f else width.toFloat() / height.toFloat()
+        val aspect = GlWorldState.sanitizeAspect(width, height)
         surfaceAspect = aspect
         Matrix.perspectiveM(
             proj, 0, 72f, aspect, 0.1f,
@@ -1720,6 +1743,32 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 NativeUi.disable()
             }
         }
+    }
+
+    /**
+     * Re-assert the world-draw GL state (v1.74.0): preview,
+     * HUD, panels and surface recreates share this context,
+     * and the device log showed draws issued with the world
+     * invisible in game while the menu preview was fine.
+     * Cheap fixed calls once per frame; the contract values
+     * live in [GlWorldState] and are unit tested.
+     */
+    private fun resetGlWorldState() {
+        if (surfaceWidth > 0 && surfaceHeight > 0) {
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        }
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDepthMask(true)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glColorMask(true, true, true, true)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindVertexArray(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
     }
 
     private fun drawFrame(gl: GL10?) {
@@ -1787,6 +1836,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             floor(state.pz).toInt()
         )
         val eyeInWater = state.playing && WaterFlow.isWater(eyeBlock)
+        resetGlWorldState()
         if (eyeInWater) {
             GLES30.glClearColor(0.05f, 0.22f, 0.42f, 1f)
         } else {
@@ -1798,11 +1848,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Far plane follows the view-distance setting (v1.16.0).
         // Riding speed feel (v1.27.0): the view widens a little
         // with cart speed, back to normal on foot.
-        val fov = if (state.ridingCart) {
-            72f + min(12f, state.cartSpeed * 0.9f)
-        } else {
-            72f
-        }
+        val fov = GlWorldState.sanitizeFov(
+            state.ridingCart, state.cartSpeed
+        )
         Matrix.perspectiveM(
             proj, 0, fov, surfaceAspect, 0.1f,
             ChunkPipeline.farPlane(state.viewChunks)
@@ -2178,7 +2226,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 genGate.inFlightCount(),
                 meshGate.inFlightCount(),
                 farGate.inFlightCount(),
-                watchdogResets, anomaly
+                watchdogResets, anomaly,
+                state.yaw, state.pitch, surfaceAspect,
+                ChunkPipeline.fogEnd(
+                    state.viewChunks.coerceIn(
+                        ChunkPipeline.MIN_VIEW_CHUNKS,
+                        ChunkPipeline.MAX_VIEW_CHUNKS
+                    )
+                ),
+                state.weatherKind
             )
         )
         if (DiagLog.detailed) {
@@ -2525,9 +2581,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun setupCamera() {
         if (state.playing) {
+            // Finite, clamped look angles (v1.74.0): a bad
+            // saved yaw/pitch made the MVP non-finite, so
+            // draws were issued but nothing rasterized,
+            // while the menu preview camera stayed fine.
+            val pitch = GlWorldState.sanitizePitch(state.pitch)
+            val yaw = GlWorldState.sanitizeYaw(state.yaw)
             Matrix.setIdentityM(view, 0)
-            Matrix.rotateM(view, 0, -Math.toDegrees(state.pitch.toDouble()).toFloat(), 1f, 0f, 0f)
-            Matrix.rotateM(view, 0, Math.toDegrees(state.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
+            Matrix.rotateM(view, 0, -Math.toDegrees(pitch.toDouble()).toFloat(), 1f, 0f, 0f)
+            Matrix.rotateM(view, 0, Math.toDegrees(yaw.toDouble()).toFloat(), 0f, 1f, 0f)
             Matrix.translateM(view, 0, -state.px, -state.eyeY(), -state.pz)
         } else {
             val eye = cameraPos()
@@ -8476,21 +8538,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 submits++
             }
             if (!wasLoaded) {
-                // Neighbours may have culled border faces against the
-                // previously missing chunk: remesh them.
-                markDirtyAt(result.cx * World.CHUNK, result.cz * World.CHUNK)
-                markDirtyAt(
-                    result.cx * World.CHUNK + World.CHUNK - 1,
-                    result.cz * World.CHUNK
-                )
-                markDirtyAt(
-                    result.cx * World.CHUNK,
-                    result.cz * World.CHUNK + World.CHUNK - 1
-                )
-                markDirtyAt(
-                    result.cx * World.CHUNK + World.CHUNK - 1,
-                    result.cz * World.CHUNK + World.CHUNK - 1
-                )
+                // Neighbours may have culled border faces
+                // against the previously missing chunk:
+                // remesh only neighbours that already have
+                // a mesh. The old four-corner markDirtyAt
+                // also re-dirtied this chunk itself and
+                // every neighbour on every install, so a
+                // loading ring remeshed each chunk many
+                // times (device log: 1328 uploads for 711
+                // chunks). Neighbours without a mesh yet
+                // build from current data via the missing
+                // scan and need no dirty mark.
+                markMeshedNeighboursDirty(result.cx, result.cz)
             }
         }
 
@@ -8500,12 +8559,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val result = meshResults.poll() ?: break
             meshGate.release(key(result.cx, result.cz))
             if (result.world !== w || result.token != worldToken) continue
+            // Same chunk rebuilt while an older result was
+            // still queued: keep only the newest (v1.74.0
+            // duplicate-upload dedup).
+            var replaced = false
+            for (pi in pendingMeshUploads.indices) {
+                val old = pendingMeshUploads[pi]
+                if (old.cx == result.cx && old.cz == result.cz) {
+                    pendingMeshUploads[pi] = result
+                    replaced = true
+                    break
+                }
+            }
             // Hard cap: a backlog can never grow without bound; the
             // missing-chunk scan re-queues anything dropped here.
-            if (pendingMeshUploads.size < 48) {
+            if (!replaced && pendingMeshUploads.size < 48) {
                 pendingMeshUploads.add(result)
-                pendingSortDirty = true
             }
+            pendingSortDirty = true
         }
         if (pendingMeshUploads.isNotEmpty()) {
             // Sort only when something arrived or the centre moved
@@ -8780,9 +8851,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 viewRadius, minChebyshev = detail
             )
         }
-        // Upload finished far meshes (at most two, inside the slice).
+        // Upload finished far meshes (v1.74.0 budget,
+        // inside the slice).
         var farUploads = 0
-        while (farUploads < 2) {
+        while (farUploads < ChunkPipeline.FAR_PER_FRAME) {
             val result = farResults.poll() ?: break
             farGate.release(key(result.cx, result.cz))
             if (result.world !== w || result.token != worldToken) continue
@@ -8852,7 +8924,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 farCandidates.size, farScanCursor
             )
             while (farScanCursor < scanEnd) {
-                if (farSubmits >= 2) break
+                if (farSubmits >= ChunkPipeline.FAR_PER_FRAME) break
                 if (System.nanoTime() >= sliceDeadlineNs) break
                 val candidate = farCandidates[farScanCursor]
                 farScanCursor++
@@ -8874,7 +8946,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 farCycleSubmitted = true
                 val token = worldToken
                 val worldRef = w
-                submitChunkTask(500 + dist) {
+                submitChunkTask(ChunkPipeline.farPriority(dist)) {
                     if (token != worldToken) {
                         farGate.release(k)
                     } else {

@@ -79,7 +79,10 @@ object DiagLog {
         fogCulled: Int, frustumCulled: Int,
         genInFlight: Int, meshInFlight: Int, farInFlight: Int,
         watchdogResets: Int,
-        anomaly: Boolean
+        anomaly: Boolean,
+        yaw: Float = 0f, pitch: Float = 0f,
+        aspect: Float = 0f, fogEnd: Float = 0f,
+        weatherKind: Int = 0
     ): String {
         val sb = StringBuilder(192)
         if (anomaly) sb.append("ANOMALY ")
@@ -102,6 +105,19 @@ object DiagLog {
         sb.append(" inflight=").append(genInFlight).append('/')
             .append(meshInFlight).append('/').append(farInFlight)
         sb.append(" watchdog=").append(watchdogResets)
+        // Camera/fog fields (v1.74.0): separate camera,
+        // fog and GL-state causes in the next device log.
+        sb.append(" yaw=").append(
+            String.format("%.2f", yaw)
+        )
+        sb.append(" pitch=").append(
+            String.format("%.2f", pitch)
+        )
+        sb.append(" aspect=").append(
+            String.format("%.2f", aspect)
+        )
+        sb.append(" fogEnd=").append(fogEnd.toInt())
+        sb.append(" weather=").append(weatherKind)
         return sb.toString()
     }
 

@@ -610,7 +610,9 @@ int tileSide(int block) {
         case 175: return 134; // basalt stairs
         case 176: return 135; // wooden awning
         case 177: return 136; // stone balustrade
-        default: return 3;
+        // Unreachable for bag items (audited); bedrock tile
+        // as an obvious placeholder, never stone (v1.73.0).
+        default: return 14;
     }
 }
 
@@ -1348,7 +1350,7 @@ PanelLayout panelLayout() {
         L.h -= dp(58);
         L.y += dp(52);
     }
-    float titleH = gPanelKind == PANEL_INVENTORY ? dp(44) : dp(58);
+    float titleH = gPanelKind == PANEL_INVENTORY ? dp(60) : dp(58);
     float subH = gPanelSubtitleDyn >= 0 ? dp(30) : 0.0f;
     float footerH = (gPanelFooter[0] >= 0 || gPanelFooter[1] >= 0)
                         ? (gPanelKind == PANEL_INVENTORY ? dp(56) : dp(72))
@@ -1369,37 +1371,83 @@ int inventoryCountOf(int type) {
     return n;
 }
 
-int inventoryItemCols() {
-    int n = inventoryCountOf(ROW_ITEM);
-    if (n <= 36) return 9;
-    if (n <= 72) return 12;
-    return 16;
+// Inventory four-zone layout (v1.73.0), mirroring BagLayout
+// in PanelLogic.kt exactly (dp units): mode + tabs fixed,
+// item array the only scrolling region, info line fixed,
+// hotbar fixed. No zone overlaps the title band or footer.
+float bagTextScale() {
+    float fs = gFontScale;
+    if (fs < 0.8f) fs = 0.8f;
+    if (fs > 1.6f) fs = 1.6f;
+    return 1.0f + (fs - 1.0f) * 0.7f;
+}
+float bagPanelHDp() {
+    float h = gHeight / gDensity - 8.0f;
+    return h < 640.0f ? h : 640.0f;
+}
+// Compact zones on short panels (v1.74.0, mirrors
+// BagLayout.compact): below 560dp the fixed zones shrink
+// proportionally so they never overlap the array viewport.
+float bagCompact() {
+    float c = bagPanelHDp() / 560.0f;
+    if (c < 0.55f) c = 0.55f;
+    if (c > 1.0f) c = 1.0f;
+    return c;
+}
+float bagModeH() { return 38.0f * bagTextScale() * bagCompact(); }
+float bagTabsH() { return 40.0f * bagTextScale() * bagCompact(); }
+float bagInfoH() { return 38.0f * bagTextScale() * bagCompact(); }
+float bagHotbarH() {
+    return (50.0f + 6.0f * (bagTextScale() - 1.0f)) * bagCompact();
+}
+float bagModeY() { return 64.0f; }
+float bagTabsY() { return bagModeY() + bagModeH() + 6.0f; }
+float bagGridY() { return bagTabsY() + bagTabsH() + 8.0f; }
+float bagHotbarY() {
+    return bagPanelHDp() - 56.0f - 6.0f - bagHotbarH();
+}
+float bagInfoY() { return bagHotbarY() - 6.0f - bagInfoH(); }
+float bagGridH() {
+    float h = bagInfoY() - 8.0f - bagGridY();
+    return h < 48.0f ? 48.0f : h;
+}
+float bagContentWDp() {
+    float w = gWidth / gDensity - 12.0f;
+    if (w > 920.0f) w = 920.0f;
+    return w - 36.0f;
 }
 
-float inventoryCellH() {
-    PanelLayout L;
-    L.w = std::min(dp(920), gWidth - dp(12));
-    L.h = std::min(dp(640), gHeight - dp(8));
-    float contentH = L.h - dp(44) - dp(56);
+int inventoryItemCols() {
+    int cols = (int) (bagContentWDp() / 60.0f);
+    if (cols < 8) cols = 8;
+    if (cols > 16) cols = 16;
+    return cols;
+}
+
+// Square cell pitch (px): cell + gap, same across and down.
+float inventoryCellPitch(const PanelLayout &L) {
+    return L.contentW / inventoryItemCols();
+}
+
+float inventoryGridContentH(const PanelLayout &L) {
     int n = inventoryCountOf(ROW_ITEM);
+    if (n <= 0) return 0.0f;
     int cols = inventoryItemCols();
-    int lines = n > 0 ? (n + cols - 1) / cols : 1;
-    // Fixed rows: mode + tabs + info + hotbar + gaps.
-    float avail = contentH - dp(40 + 42 + 40 + 50 + 36);
-    float cell = avail / (float) lines;
-    if (cell < dp(30)) cell = dp(30);
-    if (cell > dp(64)) cell = dp(64);
-    return cell;
+    int lines = (n + cols - 1) / cols;
+    return lines * inventoryCellPitch(L) - dp(6);
 }
 
 float panelRowHeight(const PanelRow &row) {
     if (gPanelKind == PANEL_INVENTORY) {
         switch (row.type) {
-            case ROW_ITEM: return inventoryCellH();
-            case ROW_HOTBAR: return dp(50);
-            case ROW_TABS: return dp(42);
-            case ROW_TEXT: return dp(40);
-            default: return dp(40);
+            case ROW_ITEM: {
+                PanelLayout L = panelLayout();
+                return inventoryCellPitch(L) - dp(6);
+            }
+            case ROW_HOTBAR: return dp(bagHotbarH());
+            case ROW_TABS: return dp(bagTabsH());
+            case ROW_TEXT: return dp(bagInfoH());
+            default: return dp(bagModeH());
         }
     }
     float textScale = 1.0f + (gFontScale - 1.0f) * 0.7f;
@@ -1432,39 +1480,9 @@ bool isGridRow(const PanelRow &row) {
 
 float panelContentHeight() {
     if (gPanelKind == PANEL_INVENTORY) {
-        // Full-width rows stack; grid rows pack 6 per line (v1.17.0
-        // tabs/preview/hotbar rows share the same flow).
-        float h = 0.0f;
-        int gridInLine = 0;
-        int gridType = -1;
-        float gridLineH = 0.0f;
-        for (const PanelRow &row : gPanelRows) {
-            if (isGridRow(row)) {
-                if (gridType != -1 && gridType != row.type &&
-                    gridInLine > 0) {
-                    h += gridLineH + dp(6);
-                    gridInLine = 0;
-                    gridLineH = 0.0f;
-                }
-                gridType = row.type;
-                gridLineH = std::max(gridLineH, panelRowHeight(row));
-                gridInLine++;
-                if (gridInLine == panelGridColsFor(row)) {
-                    h += gridLineH + dp(6);
-                    gridInLine = 0;
-                    gridLineH = 0.0f;
-                }
-            } else {
-                if (gridInLine > 0) {
-                    h += gridLineH + dp(6);
-                    gridInLine = 0;
-                    gridLineH = 0.0f;
-                }
-                h += panelRowHeight(row) + dp(8);
-            }
-        }
-        if (gridInLine > 0) h += gridLineH + dp(6);
-        return h;
+        // Only the array scrolls (v1.73.0).
+        PanelLayout L = panelLayout();
+        return inventoryGridContentH(L);
     }
     // Rows outside the sent window use the height of a typical row.
     float typical = dp(58);
@@ -1483,44 +1501,44 @@ float panelContentHeight() {
 }
 
 float panelMaxScroll(const PanelLayout &L) {
+    if (gPanelKind == PANEL_INVENTORY) {
+        float m = inventoryGridContentH(L) - dp(bagGridH());
+        return m > 0.0f ? m : 0.0f;
+    }
     float m = panelContentHeight() - L.contentH;
     return m > 0.0f ? m : 0.0f;
+}
+
+// Index of a row among rows of the same type (array cell /
+// hotbar slot), counting from the start of the panel data.
+int inventoryIndexOf(int absRow, int type) {
+    int idx = 0;
+    for (int i = 0; i < absRow && i < (int) gPanelRows.size(); i++) {
+        if (gPanelRows[i].type == type) idx++;
+    }
+    return idx;
 }
 
 // Y offset (content space, before scroll) of an absolute row.
 float panelRowOffsetY(int absRow) {
     if (gPanelKind == PANEL_INVENTORY) {
-        float y = 0.0f;
-        int gridInLine = 0;
-        int gridType = -1;
-        float gridLineH = 0.0f;
-        for (int i = 0; i < absRow && i < (int) gPanelRows.size(); i++) {
-            const PanelRow &row = gPanelRows[i];
-            if (isGridRow(row)) {
-                if (gridType != -1 && gridType != row.type &&
-                    gridInLine > 0) {
-                    y += gridLineH + dp(6);
-                    gridInLine = 0;
-                    gridLineH = 0.0f;
-                }
-                gridType = row.type;
-                gridLineH = std::max(gridLineH, panelRowHeight(row));
-                gridInLine++;
-                if (gridInLine == panelGridColsFor(row)) {
-                    y += gridLineH + dp(6);
-                    gridInLine = 0;
-                    gridLineH = 0.0f;
-                }
-            } else {
-                if (gridInLine > 0) {
-                    y += gridLineH + dp(6);
-                    gridInLine = 0;
-                    gridLineH = 0.0f;
-                }
-                y += panelRowHeight(row) + dp(8);
+        // Fixed zones report their zone Y; array cells report
+        // their grid Y. panelRowRect is authoritative.
+        if (absRow < 0 || absRow >= (int) gPanelRows.size()) return 0.0f;
+        const PanelRow &row = gPanelRows[absRow];
+        switch (row.type) {
+            case ROW_TABS: return dp(bagTabsY() - 60.0f);
+            case ROW_TEXT: return dp(bagInfoY() - 60.0f);
+            case ROW_HOTBAR: return dp(bagHotbarY() - 60.0f);
+            case ROW_ITEM: {
+                PanelLayout L = panelLayout();
+                int idx = inventoryIndexOf(absRow, ROW_ITEM);
+                int line = idx / inventoryItemCols();
+                return dp(bagGridY() - 60.0f) +
+                       line * inventoryCellPitch(L);
             }
+            default: return dp(bagModeY() - 60.0f);
         }
-        return y;
     }
     float typical = dp(58);
     if (!gPanelRows.empty()) typical = panelRowHeight(gPanelRows[0]);
@@ -1538,19 +1556,38 @@ float panelRowOffsetY(int absRow) {
 }
 
 RectF panelRowRect(const PanelLayout &L, int absRow, const PanelRow &row) {
-    float y = L.contentY + panelRowOffsetY(absRow) - gPanelScroll;
-    if (gPanelKind == PANEL_INVENTORY && isGridRow(row)) {
-        int gridIndex = 0;
-        for (int i = absRow - 1; i >= 0 && i < (int) gPanelRows.size(); i--) {
-            if (gPanelRows[i].type != row.type) break;
-            gridIndex++;
+    if (gPanelKind == PANEL_INVENTORY) {
+        switch (row.type) {
+            case ROW_TABS:
+                return {L.contentX, L.y + dp(bagTabsY()),
+                        L.contentW, dp(bagTabsH())};
+            case ROW_TEXT:
+                return {L.contentX, L.y + dp(bagInfoY()),
+                        L.contentW, dp(bagInfoH())};
+            case ROW_ITEM: {
+                int idx = inventoryIndexOf(absRow, ROW_ITEM);
+                int cols = inventoryItemCols();
+                float pitch = inventoryCellPitch(L);
+                int col = idx % cols;
+                int line = idx / cols;
+                return {L.contentX + col * pitch + dp(3),
+                        L.y + dp(bagGridY()) + line * pitch + dp(3) -
+                            gPanelScroll,
+                        pitch - dp(6), pitch - dp(6)};
+            }
+            case ROW_HOTBAR: {
+                int slot = inventoryIndexOf(absRow, ROW_HOTBAR);
+                float pitch = L.contentW / 12.0f;
+                return {L.contentX + slot * pitch + dp(3),
+                        L.y + dp(bagHotbarY()),
+                        pitch - dp(6), dp(bagHotbarH())};
+            }
+            default:
+                return {L.contentX, L.y + dp(bagModeY()),
+                        L.contentW, dp(bagModeH())};
         }
-        int cols = panelGridColsFor(row);
-        int col = gridIndex % cols;
-        float cellW = L.contentW / cols;
-        return {L.contentX + col * cellW + dp(3), y + dp(3),
-                cellW - dp(6), panelRowHeight(row) - dp(6)};
     }
+    float y = L.contentY + panelRowOffsetY(absRow) - gPanelScroll;
     return {L.contentX, y, L.contentW, panelRowHeight(row)};
 }
 
@@ -1628,7 +1665,12 @@ void drawNumber(float value, int decimals, bool percent,
 
 void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
     RectF r = panelRowRect(L, absRow, row);
-    if (r.y + r.h < L.contentY - dp(4) || r.y > L.contentY + L.contentH + dp(4)) return;
+    if (gPanelKind == PANEL_INVENTORY && row.type == ROW_ITEM) {
+        float gy = L.y + dp(bagGridY());
+        if (r.y + r.h < gy - dp(4) ||
+            r.y > gy + dp(bagGridH()) + dp(4)) return;
+    } else if (r.y + r.h < L.contentY - dp(4) ||
+               r.y > L.contentY + L.contentH + dp(4)) return;
     bool enabled = (row.flags & 1) != 0;
     bool primary = (row.flags & 2) != 0;
     bool pressed = gPanelPressedRow == absRow;
@@ -1650,8 +1692,13 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             break;
         }
         case ROW_TEXT: {
+            if (gPanelKind == PANEL_INVENTORY) {
+                bevel(r.x, r.y, r.w, r.h, argb(0xCC16262E), false);
+            }
             if (row.dyn1 >= 0) {
-                dynText(row.dyn1, r.x + dp(6), r.y + r.h * 0.5f, dp(26), pale);
+                dynText(row.dyn1, r.x + dp(10), r.y + r.h * 0.5f,
+                        dp(gPanelKind == PANEL_INVENTORY ? 22 : 26),
+                        pale);
             } else if (row.label >= 0) {
                 label(row.label, r.x + r.w * 0.5f, r.y + r.h * 0.5f, dp(24), pale);
             }
@@ -1734,16 +1781,16 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             // Compact one-screen cell (v1.24.0): icon + count only,
             // the name/description lives in the info row below.
             bool picked = (row.flags & 4) != 0;
-            float cellAlpha = alpha * (row.count == 0 ? 0.45f : 1.0f);
+            float cellAlpha = alpha * (row.count == 0 ? 0.58f : 1.0f);
             bevel(r.x, r.y, r.w, r.h,
-                  argb(picked || pressed ? 0xAA3E7A4E : 0x593E5A44,
+                  argb(picked || pressed ? 0xCC3E8A4E : 0x8A4A6E58,
                        cellAlpha), pressed);
             if (picked) {
                 frame(r.x + dp(1), r.y + dp(1), r.w - dp(2), r.h - dp(2),
                       dp(2.5f), argb(0xFFE3B84A));
             }
-            float icon = std::min(r.w, r.h) * 0.72f;
-            drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.46f, icon,
+            float icon = std::min(r.w, r.h) * 0.88f;
+            drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.50f, icon,
                      row.item, cellAlpha);
             if (row.item >= 1000) {
                 enchantDiamonds(r.x + dp(10), r.y + dp(10), dp(6),
@@ -1753,12 +1800,18 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                 durabilityBar(r.x + dp(5), r.y + r.h - dp(7),
                               r.w - dp(10), row.value);
             }
+            if (row.count != 0) {
+                // Count badge with its own backing so it stays
+                // readable over the enlarged icon (v1.73.0).
+                rect(r.x + r.w - dp(30), r.y + dp(2), dp(28), dp(20),
+                     argb(0xCC0A1620, cellAlpha));
+            }
             if (row.count < 0) {
-                label(L_INFINITY, r.x + r.w - dp(11), r.y + dp(11),
+                label(L_INFINITY, r.x + r.w - dp(16), r.y + dp(12),
                       dp(18), argb(0xFFFFD54A, cellAlpha));
             } else if (row.count > 0) {
                 drawNumber((float) row.count, 0, false,
-                           r.x + r.w - dp(4), r.y + dp(11), dp(18),
+                           r.x + r.w - dp(5), r.y + dp(12), dp(18),
                            argb(0xFFFFD98A, cellAlpha));
             }
             break;
@@ -1774,8 +1827,12 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                 bevel(tr.x, tr.y, tr.w, tr.h,
                       argb(sel ? 0xFF2E7A3E : 0xFF16262E), pressed && sel);
                 if (row.dyn1 >= 0) {
+                    float th = 24.0f;
+                    float fit = (bagContentWDp() / 4.0f * 0.16f) /
+                                gFontScale;
+                    if (th > fit) th = fit;
                     dynTextCenter(row.dyn1 + t, tr.x + tr.w * 0.5f,
-                                  tr.y + tr.h * 0.5f, dp(26),
+                                  tr.y + tr.h * 0.5f, dp(th),
                                   argb(0xFFFFFFFF));
                 }
             }
@@ -1829,19 +1886,29 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             }
             if (row.item > 0) {
                 float slot = std::min(r.w, r.h);
-                drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.42f,
-                         slot * 0.74f, row.item, alpha);
+                drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.40f,
+                         slot * 0.82f, row.item, alpha);
                 if (row.item >= 1000) {
                     enchantDiamonds(r.x + dp(9), r.y + dp(9), dp(5),
                                     row.item, alpha);
                 }
-                if (row.dyn1 >= 0) {
-                    dynTextCenter(row.dyn1, r.x + r.w * 0.5f,
-                                  r.y + r.h * 0.88f, dp(13), white);
-                } else {
-                    label(itemLabel(row.item), r.x + r.w * 0.5f,
-                          r.y + r.h * 0.88f, dp(13),
-                          argb(0xFFFFFFFF, alpha));
+                {
+                    // Name comes from Kotlin per slot (dyn1)
+                    // so it always matches this slot's item;
+                    // height fits the slot at any font scale.
+                    float nh = 13.0f;
+                    float fit = (bagContentWDp() / 12.0f * 0.24f) /
+                                gFontScale;
+                    if (nh > fit) nh = fit;
+                    if (row.dyn1 >= 0) {
+                        dynTextCenter(row.dyn1, r.x + r.w * 0.5f,
+                                      r.y + r.h * 0.88f, dp(nh),
+                                      white);
+                    } else {
+                        label(itemLabel(row.item), r.x + r.w * 0.5f,
+                              r.y + r.h * 0.88f, dp(nh),
+                              argb(0xFFFFFFFF, alpha));
+                    }
                 }
                 if (row.count < 0) {
                     label(L_INFINITY, r.x + r.w - dp(11), r.y + dp(11),
@@ -1931,27 +1998,71 @@ void drawPanel() {
     }
     endUi();
 
-    // Phase 2: scrollable rows, clipped to the content area.
-    beginUi();
-    for (int i = 0; i < (int) gPanelRows.size(); i++) {
-        drawPanelRow(L, gPanelWindowStart + i, gPanelRows[i]);
+    // Phase 2: rows. Inventory (v1.73.0): fixed zones first,
+    // then the array clipped to its own viewport so cells
+    // never paint over tabs, info line or hotbar while
+    // scrolling; other panels clip to the content area.
+    if (gPanelKind == PANEL_INVENTORY) {
+        beginUi();
+        for (int i = 0; i < (int) gPanelRows.size(); i++) {
+            if (gPanelRows[i].type == ROW_ITEM) continue;
+            drawPanelRow(L, gPanelWindowStart + i, gPanelRows[i]);
+        }
+        gClipOn = true;
+        gClipX = L.contentX - dp(4);
+        gClipY = L.contentY;
+        gClipW = L.contentW + dp(8);
+        gClipH = L.contentH;
+        endUi();
+        gClipOn = false;
+        beginUi();
+        for (int i = 0; i < (int) gPanelRows.size(); i++) {
+            if (gPanelRows[i].type != ROW_ITEM) continue;
+            drawPanelRow(L, gPanelWindowStart + i, gPanelRows[i]);
+        }
+        if (maxScroll > 0.0f) {
+            float trackH = dp(bagGridH());
+            float thumbH = trackH * trackH / (trackH + maxScroll);
+            if (thumbH < dp(36)) thumbH = dp(36);
+            float thumbY = L.y + dp(bagGridY()) +
+                (trackH - thumbH) * (gPanelScroll / maxScroll);
+            rect(L.x + L.w - dp(12), L.y + dp(bagGridY()), dp(5),
+                 trackH, argb(0x44FFFFFF));
+            rect(L.x + L.w - dp(13), thumbY, dp(7), thumbH,
+                 argb(0xCC57B84A));
+        }
+        gClipOn = true;
+        gClipX = L.contentX - dp(4);
+        gClipY = L.y + dp(bagGridY());
+        gClipW = L.contentW + dp(8);
+        gClipH = dp(bagGridH());
+        endUi();
+        gClipOn = false;
+    } else {
+        beginUi();
+        for (int i = 0; i < (int) gPanelRows.size(); i++) {
+            drawPanelRow(L, gPanelWindowStart + i, gPanelRows[i]);
+        }
+        // Scrollbar.
+        if (maxScroll > 0.0f) {
+            float trackH = L.contentH;
+            float thumbH = trackH * L.contentH / (L.contentH + maxScroll);
+            if (thumbH < dp(36)) thumbH = dp(36);
+            float thumbY = L.contentY +
+                (trackH - thumbH) * (gPanelScroll / maxScroll);
+            rect(L.x + L.w - dp(12), L.contentY, dp(5), trackH,
+                 argb(0x44FFFFFF));
+            rect(L.x + L.w - dp(13), thumbY, dp(7), thumbH,
+                 argb(0xCC57B84A));
+        }
+        gClipOn = true;
+        gClipX = L.contentX - dp(4);
+        gClipY = L.contentY;
+        gClipW = L.contentW + dp(8);
+        gClipH = L.contentH;
+        endUi();
+        gClipOn = false;
     }
-    // Scrollbar.
-    if (maxScroll > 0.0f) {
-        float trackH = L.contentH;
-        float thumbH = trackH * L.contentH / (L.contentH + maxScroll);
-        if (thumbH < dp(36)) thumbH = dp(36);
-        float thumbY = L.contentY + (trackH - thumbH) * (gPanelScroll / maxScroll);
-        rect(L.x + L.w - dp(12), L.contentY, dp(5), trackH, argb(0x44FFFFFF));
-        rect(L.x + L.w - dp(13), thumbY, dp(7), thumbH, argb(0xCC57B84A));
-    }
-    gClipOn = true;
-    gClipX = L.contentX - dp(4);
-    gClipY = L.contentY;
-    gClipW = L.contentW + dp(8);
-    gClipH = L.contentH;
-    endUi();
-    gClipOn = false;
 
     // Phase 3: footer buttons.
     beginUi();
@@ -1981,6 +2092,11 @@ int panelHitRow(const PanelLayout &L, float x, float y,
         const PanelRow &row = gPanelRows[i];
         RectF r = panelRowRect(L, absRow, row);
         if (!r.contains(x, y)) continue;
+        if (gPanelKind == PANEL_INVENTORY &&
+            row.type == ROW_ITEM) {
+            float gy = L.y + dp(bagGridY());
+            if (y < gy || y > gy + dp(bagGridH())) continue;
+        }
         if (row.type == ROW_SAVE) {
             float btnW = dp(92), btnH = dp(48);
             float delX = r.x + r.w - btnW - dp(12);

@@ -459,7 +459,10 @@ class V127Test {
             32, DetailScale.targetRadius(32, 32, 200f, 10f, false)
         )
         val controller = DetailRadiusController()
-        assertEquals(1, controller.update(32, 32, 200f, 120f, true, 0L))
+        // Shrink steps ring by ring (v1.74.0): 4->3->2->1.
+        assertEquals(3, controller.update(32, 32, 200f, 120f, true, 0L))
+        assertEquals(2, controller.update(32, 32, 200f, 120f, true, 200L))
+        assertEquals(1, controller.update(32, 32, 200f, 120f, true, 400L))
         assertEquals(
             1, controller.update(32, 32, 0f, 120f, true, 1000L)
         )

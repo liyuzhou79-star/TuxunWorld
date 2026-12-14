@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private lateinit var enchantList: LinearLayout
     private lateinit var enchantHint: TextView
     private lateinit var modeButton: Button
+    private lateinit var pauseModeButton: Button
     private var inventoryCategory = Items.CAT_ALL
     private lateinit var pickupToast: TextView
     private lateinit var hudView: HudView
@@ -115,9 +116,12 @@ class MainActivity : Activity() {
     private var settingMsaaIndex = Perf.DEFAULT_MSAA_INDEX
     /** Exaggerated level default for new saves (v1.24.0). */
     private var settingExaggeratedLevel = TerrainScale.DEFAULT_LEVEL
-    /** Inventory selection (v1.24.0): bag item picked, -1 = none. */
-    private var bagSelectedItem = -1
-    private var bagInfoItem = -1
+    /**
+     * Inventory selection (v1.73.0): single source for the
+     * picked item and the info line; reset on every open so
+     * the display always follows the actual tapped cell.
+     */
+    private val bagSel = BagSelection()
     /** Native panel long-press timing (v1.24.0 bag drop). */
     private var panelTouchDown = false
     private var panelTouchStartX = 0f
@@ -683,6 +687,13 @@ class MainActivity : Activity() {
         settings.setOnClickListener { openSettings() }
         panel.addView(settings)
 
+        pauseModeButton = menuButton(modeLabel())
+        pauseModeButton.setOnClickListener {
+            toggleMode()
+            pauseModeButton.text = modeLabel()
+        }
+        panel.addView(pauseModeButton)
+
         val respawn = menuButton("回到出生点")
         respawn.setOnClickListener {
             state.px = state.world.spawnX()
@@ -727,7 +738,7 @@ class MainActivity : Activity() {
             「跳」跳跃；掉进水里会自动浮起来，按住「跳」游得更快，贴着岸边能爬上岸。实在卡住，暂停里有「回到出生点」。
             右上角「飞行」开关飞行模式：飞行时「跳」上升、「降」下降。
             准星对准方块，按住「挖」把它挖掉（石头类要按久一点，看准星下面的进度条）；点「放」放方块，按住连放。
-            挖掉的方块掉在地上，走过去自动捡进背包；生存模式放方块消耗数量，创造模式不消耗（背包里切换）。
+            挖掉的方块掉在地上，走过去自动捡进背包；生存模式放方块消耗数量，创造模式不消耗（背包或暂停里都能切换，即时生效并存档；联机客人不能切换）。
             右上角「合成」做木板、木棍、工作台和工具；选中镐挖石头矿石更快，选中斧砍木头更快。
             世界无限大：一直往前走，地形一直生成，没有边界；往上能盖到 512 格高，摩天楼随便盖。地下有煤、金和水晶矿石，挖开岸边水会往低处流。
             往远处走有沙漠（仙人掌、砂岩）和雪原（雪地、松树、结冰的湖面），高山上也是雪。
@@ -755,7 +766,7 @@ class MainActivity : Activity() {
             矿车轨道：合成轨道（铁锭×2+木棍×3+石头×1，一次 8 根）、动力轨（铁锭×2+水晶矿石×1+木棍×2，一次 4 根）和矿车（铁锭×3+木板×2）。轨道要铺在固体方块上，挨着铺会自动转弯：两段垂直相接成弯轨，接到高一格的轨道自动成上坡轨，支撑被挖掉轨道会掉下来。手持矿车对准轨道点「放」放车，点车乘坐、跳跃或再点「放」下车，摇杆前推加速、后拉刹车；走路撞车也能把车推着走，准星对准车按「挖」把车收回。动力轨接星辉线：通电时车经过会加速，断电时是刹车段、车会停住驻车，所以车站和发车都靠开关控制。轨道尽头车会停住不会飞出去，下坡会越滑越快、上坡会减速甚至溜回来。矿车位置会存档；联机时轨道同步、矿车各开各的（不同步）。
             活塞机关：合成活塞（木板×3+石头×2+铁锭×1+星辉线×1）和黏性活塞（活塞×1+树叶×2+浆果×1）。放置时活塞朝你看的方向推：平视推向东南西北，抬头看天放置朝上推、低头看地朝下推，放下时有飘字报朝向。把星辉线接到活塞边上，通电就伸出、把前方一列方块（最多 8 格）整体推走一格，站在前面的人和怪物也会被推开；断电缩回。黏性活塞缩回时还会把正前方一格方块拉回来，适合做暗门。推不动的时候（前面是基岩、门、床、星门、另一个活塞，或方块排太长）活塞不会硬伸、也不会吞方块，把障碍挖掉它就会自己伸出来。活塞状态会存档，联机时推方块对方同步看得见（建议双方同版本）。
             下水游泳：按住「降」潜下去、按住「跳」浮上来，不按会慢慢漂浮；水是半透明的，水下有蓝色雾。水会真的流动：挖开堤坝水往低处扩散、堵住后水面慢慢退回去，瀑布水帘挖断源头也会塌下来。
-            背包一屏看全：单击物品选中（下方显示名称说明），再点下方快捷栏格子就换进去；长按物品直接丢出一组。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
+            背包：上方分类页签、中间格子阵列滑动查看、下面固定显示选中物品说明和快捷栏；单击物品选中（说明立刻跟随该格子），再点下方快捷栏格子就换进去；长按物品直接丢出一组。创造模式在全屏地图点任意处还能确认传送过去，生存模式不能传送。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
             新建世界能调夸张程度（0.1 到 10，默认 0.3 就是以前的程度）：程度越高山越高、谷越深；热带雨林也来了，高大乔木、多层树冠、垂着藤蔓，雨下得勤，还有鹦鹉和林蛙。
             设置里多了抗锯齿（关/2x/4x，重启生效）和光影（关/基础/精美）：基础档有角落阴影、水面反光和昼夜光色，精美档更浓郁但吃性能。
             新建世界多了十五种生态：红树林沼泽、樱花林、竹林、蘑菇岛、冰川、火山、峡谷、地下溶洞、珊瑚礁、沙漠绿洲遗迹、枫叶林、高山草甸、湿地芦苇荡、石林和钟乳石洞（多在山林与峡谷之间）。夸张程度越高，火山、峡谷、石林越大越多，瀑布也更宽更多；山崖破面有碎石岩层过渡，不再光滑直切。
@@ -925,7 +936,7 @@ class MainActivity : Activity() {
 
     /** Info line under the bag array (v1.24.0). */
     private fun bagInfoText(): String {
-        val item = bagInfoItem
+        val item = bagSel.info
         if (item <= 0) {
             return "单击物品选中看说明，再点下方快捷栏换进去；长按丢出一组"
         }
@@ -940,20 +951,47 @@ class MainActivity : Activity() {
 
     /** Swap the picked bag item into a hotbar slot (v1.24.0). */
     private fun swapBagIntoHotbar(slot: Int) {
-        val item = bagSelectedItem
+        val item = bagSel.selected
         if (item <= 0 || slot !in state.hotbar.indices) return
-        val hotbar = state.hotbar.toMutableList()
-        hotbar[slot] = item
-        state.hotbar = hotbar
+        val next = bagSel.clickHotbar(slot, state.hotbar) ?: return
+        state.hotbar = next
         state.selected = slot
-        bagInfoItem = item
-        bagSelectedItem = -1
         rebuildHotbar()
         updateHotbar()
         SoundFx.playClick()
         showPickupToast(itemName(item) + " 已放入快捷栏")
         scheduleSave()
     }
+
+    /**
+     * Creative/survival switch (v1.73.0): immediate effect,
+     * saved with the world; LAN guests cannot switch.
+     */
+    private fun toggleMode() {
+        if (!ModeSwitch.canSwitch(lanGuestMode)) {
+            SoundFx.playDenied()
+            showPickupToast("联机客人不能切换模式，模式由房主世界决定")
+            return
+        }
+        val result = ModeSwitch.toggle(
+            state.inventory.creative, state.fly
+        )
+        state.inventory.creative = result.creative
+        state.fly = result.fly
+        SoundFx.playClick()
+        showPickupToast(
+            if (result.creative) {
+                "已切换到创造模式：物品无限，可以飞行"
+            } else {
+                "已切换到生存模式：放方块消耗数量"
+            }
+        )
+        updateHotbar()
+        scheduleSave()
+    }
+
+    private fun modeLabel(): String =
+        ModeSwitch.label(state.inventory.creative, lanGuestMode)
 
     /** Long-press a bag item: drop one stack (64) in front. */
     private fun dropBagStack(item: Int) {
@@ -998,217 +1036,262 @@ class MainActivity : Activity() {
 
     // ---- inventory panel ------------------------------------------------------
 
+    private var inventoryGridScroll: ScrollView? = null
+
+    /**
+     * Fallback bag (v1.73.0): same four fixed zones as the
+     * native panel -- mode + tabs, scrolling array (the only
+     * scrolling region), fixed info line, fixed hotbar --
+     * inside a panel that always fits the screen.
+     */
     private fun buildInventory(): FrameLayout {
         val overlay = FrameLayout(this)
         overlay.setBackgroundColor(0x99000000.toInt())
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
-        panel.setPadding(dp(22), dp(18), dp(22), dp(18))
+        panel.setPadding(dp(18), dp(12), dp(18), dp(12))
         panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
 
         val title = TextView(this)
         title.text = "背包"
-        title.textSize = fs(28f)
+        title.textSize = fs(24f)
         title.setTextColor(Color.WHITE)
         title.gravity = Gravity.CENTER
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
         panel.addView(title)
 
-        val hint = TextView(this)
-        hint.text = "点物品选中，再点下方快捷栏换进去；长按丢出一组"
-        hint.textSize = fs(14f)
-        hint.setTextColor(0xFFBFE3F2.toInt())
-        hint.gravity = Gravity.CENTER
-        panel.addView(hint)
-
-        modeButton = menuButton("模式：生存（放方块消耗数量）")
+        modeButton = menuButton(modeLabel())
         modeButton.setOnClickListener {
-            state.inventory.creative = !state.inventory.creative
-            if (!state.inventory.creative) state.fly = false
-            SoundFx.playClick()
+            toggleMode()
             refreshInventory()
-            updateHotbar()
-            scheduleSave()
         }
-        val modeLp = LinearLayout.LayoutParams(dp(420), dp(52))
-        modeLp.topMargin = dp(12)
-        modeLp.gravity = Gravity.CENTER_HORIZONTAL
+        val modeLp = LinearLayout.LayoutParams(-1, dp(44))
+        modeLp.topMargin = dp(6)
         modeButton.layoutParams = modeLp
         panel.addView(modeButton)
 
         inventoryTabs = LinearLayout(this)
         inventoryTabs.orientation = LinearLayout.HORIZONTAL
-        inventoryTabs.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
-            topMargin = dp(10)
-        }
+        inventoryTabs.layoutParams = LinearLayout.LayoutParams(-1, dp(46))
+            .apply { topMargin = dp(6) }
         panel.addView(inventoryTabs)
-        inventoryPreview = TextView(this)
-        inventoryPreview.textSize = fs(16f)
-        inventoryPreview.setTextColor(0xFFBFE3F2.toInt())
-        inventoryPreview.gravity = Gravity.CENTER
-        panel.addView(inventoryPreview)
 
         inventoryGrid = LinearLayout(this)
         inventoryGrid.orientation = LinearLayout.VERTICAL
-        // One-screen grid (v1.24.0): no scrolling page, cells are
-        // sized from the item count in refreshInventory.
-        val gridLp = LinearLayout.LayoutParams(-2, -2)
-        gridLp.topMargin = dp(8)
-        gridLp.gravity = Gravity.CENTER_HORIZONTAL
-        panel.addView(inventoryGrid, gridLp)
+        val gridScroll = ScrollView(this)
+        gridScroll.isFillViewport = false
+        gridScroll.addView(
+            inventoryGrid,
+            FrameLayout.LayoutParams(-1, -2)
+        )
+        inventoryGridScroll = gridScroll
+        panel.addView(
+            gridScroll,
+            LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(8)
+            }
+        )
 
-        val hotbarLabel = TextView(this)
-        hotbarLabel.text = "快捷栏（和游戏里一样，点一格把选中物品换进来）"
-        hotbarLabel.textSize = fs(15f)
-        hotbarLabel.setTextColor(0xFFBFE3F2.toInt())
-        hotbarLabel.gravity = Gravity.CENTER
-        panel.addView(hotbarLabel)
+        inventoryPreview = TextView(this)
+        inventoryPreview.textSize = fs(15f)
+        inventoryPreview.setTextColor(0xFFBFE3F2.toInt())
+        inventoryPreview.gravity = Gravity.CENTER
+        inventoryPreview.maxLines = 2
+        inventoryPreview.ellipsize =
+            android.text.TextUtils.TruncateAt.END
+        inventoryPreview.background = rounded(0xCC16262E.toInt(), 12)
+        inventoryPreview.setPadding(dp(14), dp(6), dp(14), dp(6))
+        panel.addView(
+            inventoryPreview,
+            LinearLayout.LayoutParams(-1, dp(46))
+        )
+
         inventoryHotbarRow = LinearLayout(this)
         inventoryHotbarRow.orientation = LinearLayout.HORIZONTAL
         inventoryHotbarRow.gravity = Gravity.CENTER
-        panel.addView(inventoryHotbarRow)
+        panel.addView(
+            inventoryHotbarRow,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(6)
+            }
+        )
 
         val close = menuButton("关闭", primary = true)
         close.setOnClickListener { closeInventory() }
-        val closeLp = LinearLayout.LayoutParams(dp(300), dp(54))
-        closeLp.topMargin = dp(14)
+        val closeLp = LinearLayout.LayoutParams(dp(300), dp(48))
+        closeLp.topMargin = dp(8)
         closeLp.gravity = Gravity.CENTER_HORIZONTAL
         close.layoutParams = closeLp
         panel.addView(close)
 
-        val scroll = ScrollView(this)
-        scroll.addView(panel)
-        val lp = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
-        lp.leftMargin = dp(14)
-        lp.rightMargin = dp(14)
-        lp.topMargin = dp(10)
-        lp.bottomMargin = dp(10)
+        val lp = FrameLayout.LayoutParams(-1, -1, Gravity.CENTER)
+        lp.leftMargin = dp(8)
+        lp.rightMargin = dp(8)
+        lp.topMargin = dp(6)
+        lp.bottomMargin = dp(6)
         overlay.addView(panel, lp)
         return overlay
     }
 
     private fun refreshInventory() {
-        modeButton.text = if (state.inventory.creative) {
-            "模式：创造（放方块不消耗）"
-        } else {
-            "模式：生存（放方块消耗数量）"
-        }
-        // Category tabs + preview + hotbar row (v1.17.0).
+        modeButton.text = modeLabel()
+        // Category tabs + info + hotbar row (v1.73.0 zones).
         inventoryTabs.removeAllViews()
         for ((cat, name) in Items.CATEGORY_NAMES.withIndex()) {
             val tab = menuButton(
                 name, primary = cat == inventoryCategory
             )
-            tab.layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
-                leftMargin = dp(3)
-                rightMargin = dp(3)
-            }
+            tab.textSize = fs(16f)
+            tab.layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
+                .apply {
+                    leftMargin = dp(3)
+                    rightMargin = dp(3)
+                }
             tab.setOnClickListener {
                 inventoryCategory = cat
+                bagSel.categoryChanged()
                 SoundFx.playClick()
                 refreshInventory()
+                inventoryGridScroll?.scrollTo(0, 0)
             }
             inventoryTabs.addView(tab)
         }
         inventoryPreview.text = bagInfoText()
-        inventoryPreview.background = rounded(0xCC16262E.toInt(), 12)
-        inventoryPreview.setPadding(dp(14), dp(8), dp(14), dp(8))
+        // Hotbar: each slot shows its own item icon + name.
         inventoryHotbarRow.removeAllViews()
+        val screenWDp = resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density
+        val contentWDp = BagLayout.contentW(BagLayout.panelW(screenWDp))
+        val slotPitchDp = (contentWDp / BagLayout.HOTBAR_SLOTS).toInt()
         for ((slot, item) in state.hotbar.withIndex()) {
             val cell = FrameLayout(this)
             cell.background = rounded(
-                if (slot == state.selected) 0xAA2E7A3E.toInt()
-                else 0x33FFFFFF, 12
+                if (slot == state.selected) 0xCC2E7A3E.toInt()
+                else 0x664A6E58.toInt(), 10,
+                if (slot == state.selected) 0xFFE3B84A.toInt() else 0,
+                if (slot == state.selected) 2 else 0
             )
+            val iconDp = (slotPitchDp - 10).coerceAtLeast(28)
             val icon = BlockIconView(this, item)
             cell.addView(
                 icon,
-                FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
+                FrameLayout.LayoutParams(
+                    dp(iconDp), dp(iconDp),
+                    Gravity.CENTER_HORIZONTAL or Gravity.TOP
+                ).apply { topMargin = dp(2) }
+            )
+            val name = TextView(this)
+            name.text = itemName(item)
+            name.textSize = BagLayout.hotbarNameH(
+                contentWDp, Perf.fontScale(state.fontScaleIndex)
+            )
+            name.setTextColor(Color.WHITE)
+            name.gravity = Gravity.CENTER
+            name.maxLines = 1
+            name.ellipsize = android.text.TextUtils.TruncateAt.END
+            cell.addView(
+                name,
+                FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
             )
             val count = TextView(this)
             count.text = Inventory.countLabel(
                 state.inventory.count(item), state.inventory.creative
             )
-            count.textSize = fs(13f)
+            count.textSize = fs(12f)
             count.setTextColor(0xFFFFD98A.toInt())
-            count.gravity = Gravity.END or Gravity.BOTTOM
-            cell.addView(count, FrameLayout.LayoutParams(-1, -1))
+            count.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            count.background = rounded(0xCC0A1620.toInt(), 6)
+            count.setPadding(dp(4), 0, dp(4), 0)
+            count.gravity = Gravity.END or Gravity.TOP
+            cell.addView(
+                count,
+                FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP)
+            )
             cell.setOnClickListener {
-                if (bagSelectedItem > 0) {
+                if (bagSel.selected > 0) {
                     swapBagIntoHotbar(slot)
                 } else {
                     state.selected = slot
-                    bagInfoItem = item
+                    bagSel.showInfo(item)
                     SoundFx.playClick()
                 }
                 refreshInventory()
                 updateHotbar()
             }
-            cell.layoutParams = LinearLayout.LayoutParams(dp(46), dp(50)).apply {
-                leftMargin = dp(2)
-                rightMargin = dp(2)
-                topMargin = dp(6)
+            cell.layoutParams = LinearLayout.LayoutParams(
+                dp(slotPitchDp - 6), dp(56)
+            ).apply {
+                leftMargin = dp(3)
+                rightMargin = dp(3)
             }
             inventoryHotbarRow.addView(cell)
         }
+        // Array: square cells, aligned rows/columns (v1.73.0).
         inventoryGrid.removeAllViews()
         val items = bagItems()
-        // Dense classic array sized to fit one screen (v1.24.0).
-        val cols = when {
-            items.size <= 36 -> 9
-            items.size <= 72 -> 12
-            else -> 16
-        }
-        val cellDp = when (cols) {
-            9 -> 64
-            12 -> 54
-            else -> 46
-        }
+        val cols = BagLayout.cols(contentWDp)
+        val cellDp = (BagLayout.cellPitch(contentWDp) - BagLayout.GAP)
+            .toInt().coerceAtLeast(36)
         var row: LinearLayout? = null
         for ((index, item) in items.withIndex()) {
             if (index % cols == 0) {
                 row = LinearLayout(this)
                 row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_HORIZONTAL
                 inventoryGrid.addView(row)
             }
             val cell = FrameLayout(this)
-            val picked = item == bagSelectedItem
+            val picked = item == bagSel.selected
             cell.background = rounded(
-                if (picked) 0xAA2E7A3E.toInt() else 0x33FFFFFF, 10,
-                if (picked) 0xFFE3B84A.toInt() else 0, if (picked) 2 else 0
+                if (picked) 0xCC3E8A4E.toInt() else 0x8A4A6E58.toInt(),
+                10,
+                if (picked) 0xFFE3B84A.toInt() else 0,
+                if (picked) 2 else 0
             )
             val swatch = BlockIconView(this, item)
-            val iconDp = cellDp - 14
-            val swLp = FrameLayout.LayoutParams(
-                dp(iconDp), dp(iconDp), Gravity.CENTER
+            val iconDp = BagLayout.iconSize(cellDp.toFloat()).toInt()
+            cell.addView(
+                swatch,
+                FrameLayout.LayoutParams(
+                    dp(iconDp), dp(iconDp), Gravity.CENTER
+                )
             )
-            cell.addView(swatch, swLp)
             val count = TextView(this)
             val have = state.inventory.count(item)
             count.text = Inventory.countLabel(have, state.inventory.creative)
             count.textSize = fs(12f)
             count.setTextColor(0xFFFFD98A.toInt())
             count.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            count.gravity = Gravity.END or Gravity.BOTTOM
-            cell.addView(count, FrameLayout.LayoutParams(-1, -1))
-            cell.alpha = if (!state.inventory.creative && have == 0) 0.45f else 1f
+            count.background = rounded(0xCC0A1620.toInt(), 6)
+            count.setPadding(dp(4), 0, dp(4), 0)
+            count.gravity = Gravity.END or Gravity.TOP
+            cell.addView(
+                count,
+                FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP)
+            )
+            cell.alpha = if (!state.inventory.creative && have == 0) {
+                0.58f
+            } else {
+                1f
+            }
             cell.setOnClickListener {
-                bagSelectedItem = if (picked) -1 else item
-                bagInfoItem = item
+                bagSel.clickItem(item)
                 SoundFx.playClick()
                 it.performHapticFeedback(1)
                 refreshInventory()
             }
             cell.setOnLongClickListener {
+                bagSel.showInfo(item)
                 dropBagStack(item)
                 refreshInventory()
                 true
             }
             val cellLp = LinearLayout.LayoutParams(dp(cellDp), dp(cellDp))
-            cellLp.leftMargin = dp(2)
-            cellLp.rightMargin = dp(2)
-            cellLp.topMargin = dp(2)
-            cellLp.bottomMargin = dp(2)
+            cellLp.leftMargin = dp(3)
+            cellLp.rightMargin = dp(3)
+            cellLp.topMargin = dp(3)
+            cellLp.bottomMargin = dp(3)
             cell.layoutParams = cellLp
             row?.addView(cell)
         }
@@ -1224,6 +1307,9 @@ class MainActivity : Activity() {
         val overlay = FrameLayout(this)
         val map = MapView(this, state)
         map.onMarkerChanged = { scheduleSave(); hudView.invalidate() }
+        map.onTeleportRequest = { tx, tz ->
+            confirmMapTeleport(tx, tz)
+        }
         overlay.addView(map, FrameLayout.LayoutParams(-1, -1))
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
@@ -1257,6 +1343,54 @@ class MainActivity : Activity() {
             .setDuration(220).start()
     }
 
+    /**
+     * Creative map teleport (v1.73.0): confirm first, then
+     * land safely above the surface at the tapped point.
+     * Position is saved; terrain is never modified.
+     */
+    private fun confirmMapTeleport(tx: Int, tz: Int) {
+        if (!MapTeleport.canTeleport(state.inventory.creative)) {
+            showPickupToast("生存模式不能传送，切到创造模式再试")
+            return
+        }
+        val w = state.world
+        val dist = kotlin.math.hypot(
+            tx - state.px, tz - state.pz
+        ).toInt()
+        val terrain = MapView.biomeName(
+            w.biomeAt(tx, tz), w.terrainHeight(tx, tz)
+        )
+        AlertDialog.Builder(this)
+            .setTitle("传送到标记点？")
+            .setMessage(
+                "坐标 $tx, $tz · $terrain · 距你约 $dist 格\n" +
+                    "将落在地表上方的安全位置。"
+            )
+            .setPositiveButton("传送") { _, _ ->
+                val topSolid = if (
+                    w.isChunkLoaded(w.chunkXOf(tx), w.chunkZOf(tz))
+                ) {
+                    w.heightAt(tx, tz)
+                } else {
+                    -1
+                }
+                state.px = tx + 0.5f
+                state.pz = tz + 0.5f
+                state.py = MapTeleport.landingY(
+                    w.terrainHeight(tx, tz), topSolid, World.SEA
+                )
+                state.vx = 0f; state.vy = 0f; state.vz = 0f
+                state.digHeld = false
+                state.placeHeld = false
+                SoundFx.playClick()
+                showPickupToast("已传送到 $tx, $tz")
+                closeMap()
+                scheduleSave()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun closeMap() {
         val overlay = mapOverlay ?: return
         mapOverlay = null
@@ -1274,6 +1408,9 @@ class MainActivity : Activity() {
 
     private fun openInventory() {
         if (!state.playing) return
+        // Selection reset (v1.73.0): info shows the held item
+        // until a cell is tapped; no stale pick survives.
+        bagSel.open(state.hotbar.getOrElse(state.selected) { -1 })
         state.frozen = true
         state.digHeld = false
         state.placeHeld = false
@@ -2108,6 +2245,9 @@ class MainActivity : Activity() {
         state.downHeld = false
         state.sprintHeld = false
         if (openNativePanel(NativeUi.PANEL_PAUSE)) return
+        if (::pauseModeButton.isInitialized) {
+            pauseModeButton.text = modeLabel()
+        }
         pauseOverlay.visibility = View.VISIBLE
     }
 
@@ -4121,13 +4261,7 @@ class MainActivity : Activity() {
                 rows.add(
                     NativeUi.PanelRow(
                         type = NativeUi.ROW_BUTTON,
-                        dyn1 = dyn.add(
-                            if (state.inventory.creative) {
-                                "模式：创造（放方块不消耗）"
-                            } else {
-                                "模式：生存（放方块消耗数量）"
-                            }
-                        ),
+                        dyn1 = dyn.add(modeLabel()),
                         flags = NativeUi.FLAG_ENABLED or NativeUi.FLAG_PRIMARY
                     )
                 )
@@ -4159,7 +4293,7 @@ class MainActivity : Activity() {
                             },
                             value = state.durability.fraction(item),
                             flags = NativeUi.FLAG_ENABLED or
-                                if (item == bagSelectedItem) {
+                                if (item == bagSel.selected) {
                                     NativeUi.FLAG_ON
                                 } else {
                                     0
@@ -4178,11 +4312,9 @@ class MainActivity : Activity() {
                         NativeUi.PanelRow(
                             type = NativeUi.ROW_HOTBAR,
                             item = item,
-                            dyn1 = if (Enchants.isVariant(item)) {
-                                dyn.add(itemName(item))
-                            } else {
-                                -1
-                            },
+                            // Per-slot name (v1.73.0): always this
+                            // slot's item, never a shared label.
+                            dyn1 = dyn.add(itemName(item)),
                             count = if (state.inventory.creative) {
                                 -1
                             } else {
@@ -4271,8 +4403,8 @@ class MainActivity : Activity() {
             NativeUi.PANEL_PAUSE -> {
                 title = NativeUi.L_PAUSED
                 val labels = listOf(
-                    "继续游戏", "设置", "回到出生点", "玩法说明",
-                    "局域网联机", "保存并回主菜单"
+                    "继续游戏", "设置", modeLabel(), "回到出生点",
+                    "玩法说明", "局域网联机", "保存并回主菜单"
                 )
                 for ((index, text) in labels.withIndex()) {
                     rows.add(
@@ -4328,7 +4460,7 @@ class MainActivity : Activity() {
                 return@postDelayed
             }
             ignoreNextPanelClick = true
-            bagInfoItem = item
+            bagSel.showInfo(item)
             dropBagStack(item)
             queueNativePanel(NativeUi.PANEL_INVENTORY)
         }, 550L)
@@ -4381,8 +4513,9 @@ class MainActivity : Activity() {
             }
             code in 7000..7003 -> {
                 inventoryCategory = code - 7000
+                bagSel.categoryChanged()
                 SoundFx.playClick()
-                queueNativePanel(kind)
+                queueNativePanel(kind, restoreScroll = 0f)
             }
             code in 8000..8999 -> armBagLongPress(code - 8000)
             code == 900 || code == 901 -> onNativePanelFooter(kind, code - 900)
@@ -4544,6 +4677,10 @@ class MainActivity : Activity() {
                     0 -> resumeGame()
                     1 -> openSettings()
                     2 -> {
+                        toggleMode()
+                        queueNativePanel(kind)
+                    }
+                    3 -> {
                         state.px = state.world.spawnX()
                         state.pz = state.world.spawnZ()
                         state.py = state.world.spawnY()
@@ -4551,9 +4688,9 @@ class MainActivity : Activity() {
                         saveGame()
                         resumeGame()
                     }
-                    3 -> showHelp()
-                    4 -> showLanDialog()
-                    5 -> {
+                    4 -> showHelp()
+                    5 -> showLanDialog()
+                    6 -> {
                         saveGame()
                         state.playing = false
                         state.frozen = false
@@ -4734,29 +4871,23 @@ class MainActivity : Activity() {
                 val items = bagItems()
                 when {
                     row == 0 -> {
-                        state.inventory.creative = !state.inventory.creative
-                        if (!state.inventory.creative) state.fly = false
-                        SoundFx.playClick()
-                        updateHotbar()
-                        scheduleSave()
+                        toggleMode()
                         queueNativePanel(kind)
                     }
                     row in 2 until 2 + items.size -> {
                         val item = items[row - 2]
-                        bagSelectedItem =
-                            if (bagSelectedItem == item) -1 else item
-                        bagInfoItem = item
+                        bagSel.clickItem(item)
                         SoundFx.playClick()
                         queueNativePanel(kind)
                     }
                     row > 2 + items.size -> {
                         val slot = row - (3 + items.size)
                         if (slot in state.hotbar.indices) {
-                            if (bagSelectedItem > 0) {
+                            if (bagSel.selected > 0) {
                                 swapBagIntoHotbar(slot)
                             } else {
                                 state.selected = slot
-                                bagInfoItem = state.hotbar[slot]
+                                bagSel.showInfo(state.hotbar[slot])
                                 SoundFx.playClick()
                                 updateHotbar()
                             }

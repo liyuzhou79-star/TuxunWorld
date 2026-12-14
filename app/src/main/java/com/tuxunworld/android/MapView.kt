@@ -42,8 +42,14 @@ class MapView(context: Context, private val state: GameState) :
     /** Called after the persistent marker changes (save hook). */
     var onMarkerChanged: (() -> Unit)? = null
 
+    /**
+     * Creative teleport request (v1.73.0): the activity shows
+     * the confirmation dialog and performs the move.
+     */
+    var onTeleportRequest: ((Int, Int) -> Unit)? = null
+
     private val paint = Paint().apply { style = Paint.Style.FILL }
-    private val bitmapPaint = Paint().apply { isFilterBitmap = false }
+    private val bitmapPaint = Paint().apply { isFilterBitmap = true }
     private val textPaint = Paint().apply {
         color = Color.WHITE
         isAntiAlias = true
@@ -55,12 +61,19 @@ class MapView(context: Context, private val state: GameState) :
     private var downY = 0f
     private var downMs = 0L
     private var dragging = false
+    // Active drag pointer + scale state (v1.73.0): the drag
+    // baseline always belongs to a finger still on screen,
+    // so lifting one pinch finger never jumps the map.
+    private var activePointerId = -1
+    private var scaling = false
+    private var scaleEndedMs = 0L
 
     // Tapped point awaiting mark/cancel in the popup.
     private var tapX: Int? = null
     private var tapZ: Int? = null
     private var popupMarkRect: RectF? = null
     private var popupCancelRect: RectF? = null
+    private var popupTeleportRect: RectF? = null
 
     // Bitmap cache: world rect [cacheX0,cacheZ0] + cell size.
     @Volatile private var cacheBitmap: Bitmap? = null
@@ -78,9 +91,35 @@ class MapView(context: Context, private val state: GameState) :
     private val scaler = ScaleGestureDetector(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(d: ScaleGestureDetector): Boolean {
-                setScale(scale * d.scaleFactor)
+            override fun onScaleBegin(
+                d: ScaleGestureDetector
+            ): Boolean {
+                scaling = true
+                dragging = false
                 return true
+            }
+
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                // Anchor at the pinch focus (v1.73.0): the
+                // world point under the fingers stays put.
+                val old = scale
+                val next = clampScale(old * d.scaleFactor)
+                if (next != old && width > 0 && height > 0) {
+                    val c = MapZoom.anchoredCenter(
+                        centerX, centerZ, old, next,
+                        d.focusX, d.focusY,
+                        width.toFloat(), height.toFloat()
+                    )
+                    centerX = c[0]
+                    centerZ = c[1]
+                }
+                setScale(next)
+                return true
+            }
+
+            override fun onScaleEnd(d: ScaleGestureDetector) {
+                scaling = false
+                scaleEndedMs = System.currentTimeMillis()
             }
         }
     )
@@ -110,26 +149,56 @@ class MapView(context: Context, private val state: GameState) :
         scaler.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                activePointerId = event.getPointerId(0)
                 lastX = event.x; lastY = event.y
                 downX = event.x; downY = event.y
                 downMs = event.eventTime
-                dragging = true
+                dragging = !scaling
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Second finger: pinch takes over, drag stops
+                // so the two gestures never fight (v1.73.0).
+                dragging = false
             }
             MotionEvent.ACTION_MOVE -> {
-                if (dragging && event.pointerCount == 1) {
+                if (dragging && !scaling && event.pointerCount == 1 &&
+                    event.getPointerId(0) == activePointerId &&
+                    System.currentTimeMillis() - scaleEndedMs > 60
+                ) {
                     centerX -= (event.x - lastX) / scale
                     centerZ -= (event.y - lastY) / scale
                     invalidate()
                     scheduleRender()
                 }
-                lastX = event.x; lastY = event.y
+                if (event.pointerCount == 1) {
+                    lastX = event.x; lastY = event.y
+                }
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                // One pinch finger lifted: re-baseline the
+                // drag on the remaining finger at its current
+                // position so the next move does not jump.
+                val upIndex = event.actionIndex
+                val remaining = if (upIndex == 0) 1 else 0
+                if (remaining < event.pointerCount) {
+                    activePointerId = event.getPointerId(remaining)
+                    lastX = event.getX(remaining)
+                    lastY = event.getY(remaining)
+                    downX = lastX; downY = lastY
+                    downMs = event.eventTime
+                }
+                dragging = false
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val wasDragging = dragging
                 dragging = false
+                activePointerId = -1
                 val moved = hypot(event.x - downX, event.y - downY)
                 val quick = event.eventTime - downMs < 350
                 if (event.actionMasked == MotionEvent.ACTION_UP &&
-                    quick && moved < 14f * density()
+                    wasDragging && !scaling && quick &&
+                    moved < 14f * density() &&
+                    System.currentTimeMillis() - scaleEndedMs > 120
                 ) {
                     handleTap(event.x, event.y)
                 }
@@ -141,6 +210,21 @@ class MapView(context: Context, private val state: GameState) :
     private fun density(): Float = resources.displayMetrics.density
 
     private fun handleTap(x: Float, y: Float) {
+        val teleport = popupTeleportRect
+        if (tapX != null && teleport != null &&
+            teleport.contains(x, y)
+        ) {
+            if (MapTeleport.canTeleport(state.inventory.creative)) {
+                val tx = tapX!!
+                val tz = tapZ!!
+                tapX = null; tapZ = null
+                invalidate()
+                onTeleportRequest?.invoke(tx, tz)
+            }
+            // Survival: the greyed button explains itself in
+            // the popup; tapping it does nothing.
+            return
+        }
         val mark = popupMarkRect
         val cancel = popupCancelRect
         if (tapX != null && mark != null && mark.contains(x, y)) {
@@ -248,16 +332,34 @@ class MapView(context: Context, private val state: GameState) :
         return Color.rgb(r, g, b.coerceAtMost(255))
     }
 
+    private fun shadeColor(color: Int, factor: Float): Int {
+        val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+
     private fun colorAt(w: World, x: Int, z: Int): Int {
+        // Height/slope shading (v1.73.0) makes ridges and
+        // valleys read clearly at every zoom.
+        val h = w.terrainHeight(x, z)
+        val slope = maxOf(
+            abs(h - w.terrainHeight(x + 2, z)),
+            abs(h - w.terrainHeight(x, z + 2))
+        )
+        val shade = MapZoom.shade(h, slope, World.SEA)
         if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
             val b = w.topBlockAt(x, z)
-            if (b != Blocks.AIR) return Blocks.color(b)
+            if (b != Blocks.AIR) {
+                return shadeColor(Blocks.color(b), shade)
+            }
             return Blocks.color(Blocks.WATER)
         }
-        val h = w.terrainHeight(x, z)
         if (h < World.SEA) return Blocks.color(Blocks.WATER)
-        if (h <= World.SEA + 1) return Blocks.color(Blocks.SAND)
-        return when (w.biomeAt(x, z)) {
+        if (h <= World.SEA + 1) {
+            return shadeColor(Blocks.color(Blocks.SAND), shade)
+        }
+        return shadeColor(when (w.biomeAt(x, z)) {
             Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
             Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
             Survival.Biome.RAINFOREST -> Blocks.color(Blocks.RAIN_GRASS)
@@ -268,7 +370,7 @@ class MapView(context: Context, private val state: GameState) :
             Survival.Biome.MAPLE -> Blocks.color(Blocks.MAPLE_LEAVES)
             Survival.Biome.CANYON -> Blocks.color(Blocks.SANDSTONE)
             else -> Blocks.color(Blocks.GRASS)
-        }
+        }, shade)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -319,7 +421,11 @@ class MapView(context: Context, private val state: GameState) :
         val title = (if (w.isDimension) "星砂维度地图" else "世界地图") +
             " · 横跨约 " + span + " 格 · 北 ↑"
         canvas.drawText(title, 16f * d, 30f * d, textPaint)
-        val hint = "双指缩放 · 拖动平移 · 点任意处看坐标并标记"
+        val hint = if (state.inventory.creative) {
+            "双指缩放 · 拖动平移 · 点任意处标记或传送"
+        } else {
+            "双指缩放 · 拖动平移 · 点任意处看坐标并标记"
+        }
         canvas.drawText(hint, 16f * d, height - 16f * d, textPaint)
         drawTapPopup(canvas, w)
     }
@@ -403,61 +509,75 @@ class MapView(context: Context, private val state: GameState) :
 
     private fun drawTapPopup(canvas: Canvas, w: World) {
         val tx = tapX ?: run {
-            popupMarkRect = null; popupCancelRect = null; return
+            popupMarkRect = null
+            popupCancelRect = null
+            popupTeleportRect = null
+            return
         }
         val tz = tapZ ?: return
         val d = density()
         val dist = hypot(tx - state.px, tz - state.pz).toInt()
         val biome = biomeName(w.biomeAt(tx, tz), w.terrainHeight(tx, tz))
+        val creative = MapTeleport.canTeleport(state.inventory.creative)
         val lines = listOf(
             "坐标 $tx, $tz",
-            "距你约 $dist 格 · $biome"
+            "距你约 $dist 格 · $biome",
+            if (creative) "创造模式可传送到这里" else "生存模式不能传送"
         )
-        textPaint.textSize = 15f * d
+        textPaint.textSize = 15f * d *
+            Perf.fontScale(state.fontScaleIndex)
         val textW = lines.maxOf { textPaint.measureText(it) }
-        val boxW = maxOf(textW + 24f * d, 190f * d)
-        val boxH = 96f * d
+        val boxW = maxOf(textW + 24f * d, 252f * d)
+        val boxH = 118f * d
         var left = screenX(tx.toFloat()) - boxW / 2f
         var top = screenY(tz.toFloat()) - boxH - 26f * d
-        left = left.coerceIn(8f * d, width - boxW - 8f * d)
-        top = top.coerceIn(8f * d, height - boxH - 8f * d)
+        left = left.coerceIn(8f * d, maxOf(8f * d, width - boxW - 8f * d))
+        top = top.coerceIn(8f * d, maxOf(8f * d, height - boxH - 8f * d))
         val box = RectF(left, top, left + boxW, top + boxH)
         paint.color = 0xF01C2B22.toInt()
         canvas.drawRoundRect(box, 14f * d, 14f * d, paint)
         canvas.drawText(lines[0], left + 12f * d, top + 24f * d, textPaint)
         canvas.drawText(lines[1], left + 12f * d, top + 46f * d, textPaint)
+        canvas.drawText(lines[2], left + 12f * d, top + 68f * d, textPaint)
         val isMarked = state.hasMapMarker &&
             abs(state.mapMarkerX - tx) < 1f &&
             abs(state.mapMarkerZ - tz) < 1f
         val btnY = top + boxH - 40f * d
+        val btnW = (boxW - 32f * d) / 3f
         val markRect = RectF(
-            left + 10f * d, btnY, left + boxW / 2f - 5f * d,
+            left + 10f * d, btnY, left + 10f * d + btnW,
             top + boxH - 8f * d
+        )
+        val teleportRect = RectF(
+            markRect.right + 6f * d, btnY,
+            markRect.right + 6f * d + btnW, top + boxH - 8f * d
         )
         val cancelRect = RectF(
-            left + boxW / 2f + 5f * d, btnY, left + boxW - 10f * d,
-            top + boxH - 8f * d
+            teleportRect.right + 6f * d, btnY,
+            teleportRect.right + 6f * d + btnW, top + boxH - 8f * d
         )
         popupMarkRect = markRect
+        popupTeleportRect = teleportRect
         popupCancelRect = cancelRect
         paint.color = 0xFF2E7A4A.toInt()
         canvas.drawRoundRect(markRect, 9f * d, 9f * d, paint)
+        paint.color = if (creative) 0xFF2E5A8A.toInt() else 0xFF3A444C.toInt()
+        canvas.drawRoundRect(teleportRect, 9f * d, 9f * d, paint)
         paint.color = 0xFF44555F.toInt()
         canvas.drawRoundRect(cancelRect, 9f * d, 9f * d, paint)
         textPaint.textSize = 15f * d
         val markLabel = if (isMarked) "已标记" else "标记"
         val cancelLabel = if (isMarked) "取消标记" else "关闭"
-        canvas.drawText(
-            markLabel,
-            markRect.centerX() - textPaint.measureText(markLabel) / 2f,
-            markRect.centerY() + 5.5f * d, textPaint
-        )
-        canvas.drawText(
-            cancelLabel,
-            cancelRect.centerX() -
-                textPaint.measureText(cancelLabel) / 2f,
-            cancelRect.centerY() + 5.5f * d, textPaint
-        )
+        fun btnText(rect: RectF, label: String) {
+            canvas.drawText(
+                label,
+                rect.centerX() - textPaint.measureText(label) / 2f,
+                rect.centerY() + 5.5f * d, textPaint
+            )
+        }
+        btnText(markRect, markLabel)
+        btnText(teleportRect, "传送")
+        btnText(cancelRect, cancelLabel)
         drawPin(canvas, tx.toFloat(), tz.toFloat())
     }
 
@@ -519,21 +639,25 @@ class MapView(context: Context, private val state: GameState) :
     companion object {
         const val MIN_SCALE = 0.045f
         const val MAX_SCALE = 3.2f
-        const val RENDER_DEBOUNCE_MS = 120L
+        const val RENDER_DEBOUNCE_MS = 90L
         const val CACHE_MARGIN = 1.6f
-        const val MAX_GRID = 420
+        const val MAX_GRID = 512
         const val MAX_VILLAGE_MARKERS = 60
 
         fun clampScale(value: Float): Float =
             value.coerceIn(MIN_SCALE, MAX_SCALE)
 
         /**
-         * Cell blocks for a scale: 8px floor keeps the sample grid
-         * bounded even at a 4127-block span (ANR fix, unit-tested).
+         * Cell blocks for a scale: 5px floor (v1.73.0, finer
+         * detail) keeps the sample grid bounded even at a
+         * 4127-block span (ANR fix, unit-tested). A 3px
+         * floor was tried in v1.74.0 and reverted: the
+         * sample grid at mid zoom exceeded the bounded
+         * budget the ANR fix relies on.
          */
         fun cellBlocks(scale: Float): Int {
             var cell = 1
-            while (cell * scale < 8f && cell < 128) cell *= 2
+            while (cell * scale < 5f && cell < 128) cell *= 2
             return cell
         }
 

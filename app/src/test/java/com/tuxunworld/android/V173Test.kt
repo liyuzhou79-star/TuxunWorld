@@ -103,9 +103,12 @@ class V173Test {
     fun rendererRevertedToV170FarBehaviour() {
         val r = source("Renderer.kt")
         assertTrue(r.contains("minChebyshev = detail"))
-        assertTrue(r.contains("submitChunkTask(500 + dist)"))
-        assertTrue(r.contains("while (farUploads < 2)"))
-        assertTrue(r.contains("if (farSubmits >= 2) break"))
+        // v1.74.0: far build pace up (budget/priority),
+        // draw arbitration still the v1.70.0 distance rule.
+        assertTrue(
+            r.contains("ChunkPipeline.farPriority(dist)")
+        )
+        assertTrue(r.contains("ChunkPipeline.FAR_PER_FRAME"))
         assertTrue(r.contains("if (viewRadius <= detail)"))
         assertFalse(r.contains("farDrawnLive("))
         assertFalse(r.contains("keepFullUntilFar("))

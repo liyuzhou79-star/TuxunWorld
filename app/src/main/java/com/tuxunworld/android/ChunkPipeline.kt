@@ -326,6 +326,22 @@ object ChunkPipeline {
         count > 0 && vao != 0
 
     /**
+     * Far submit/upload budget per frame (v1.74.0): the
+     * cliff-face void ring reported since v1.69.0 is the
+     * detail radius shrinking in one step (altitude/fps
+     * simplification, v1.26.0) while the far ring that
+     * replaces the surrendered chunks built at 2 per frame
+     * behind every generation/mesh task (priority
+     * 500+dist). The draw arbitration stays the v1.70.0
+     * distance rule restored in v1.73.0; only the far
+     * build pace rises, still inside the frame time slice.
+     */
+    const val FAR_PER_FRAME = 4
+
+    /** Far task priority: behind near gen/mesh, not last. */
+    fun farPriority(distance: Int): Int = 160 + distance
+
+    /**
      * Detail-shrink unload guard (v1.71.0): a full chunk
      * inside the view area is kept (mesh and voxel data)
      * until its far replacement exists; the far upload
@@ -511,6 +527,16 @@ object DetailScale {
     const val GROW_DELAY_MS = 3000L
 
     /**
+     * Shrink pace (v1.74.0): at most one ring per this
+     * interval, first step immediate. One-step shrink
+     * 8->1 unloaded the whole ring the same frame while
+     * its far replacement was still queued, leaving the
+     * void cliff-face ring; stepping lets the far ring
+     * land ring by ring ahead of the unload circle.
+     */
+    const val SHRINK_STEP_MS = 200L
+
+    /**
      * Target full-detail radius for a view distance, height
      * above surface and measured fps. [autoSimplify] off keeps
      * the classic radius at any altitude (user setting).
@@ -547,6 +573,18 @@ object DetailScale {
             heightAbove <= HIGH_HEIGHT -> 2
             else -> 1
         }
+        // Large-radius fps LOD (v1.74.0, device log:
+        // detail 16 ground, 899 chunks resident, 437
+        // draws, fps 142->61 while loading): the old
+        // protection only fired at <=25fps, so a big
+        // radius decayed far below the cap unprotected.
+        // Auto-simplify only; the setting is never changed
+        // and the radius grows back after the hysteresis.
+        if (base > ChunkPipeline.FULL_DETAIL_RADIUS &&
+            fps in 1f..<75f
+        ) {
+            cap = minOf(cap, if (fps < 45f) 8 else 12)
+        }
         if (fps in 1f..25f) {
             // Low fps: a huge render radius falls back to the
             // classic 8; airborne squeezes one more ring. On
@@ -575,6 +613,7 @@ class DetailRadiusController {
     var radius: Int = ChunkPipeline.DEFAULT_VIEW_CHUNKS
         private set
     private var growSinceMs: Long = -1L
+    private var lastShrinkMs: Long = Long.MIN_VALUE / 2
 
     /**
      * Feed the current conditions; returns the radius to stream
@@ -605,7 +644,12 @@ class DetailRadiusController {
         )
         when {
             target < radius -> {
-                radius = target
+                if (nowMs - lastShrinkMs >=
+                    DetailScale.SHRINK_STEP_MS
+                ) {
+                    radius--
+                    lastShrinkMs = nowMs
+                }
                 growSinceMs = -1L
             }
             target > radius -> {
@@ -621,5 +665,63 @@ class DetailRadiusController {
             else -> growSinceMs = -1L
         }
         return radius
+    }
+}
+
+/**
+ * World-draw GL state contract (v1.74.0). Device log
+ * evidence: chunks resident, draws issued, faces counted,
+ * yet the world was partly/wholly invisible in game while
+ * the menu preview (orbit camera) showed it. The renderer
+ * now re-asserts this state before every world draw, so
+ * whatever the preview, HUD, panels or a surface recreate
+ * left behind cannot leak into the world pass. Pure
+ * values, unit tested; Renderer applies them verbatim.
+ */
+object GlWorldState {
+    const val DEPTH_TEST = true
+    const val DEPTH_WRITE = true
+    const val BLEND = false
+    const val SCISSOR = false
+    const val CULL_FACE = false
+    const val COLOR_WRITE = true
+    const val FRAMEBUFFER = 0
+    const val TEXTURE_UNIT = 0
+
+    /** Finite yaw wrapped to [-pi, pi]; bad input -> 0.6. */
+    fun sanitizeYaw(yaw: Float): Float {
+        if (!yaw.isFinite()) return 0.6f
+        val twoPi = (Math.PI * 2).toFloat()
+        var y = yaw % twoPi
+        if (y > Math.PI.toFloat()) y -= twoPi
+        if (y < -Math.PI.toFloat()) y += twoPi
+        return y
+    }
+
+    /** Finite pitch clamped like touch look; bad -> -0.08. */
+    fun sanitizePitch(pitch: Float): Float =
+        if (pitch.isFinite()) {
+            World.clampPitch(pitch)
+        } else {
+            -0.08f
+        }
+
+    /** Aspect from surface size; degenerate -> 16:9-ish. */
+    fun sanitizeAspect(width: Int, height: Int): Float =
+        if (width > 0 && height > 0) {
+            (width.toFloat() / height.toFloat())
+                .coerceIn(0.25f, 4f)
+        } else {
+            1.78f
+        }
+
+    /** FOV: cart speed widening, always finite and sane. */
+    fun sanitizeFov(riding: Boolean, cartSpeed: Float): Float {
+        val fov = if (riding && cartSpeed.isFinite()) {
+            72f + minOf(12f, cartSpeed * 0.9f)
+        } else {
+            72f
+        }
+        return fov.coerceIn(50f, 95f)
     }
 }
