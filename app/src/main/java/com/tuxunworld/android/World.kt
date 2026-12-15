@@ -170,10 +170,10 @@ object Blocks {
     // Giant ground pattern (v1.86.0): carved obsidian band.
     const val OBSIDIAN = 309
 
-    fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
+    inline fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
     /** Non-solid ground-cover decorations (flowers, mushrooms, reeds). */
-    fun isGroundCover(b: Int): Boolean =
+    inline fun isGroundCover(b: Int): Boolean =
         b == FLOWER || b == GRASS_TUFT || b in MUSHROOM_RED..REED ||
             b == VINE || b == BIG_LEAF || b == RAIN_FLOWER ||
             b == BAMBOO || b == CORAL_PINK || b == CORAL_ORANGE ||
@@ -273,36 +273,36 @@ object Blocks {
     val PLACEABLE: List<Int> =
         NAMES.keys.filter { it !in VARIANTS }.map { it.toInt() }.sorted()
 
-    fun isStairs(b: Int): Boolean = b == STAIRS || b in STAIRS_E..STAIRS_W ||
+    inline fun isStairs(b: Int): Boolean = b == STAIRS || b in STAIRS_E..STAIRS_W ||
         b in STONE_STAIRS..STONE_STAIRS_W || Building.isBuildingStairs(b)
 
-    fun isDoor(b: Int): Boolean = b in DOOR_CLOSED..DOOR_OPEN ||
+    inline fun isDoor(b: Int): Boolean = b in DOOR_CLOSED..DOOR_OPEN ||
         b in DOOR_CLOSED_E..DOOR_TOP_OPEN_W
 
-    fun isDoorOpen(b: Int): Boolean = b == DOOR_OPEN ||
+    inline fun isDoorOpen(b: Int): Boolean = b == DOOR_OPEN ||
         b in DOOR_OPEN_E..DOOR_OPEN_W || b in DOOR_TOP_OPEN..DOOR_TOP_OPEN_W
 
-    fun isDoorTop(b: Int): Boolean = b in DOOR_TOP_CLOSED..DOOR_TOP_OPEN_W
+    inline fun isDoorTop(b: Int): Boolean = b in DOOR_TOP_CLOSED..DOOR_TOP_OPEN_W
 
     /** Any bed block: old one-block bed or two-block halves. */
-    fun isBed(b: Int): Boolean =
+    inline fun isBed(b: Int): Boolean =
         b == BED || b in BED_FOOT..(BED_HEAD + 3)
 
-    fun isBedHead(b: Int): Boolean = b in BED_HEAD..(BED_HEAD + 3)
+    inline fun isBedHead(b: Int): Boolean = b in BED_HEAD..(BED_HEAD + 3)
 
-    fun isBedFoot(b: Int): Boolean = b in BED_FOOT..(BED_FOOT + 3)
+    inline fun isBedFoot(b: Int): Boolean = b in BED_FOOT..(BED_FOOT + 3)
 
     /** Facing 0..3 of a two-block bed half (0 for the old bed). */
-    fun bedFacing(b: Int): Int = when {
+    inline fun bedFacing(b: Int): Int = when {
         isBedFoot(b) -> b - BED_FOOT
         isBedHead(b) -> b - BED_HEAD
         else -> 0
     }
 
-    fun bedFootId(facing: Int): Int =
+    inline fun bedFootId(facing: Int): Int =
         (BED_FOOT + facing.coerceIn(0, 3))
 
-    fun bedHeadId(facing: Int): Int =
+    inline fun bedHeadId(facing: Int): Int =
         (BED_HEAD + facing.coerceIn(0, 3))
 
     /** Offset (dx, dz) from one bed half to its partner. */
@@ -320,13 +320,13 @@ object Blocks {
         }
     }
 
-    fun isFarmland(b: Int): Boolean = b == FARMLAND_DRY || b == FARMLAND_WET
+    inline fun isFarmland(b: Int): Boolean = b == FARMLAND_DRY || b == FARMLAND_WET
 
-    fun isCrop(b: Int): Boolean =
+    inline fun isCrop(b: Int): Boolean =
         b in BERRY_CROP_1..BERRY_CROP_3 || b in WHEAT_CROP_1..WHEAT_CROP_3
 
     /** Facing turn 0..3 encoded in a stairs/door variant id. */
-    fun facingOf(b: Int): Int = when (b) {
+    inline fun facingOf(b: Int): Int = when (b) {
         STAIRS_E, STONE_STAIRS_E, DOOR_CLOSED_E, DOOR_OPEN_E,
         DOOR_TOP_CLOSED_E, DOOR_TOP_OPEN_E -> 1
         STAIRS_N, STONE_STAIRS_N, DOOR_CLOSED_N, DOOR_OPEN_N,
@@ -748,7 +748,7 @@ object Blocks {
      * jumped while the stone wall could not; one predicate now
      * feeds collision and the unit tests.
      */
-    fun isTallBarrier(b: Int): Boolean =
+    inline fun isTallBarrier(b: Int): Boolean =
         b == FENCE || b == STONE_WALL || Building.isWall(b) ||
             Building.isBalustrade(b) ||
             (Building.isFenceGate(b) && !Building.isGateOpen(b))
@@ -785,7 +785,7 @@ object Blocks {
     }
 
     /** Torch light boost for a face [dist] blocks away (simplified). */
-    fun torchBoost(dist: Float): Float =
+    inline fun torchBoost(dist: Float): Float =
         if (dist >= 7f) 0f else (1f - dist / 7f) * 1.05f
 
     /** Hotbar / particle colour, ARGB. */
@@ -1103,7 +1103,8 @@ class ChunkColumn {
      * raising is one compare, only digging the top cell itself
      * rescans that one column. Save format untouched.
      */
-    private val columnTops = IntArray(16 * 16) { -1 }
+    @PublishedApi internal val columnTops =
+        IntArray(16 * 16) { -1 }
 
     /** Highest allocated section index, -1 when empty (v1.37.0). */
     private var highestSection = -1
@@ -1117,7 +1118,7 @@ class ChunkColumn {
     @Volatile private var actualTopCacheStamp = -1
 
     /** Highest non-air y in local column ([lx], [lz]), or -1. */
-    fun columnTopY(lx: Int, lz: Int): Int = columnTops[lz * 16 + lx]
+    inline fun columnTopY(lx: Int, lz: Int): Int = columnTops[lz * 16 + lx]
 
     /** Rescan one column after its top cell was dug away. */
     private fun rescanColumnTop(lx: Int, lz: Int, belowY: Int) {
@@ -1528,7 +1529,7 @@ class ChunkColumn {
 
     /** Local-coordinate read (v1.39.0): same cell as the index
      *  operator without the index division/modulo per call. */
-    fun getLocal(lx: Int, y: Int, lz: Int): Int =
+    inline fun getLocal(lx: Int, y: Int, lz: Int): Int =
         cellInSection(
             y shr 4, ((y and 15) shl 8) or (lz shl 4) or lx
         )
@@ -1873,7 +1874,7 @@ class FlatChunkSnapshot(
     private val released = AtomicBoolean(false)
 
     /** Block at chunk-local [lx]/[lz] (-1..16) and world [y]. */
-    fun getLocal(lx: Int, y: Int, lz: Int): Int {
+    inline fun getLocal(lx: Int, y: Int, lz: Int): Int {
         if (y < -1 || y > topY + 1) return Blocks.AIR
         return blocks[((y + 1) * 18 + (lz + 1)) * 18 + (lx + 1)]
             .toInt()
@@ -2824,16 +2825,16 @@ class World(
             }
         }
 
-    fun chunkKey(cx: Int, cz: Int): Long =
+    inline fun chunkKey(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
     // CHUNK is 16, so chunk/local splits are shifts and
     // masks — exactly floorDiv/floorMod, negatives included
     // (v1.41.0: get() ran four of them per cell).
-    fun chunkXOf(x: Int): Int = x shr 4
-    fun chunkZOf(z: Int): Int = z shr 4
+    inline fun chunkXOf(x: Int): Int = x shr 4
+    inline fun chunkZOf(z: Int): Int = z shr 4
 
-    private fun localIndex(x: Int, y: Int, z: Int): Int =
+    private inline fun localIndex(x: Int, y: Int, z: Int): Int =
         (y shl 8) or ((z and 15) shl 4) or (x and 15)
 
     fun isChunkLoaded(cx: Int, cz: Int): Boolean =

@@ -208,11 +208,11 @@ object Building {
      * collision and meshing paths. The table is built once
      * from the same decision below, value for value.
      */
-    private val KIND_TABLE =
+    @PublishedApi internal val KIND_TABLE =
         IntArray(Blocks.MAX_ID + 1) { computeKind(it) }
 
     /** Kind 0..30 of a variant, -1 for anything else. */
-    fun kindOf(b: Int): Int = KIND_TABLE[b]
+    inline fun kindOf(b: Int): Int = KIND_TABLE[b]
 
     private fun computeKind(b: Int): Int {
         val unsigned = b
@@ -273,15 +273,18 @@ object Building {
     fun isPillar(b: Int): Boolean = kindOf(b) == PILLAR
     fun isBeam(b: Int): Boolean = kindOf(b) == BEAM
     fun isLantern(b: Int): Boolean = kindOf(b) == LANTERN
-    fun isCarpet(b: Int): Boolean =
-        kindOf(b) == CARPET_RED || kindOf(b) == CARPET_BLUE ||
-            kindOf(b) in CARPET_YELLOW..CARPET_WHITE
+    inline fun isCarpet(b: Int): Boolean =
+        when (kindOf(b)) {
+            CARPET_RED, CARPET_BLUE,
+            in CARPET_YELLOW..CARPET_WHITE -> true
+            else -> false
+        }
     fun isFenceGate(b: Int): Boolean = kindOf(b) == FENCE_GATE
     fun isGateOpen(b: Int): Boolean =
         b in 213..214
     fun isChimneyBrick(b: Int): Boolean = kindOf(b) == CHIMNEY_BRICK
-    fun isColoredGlass(b: Int): Boolean =
-        kindOf(b) == GLASS_CYAN || kindOf(b) == GLASS_PINK
+    inline fun isColoredGlass(b: Int): Boolean =
+        kindOf(b) in GLASS_CYAN..GLASS_PINK
     fun isBookshelf(b: Int): Boolean = kindOf(b) == BOOKSHELF
     fun isFrame(b: Int): Boolean = kindOf(b) == FRAME
     fun isFlowerPot(b: Int): Boolean = kindOf(b) == FLOWER_POT
@@ -291,8 +294,8 @@ object Building {
     fun isBench(b: Int): Boolean = kindOf(b) == BENCH
     fun isCabinet(b: Int): Boolean = kindOf(b) == CABINET
     /** Wall variants (v1.42.0): fence-like profile, 1.5 tall. */
-    fun isWall(b: Int): Boolean =
-        kindOf(b) == MOSSY_WALL || kindOf(b) == BRICK_WALL
+    inline fun isWall(b: Int): Boolean =
+        kindOf(b) in MOSSY_WALL..BRICK_WALL
     fun isLogStairs(b: Int): Boolean = kindOf(b) == LOG_STAIRS
     fun isMossyStoneBrick(b: Int): Boolean =
         kindOf(b) == MOSSY_STONE_BRICK
@@ -324,13 +327,16 @@ object Building {
     fun isArchDeck(b: Int): Boolean =
         kindOf(b) == ARCH_DECK
     /** Stairs-profile building variants (roof + brick + log). */
-    fun isBuildingStairs(b: Int): Boolean =
-        isRoofStairs(b) || isBrickStairs(b) || isLogStairs(b) ||
-            isMapleStairs(b) || isBluestoneStairs(b) ||
-            isCherryStairs(b) || isStoneBrickStairs(b) ||
-            isBambooStairs(b) || isMossyStairs(b) ||
-            isBluePatternStairs(b) || isSandstoneStairs(b) ||
-            isBasaltStairs(b)
+    inline fun isBuildingStairs(b: Int): Boolean =
+        when (kindOf(b)) {
+            ROOF_STAIRS, BRICK_STAIRS, LOG_STAIRS,
+            MAPLE_STAIRS, BLUESTONE_STAIRS,
+            CHERRY_STAIRS, STONE_BRICK_STAIRS,
+            BAMBOO_STAIRS, MOSSY_STAIRS,
+            BLUE_PATTERN_STAIRS, SANDSTONE_STAIRS,
+            BASALT_STAIRS -> true
+            else -> false
+        }
 
     /** Same gate with open state flipped (axis kept). */
     fun toggledGate(b: Int): Int {
@@ -347,9 +353,13 @@ object Building {
      * picture frame stands on the floor and the flower pot sits
      * on a surface too (v1.38.0).
      */
-    fun needsSupport(b: Int): Boolean =
-        isCarpet(b) || isFenceGate(b) || isFrame(b) ||
-            isFlowerPot(b) || isTable(b) || isChair(b) || isBench(b)
+    inline fun needsSupport(b: Int): Boolean =
+        when (kindOf(b)) {
+            CARPET_RED, CARPET_BLUE, FENCE_GATE, FRAME,
+            FLOWER_POT, TABLE, CHAIR, BENCH,
+            in CARPET_YELLOW..CARPET_WHITE -> true
+            else -> false
+        }
 
     /** Shape-box kinds (everything except the full cubes). */
     fun isShape(b: Int): Boolean = when (kindOf(b)) {
@@ -367,29 +377,32 @@ object Building {
     }
 
     /** Full opaque cubes: these eat the greedy face merge. */
-    fun isFullCube(b: Int): Boolean =
-        isWool(b) || kindOf(b) == ROOF_TILE ||
-            kindOf(b) == CHIMNEY_BRICK || kindOf(b) == BOOKSHELF ||
-            kindOf(b) == CABINET || kindOf(b) == MOSSY_STONE_BRICK ||
-            kindOf(b) == BLUE_PATTERN_BRICK ||
-            kindOf(b) == DISPLAY_CABINET
+    inline fun isFullCube(b: Int): Boolean =
+        when (kindOf(b)) {
+            in WOOL_RED..WOOL_GREEN, ROOF_TILE,
+            CHIMNEY_BRICK, BOOKSHELF, CABINET,
+            MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK,
+            DISPLAY_CABINET -> true
+            else -> false
+        }
 
     /** Facing 0..3 of a building-stairs variant, 0 otherwise. */
-    fun stairsFacing(b: Int): Int = when {
-        isRoofStairs(b) -> b - 199
-        isBrickStairs(b) -> b - 225
-        isLogStairs(b) -> b - 242
-        isMapleStairs(b) -> b - 257
-        isBluestoneStairs(b) -> b - 265
-        isCherryStairs(b) -> b - 269
-        isStoneBrickStairs(b) -> b - 273
-        isBambooStairs(b) -> b - 277
-        isMossyStairs(b) -> b - 281
-        isBluePatternStairs(b) -> b - 285
-        isSandstoneStairs(b) -> b - 289
-        isBasaltStairs(b) -> b - 293
-        else -> 0
-    }
+    inline fun stairsFacing(b: Int): Int =
+        when (kindOf(b)) {
+            ROOF_STAIRS -> b - 199
+            BRICK_STAIRS -> b - 225
+            LOG_STAIRS -> b - 242
+            MAPLE_STAIRS -> b - 257
+            BLUESTONE_STAIRS -> b - 265
+            CHERRY_STAIRS -> b - 269
+            STONE_BRICK_STAIRS -> b - 273
+            BAMBOO_STAIRS -> b - 277
+            MOSSY_STAIRS -> b - 281
+            BLUE_PATTERN_STAIRS -> b - 285
+            SANDSTONE_STAIRS -> b - 289
+            BASALT_STAIRS -> b - 293
+            else -> 0
+        }
 
     /** Facing 0..3 of an awning variant, 0 otherwise. */
     fun awningFacing(b: Int): Int =

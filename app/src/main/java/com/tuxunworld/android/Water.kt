@@ -25,27 +25,27 @@ object WaterFlow {
     const val TICK_CELLS = 96
     const val TICK_SECONDS = 0.07f
 
-    fun isWater(b: Int): Boolean =
+    inline fun isWater(b: Int): Boolean =
         b == Blocks.WATER || b == Blocks.WATERFALL || isFlowing(b)
 
-    fun isFlowing(b: Int): Boolean =
+    inline fun isFlowing(b: Int): Boolean =
         b in Blocks.FLOW_WATER_1..Blocks.FLOW_WATER_7
 
     /** 0 = not water, 1..7 flowing, 8 source/curtain. */
-    fun level(b: Int): Int = when {
+    inline fun level(b: Int): Int = when {
         b == Blocks.WATER || b == Blocks.WATERFALL -> SOURCE_LEVEL
         isFlowing(b) -> b - Blocks.FLOW_WATER_1 + 1
         else -> 0
     }
 
-    fun blockForLevel(level: Int): Int = when {
+    inline fun blockForLevel(level: Int): Int = when {
         level >= SOURCE_LEVEL -> Blocks.WATER
         level <= 0 -> Blocks.AIR
         else -> (Blocks.FLOW_WATER_1 + level - 1)
     }
 
     /** Rendered surface height of a water cell (0..1 of a block). */
-    fun surfaceHeight(b: Int): Float =
+    inline fun surfaceHeight(b: Int): Float =
         level(b).coerceAtLeast(1) / 8f * 0.88f
 
     /**

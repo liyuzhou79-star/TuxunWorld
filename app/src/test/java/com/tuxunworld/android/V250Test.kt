@@ -276,7 +276,7 @@ class V250Test {
         val mesher = source("ChunkMesher.kt")
         assertTrue(
             mesher.contains(
-                "private inline fun faceVisibleClass("
+                "@PublishedApi internal inline fun faceVisibleClass("
             )
         )
     }
