@@ -115,7 +115,7 @@ class V178Test {
         assertEquals(0, inv.count(Blocks.PLANKS))
         assertEquals(0, inv.count(Items.STICK))
         // Atlas stays 8x18 for tile 137; labels 203.
-        assertEquals(19, Textures.ROWS)
+        assertEquals(20, Textures.ROWS)
         assertEquals(203, NativeUi.LABELS.size)
         assertEquals("石栏杆", NativeUi.LABELS[201])
         assertEquals("木拱桥面", NativeUi.LABELS[202])

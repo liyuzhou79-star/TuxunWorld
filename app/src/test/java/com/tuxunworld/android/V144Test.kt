@@ -188,7 +188,7 @@ class V144Test {
 
     @Test
     fun tilesLabelsAndMesh() {
-        assertEquals(19, Textures.ROWS)
+        assertEquals(20, Textures.ROWS)
         assertEquals(203, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.46.0
         for (name in listOf("黄地毯", "绿地毯", "紫地毯", "白地毯")) {
             assertTrue(name in NativeUi.LABELS)

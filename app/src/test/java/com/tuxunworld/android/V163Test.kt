@@ -101,7 +101,7 @@ class V163Test {
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.BLUE_PATTERN_STAIRS))
         assertEquals(0, inv.count(Items.BLUE_PATTERN_BRICK))
-        assertEquals(19, Textures.ROWS)
+        assertEquals(20, Textures.ROWS)
         assertEquals(203, NativeUi.LABELS.size)
         assertEquals("蓝纹台阶", NativeUi.LABELS[197])
         for (name in Building.KIND_NAMES) {

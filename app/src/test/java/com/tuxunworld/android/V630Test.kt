@@ -100,7 +100,7 @@ class V630Test {
             assertTrue(Items.isStoneLike(ore))
             assertTrue(Blocks.color(ore) != 0xFFFFFFFF.toInt())
         }
-        assertEquals(19, Textures.ROWS)
+        assertEquals(20, Textures.ROWS)
         assertTrue(
             Blocks.hardness(Blocks.YAO_DIAMOND_ORE) >
                 Blocks.hardness(Blocks.CRYSTAL)

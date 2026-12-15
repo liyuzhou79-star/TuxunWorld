@@ -366,7 +366,7 @@ class V115Test {
     @Test
     fun newBlockTilesAndAtlasShape() {
         assertEquals(8, Textures.COLS)
-        assertEquals(19, Textures.ROWS) // rows 8-9 added v1.24.0
+        assertEquals(20, Textures.ROWS) // rows 8-9 added v1.24.0
         assertEquals(40, Textures.tileFor(Blocks.MUSHROOM_RED, 4))
         assertEquals(41, Textures.tileFor(Blocks.MUSHROOM_BROWN, 4))
         assertEquals(42, Textures.tileFor(Blocks.FLOWER_YELLOW, 4))
@@ -396,7 +396,7 @@ class V115Test {
         val meta = SaveStore.decodeMeta("generatorVersion=5\n")
         assertEquals(5, meta.generatorVersion)
         val clamped = SaveStore.decodeMeta("generatorVersion=99\n")
-        assertEquals(36, clamped.generatorVersion) // clamp raised v1.77.0
+        assertEquals(37, clamped.generatorVersion) // clamp raised v1.77.0
         val old = SaveStore.decodeMeta("name=x\n")
         assertEquals(1, old.generatorVersion)
     }

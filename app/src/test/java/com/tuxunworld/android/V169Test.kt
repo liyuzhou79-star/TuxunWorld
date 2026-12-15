@@ -117,7 +117,7 @@ class V169Test {
         assertEquals(2, inv.count(Items.AWNING))
         assertEquals(0, inv.count(Blocks.WOOL))
         assertEquals(0, inv.count(Blocks.PLANKS))
-        assertEquals(19, Textures.ROWS)
+        assertEquals(20, Textures.ROWS)
         // Label atlas has room: 201 labels, old indices
         // unchanged (basalt stairs still 199).
         assertEquals(203, NativeUi.LABELS.size)
