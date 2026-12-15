@@ -730,6 +730,8 @@ object BeijingTemplate {
     const val LM_STATION = 24
     // Arena domes (v6.40.0).
     const val LM_ARENA = 25
+    // Old Shanghai theatres (v6.41.0).
+    const val LM_THEATRE_OLD = 26
     const val OLDTOWN_RADIUS_U = 1100f
 
     // Yuyuan garden centre (Huxinting), asset units,
@@ -782,6 +784,10 @@ object BeijingTemplate {
             name == "北京北站" -> LM_STATION
         name == "国家体育馆" || name == "首都体育馆" ||
             name == "上海科技馆" -> LM_ARENA
+        name == "上海音乐厅" || name == "兰心大戏院" ||
+            name == "美琪大戏院" ||
+            name == "大光明电影院" ||
+            name == "国泰电影院" -> LM_THEATRE_OLD
         else -> LM_NONE
     }
 
@@ -1091,6 +1097,9 @@ object BeijingTemplate {
                 )
                 Recipe(0.55f + 0.45f * s, 0f, 22)
             }
+            LM_THEATRE_OLD -> Recipe(
+                0.72f + 0.28f * u, 0f, 23
+            )
             else -> null
         }
     }

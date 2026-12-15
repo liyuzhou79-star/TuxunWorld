@@ -6985,6 +6985,22 @@ class World(
                                         else ->
                                             Blocks.HOME_FACADE
                                     }
+                                // Old theatres
+                                // (v6.41.0): lit marquee
+                                // band on street edge.
+                                recipe != null &&
+                                    recipe.shell == 23 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.ROOF_SLOPE
+                                        edge &&
+                                            relFrac in
+                                            0.45f..0.70f ->
+                                            Blocks.SIGN_BLOCK
+                                        rel <= 3 && edge ->
+                                            Blocks.SHOP_FACADE
+                                        else -> Blocks.BRICK
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {
