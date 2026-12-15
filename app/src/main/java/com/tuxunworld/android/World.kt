@@ -3805,7 +3805,7 @@ class World(
             }
             // Far slope once per cell (v5.7.0
             // audit): thirty-odd branches each took
-            // abs(farDropSouth); same value, one abs.
+            // south-drop abs; same value, one abs.
             val farSlope = kotlin.math.abs(farDropSouth)
             val sunlit = if (generatorVersion >= 19 &&
                 grassy && h > SEA + 3
