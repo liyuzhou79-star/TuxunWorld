@@ -230,6 +230,14 @@ class V420Test {
         assertEquals(loot, w.lootFor(cx, cy, cz))
         // Platform lamp is stamped in the generated chunk.
         w.ensureChunk(w.chunkXOf(t[0]), w.chunkZOf(t[2]))
+        w.ensureChunk(w.chunkXOf(cx), w.chunkZOf(cz))
+        println(
+            "V420 tower=" + t.contentToString() +
+                " yOffset=" + w.yOffset +
+                " centre19=" + w.get(t[0], t[1] + 19, t[2]) +
+                " centre20=" + w.get(t[0], t[1] + 20, t[2]) +
+                " chest=" + w.get(cx, cy, cz)
+        )
         assertEquals(
             Blocks.SIGNAL_LAMP_ON,
             w.get(t[0], t[1] + 20, t[2])

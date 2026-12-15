@@ -1225,7 +1225,7 @@ object Watchtower {
         for (v in 2 downTo -3) ring.add(intArrayOf(3, v))
         for (u in 2 downTo -3) ring.add(intArrayOf(u, -3))
         for (v in -2..2) ring.add(intArrayOf(-3, v))
-        for (u in -2..0) ring.add(intArrayOf(u, 3))
+        for (u in -3..0) ring.add(intArrayOf(u, 3))
         ring
     }
 
