@@ -106,17 +106,34 @@ object FarTerrain {
         // Same cells, same vertices.
         val s = quadStep.toFloat()
         val rowStride = cells + 1
+        // UV rect in locals (v2.1.0): the vertex
+        // writes read uv[0..3] eight times a cell;
+        // the four values only change with the
+        // surface block, so they ride in locals
+        // refreshed exactly when uvInto runs.
+        var uv0 = 0f
+        var uv1 = 0f
+        var uv2 = 0f
+        var uv3 = 0f
         for (gz in 0 until cells) {
-            val row0 = gz * rowStride
-            val row1 = row0 + rowStride
+            // Corner cursors (v2.1.0): the four
+            // corner reads recomputed row0 + gx /
+            // row1 + gx per cell; two walking
+            // indices visit the same slots.
+            var i0 = gz * rowStride
+            var i1 = i0 + rowStride
             var cx = x0 + quadStep / 2
             val cz = z0 + gz * quadStep + quadStep / 2
             // Vertex x walks the row, z is the row's
             // (v2.0.0): px/pz were a multiply plus
             // toFloat per cell; the walked values are
-            // small integers in float, exact.
+            // small integers in float, exact. The
+            // far edges px + s / pz + s were each
+            // added twice a cell (v2.1.0): pz1 once
+            // a row, px1 once a cell.
             var px = 0f
             val pz = (gz * quadStep).toFloat()
+            val pz1 = pz + s
             for (gx in 0 until cells) {
                 // Block only (v1.31.0): the estimate's height
                 // half and its IntArray were thrown away, and
@@ -128,11 +145,15 @@ object FarTerrain {
                 if (block.toInt() != lastBlock) {
                     lastBlock = block.toInt()
                     Textures.uvInto(Textures.tileFor(block, 2), uv)
+                    uv0 = uv[0]; uv1 = uv[1]
+                    uv2 = uv[2]; uv3 = uv[3]
                 }
-                val y00 = heights[row0 + gx]
-                val y10 = heights[row0 + gx + 1]
-                val y01 = heights[row1 + gx]
-                val y11 = heights[row1 + gx + 1]
+                val y00 = heights[i0]
+                val y10 = heights[i0 + 1]
+                val y01 = heights[i1]
+                val y11 = heights[i1 + 1]
+                i0++
+                i1++
                 // Slope shading keeps ridges readable at distance.
                 // No coerce (v1.99.0): slope is a sum
                 // of absolutes, so shade already lies
@@ -149,14 +170,15 @@ object FarTerrain {
                 // Indexed quad A,B,C,D (v1.28.0): pattern
                 // 0,1,2,0,2,3 gives the same two triangles,
                 // counter-clockwise seen from above.
+                val px1 = px + s
                 out[at++] = px; out[at++] = y00; out[at++] = pz
-                out[at++] = uv[0]; out[at++] = uv[3]; out[at++] = shade
-                out[at++] = px; out[at++] = y01; out[at++] = pz + s
-                out[at++] = uv[0]; out[at++] = uv[1]; out[at++] = shade
-                out[at++] = px + s; out[at++] = y11; out[at++] = pz + s
-                out[at++] = uv[2]; out[at++] = uv[1]; out[at++] = shade
-                out[at++] = px + s; out[at++] = y10; out[at++] = pz
-                out[at++] = uv[2]; out[at++] = uv[3]; out[at++] = shade
+                out[at++] = uv0; out[at++] = uv3; out[at++] = shade
+                out[at++] = px; out[at++] = y01; out[at++] = pz1
+                out[at++] = uv0; out[at++] = uv1; out[at++] = shade
+                out[at++] = px1; out[at++] = y11; out[at++] = pz1
+                out[at++] = uv2; out[at++] = uv1; out[at++] = shade
+                out[at++] = px1; out[at++] = y10; out[at++] = pz
+                out[at++] = uv2; out[at++] = uv3; out[at++] = shade
                 cx += quadStep
                 px += s
             }

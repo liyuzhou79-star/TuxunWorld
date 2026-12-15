@@ -2367,6 +2367,16 @@ class World(
     // float values, computed once.
     private val plateauEdge: Float =
         0.64f - 0.06f * exKCached.coerceAtMost(1.5f)
+    // Plateau mask bounds once (v2.1.0):
+    // plateauMask divided (edge - 0.282f) / 0.72f
+    // and added edge + 0.18f for every sampled
+    // cell (576 a chunk, plus far terrain and
+    // isPlateau) though the edge depends only on
+    // constructor inputs. Same expressions, same
+    // float values, computed once.
+    private val plateauSkipBound: Float =
+        (plateauEdge - 0.282f) / 0.72f
+    private val plateauEdgeHi: Float = plateauEdge + 0.18f
     private val v3WarpAmp: Float = 34f + 22f *
         exKCached.coerceAtMost(
             if (generatorVersion >= 9) 3f else 2f
@@ -3665,7 +3675,16 @@ class World(
         var primed = false
         val keys = LongArray(512)
         val valid = BooleanArray(512)
-        val corners = FloatArray(512 * 4)
+        // Delta form (v2.1.0): each slot holds
+        // (a, b - a, c - a, a - b - c + d), the
+        // exact float results the interpolation
+        // recomputed on every hit -- five
+        // subtractions per call, about fifty
+        // thousand calls a chunk at a nine-tenths
+        // hit rate. The hit and miss paths run
+        // the same expression in the same order
+        // on the same values, bit for bit.
+        val deltas = FloatArray(512 * 4)
         var hits = 0L
         var misses = 0L
         // Generation early-out counters (v1.95.0):
@@ -3795,12 +3814,10 @@ class World(
         val at = slot * 4
         if (cache.valid[slot] && cache.keys[slot] == key) {
             cache.hits++
-            val a = cache.corners[at]
-            val b = cache.corners[at + 1]
-            val c = cache.corners[at + 2]
-            val d = cache.corners[at + 3]
-            return a + (b - a) * xf + (c - a) * zf +
-                (a - b - c + d) * xf * zf
+            val deltas = cache.deltas
+            return deltas[at] + deltas[at + 1] * xf +
+                deltas[at + 2] * zf +
+                deltas[at + 3] * xf * zf
         }
         cache.misses++
         // Shared corner terms (v1.66.0): four coordinate
@@ -3813,13 +3830,16 @@ class World(
         val b = hash2FromTerms(xTerm1, zTerm0)
         val c = hash2FromTerms(xTerm0, zTerm1)
         val d = hash2FromTerms(xTerm1, zTerm1)
+        val ba = b - a
+        val ca = c - a
+        val cross = a - b - c + d
         cache.keys[slot] = key
         cache.valid[slot] = true
-        cache.corners[at] = a
-        cache.corners[at + 1] = b
-        cache.corners[at + 2] = c
-        cache.corners[at + 3] = d
-        return a + (b - a) * xf + (c - a) * zf + (a - b - c + d) * xf * zf
+        cache.deltas[at] = a
+        cache.deltas[at + 1] = ba
+        cache.deltas[at + 2] = ca
+        cache.deltas[at + 3] = cross
+        return a + ba * xf + ca * zf + cross * xf * zf
     }
 
     /**
@@ -3859,33 +3879,36 @@ class World(
         val slot = noiseSlot(xi, zi)
         val at = slot * 4
         val a: Float
-        val b: Float
-        val c: Float
-        val d: Float
+        val ba: Float
+        val ca: Float
+        val cross: Float
         if (cache.valid[slot] && cache.keys[slot] == key) {
             cache.aboveHits++
-            a = cache.corners[at]
-            b = cache.corners[at + 1]
-            c = cache.corners[at + 2]
-            d = cache.corners[at + 3]
+            val deltas = cache.deltas
+            a = deltas[at]
+            ba = deltas[at + 1]
+            ca = deltas[at + 2]
+            cross = deltas[at + 3]
         } else {
             val xTerm0 = hash2XTerm(xi)
             val xTerm1 = hash2XTerm(xi + 1)
             val zTerm0 = hash2ZTerm(zi)
             val zTerm1 = hash2ZTerm(zi + 1)
             a = hash2FromTerms(xTerm0, zTerm0)
-            b = hash2FromTerms(xTerm1, zTerm0)
-            c = hash2FromTerms(xTerm0, zTerm1)
-            d = hash2FromTerms(xTerm1, zTerm1)
+            val b = hash2FromTerms(xTerm1, zTerm0)
+            val c = hash2FromTerms(xTerm0, zTerm1)
+            val d = hash2FromTerms(xTerm1, zTerm1)
+            ba = b - a
+            ca = c - a
+            cross = a - b - c + d
             cache.keys[slot] = key
             cache.valid[slot] = true
-            cache.corners[at] = a
-            cache.corners[at + 1] = b
-            cache.corners[at + 2] = c
-            cache.corners[at + 3] = d
+            cache.deltas[at] = a
+            cache.deltas[at + 1] = ba
+            cache.deltas[at + 2] = ca
+            cache.deltas[at + 3] = cross
         }
-        val value = a + (b - a) * xf + (c - a) * zf +
-            (a - b - c + d) * xf * zf
+        val value = a + ba * xf + ca * zf + cross * xf * zf
         return value > threshold
     }
 
@@ -4014,13 +4037,13 @@ class World(
             // covers float rounding in p.
             val stats = noiseCache.get()
             stats.plateauTotal++
-            if (a < (edge - 0.282f) / 0.72f) {
+            if (a < plateauSkipBound) {
                 stats.plateauSkip++
                 return 0f
             }
             val p = a * 0.72f +
                 valueNoise(wx * 0.0042f + 2400f, wz * 0.0042f + 2400f) * 0.28f
-            return smoothstep(edge, edge + 0.18f, p) * fade
+            return smoothstep(edge, plateauEdgeHi, p) * fade
         }
         return if (generatorVersion >= 3) {
             // Single-octave noise: fbm masks transition too sharply
@@ -4775,10 +4798,19 @@ class World(
         private val scratch: GenScratch,
         private val hasEco: Boolean
     ) {
-        private fun cellOf(x: Int, z: Int): Int =
-            (z - baseZ + GEN_MARGIN) *
+        // Cell origin folded once (v2.1.0):
+        // cellOf ran four adds/subtracts around
+        // the multiply on every stamp lookup;
+        // (z - baseZ + 4) * 24 + (x - baseX + 4)
+        // is z * 24 + x plus this constant, the
+        // same integer at every world coordinate.
+        private val cellOrigin: Int =
+            (GEN_MARGIN - baseZ) *
                 (CHUNK + GEN_MARGIN * 2) +
-                (x - baseX + GEN_MARGIN)
+                (GEN_MARGIN - baseX)
+
+        private fun cellOf(x: Int, z: Int): Int =
+            z * (CHUNK + GEN_MARGIN * 2) + x + cellOrigin
 
         fun height(x: Int, z: Int): Int =
             scratch.heightGrid[cellOf(x, z)]
@@ -4981,8 +5013,12 @@ class World(
                 x++
             }
         }
+        // Cell origin folded once (v2.1.0, see
+        // GridSampler): same integer, fewer adds.
+        val cellOrigin =
+            (margin - baseZ) * gridSize + (margin - baseX)
         fun cellOf(x: Int, z: Int): Int =
-            (z - baseZ + margin) * gridSize + (x - baseX + margin)
+            z * gridSize + x + cellOrigin
         fun gridHeight(x: Int, z: Int): Int = heightGrid[cellOf(x, z)]
         fun gridTemp(x: Int, z: Int): Float = tempGrid[cellOf(x, z)]
         fun gridHumidity(x: Int, z: Int): Float =

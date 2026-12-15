@@ -315,7 +315,7 @@ class V195Test {
         assertTrue(world.contains("stats.riverEarly++"))
         assertTrue(world.contains("stats.plateauSkip++"))
         assertTrue(
-            world.contains("(edge - 0.282f) / 0.72f")
+            world.contains("(plateauEdge - 0.282f) / 0.72f")
         )
         assertTrue(world.contains("scratch.deepRawCut"))
         assertTrue(world.contains("hashRawCutoffBelow("))

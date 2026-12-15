@@ -406,7 +406,7 @@ class V199Test {
         )
         val far = source("FarTerrain.kt")
         assertTrue(far.contains("val rowStride = cells + 1"))
-        assertTrue(far.contains("heights[row0 + gx]"))
+        assertTrue(far.contains("heights[i0]"))
         assertTrue(!far.contains(".coerceIn(0.55f, 1f)"))
     }
 }
