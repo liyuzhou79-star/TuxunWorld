@@ -365,7 +365,11 @@ class MainActivity : Activity() {
             if (w > 0 && h > 0 && (w != state.uiWidth || h != state.uiHeight)) {
                 state.uiWidth = w
                 state.uiHeight = h
-                applyRenderScale()
+                // Debounce (v3.5.0): IME/insets animation
+                // fires many layout passes; only the
+                // settled size resizes the GL surface.
+                handler.removeCallbacks(layoutScaleJob)
+                handler.postDelayed(layoutScaleJob, 250L)
                 if (NativeUi.ready) {
                     glView.queueEvent {
                         NativeUi.resize(w, h, state.uiDensity)
@@ -459,16 +463,35 @@ class MainActivity : Activity() {
         }
     }
 
+    // Last applied surface size (v3.5.0): setFixedSize
+    // can rebuild the EGL window surface on some
+    // drivers, so identical requests are skipped and
+    // layout-driven calls are debounced below.
+    private var appliedScaleIndex = -1
+    private var appliedSurfaceW = -1
+    private var appliedSurfaceH = -1
+    private val layoutScaleJob = Runnable { applyRenderScale() }
+
     /** Render-resolution scaling: smaller GL surface, UI space unchanged. */
     private fun applyRenderScale() {
         try {
             val w = state.uiWidth
             val h = state.uiHeight
             if (w <= 0 || h <= 0) return
-            val scale = Perf.RENDER_SCALES[
-                state.renderScaleIndex.coerceIn(0, Perf.RENDER_SCALES.size - 1)
-            ]
+            val idx = state.renderScaleIndex.coerceIn(
+                0, Perf.RENDER_SCALES.size - 1
+            )
+            val scale = Perf.RENDER_SCALES[idx]
             val size = Perf.scaledSize(w, h, scale)
+            if (idx == appliedScaleIndex &&
+                size[0] == appliedSurfaceW &&
+                size[1] == appliedSurfaceH
+            ) {
+                return
+            }
+            appliedScaleIndex = idx
+            appliedSurfaceW = size[0]
+            appliedSurfaceH = size[1]
             glView.holder.setFixedSize(size[0], size[1])
         } catch (e: Exception) {
             // Scaling is an optimisation, never a crash source.
@@ -3471,10 +3494,8 @@ class MainActivity : Activity() {
             // (pause/destroy/load/delete/rename) restore the
             // synchronous guarantee where it matters.
             val mainSeed = main.seed
-            val mainEdits = main.editsSnapshot()
             val dim = dimWorld
             val dimSeed = dim?.seed ?: 0L
-            val dimEdits = dim?.editsSnapshot()
             // Only the prefix the encoder writes
             // (v1.88.0): copying the whole 40000-entry
             // set on the main thread for a 6000-entry
@@ -3495,6 +3516,16 @@ class MainActivity : Activity() {
             }
             val store = saveStore
             saveWriter.enqueue(id) {
+                // Edit-table copy on the save worker, not
+                // in the frame (v3.5.0): the snapshot is
+                // lock-guarded and order-preserving, so
+                // disk bytes are unchanged; edits landing
+                // between saveGame and the worker run are
+                // simply included. World switches flush
+                // the queue first (loadSave), so a queued
+                // save never writes into the wrong id.
+                val mainEdits = main.editsSnapshot()
+                val dimEdits = dim?.editsSnapshot()
                 meta.mansionState =
                     MansionState.encode(mansionCopy)
                 meta.chests =
@@ -4931,8 +4962,13 @@ class MainActivity : Activity() {
                     if (code != 0) onNativePanelEvent(code)
                 } catch (e: Throwable) {
                     // Native panel died: fall back to Kotlin panels.
+                    // Capture the kind first: hideNativePanel
+                    // clears panelKind, so switching on it after
+                    // the hide never matched and no fallback
+                    // overlay ever showed (v3.5.0 audit fix).
+                    val deadKind = state.panelKind
                     hideNativePanel()
-                    when (state.panelKind) {
+                    when (deadKind) {
                         NativeUi.PANEL_SETTINGS -> settingsOverlay.visibility = View.VISIBLE
                         NativeUi.PANEL_SAVES -> savesOverlay.visibility = View.VISIBLE
                         NativeUi.PANEL_INVENTORY -> inventoryOverlay.visibility = View.VISIBLE
@@ -4942,6 +4978,7 @@ class MainActivity : Activity() {
                             refreshEnchant()
                             enchantOverlay.visibility = View.VISIBLE
                         }
+                        else -> state.frozen = false
                     }
                 }
             }

@@ -3473,6 +3473,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     " dirty=" +
                     synchronized(dirty) { dirty.size } +
                     " logLines=" + DiagLog.lineCount() +
+                    // Heap owners (v3.5.0): edit-table
+                    // estimate (96B/entry), structure
+                    // light cache entries, GPU mesh MB.
+                    " editsKB=" +
+                    state.world.editEntryCount() * 96L /
+                    1024L +
+                    " lights=" + structureLightCache.size +
+                    " gpuMB=" + gpuMeshBytes / 1048576L +
                     " heapMaxMB=" +
                     Runtime.getRuntime().maxMemory() /
                     1048576L +
@@ -12773,16 +12781,16 @@ void main() {
     // made every lake a solid blue block (v1.24.0 fix); the old
     // ripple bounds also predated the taller atlas.
     float alphaMul = 1.0;
-    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.1 && uv.y < 0.2) {
+    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.0556 && uv.y < 0.1111) {
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
-        uv = clamp(uv, vec2(0.378, 0.103), vec2(0.497, 0.197));
+        uv = clamp(uv, vec2(0.378, 0.0586), vec2(0.497, 0.1081));
         alphaMul = 0.62;
     }
     // Waterfall curtain tile (col 0, row 6): scroll downwards,
     // translucent sheet instead of a solid slab.
-    if (uv.x < 0.125 && uv.y > 0.6 && uv.y < 0.7) {
-        uv.y = 0.6 + fract(uv.y - 0.6 + uTime * 0.35) * 0.1;
+    if (uv.x < 0.125 && uv.y > 0.3333 && uv.y < 0.3889) {
+        uv.y = 0.3333 + fract((uv.y - 0.3333) * 18.0 + uTime * 0.35) * 0.0556;
         alphaMul = 0.55;
     }
     vec4 c = texture(uTex, uv);
@@ -12948,14 +12956,14 @@ void main() {
     vec2 gradX = dFdx(vLocal) * gradScale;
     vec2 gradY = dFdy(vLocal) * gradScale;
     float alphaMul = 1.0;
-    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.1 && uv.y < 0.2) {
+    if (int(vTile + 0.5) == 11) {
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
-        uv = clamp(uv, vec2(0.378, 0.103), vec2(0.497, 0.197));
+        uv = clamp(uv, vec2(0.378, 0.0586), vec2(0.497, 0.1081));
         alphaMul = 0.62;
     }
-    if (uv.x < 0.125 && uv.y > 0.6 && uv.y < 0.7) {
-        uv.y = 0.6 + fract(uv.y - 0.6 + uTime * 0.35) * 0.1;
+    if (int(vTile + 0.5) == 48) {
+        uv.y = 0.3333 + fract((uv.y - 0.3333) * 18.0 + uTime * 0.35) * 0.0556;
         alphaMul = 0.55;
     }
     vec4 c = textureGrad(uTex, uv, gradX, gradY);
@@ -13020,10 +13028,10 @@ void main() {
     vec2 uv = origin +
         (uTileInset + f * (1.0 - 2.0 * uTileInset)) * tileSize;
     float alphaMul = 1.0;
-    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.1 && uv.y < 0.2) {
+    if (int(vTile + 0.5) == 11) {
         alphaMul = 0.62;
     }
-    if (uv.x < 0.125 && uv.y > 0.6 && uv.y < 0.7) {
+    if (int(vTile + 0.5) == 48) {
         alphaMul = 0.55;
     }
     vec4 c = texture(uTex, uv);
