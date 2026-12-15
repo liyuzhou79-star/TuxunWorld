@@ -2404,6 +2404,93 @@ object Nature27 {
 }
 
 /**
+ * Natural harmony fourteen (v6.0.0, generator
+ * v32, new saves only): conifer needle duff,
+ * bamboo dry leaf drift and savanna termite
+ * soil, the dry complement to the v22/v23
+ * shaded humus. Pure probabilities; column
+ * and far forms share them.
+ */
+object Nature32 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Conifer needle duff probability: gentle
+     * dry sunlit ground (slope <= 2, moisture
+     * < 0.65) holds crisp fallen needles. Wet
+     * or steep ground is exactly 0.
+     */
+    fun coniferNeedleChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 2 || moisture >= 0.65f) {
+            return 0f
+        }
+        val dry = 1f - smoothstep(
+            0.20f, 0.65f, moisture.coerceIn(0f, 1f)
+        )
+        return (0.24f * dry * (0.60f + 0.40f *
+            sunlit.coerceIn(0f, 1f)))
+            .coerceIn(0f, 0.24f)
+    }
+
+    /**
+     * Bamboo dry leaf probability: gentle dry
+     * slopes (slope <= 3, moisture < 0.70)
+     * collect pale fallen bamboo leaves. Wet
+     * or steep ground is exactly 0.
+     */
+    fun bambooDryLeafChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 3 || moisture >= 0.70f) {
+            return 0f
+        }
+        val dry = 1f - smoothstep(
+            0.25f, 0.70f, moisture.coerceIn(0f, 1f)
+        )
+        val drift = 0.7f + 0.1f *
+            slope.coerceIn(0, 3)
+        return (0.24f * dry * drift)
+            .coerceIn(0f, 0.24f)
+    }
+
+    /**
+     * Savanna termite soil probability: flat
+     * hot dry ground (slope <= 1, temperature
+     * >= 0.60, moisture < 0.45) shows soil
+     * turned up by termite mounds. Cool, wet
+     * or steep ground is exactly 0.
+     */
+    fun savannaTermiteChance(
+        slope: Int, temperature: Float,
+        moisture: Float
+    ): Float {
+        if (slope > 1 || temperature < 0.60f ||
+            moisture >= 0.45f
+        ) {
+            return 0f
+        }
+        val hot = smoothstep(
+            0.60f, 0.85f, temperature.coerceIn(0f, 1f)
+        )
+        val dry = 1f - smoothstep(
+            0.10f, 0.45f, moisture.coerceIn(0f, 1f)
+        )
+        return (0.22f * (0.35f + 0.65f * hot) *
+            (0.45f + 0.55f * dry))
+            .coerceIn(0f, 0.22f)
+    }
+}
+
+/**
  * Natural harmony thirteen (v5.9.0, generator
  * v31, new saves only): cherry petal soil,
  * maple leaf drift and oak root soil, the

@@ -3874,12 +3874,19 @@ class World(
             ) {
                 return Blocks.SNOW
             }
+            // Exclusion dispatch once per far
+            // cell (v6.0.0 audit): five biome
+            // compares became one when dispatch.
+            // Same set, same value (all versions).
             if (riparianV > 0.25f &&
-                biome != Survival.Biome.BLACK_SAND &&
-                biome != Survival.Biome.SALT_FLAT &&
-                biome != Survival.Biome.VOLCANO &&
-                biome != Survival.Biome.GLACIER &&
-                biome != Survival.Biome.SNOW
+                !when (biome) {
+                    Survival.Biome.BLACK_SAND,
+                    Survival.Biome.SALT_FLAT,
+                    Survival.Biome.VOLCANO,
+                    Survival.Biome.GLACIER,
+                    Survival.Biome.SNOW -> true
+                    else -> false
+                }
             ) {
                 return if (
                     hash2(x * 67 + 3, z * 67 + 11) <
@@ -3927,14 +3934,17 @@ class World(
             }
             if (generatorVersion >= 21 &&
                 h in SEA + 1..SEA + 2 &&
-                biome != Survival.Biome.JUNGLE &&
-                biome != Survival.Biome.RAINFOREST &&
-                biome != Survival.Biome.MANGROVE &&
-                biome != Survival.Biome.WETLAND &&
-                biome != Survival.Biome.SWAMP &&
-                biome != Survival.Biome.BLACK_SAND &&
-                biome != Survival.Biome.SALT_FLAT &&
-                biome != Survival.Biome.DESERT &&
+                !when (biome) {
+                    Survival.Biome.JUNGLE,
+                    Survival.Biome.RAINFOREST,
+                    Survival.Biome.MANGROVE,
+                    Survival.Biome.WETLAND,
+                    Survival.Biome.SWAMP,
+                    Survival.Biome.BLACK_SAND,
+                    Survival.Biome.SALT_FLAT,
+                    Survival.Biome.DESERT -> true
+                    else -> false
+                } &&
                 hash2(x * 103 + 7, z * 103 + 17) <
                 Nature21.pebbleChance(h, SEA, moist)
             ) {
@@ -4249,15 +4259,53 @@ class World(
             ) {
                 return Blocks.DIRT
             }
+            // Conifer needle / bamboo dry leaf /
+            // savanna termite soil, far form
+            // (v6.0.0, v32): same hashes as chunk
+            // generation, cheap gates first.
+            if (generatorVersion >= 32 &&
+                farSlope <= 2 && moist < 0.65f &&
+                biome == Survival.Biome.CONIFER_FOREST &&
+                hash2(x * 257 + 3, z * 257 + 11) <
+                Nature32.coniferNeedleChance(
+                    farSlope, moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 32 &&
+                farSlope <= 3 && moist < 0.70f &&
+                biome == Survival.Biome.BAMBOO &&
+                hash2(x * 263 + 5, z * 263 + 13) <
+                Nature32.bambooDryLeafChance(
+                    farSlope, moist
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 32 &&
+                farSlope <= 1 && temp >= 0.60f &&
+                moist < 0.45f &&
+                biome == Survival.Biome.SAVANNA &&
+                hash2(x * 269 + 7, z * 269 + 17) <
+                Nature32.savannaTermiteChance(
+                    farSlope, temp, moist
+                )
+            ) {
+                return Blocks.DIRT
+            }
             if (h in SEA + 1..SEA + 3 &&
-                biome != Survival.Biome.JUNGLE &&
-                biome != Survival.Biome.RAINFOREST &&
-                biome != Survival.Biome.MANGROVE &&
-                biome != Survival.Biome.WETLAND &&
-                biome != Survival.Biome.SWAMP &&
-                biome != Survival.Biome.BLACK_SAND &&
-                biome != Survival.Biome.SALT_FLAT &&
-                biome != Survival.Biome.DESERT
+                !when (biome) {
+                    Survival.Biome.JUNGLE,
+                    Survival.Biome.RAINFOREST,
+                    Survival.Biome.MANGROVE,
+                    Survival.Biome.WETLAND,
+                    Survival.Biome.SWAMP,
+                    Survival.Biome.BLACK_SAND,
+                    Survival.Biome.SALT_FLAT,
+                    Survival.Biome.DESERT -> true
+                    else -> false
+                }
             ) {
                 return if (
                     hash2(x * 71 + 5, z * 71 + 17) <
@@ -7008,6 +7056,47 @@ class World(
                                 Nature31.oakRootSoilChance(
                                     slope, natureMoist,
                                     sunlit
+                                ) -> Blocks.DIRT
+                            // Conifer needle /
+                            // bamboo dry leaf /
+                            // savanna termite soil
+                            // (v6.0.0, v32), gates
+                            // before hash.
+                            generatorVersion >= 32 &&
+                                slope <= 2 &&
+                                natureMoist < 0.65f &&
+                                biome ==
+                                Survival.Biome.CONIFER_FOREST &&
+                                hash2(
+                                    x * 257 + 3, z * 257 + 11
+                                ) <
+                                Nature32.coniferNeedleChance(
+                                    slope, natureMoist,
+                                    sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 32 &&
+                                slope <= 3 &&
+                                natureMoist < 0.70f &&
+                                biome ==
+                                Survival.Biome.BAMBOO &&
+                                hash2(
+                                    x * 263 + 5, z * 263 + 13
+                                ) <
+                                Nature32.bambooDryLeafChance(
+                                    slope, natureMoist
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 32 &&
+                                slope <= 1 &&
+                                colTemp >= 0.60f &&
+                                natureMoist < 0.45f &&
+                                biome ==
+                                Survival.Biome.SAVANNA &&
+                                hash2(
+                                    x * 269 + 7, z * 269 + 17
+                                ) <
+                                Nature32.savannaTermiteChance(
+                                    slope, colTemp,
+                                    natureMoist
                                 ) -> Blocks.DIRT
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
