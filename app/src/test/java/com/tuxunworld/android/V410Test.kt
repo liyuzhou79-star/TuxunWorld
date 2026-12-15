@@ -17,6 +17,7 @@ class V410Test {
     private fun repoFile(path: String): File {
         val candidates = listOf(
             File(path),
+            File("../$path"),
             File("repo/$path"),
             File(
                 System.getProperty("user.home") +
