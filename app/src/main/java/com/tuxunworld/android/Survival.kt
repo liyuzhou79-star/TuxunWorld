@@ -1207,6 +1207,93 @@ object Nature18 {
 }
 
 /**
+ * Aspect and understory (v4.6.0, generator v19, new
+ * saves only): which way a slope faces now matters.
+ * South-facing ground (height falling toward +Z) is
+ * sunlit, sheds snow early and dries out; north-facing
+ * ground holds snow and moisture. Ground cover grades
+ * with moisture, riverbank and aspect, and low river
+ * banks grow a reed fringe outside the wetlands.
+ * Biome identity, shares and patches stay the v17/v18
+ * field; these are pure functions of sampled fields.
+ */
+object Nature19 {
+
+    /**
+     * Sun exposure 0..1 from one-sided height drops:
+     * [dropSouth] = height here minus height one block
+     * south (+Z), [dropEast] likewise east (+X). Flat
+     * ground is exactly 0.5; a south-facing slope
+     * (dropSouth > 0) rises toward 1, a north-facing
+     * slope falls toward 0. East/west is a small term.
+     */
+    fun sunlit(dropEast: Int, dropSouth: Int): Float {
+        val south = dropSouth.coerceIn(-6, 6) / 6f
+        val east = dropEast.coerceIn(-6, 6) / 6f
+        return (0.5f + 0.42f * south + 0.08f * east)
+            .coerceIn(0f, 1f)
+    }
+
+    /** Snow-cover multiplier by aspect: shaded slopes
+     *  keep up to 1.4x the patchy snow, sunlit slopes
+     *  shed down to 0.6x. Flat ground is exactly 1. */
+    fun snowFactor(sunlit: Float): Float =
+        (1.4f - 0.8f * sunlit.coerceIn(0f, 1f))
+            .coerceIn(0.6f, 1.4f)
+
+    /** Moisture shift by aspect, -0.06..+0.06: shaded
+     *  ground stays damp, sunlit ground dries. Flat
+     *  ground is exactly 0. */
+    fun moistureDelta(sunlit: Float): Float =
+        (0.5f - sunlit.coerceIn(0f, 1f)) * 0.12f
+
+    /** Aspect-adjusted moisture, capped like v18. */
+    fun adjustedMoisture(
+        moisture: Float, sunlit: Float
+    ): Float = (moisture + moistureDelta(sunlit))
+        .coerceIn(0f, 1f)
+
+    /**
+     * Ground-cover roll bonus: wet, shaded and
+     * riverbank ground grows denser understory, dry
+     * sunlit ground sparser. Bounded -0.05..+0.09 so
+     * the stampEco early-reject can widen by a fixed
+     * margin and still skip most origins.
+     */
+    fun groundBonus(
+        moisture: Float, sunlit: Float, riparian: Float
+    ): Float {
+        val m = moisture.coerceIn(0f, 1f)
+        val r = riparian.coerceIn(0f, 1f)
+        return ((m - 0.5f) * 0.08f +
+            moistureDelta(sunlit) * 0.5f +
+            r * 0.05f).coerceIn(-0.05f, 0.09f)
+    }
+
+    /**
+     * Reed-fringe strength on a low river bank outside
+     * the wetland biomes: needs the channel nearby
+     * (mask 0.18..0.55), low ground (SEA..SEA+2) and
+     * some moisture. 0 elsewhere.
+     */
+    fun reedFringe(
+        riverMask: Float, height: Int, seaLevel: Int,
+        moisture: Float
+    ): Float {
+        if (height < seaLevel || height > seaLevel + 2) {
+            return 0f
+        }
+        if (riverMask < 0.18f || riverMask > 0.55f) {
+            return 0f
+        }
+        val m = moisture.coerceIn(0f, 1f)
+        return (0.25f + 0.75f * m) *
+            (1f - kotlin.math.abs(riverMask - 0.36f) / 0.37f)
+                .coerceIn(0f, 1f)
+    }
+}
+
+/**
  * Minimap coordinate maths (pure, unit tested). The map samples a square
  * of [SIZE] x [SIZE] block columns centred on the player; north (-Z) is
  * up, east (+X) is right.

@@ -3592,7 +3592,7 @@ class MainActivity : Activity() {
         // Old saves keep their own version, depth and
         // terrain exactly.
         val world = World(
-            seed, generatorVersion = 18, exaggerated = exaggerated,
+            seed, generatorVersion = 19, exaggerated = exaggerated,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel),
             undergroundDepth = TerrainScale.depthFor(
                 exaggerated, exaggeratedLevel

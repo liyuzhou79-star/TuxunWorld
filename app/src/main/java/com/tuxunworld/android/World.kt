@@ -2377,7 +2377,12 @@ class World(
      *  identical to v17, climate snow line, riverbank
      *  green belts, shore/arid transitions, moisture
      *  vegetation and ecotone tree mixing grade the
-     *  surface and planting, old saves frozen).
+     *  surface and planting, old saves frozen);
+     *  19 = aspect and understory (v4.6.0; biome field
+     *  identical to v18, slope aspect grades snow,
+     *  moisture and planting, ground cover follows
+     *  moisture and riverbanks, reed fringe on low
+     *  banks, old saves frozen).
      *  Each version is only for saves created with it; older
      *  formulas never change. */
     val generatorVersion: Int = 1,
@@ -3700,7 +3705,14 @@ class World(
             if (h <= SEA + 1) return Blocks.SAND
             if (h >= snowLine()) return Blocks.SNOW
         }
-        val biome = biomeForGen(x, z, temperatureAt(x, z), humidityAt(x, z), h)
+        // Climate once per cell (v4.6.0 audit): the
+        // biome decision and the v18 surface grading
+        // each ran temperatureAt/humidityAt, so every
+        // far cell paid four fbm evaluations for two
+        // values. Same values, computed once.
+        val colTemp = temperatureAt(x, z)
+        val colHumidity = humidityAt(x, z)
+        val biome = biomeForGen(x, z, colTemp, colHumidity, h)
         // Natural deepening (v4.5.0, generator v18):
         // far terrain follows the same climate snow
         // cover, shore gradient, riverbank belt and
@@ -3708,15 +3720,12 @@ class World(
         // distant surface does not change character
         // when the real chunk arrives.
         if (generatorVersion >= 18) {
-            val temp = temperatureAt(x, z)
+            val temp = colTemp
             val river = if (h in SEA + 2..SEA + 5) {
                 riverMask(x, z)
             } else {
                 0f
             }
-            val moist = Nature18.moisture(
-                humidityAt(x, z), river, h, SEA
-            )
             val grassy = biome == Survival.Biome.PLAINS ||
                 biome == Survival.Biome.OAK_FOREST ||
                 biome == Survival.Biome.GRASSLAND ||
@@ -3726,11 +3735,32 @@ class World(
                 biome == Survival.Biome.MAPLE ||
                 biome == Survival.Biome.FLOWER_PLAINS ||
                 biome == Survival.Biome.TUNDRA
+            // Aspect (v4.6.0, generator v19): one
+            // south-neighbour height, only on grassy
+            // high ground where snow/arid grading can
+            // read it; flat 0.5 elsewhere (and for
+            // every v18 cell, keeping v18 exact).
+            val sunlit = if (generatorVersion >= 19 &&
+                grassy && h > SEA + 3
+            ) {
+                Nature19.sunlit(
+                    0,
+                    h - (terrainHeight(x, z + 1) - yOffset)
+                )
+            } else {
+                0.5f
+            }
+            val moist = Nature19.adjustedMoisture(
+                Nature18.moisture(
+                    colHumidity, river, h, SEA
+                ),
+                sunlit
+            )
             if (grassy && h > SEA + 6 &&
                 hash2(x * 61 + 7, z * 61 + 13) <
                 Nature18.snowCover(
                     temp, h, SEA, snowLine(), moist
-                )
+                ) * Nature19.snowFactor(sunlit)
             ) {
                 return Blocks.SNOW
             }
@@ -5545,6 +5575,12 @@ class World(
         fun river(x: Int, z: Int): Float =
             scratch.riverGrid[cellOf(x, z)]
 
+        fun temperature(x: Int, z: Int): Float =
+            scratch.tempGrid[cellOf(x, z)]
+
+        fun humidity(x: Int, z: Int): Float =
+            scratch.humidityGrid[cellOf(x, z)]
+
         fun biome(x: Int, z: Int): Survival.Biome {
             // Centre cache (v1.97.0): the exact
             // biomeRaw the main loop decided for
@@ -5944,11 +5980,26 @@ class World(
                 // v18): moisture and climate snow cover
                 // once per column; older generators skip
                 // both and keep their exact surface.
+                // Aspect (v4.6.0, generator v19): east
+                // and south neighbour drops from the
+                // sampling grid; flat 0.5 before v19 so
+                // every v18 value below is unchanged.
+                val sunlit = if (generatorVersion >= 19) {
+                    Nature19.sunlit(
+                        hi - heightGrid[cell + 1],
+                        hi - heightGrid[cell + gridSize]
+                    )
+                } else {
+                    0.5f
+                }
                 val natureMoist = if (
                     generatorVersion >= 18
                 ) {
-                    Nature18.moisture(
-                        colHumidity, river, hi, SEA
+                    Nature19.adjustedMoisture(
+                        Nature18.moisture(
+                            colHumidity, river, hi, SEA
+                        ),
+                        sunlit
                     )
                 } else {
                     colHumidity
@@ -5959,7 +6010,7 @@ class World(
                     Nature18.snowCover(
                         colTemp, hi, SEA, snowLineLocal,
                         natureMoist
-                    )
+                    ) * Nature19.snowFactor(sunlit)
                 } else {
                     0f
                 }
@@ -6768,9 +6819,21 @@ class World(
                     )
                     (density * Nature18.vegetationFactor(
                         biome, tempGrid[cell],
-                        Nature18.moisture(
-                            humidityGrid[cell],
-                            riverGrid[cell], hi, SEA
+                        Nature19.adjustedMoisture(
+                            Nature18.moisture(
+                                humidityGrid[cell],
+                                riverGrid[cell], hi, SEA
+                            ),
+                            if (generatorVersion >= 19) {
+                                Nature19.sunlit(
+                                    hi - heightGrid[cell + 1],
+                                    hi - heightGrid[
+                                        cell + gridSize
+                                    ]
+                                )
+                            } else {
+                                0.5f
+                            }
                         ),
                         hi, SEA, treeSlope,
                         riverGrid[cell]
@@ -9873,7 +9936,16 @@ class World(
         val meadowAt = if (v10) 0.82f else 0.90f
         val groveAt = if (v10) 0.86f else 0.93f
         val shroomAt = if (v10) 0.80f else 0.90f
-        val ecoCut = hashRawCutoffAbove(reedAt)
+        // v19 ground bonus tops out at +0.09, so the
+        // early-reject widens by exactly that; older
+        // generators keep the exact old cut.
+        val ecoCut = hashRawCutoffAbove(
+            if (generatorVersion >= 19) {
+                reedAt - 0.09f
+            } else {
+                reedAt
+            }
+        )
         for (gz in baseZ - 3 until baseZ + CHUNK + 3) {
             for (gx in baseX - 3 until baseX + CHUNK + 3) {
                 // Hash early-reject (v1.45.0): reedAt is the
@@ -9883,13 +9955,81 @@ class World(
                 // values. Integer form since v1.97.0.
                 val rollRaw = hash2Raw(gx * 67 + 29, gz * 67 + 31)
                 if (rollRaw <= ecoCut) continue
-                val roll = hashRawToFloat(rollRaw)
+                val rawRoll = hashRawToFloat(rollRaw)
                 val hi = sampler.height(gx, gz)
                 if (abs(gx - spawn[0]) < 4 && abs(gz - spawn[2]) < 4) {
                     continue
                 }
                 val biome = sampler.biome(gx, gz)
-                when (biome) {
+                // Aspect/understory (v4.6.0, generator
+                // v19): cover density and species follow
+                // moisture, riverbank and slope aspect.
+                // Neutral values before v19 keep every
+                // branch below bit-identical.
+                val sunlit = if (generatorVersion >= 19) {
+                    Nature19.sunlit(
+                        hi - sampler.height(gx + 1, gz),
+                        hi - sampler.height(gx, gz + 1)
+                    )
+                } else {
+                    0.5f
+                }
+                val moist = if (generatorVersion >= 19) {
+                    Nature19.adjustedMoisture(
+                        Nature18.moisture(
+                            sampler.humidity(gx, gz),
+                            sampler.river(gx, gz), hi, SEA
+                        ),
+                        sunlit
+                    )
+                } else {
+                    0.5f
+                }
+                val roll = if (generatorVersion >= 19) {
+                    (rawRoll + Nature19.groundBonus(
+                        moist, sunlit,
+                        Nature18.riparian(
+                            sampler.river(gx, gz), hi, SEA
+                        )
+                    )).coerceAtMost(0.999f)
+                } else {
+                    rawRoll
+                }
+                // Reed fringe (v19): low river banks
+                // outside the wetlands grow reeds where
+                // the v18 green belt runs.
+                var reedPlaced = false
+                if (generatorVersion >= 19 &&
+                    biome != Survival.Biome.DESERT &&
+                    biome != Survival.Biome.VOLCANO &&
+                    biome != Survival.Biome.GLACIER &&
+                    biome != Survival.Biome.SALT_FLAT &&
+                    biome != Survival.Biome.BLACK_SAND &&
+                    biome != Survival.Biome.GOBI &&
+                    biome != Survival.Biome.BADLANDS &&
+                    biome != Survival.Biome.CANYON &&
+                    biome != Survival.Biome.STONE_FOREST &&
+                    biome != Survival.Biome.REEF &&
+                    biome != Survival.Biome.SNOW &&
+                    biome != Survival.Biome.MUSHROOM_ISLE &&
+                    biome != Survival.Biome.WETLAND &&
+                    biome != Survival.Biome.SWAMP &&
+                    biome != Survival.Biome.MANGROVE
+                ) {
+                    val fringe = Nature19.reedFringe(
+                        sampler.river(gx, gz), hi, SEA, moist
+                    )
+                    if (fringe > 0f &&
+                        roll > 0.97f - 0.25f * fringe
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.REED)
+                        if (roll > 0.985f) {
+                            put(gx, hi + 2, gz, Blocks.REED)
+                        }
+                        reedPlaced = true
+                    }
+                }
+                if (!reedPlaced) when (biome) {
                     Survival.Biome.BAMBOO -> if (hi > SEA && roll > bambooAt) {
                         val tall = 3 + (roll * 40f).toInt() % 4
                         for (dy in 1..tall) {
@@ -9934,12 +10074,30 @@ class World(
                     Survival.Biome.CHERRY -> if (hi > SEA + 1 &&
                         roll > groveAt
                     ) {
-                        put(gx, hi + 1, gz, Blocks.FLOWER)
+                        put(
+                            gx, hi + 1, gz,
+                            if (generatorVersion >= 19 &&
+                                moist > 0.6f && roll > 0.97f
+                            ) {
+                                Blocks.BERRY_BUSH
+                            } else {
+                                Blocks.FLOWER
+                            }
+                        )
                     }
                     Survival.Biome.MAPLE -> if (hi > SEA + 1 &&
                         roll > groveAt
                     ) {
-                        put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
+                        put(
+                            gx, hi + 1, gz,
+                            if (generatorVersion >= 19 &&
+                                moist > 0.6f && roll > 0.96f
+                            ) {
+                                Blocks.MUSHROOM_BROWN
+                            } else {
+                                Blocks.DEAD_BUSH
+                            }
+                        )
                     }
                     Survival.Biome.GLACIER -> if (hi > SEA &&
                         roll > 0.955f
@@ -10009,8 +10167,19 @@ class World(
                     ) {
                         put(
                             gx, hi + 1, gz,
-                            if (roll > 0.96f) Blocks.DEAD_BUSH
-                            else Blocks.GRASS_TUFT
+                            if (roll > if (
+                                    generatorVersion >= 19 &&
+                                    moist < 0.3f
+                                ) {
+                                    0.93f
+                                } else {
+                                    0.96f
+                                }
+                            ) {
+                                Blocks.DEAD_BUSH
+                            } else {
+                                Blocks.GRASS_TUFT
+                            }
                         )
                     }
                     Survival.Biome.OAK_FOREST -> if (
@@ -10018,12 +10187,27 @@ class World(
                     ) {
                         put(
                             gx, hi + 1, gz,
-                            if (roll > 0.97f) Blocks.BERRY_BUSH
-                            else Blocks.GRASS_TUFT
+                            when {
+                                roll > 0.97f ->
+                                    Blocks.BERRY_BUSH
+                                generatorVersion >= 19 &&
+                                    moist > 0.62f &&
+                                    roll > 0.955f ->
+                                    Blocks.MUSHROOM_BROWN
+                                else -> Blocks.GRASS_TUFT
+                            }
                         )
                     }
                     Survival.Biome.CONIFER_FOREST -> if (
-                        hi > SEA + 1 && roll > 0.92f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 19
+                        ) {
+                            // Shaded conifer floor holds
+                            // its snow layer longer.
+                            0.92f - (0.5f - sunlit) * 0.08f
+                        } else {
+                            0.92f
+                        }
                     ) {
                         put(gx, hi + 1, gz, Blocks.SNOW_LAYER)
                     }
