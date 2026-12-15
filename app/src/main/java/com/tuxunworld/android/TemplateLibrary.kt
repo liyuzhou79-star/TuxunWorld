@@ -20,19 +20,22 @@ object TemplateLibrary {
         val previewAsset: String,
         val baseMetersPerCell: Float,
         val widthCells: Int,
-        val heightCells: Int
+        val heightCells: Int,
+        val attribution: String = ""
     )
 
     val CATALOG = listOf(
         Entry(
             EarthTemplate.ICELAND, "冰岛", "欧洲", "北欧",
             "全国", "冰川 · 峡湾 · 黑沙滩 · 火山",
-            "earth/iceland_preview.png", 82f, 8000, 5543
+            "earth/iceland_preview.png", 82f, 8000, 5543,
+            "数据：Natural Earth（公有领域）· Terrarium 高程"
         ),
         Entry(
             EarthTemplate.BEIJING, "北京 · 二环", "亚洲", "华北",
             "北京", "故宫 · 天安门 · 胡同 · 长安街",
-            "earth/beijing_preview.png", 0.5f, 13660, 18860
+            "earth/beijing_preview.png", 0.5f, 13660, 18860,
+            "数据 © OpenStreetMap contributors · ODbL 1.0"
         )
     )
 

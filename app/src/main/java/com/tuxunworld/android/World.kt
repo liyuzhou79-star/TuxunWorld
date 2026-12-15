@@ -6541,26 +6541,59 @@ class World(
                         data.setLocal(
                             lx, ground, lz, Blocks.PLAZA_TILE
                         )
+                        // Outline-aware detail (v6.13.0):
+                        // parapet on the footprint edge,
+                        // shopfront where the building
+                        // meets a road, window bands,
+                        // slope roof on low-rise homes.
+                        val edge = BeijingTemplate.isEdge(
+                            x, z, earthScale,
+                            BeijingTemplate.BUILDING
+                        )
+                        val shopfront = edge &&
+                            BeijingTemplate.touchesRoad(
+                                x, z, earthScale
+                            )
+                        val lowRise = col.heightM <= 7 &&
+                            (col.style == 0 || col.style == 1)
                         for (y in ground + 1..
                             ground + hBlocks) {
                             val rel = y - ground
                             val b = when {
+                                rel == hBlocks && edge &&
+                                    col.style != 7 &&
+                                    !lowRise ->
+                                    Blocks.PARAPET
                                 rel == hBlocks ->
                                     if (col.style == 7) {
                                         Blocks.EAVE
+                                    } else if (lowRise) {
+                                        Blocks.ROOF_SLOPE
                                     } else {
                                         Blocks.ROOF_FLAT
                                     }
                                 rel == hBlocks - 1 &&
-                                    col.style == 7 ->
+                                    (col.style == 7 ||
+                                        lowRise) ->
                                     Blocks.ROOF_SLOPE
                                 rel <= 2 &&
                                     (col.style == 2 ||
-                                        col.style == 6) ->
-                                    Blocks.SHOP_FACADE
-                                col.style == 6 &&
-                                    rel % 6 == 0 ->
+                                        col.style == 6 ||
+                                        shopfront) ->
+                                    if (rel == 1 && shopfront &&
+                                        col.style != 6) {
+                                        Blocks.ROLLER_DOOR
+                                    } else {
+                                        Blocks.SHOP_FACADE
+                                    }
+                                edge && rel % 6 == 0 &&
+                                    (col.style == 1 ||
+                                        col.style == 6 ||
+                                        col.style == 0) ->
                                     Blocks.GLASS_WALL
+                                edge && rel % 6 == 3 &&
+                                    col.style == 1 ->
+                                    Blocks.BALCONY
                                 else -> facade
                             }
                             data.setLocal(lx, y, lz, b)
@@ -6579,6 +6612,21 @@ class World(
                             else -> Blocks.ASPHALT
                         }
                         data.setLocal(lx, ground, lz, b)
+                        // Street lamps on major-road
+                        // sidewalks (v6.13.0).
+                        if (b == Blocks.SIDEWALK &&
+                            BeijingTemplate.lampAt(
+                                x, z, col.roadClass
+                            )
+                        ) {
+                            for (y in ground + 1..
+                                ground + 6) {
+                                data.setLocal(
+                                    lx, y, lz,
+                                    Blocks.LAMP_POST
+                                )
+                            }
+                        }
                     }
                     BeijingTemplate.BRIDGE -> {
                         data.setLocal(
@@ -6600,8 +6648,19 @@ class World(
                         data.setLocal(
                             lx, ground - 1, lz, Blocks.GRAVEL
                         )
+                        // Stone embankment at the
+                        // shoreline (v6.13.0).
                         data.setLocal(
-                            lx, ground, lz, Blocks.WATER
+                            lx, ground, lz,
+                            if (BeijingTemplate.isEdge(
+                                    x, z, earthScale,
+                                    BeijingTemplate.WATER
+                                )
+                            ) {
+                                Blocks.EMBANKMENT
+                            } else {
+                                Blocks.WATER
+                            }
                         )
                     }
                     BeijingTemplate.PLAZA -> data.setLocal(

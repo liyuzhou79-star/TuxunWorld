@@ -5705,7 +5705,12 @@ class MainActivity : Activity() {
         layout.addView(preview, LinearLayout.LayoutParams(-1, dp(220)))
         val tags = TextView(this)
         tags.text = entry.continent + " · " + entry.region +
-            " · " + entry.city + "\n" + entry.tags
+            " · " + entry.city + "\n" + entry.tags +
+            if (entry.attribution.isNotEmpty()) {
+                "\n" + entry.attribution
+            } else {
+                ""
+            }
         tags.textSize = fs(15f)
         layout.addView(tags)
         val nameInput = EditText(this)

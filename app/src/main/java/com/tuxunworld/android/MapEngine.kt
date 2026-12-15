@@ -254,8 +254,18 @@ object MapEngine {
                 x, z, w.earthScale
             )
             if (cell < 8) {
+                // Footprint/shoreline outline at fine
+                // zoom (v6.13.0), still no labels.
+                val outline = (
+                    col.kind == BeijingTemplate.BUILDING ||
+                        col.kind == BeijingTemplate.WATER
+                    ) && BeijingTemplate.isEdge(
+                        x, z, w.earthScale, col.kind
+                    )
+                val base = BeijingTemplate.mapColor(col)
                 return Cell(
-                    BeijingTemplate.mapColor(col), null, null
+                    if (outline) shade(base, 0.72f) else base,
+                    null, null
                 )
             }
             val half = cell / 2

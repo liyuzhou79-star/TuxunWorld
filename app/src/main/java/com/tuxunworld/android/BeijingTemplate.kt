@@ -405,6 +405,37 @@ object BeijingTemplate {
         return bestName
     }
 
+    /**
+     * True when a neighbour column is a different kind
+     * (building outline / shoreline / plaza edge).
+     */
+    fun isEdge(
+        x: Int, z: Int, scale: Float, kind: Int
+    ): Boolean =
+        columnAt(x + 1, z, scale).kind != kind ||
+            columnAt(x - 1, z, scale).kind != kind ||
+            columnAt(x, z + 1, scale).kind != kind ||
+            columnAt(x, z - 1, scale).kind != kind
+
+    /** True when any neighbour column is a road. */
+    fun touchesRoad(x: Int, z: Int, scale: Float): Boolean =
+        columnAt(x + 1, z, scale).kind == ROAD ||
+            columnAt(x - 1, z, scale).kind == ROAD ||
+            columnAt(x, z + 1, scale).kind == ROAD ||
+            columnAt(x, z - 1, scale).kind == ROAD
+
+    /**
+     * Deterministic street-lamp spacing on major-road
+     * sidewalks: one lamp every 40 blocks along a
+     * hashed grid, never two in the same cell.
+     */
+    fun lampAt(x: Int, z: Int, roadClass: Int): Boolean {
+        if (roadClass >= 5) return false
+        val gx = Math.floorMod(x, 40)
+        val gz = Math.floorMod(z, 40)
+        return gx == 0 && gz == 20
+    }
+
     /** Surface word for the HUD when no real name is near. */
     fun surfaceName(kind: Int): String = when (kind) {
         ROAD, BRIDGE -> "道路"
