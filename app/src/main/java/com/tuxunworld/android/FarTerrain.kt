@@ -159,11 +159,14 @@ object FarTerrain {
                 // One pattern verdict (v1.93.0): the
                 // old height+block pair judged the
                 // carved band twice per cell.
-                val block = world.farSurfaceBlock(
-                    cx, cz, patternCenter, regionX, regionZ
+                // Cell centre trusted in-region
+                // (v2.3.0): no per-cell regionOf
+                // pair, no Int.toInt() no-op.
+                val block = world.farSurfaceBlockCell(
+                    cx, cz, patternCenter
                 )
-                if (block.toInt() != lastBlock) {
-                    lastBlock = block.toInt()
+                if (block != lastBlock) {
+                    lastBlock = block
                     Textures.uvInto(Textures.tileFor(block, 2), uv)
                     uv0 = uv[0]; uv1 = uv[1]
                     uv2 = uv[2]; uv3 = uv[3]

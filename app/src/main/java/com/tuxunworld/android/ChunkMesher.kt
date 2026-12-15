@@ -619,7 +619,11 @@ object ChunkMesher {
      * shader adds it back through a uniform. Pure;
      * the exhaustive field tests pin every range.
      */
-    fun packVertex(
+    // Inline (v2.3.0): packPass calls this per
+    // vertex (about 26k a chunk); the body uses
+    // only its parameters, so it expands at the
+    // call site with identical quantise/clamp/pack.
+    inline fun packVertex(
         out: IntArray, at: Int, bandMinY: Float,
         px: Float, py: Float, pz: Float,
         u: Float, v: Float, shade: Float, tile: Float
@@ -739,14 +743,18 @@ object ChunkMesher {
             ShortArray(need)
         }
         var at = 0
+        // Index base walks (v2.3.0): base + f * 4
+        // recomputed per face; the cursor visits
+        // the same bases.
+        var b = base
         for (f in 0 until faces) {
-            val b = base + f * 4
             arr[at++] = b.toShort()
             arr[at++] = (b + 1).toShort()
             arr[at++] = (b + 2).toShort()
             arr[at++] = b.toShort()
             arr[at++] = (b + 2).toShort()
             arr[at++] = (b + 3).toShort()
+            b += 4
         }
         shorts.put(arr, 0, need)
     }

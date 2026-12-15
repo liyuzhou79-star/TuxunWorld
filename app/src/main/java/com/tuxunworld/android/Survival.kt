@@ -145,8 +145,26 @@ object Survival {
         nEco: Float, nEco2: Float, nRare: Float, exK: Float
     ): Biome {
         val ex = exK.coerceIn(0f, 3.5f)
+        return biomeForV9(
+            temperature, humidity, height, seaLevel,
+            snowHeight, nEco, nEco2, nRare,
+            0.905f - 0.018f * ex, 0.030f + 0.016f * ex,
+            0.865f - 0.028f * ex
+        )
+    }
+
+    /** [biomeForV9] with thresholds precomputed
+     *  (v2.3.0): World holds the three edges as
+     *  fields; the decision is value for value. */
+    fun biomeForV9(
+        temperature: Float, humidity: Float, height: Int,
+        seaLevel: Int, snowHeight: Int,
+        nEco: Float, nEco2: Float, nRare: Float,
+        volcanoEdge: Float, canyonBand: Float,
+        stoneEdge: Float
+    ): Biome {
         // Volcano cones first: warm rare districts, any height.
-        if (nRare > 0.905f - 0.018f * ex && temperature > 0.44f &&
+        if (nRare > volcanoEdge && temperature > 0.44f &&
             humidity < 0.72f
         ) {
             return Biome.VOLCANO
@@ -173,13 +191,12 @@ object Survival {
             }
         }
         // Canyon rift: a winding noise band, wider when exaggerated.
-        val canyonBand = 0.030f + 0.016f * ex
         if (kotlin.math.abs(nEco2 - 0.5f) < canyonBand &&
             temperature > 0.40f && height > seaLevel + 5
         ) {
             return Biome.CANYON
         }
-        if (nEco > 0.865f - 0.028f * ex &&
+        if (nEco > stoneEdge &&
             temperature in 0.38f..0.74f && height > seaLevel + 3
         ) {
             return Biome.STONE_FOREST
@@ -255,7 +272,24 @@ object Survival {
         nEco: Float, nEco2: Float, nRare: Float, exK: Float
     ): Biome {
         val ex = exK.coerceIn(0f, 3.5f)
-        if (nRare > 0.898f - 0.018f * ex && temperature > 0.42f &&
+        return biomeForV10(
+            temperature, humidity, height, seaLevel,
+            snowHeight, nEco, nEco2, nRare,
+            0.898f - 0.018f * ex, 0.042f + 0.018f * ex,
+            0.815f - 0.028f * ex
+        )
+    }
+
+    /** [biomeForV10] with thresholds precomputed
+     *  (v2.3.0), see [biomeForV9] overload. */
+    fun biomeForV10(
+        temperature: Float, humidity: Float, height: Int,
+        seaLevel: Int, snowHeight: Int,
+        nEco: Float, nEco2: Float, nRare: Float,
+        volcanoEdge: Float, canyonBand: Float,
+        stoneEdge: Float
+    ): Biome {
+        if (nRare > volcanoEdge && temperature > 0.42f &&
             humidity < 0.74f
         ) {
             return Biome.VOLCANO
@@ -281,13 +315,12 @@ object Survival {
                 else -> Biome.PLAINS
             }
         }
-        val canyonBand = 0.042f + 0.018f * ex
         if (kotlin.math.abs(nEco2 - 0.5f) < canyonBand &&
             temperature > 0.38f && height > seaLevel + 5
         ) {
             return Biome.CANYON
         }
-        if (nEco > 0.815f - 0.028f * ex &&
+        if (nEco > stoneEdge &&
             temperature in 0.36f..0.76f && height > seaLevel + 3
         ) {
             return Biome.STONE_FOREST

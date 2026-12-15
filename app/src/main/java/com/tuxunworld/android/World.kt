@@ -2461,6 +2461,48 @@ class World(
     private val v3LevelSpan: Float =
         v3ColdLevel - v3WarmLevel
 
+    // Ecosystem decision thresholds once (v2.3.0):
+    // biomeForV9/V10 recomputed the ex clamp and
+    // the volcano/canyon/stone-forest edges on
+    // every decision (about 512 a chunk) though
+    // they depend only on constructor inputs.
+    // Same expressions on ecoEx (the clamped ex
+    // the decision used), computed once; the
+    // version picks the v9 or v10 literals.
+    internal val biomeVolcanoEdge: Float = if (
+        generatorVersion >= 10
+    ) {
+        0.898f - 0.018f * ecoEx
+    } else {
+        0.905f - 0.018f * ecoEx
+    }
+    internal val biomeCanyonBand: Float = if (
+        generatorVersion >= 10
+    ) {
+        0.042f + 0.018f * ecoEx
+    } else {
+        0.030f + 0.016f * ecoEx
+    }
+    internal val biomeStoneEdge: Float = if (
+        generatorVersion >= 10
+    ) {
+        0.815f - 0.028f * ecoEx
+    } else {
+        0.865f - 0.028f * ecoEx
+    }
+    // Plateau/tree height gates once (v2.3.0):
+    // isPlateau and the tree loop recomputed
+    // these per call/chunk from exKCached.
+    internal val plateauMinHeight: Int =
+        (29f + 23f * exKCached).toInt()
+    private val treeTopHeight: Int = if (
+        generatorVersion >= 2
+    ) {
+        (40f + 38f * exKCached).toInt()
+    } else {
+        30
+    }
+
     /**
      * Ecosystem patch noises: district / medium / rare.
      * v10 (v1.27.0) uses lower frequencies so patches are
@@ -2515,11 +2557,15 @@ class World(
         // never change after construction.
         generatorVersion >= 10 -> Survival.biomeForV10(
             temperature, humidity, height, SEA,
-            snowLineCached, eco, eco2, ecoRare, exKCached
+            snowLineCached, eco, eco2, ecoRare,
+            biomeVolcanoEdge, biomeCanyonBand,
+            biomeStoneEdge
         )
         generatorVersion >= 9 -> Survival.biomeForV9(
             temperature, humidity, height, SEA,
-            snowLineCached, eco, eco2, ecoRare, exKCached
+            snowLineCached, eco, eco2, ecoRare,
+            biomeVolcanoEdge, biomeCanyonBand,
+            biomeStoneEdge
         )
         generatorVersion >= 8 ->
             Survival.biomeForV8(
@@ -3264,6 +3310,29 @@ class World(
     /** [farSurfaceBlock] with the centre resolved
      *  once per far chunk (v2.2.0, see
      *  [terrainHeightFar]). */
+    /** Far cell block, centre trusted (v2.3.0):
+     *  cell centres sit in the chunk's region
+     *  (chunk edge 16 divides region edge 16384),
+     *  so the per-cell regionOf pair the corner
+     *  overload runs cannot fail here. Null centre
+     *  is the old path. */
+    internal fun farSurfaceBlockCell(
+        x: Int, z: Int, center: IntArray?
+    ): Int {
+        if (center != null) {
+            if (GiantPattern.inBand(
+                    x - center[0], z - center[2]
+                )
+            ) {
+                return Blocks.OBSIDIAN
+            }
+            return surfaceBlockCore(
+                x, z, terrainHeightRaw(x, z) + yOffset
+            )
+        }
+        return farSurfaceBlock(x, z)
+    }
+
     internal fun farSurfaceBlock(
         x: Int, z: Int, center: IntArray?,
         regionX: Int, regionZ: Int
@@ -3705,7 +3774,15 @@ class World(
     internal fun hash3FromBase(base: Long, y: Int): Float =
         hash3RawFromBase(base, y).toFloat() / 0xFFFFFFL.toFloat()
 
-    private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
+    // Inline prologue helpers (v2.3.0): valueNoise /
+    // valueNoiseAbove run about fifty thousand times
+    // a chunk and each paid five small calls
+    // (floorToInt x2, smooth x2, noiseSlot) for a
+    // few arithmetic ops. Inlined, the same
+    // expressions expand at the call site; every
+    // float/int operation and its order is unchanged.
+    private inline fun smooth(t: Float): Float =
+        t * t * (3f - 2f * t)
 
     /**
      * Exact `floor(v).toInt()` without the double library
@@ -3718,7 +3795,7 @@ class World(
      * result (and the fractional part derived from it) is
      * identical for every input.
      */
-    internal fun floorToInt(v: Float): Int {
+    internal inline fun floorToInt(v: Float): Int {
         if (v > -2147483648f && v < 2147483648f) {
             val t = v.toInt()
             return if (v < 0f && t.toFloat() != v) t - 1 else t
@@ -3803,7 +3880,7 @@ class World(
 
     /** Slot for a lattice cell (v1.96.0, mask for
      *  the 512-slot table). */
-    private fun noiseSlot(xi: Int, zi: Int): Int {
+    private inline fun noiseSlot(xi: Int, zi: Int): Int {
         var slotHash = xi * -1640531527
         slotHash = slotHash xor (zi * -2048144789)
         slotHash = slotHash xor (slotHash ushr 13)
@@ -4139,7 +4216,7 @@ class World(
 
     fun isPlateau(x: Int, z: Int): Boolean =
         plateauMask(x, z) > 0.55f &&
-            terrainHeightRaw(x, z) >= (29f + 23f * exK()).toInt()
+            terrainHeightRaw(x, z) >= plateauMinHeight
 
     /**
      * Smoothstep with saturated early-out (v1.68.0): the
@@ -5151,7 +5228,7 @@ class World(
         val snowCoverHi = (snowLineLocal + 3).toFloat()
         val snowCoverSea = (SEA + 4).toFloat()
         val snowCoverMid = (snowLineLocal - 4).toFloat()
-        val plateauMinY = (29f + 23f * exK()).toInt()
+        val plateauMinY = plateauMinHeight
         val spawn = spawnBlock()
         // Cave y terms once per chunk (v1.96.0): the
         // same four products the cave/cavern calls
@@ -5801,11 +5878,7 @@ class World(
         }
         // Trees: consider origins in a margin around the chunk so canopies
         // crossing chunk borders are identical from either side.
-        val treeTop = if (generatorVersion >= 2) {
-            (40f + 38f * exK()).toInt()
-        } else {
-            30
-        }
+        val treeTop = treeTopHeight
         // Direct grid indexing (v1.62.0): candidates walk
         // the sampling grid in row order, so the cell
         // index just advances; the old form recomputed
@@ -6991,7 +7064,7 @@ class World(
         // v9: ~70% of regions look (more falls), exaggerated
         // worlds up to ~84%; older generators keep 48%.
         val skipAbove = if (generatorVersion >= 9) {
-            0.70f + 0.07f * exK().coerceIn(0f, 3.5f)
+            0.70f + 0.07f * ecoEx
         } else {
             0.52f
         }
@@ -7126,7 +7199,7 @@ class World(
             // exaggeration; older generators 1-3): centre always,
             // sides when the cliff edge continues at similar height.
             val halfWidth = if (generatorVersion >= 9) {
-                1 + (exK().coerceIn(0f, 3.5f) * 1.4f).toInt()
+                1 + (ecoEx * 1.4f).toInt()
             } else {
                 1
             }
@@ -8225,7 +8298,7 @@ class World(
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
         }
-        val ex = exK().coerceIn(0f, 3.5f)
+        val ex = ecoEx
         if (generatorVersion >= 13) {
             stampStoneForest(data, baseX, baseZ, sampler, spawn)
         }
@@ -8373,7 +8446,7 @@ class World(
             if (py !in 0 until HEIGHT) return
             data[(py * CHUNK + lz) * CHUNK + lx] = b
         }
-        val ex = exK().coerceIn(0f, 3.5f)
+        val ex = ecoEx
         val cell = StoneForest.CELL
         val cx0 = Math.floorDiv(baseX - 3, cell)
         val cx1 = Math.floorDiv(baseX + CHUNK + 2, cell)
@@ -8478,7 +8551,7 @@ class World(
         }
         val trunk = giantTrunkHeight(x, z, exaggerated) +
             if (generatorVersion >= 9) {
-                (exK().coerceIn(0f, 3.5f) * 4f).toInt()
+                (ecoEx * 4f).toInt()
             } else {
                 0
             }
