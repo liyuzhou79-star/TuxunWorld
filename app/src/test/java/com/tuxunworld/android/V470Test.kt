@@ -39,7 +39,7 @@ class V470Test {
             0f, Nature20.screeChance(0, sea + 40, sea, 0f), 0f
         )
         assertEquals(
-            0f, Nature20.screeChance(4, sea + 10, sea, 0f), 0f
+            0f, Nature20.screeChance(4, sea + 6, sea, 0f), 0f
         )
         // Steeper, higher, drier: more scree. Monotone.
         var prev = -1f
@@ -52,8 +52,8 @@ class V470Test {
             prev = c
         }
         assertTrue(
-            Nature20.screeChance(3, sea + 34, sea, 0.4f) >
-                Nature20.screeChance(3, sea + 12, sea, 0.4f)
+            Nature20.screeChance(3, sea + 30, sea, 0.4f) >
+                Nature20.screeChance(3, sea + 8, sea, 0.4f)
         )
         assertTrue(
             Nature20.screeChance(3, sea + 30, sea, 0f) >

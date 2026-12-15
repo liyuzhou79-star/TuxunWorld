@@ -1314,18 +1314,18 @@ object Nature20 {
     /**
      * Scree (talus) probability on a grassy mountain
      * shoulder: any slope below the steep-cliff rule
-     * at 5, above SEA+10, more where steeper, higher
+     * at 5, above SEA+6, more where steeper, higher
      * and drier. Flat or low ground is exactly 0.
      */
     fun screeChance(
         slope: Int, height: Int, seaLevel: Int,
         moisture: Float
     ): Float {
-        if (slope < 1 || height <= seaLevel + 10) return 0f
-        val bySlope = slope.coerceAtMost(4) * 0.08f
+        if (slope < 1 || height <= seaLevel + 6) return 0f
+        val bySlope = slope.coerceAtMost(4) * 0.10f
         val byHeight = 0.35f + 0.65f * smoothstep(
-            (seaLevel + 10).toFloat(),
-            (seaLevel + 34).toFloat(),
+            (seaLevel + 6).toFloat(),
+            (seaLevel + 30).toFloat(),
             height.toFloat()
         )
         val dry = 1f - 0.35f * moisture.coerceIn(0f, 1f)
