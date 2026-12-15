@@ -345,28 +345,28 @@ class V171Test {
         assertEquals(
             "985, 62, -360 · 138帧 · 下午",
             InfoCapsule.text(
-                985.4f, 62.9f, -360.2f, 138.7f, true,
+                985.4, 62.9f, -360.2, 138.7f, true,
                 "下午", 0, true, false
             )
         )
         assertEquals(
             "985, 62, -360 · 138帧 · 下午 · 雨天",
             InfoCapsule.text(
-                985f, 62f, -360f, 138f, true,
+                985.0, 62f, -360.0, 138f, true,
                 "下午", 1, true, false
             )
         )
         assertEquals(
             "0, 30, 0 · 夜晚 · 雪天",
             InfoCapsule.text(
-                0f, 30f, 0f, 60f, false,
+                0.0, 30f, 0.0, 60f, false,
                 "夜晚", 2, true, false
             )
         )
         // No flying note, no save name, no headcount, and
         // clear weather stays unspelled: short at any fps.
         val t = InfoCapsule.text(
-            -12345f, 300f, 6789f, 144f, true,
+            -12345.0, 300f, 6789.0, 144f, true,
             "清晨", 0, true, false
         )
         assertFalse(t.contains("飞行"))

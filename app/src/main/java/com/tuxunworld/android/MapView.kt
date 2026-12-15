@@ -124,6 +124,10 @@ class MapView(context: Context, private val state: GameState) :
             override fun onScaleEnd(d: ScaleGestureDetector) {
                 scaling = false
                 scaleEndedMs = System.currentTimeMillis()
+                // v3.8.0: re-render only after the pinch
+                // ends; swapping the bitmap mid-gesture
+                // made the map jump under the fingers.
+                scheduleRender()
             }
         }
     )
@@ -131,7 +135,7 @@ class MapView(context: Context, private val state: GameState) :
     fun setScale(value: Float) {
         scale = value.coerceIn(MIN_SCALE, MAX_SCALE)
         invalidate()
-        scheduleRender()
+        if (!scaling) scheduleRender()
     }
 
     fun zoomBy(factor: Float) = setScale(scale * factor)
@@ -198,7 +202,11 @@ class MapView(context: Context, private val state: GameState) :
                     centerX -= ((event.x - lastX) / scale).toDouble()
                     centerZ -= ((event.y - lastY) / scale).toDouble()
                     invalidate()
-                    scheduleRender()
+                    // v3.8.0: no render scheduling per move
+                    // (it kept resetting the debounce and
+                    // swapped bitmaps mid-drag); onDraw
+                    // schedules only past the cache edge,
+                    // and ACTION_UP schedules the refill.
                 }
                 if (event.pointerCount == 1) {
                     lastX = event.x; lastY = event.y
@@ -222,6 +230,7 @@ class MapView(context: Context, private val state: GameState) :
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val wasDragging = dragging
                 dragging = false
+                if (wasDragging) scheduleRender()
                 if (legendTapDown &&
                     event.actionMasked == MotionEvent.ACTION_UP &&
                     hypot(event.x - downX, event.y - downY) <

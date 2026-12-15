@@ -1247,11 +1247,11 @@ object Textures {
             // (not open water) from high above.
             c.noisy(148, 204, 242, 6, r)
             for (i in 0 until 22) {
-                c.set(4 + i, 6 + i / 2, argb(208, 236, 252))
-                c.set(26 - i, 20 + i / 3, argb(198, 230, 250))
+                c.set(4 + i, 6 + i / 2, argb(188, 224, 248))
+                c.set(26 - i, 20 + i / 3, argb(182, 220, 246))
             }
-            c.speckle(r, 46, argb(196, 230, 250), 2)
-            c.speckle(r, 20, argb(128, 188, 234), 2)
+            c.speckle(r, 30, argb(186, 224, 248), 2)
+            c.speckle(r, 12, argb(140, 196, 238), 2)
         }
 
         tile(T_BED_TOP) { c, r ->

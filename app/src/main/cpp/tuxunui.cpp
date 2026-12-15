@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <chrono>
 #include <vector>
 
 #include "panel_gesture.h"
@@ -1334,6 +1335,21 @@ float gPanelTouchStartY = 0.0f;
 float gPanelTouchLastY = 0.0f;
 bool gPanelTouchDown = false;
 bool gPanelScrolled = false;
+// Fling (v3.8.0, mirrors PanelFling in PanelLogic.kt):
+// release velocity from recent drag samples, exponential
+// decay in drawPanel, stops on touch-down or at an end.
+float gPanelFlingVel = 0.0f;      // px/s, + scrolls up
+double gPanelFlingLastMs = 0.0;
+float gPanelSampleY = 0.0f;
+double gPanelSampleMs = 0.0;
+float gPanelPrevSampleY = 0.0f;
+double gPanelPrevSampleMs = 0.0;
+double panelNowMs() {
+    return std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now()
+                   .time_since_epoch())
+        .count();
+}
 
 struct PanelLayout {
     float x, y, w, h;
@@ -1510,7 +1526,7 @@ float panelContentHeight() {
     }
     // Bottom padding (v1.87.0): the last row can scroll
     // fully above the footer instead of hiding behind it.
-    return h + dp(30);
+    return h + dp(44);
 }
 
 float panelMaxScroll(const PanelLayout &L) {
@@ -1612,7 +1628,7 @@ RectF panelFooterRect(const PanelLayout &L, int index) {
     float total = btnW * count + gap * (count - 1);
     float startX = L.x + (L.w - total) * 0.5f;
     int slot = (index == 1 && gPanelFooter[0] >= 0) ? 1 : 0;
-    return {startX + slot * (btnW + gap), L.footerY, btnW, dp(54)};
+    return {startX + slot * (btnW + gap), L.footerY, btnW, dp(58)};
 }
 
 // Number drawing with digit labels; supports one decimal and percent.
@@ -1994,6 +2010,24 @@ void drawPanel() {
     if (gPanelKind == 0 || gWidth == 0) return;
     PanelLayout L = panelLayout();
     float maxScroll = panelMaxScroll(L);
+    if (gPanelFlingVel != 0.0f && !gPanelTouchDown) {
+        double now = panelNowMs();
+        float dt = (float) ((now - gPanelFlingLastMs) / 1000.0);
+        gPanelFlingLastMs = now;
+        if (dt > 0.0f && dt < 0.25f) {
+            gPanelScroll += gPanelFlingVel * dt;
+            gPanelFlingVel *= std::exp(-3.2f * dt);
+            if (std::fabs(gPanelFlingVel) < 24.0f) {
+                gPanelFlingVel = 0.0f;
+            }
+            if (gPanelScroll <= 0.0f ||
+                gPanelScroll >= maxScroll) {
+                gPanelFlingVel = 0.0f;
+            }
+        } else if (dt >= 0.25f) {
+            gPanelFlingVel = 0.0f;
+        }
+    }
     if (gPanelScroll > maxScroll) gPanelScroll = maxScroll;
     if (gPanelScroll < 0.0f) gPanelScroll = 0.0f;
 
@@ -2635,6 +2669,7 @@ Java_com_tuxunworld_android_NativeUi_nativePanelSet(
     gPanelPressedRow = -1;
     gPanelPressedFooter = -1;
     gPanelSliderRow = -1;
+    if (kindChanged) gPanelFlingVel = 0.0f;
 }
 
 JNIEXPORT void JNICALL
@@ -2650,6 +2685,7 @@ Java_com_tuxunworld_android_NativeUi_nativePanelClose(JNIEnv *, jobject) {
     gPanelPressedFooter = -1;
     gPanelSliderRow = -1;
     gPanelTouchDown = false;
+    gPanelFlingVel = 0.0f;
 }
 
 // action: 0=down 1=move 2=up 3=cancel.
@@ -2672,6 +2708,11 @@ Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
     if (action == 0) {
         gPanelTouchDown = true;
         gPanelScrolled = false;
+        gPanelFlingVel = 0.0f;
+        gPanelSampleY = y;
+        gPanelPrevSampleY = y;
+        gPanelSampleMs = panelNowMs();
+        gPanelPrevSampleMs = gPanelSampleMs;
         gPanelTouchStartX = x;
         gPanelTouchStartY = y;
         gPanelTouchLastY = y;
@@ -2712,6 +2753,15 @@ Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
     if (action == 1) {
         float dy = y - gPanelTouchLastY;
         gPanelTouchLastY = y;
+        {
+            double now = panelNowMs();
+            if (now - gPanelSampleMs >= 24.0) {
+                gPanelPrevSampleY = gPanelSampleY;
+                gPanelPrevSampleMs = gPanelSampleMs;
+                gPanelSampleY = y;
+                gPanelSampleMs = now;
+            }
+        }
         if (gPanelSliderCandidate >= 0 && gPanelSliderRow < 0 &&
             !gPanelScrolled) {
             int intent = tuxun_gesture::decide(
@@ -2753,6 +2803,19 @@ Java_com_tuxunworld_android_NativeUi_nativePanelTouch(JNIEnv *, jobject,
     }
     if (action == 2) {
         gPanelTouchDown = false;
+        if (gPanelScrolled && gPanelSliderRow < 0) {
+            double dtMs = panelNowMs() - gPanelPrevSampleMs;
+            if (dtMs > 0.0 && dtMs < 220.0) {
+                float v = -(y - gPanelPrevSampleY) * 1000.0f /
+                          (float) dtMs;
+                if (std::fabs(v) >= 140.0f) {
+                    if (v > 4200.0f) v = 4200.0f;
+                    if (v < -4200.0f) v = -4200.0f;
+                    gPanelFlingVel = v;
+                    gPanelFlingLastMs = panelNowMs();
+                }
+            }
+        }
         int sliderRow = gPanelSliderRow;
         gPanelSliderRow = -1;
         if (sliderRow < 0 && gPanelSliderCandidate >= 0 &&

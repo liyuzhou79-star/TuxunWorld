@@ -583,6 +583,44 @@ object MapZoom {
     }
 }
 
+/** Panel fling physics (v3.8.0), mirrored in tuxunui.cpp:
+ * release velocity from the last drag samples keeps the
+ * list gliding with exponential decay; touching down or
+ * hitting either end stops it. Units px and px/s. */
+object PanelFling {
+    const val MIN_VELOCITY = 140f
+    const val MAX_VELOCITY = 4200f
+    const val DECAY_PER_SEC = 3.2f
+    const val STOP_VELOCITY = 24f
+
+    /** Scroll velocity at release: finger moving up
+     * (dy negative over dt) scrolls content up (positive). */
+    fun releaseVelocity(dyPx: Float, dtMs: Long): Float {
+        if (dtMs <= 0L) return 0f
+        val v = -dyPx * 1000f / dtMs
+        return if (kotlin.math.abs(v) < MIN_VELOCITY) 0f
+        else v.coerceIn(-MAX_VELOCITY, MAX_VELOCITY)
+    }
+
+    /** One frame step: returns (scroll, velocity) clamped
+     * to [0, maxScroll]; velocity dies at either end. */
+    fun step(
+        scroll: Float, velocity: Float,
+        dtSec: Float, maxScroll: Float
+    ): FloatArray {
+        if (velocity == 0f || dtSec <= 0f) {
+            return floatArrayOf(scroll, velocity)
+        }
+        var next = scroll + velocity * dtSec
+        var v = velocity *
+            kotlin.math.exp(-DECAY_PER_SEC * dtSec)
+        if (kotlin.math.abs(v) < STOP_VELOCITY) v = 0f
+        if (next <= 0f) { next = 0f; v = 0f }
+        if (next >= maxScroll) { next = maxScroll; v = 0f }
+        return floatArrayOf(next, v)
+    }
+}
+
 /** Creative/survival switching rules (v1.73.0). */
 object ModeSwitch {
     /** LAN guests may not switch: the host world sets the mode. */

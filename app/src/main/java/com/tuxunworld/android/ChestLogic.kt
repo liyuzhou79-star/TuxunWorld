@@ -500,7 +500,7 @@ object SettingsLayout {
     const val ROW_SLIDER_H = 78f
     const val ROW_TEXT_H = 46f
     const val ROW_GAP = 6f
-    const val BOTTOM_PAD = 30f
+    const val BOTTOM_PAD = 44f
     const val SLIDER_TRACK_H = 16f
     const val SLIDER_KNOB = 36f
     const val TOGGLE_PILL_W = 96f

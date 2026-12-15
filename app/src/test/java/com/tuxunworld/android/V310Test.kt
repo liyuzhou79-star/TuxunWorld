@@ -111,9 +111,9 @@ class V310Test {
         }
         val rows = listOf(62f, 60f, 78f, 46f)
         assertEquals(
-            rows.sum() + 6f * rows.size + 30f,
+            rows.sum() + 6f * rows.size + 44f,
             SettingsLayout.contentHeight(rows))
-        assertEquals(30f, SettingsLayout.contentHeight(emptyList()))
+        assertEquals(44f, SettingsLayout.contentHeight(emptyList()))
         var scrollChecked = 0
         val rnd = Random(31)
         repeat(20000) {
@@ -303,7 +303,7 @@ class V310Test {
             File("app/build.gradle.kts"),
             File("repo/app/build.gradle.kts")
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 127"))
-        assertTrue(gradle.contains("versionName = \"3.7.0\""))
+        assertTrue(gradle.contains("versionCode = 128"))
+        assertTrue(gradle.contains("versionName = \"3.8.0\""))
     }
 }

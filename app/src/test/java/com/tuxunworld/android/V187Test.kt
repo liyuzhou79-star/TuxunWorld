@@ -361,7 +361,7 @@ class V187Test {
         assertTrue(main.contains("meta.chests"))
         assertTrue(main.contains("state.chestStore.decode"))
         // Plain-language settings label, no implementation talk.
-        assertTrue(main.contains("快速构建地形"))
+        assertTrue(main.contains("快速生成地形"))
         assertFalse(main.contains("原生网格构建"))
         val renderer = readSource(
             "src/main/java/com/tuxunworld/android/Renderer.kt"
@@ -372,7 +372,7 @@ class V187Test {
         assertFalse(renderer.contains("开箱得到"))
         val cpp = readSource("src/main/cpp/tuxunui.cpp")
         // Settings bottom padding + bigger slider knob.
-        assertTrue(cpp.contains("dp(30)"))
+        assertTrue(cpp.contains("dp(44)"))
         assertTrue(cpp.contains("dp(36), dp(36)"))
         val nativeUi = readSource(
             "src/main/java/com/tuxunworld/android/NativeUi.kt"

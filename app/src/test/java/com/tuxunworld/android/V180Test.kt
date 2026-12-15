@@ -230,7 +230,7 @@ class V180Test {
         assertTrue(renderer.contains("retiredIbos"))
         assertTrue(renderer.contains("val newId = ids[0]"))
         val main = read("MainActivity.kt")
-        assertTrue(main.contains("远处地形自动简化"))
+        assertTrue(main.contains("远处地形省电简化"))
         assertFalse(main.contains("高空自动简化"))
         assertFalse(main.contains("简化保护中"))
         assertTrue(main.contains("已加载"))

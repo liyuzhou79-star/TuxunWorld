@@ -785,7 +785,7 @@ class MainActivity : Activity() {
             右上角有小地图：俯视周围地形，白箭头是你和朝向，黄旗是出生点或床；点一下打开全屏地图（双指缩放、拖动平移，村庄和家都有标记），设置里能关掉。
             镐和斧有耐久：挖方块、打怪都会磨损，快捷栏和背包里看耐久条（变红就是快坏了），用坏会碎掉，创造模式不磨损。
             合成一张床（木板×3+树叶×3）放在家里：准星对准床点「放」，晚上睡觉直接跳到天亮，白天点床把重生点设在床边，死了就回床边。
-            主菜单「存档列表」里每个世界单独存档，可改名、载入、删除，最多 10000 个；「设置」里能调视距、灵敏度、音量和摇杆。
+            主菜单「存档列表」里每个世界单独存档，可改名、载入、删除，最多 10000 个；「设置」里能调能看多远、灵敏度、音量和摇杆。
             红心下面是饥饿值（鸡腿图标）：疾跑、挖方块、回血都会消耗；太饿跑不动也不回血，饿到底会慢慢扣血但不会饿死。丛林和平原有浆果丛，准星对准点「放」采浆果，选中浆果或浆果面包（浆果×3 合成）点「放」吃掉回饥饿。
             夜里除了夜影怪还有跳跳怪：橙色圆身子、一个大眼睛，蓄力跳着扑过来，打倒掉浆果或木棍。
             往远处走还有丛林：深绿草地、高大树木和浆果丛；沙漠、雪原、平原、丛林四种地貌都有，偶尔还能碰到几十格高的巨树。
@@ -806,7 +806,7 @@ class MainActivity : Activity() {
             下水游泳：按住「降」潜下去、按住「跳」浮上来，不按会慢慢漂浮；水是半透明的，水下有蓝色雾。水会真的流动：挖开堤坝水往低处扩散、堵住后水面慢慢退回去，瀑布水帘挖断源头也会塌下来。
             背包：上方分类页签、中间格子阵列滑动查看、下面固定显示选中物品说明和快捷栏；单击物品选中（说明立刻跟随该格子），再点下方快捷栏格子就换进去；长按物品直接丢出一组。箱子能存东西：准星对准箱子点「放」打开，左边是背包、右边是箱子，点格子拿起、再点放下，同类自动堆叠，长按或双击整组转移，两边都能点「整理」；村庄和大宅的宝箱第一次打开奖励就在格子里，拿走后就是普通存取箱，挖掉箱子里面的东西会全掉在地上。创造模式在全屏地图点任意处还能确认传送过去，生存模式不能传送。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
             新建世界能调夸张程度（0.1 到 10，默认 0.3 就是以前的程度）：程度越高山越高、谷越深、地下越深（128/160/208/256/312 格五档），滑杆右边的圆形问号能看每一档的概率和数值；热带雨林也来了，高大乔木、多层树冠、垂着藤蔓，雨下得勤，还有鹦鹉和林蛙。
-            设置里多了抗锯齿（关/2x/4x，重启生效）和光影（关/基础/精美）：基础档有角落阴影、水面反光和昼夜光色，精美档更浓郁但吃性能。
+            设置里多了边缘平滑（关/2x/4x，重启生效）和光影效果（关/基础/精美）：基础档有角落阴影、水面反光和昼夜光色，精美档更浓郁但吃性能。
             新建世界多了十五种生态：红树林沼泽、樱花林、竹林、蘑菇岛、冰川、火山、峡谷、地下溶洞、珊瑚礁、沙漠绿洲遗迹、枫叶林、高山草甸、湿地芦苇荡、石林和钟乳石洞（多在山林与峡谷之间）。夸张程度越高，火山、峡谷、石林越大越多，瀑布也更宽更多；山崖破面有碎石岩层过渡，不再光滑直切。
             下雪时地面和树冠会慢慢积雪、越积越厚，雪停后保留，天晴慢慢融化。花草蘑菇都做了立体造型，不再是贴图方块。白天画面提亮了，设置里还有亮度（标准/明亮/更亮）。
             生物变多了：羊群、山羊、兔子、螃蟹按生态出没，夜里怪物也更密。
@@ -1399,7 +1399,7 @@ class MainActivity : Activity() {
         }
         val w = state.world
         val dist = kotlin.math.hypot(
-            tx - state.px, tz - state.pz
+            tx - state.pxD, tz - state.pzD
         ).toInt()
         val terrain = MapView.biomeName(
             w.biomeAt(tx, tz), w.terrainHeight(tx, tz),
@@ -1419,8 +1419,8 @@ class MainActivity : Activity() {
                 } else {
                     -1
                 }
-                state.px = tx + 0.5f
-                state.pz = tz + 0.5f
+                state.pxD = tx + 0.5
+                state.pzD = tz + 0.5
                 state.py = MapTeleport.landingY(
                     w.terrainHeight(tx, tz), topSolid, w.seaLevel
                 )
@@ -1653,7 +1653,7 @@ class MainActivity : Activity() {
         )
         val sort = menuButton("整理")
         sort.textSize = fs(15f)
-        sort.layoutParams = LinearLayout.LayoutParams(dp(84), dp(42))
+        sort.layoutParams = LinearLayout.LayoutParams(dp(88), dp(48))
         sort.setOnClickListener { sortAction() }
         row.addView(sort)
         return row
@@ -1697,7 +1697,7 @@ class MainActivity : Activity() {
         val close = menuButton("关闭", primary = true)
         close.textSize = fs(16f)
         close.layoutParams = LinearLayout.LayoutParams(
-            dp(96), dp(44)
+            dp(100), dp(48)
         ).apply { leftMargin = dp(10) }
         close.setOnClickListener { closeChest() }
         titleRow.addView(close)
@@ -2032,7 +2032,7 @@ class MainActivity : Activity() {
         val sideWDp = (screenWDp - 60f) / 2f
         val cols = ChestGrid.colsFor(sideWDp).coerceIn(4, 6)
         val cellDp = ChestGrid.cellSize(sideWDp, cols).toInt()
-            .coerceAtLeast(44)
+            .coerceAtLeast(48)
 
         // Bag side: pooled cells, dirty-only rebind.
         val stacks = chestBagStacks()
@@ -2082,7 +2082,10 @@ class MainActivity : Activity() {
             val cell = chestBagCells[idx]
             bindChestCell(
                 cell, stack,
-                selected = t.cursor?.item == stack.item,
+                // v3.8.0: no whole-row gold frame for every
+                // same-item stack while holding one; the
+                // detail bar names what is in hand.
+                selected = false,
                 creative = state.inventory.creative
             )
             cell.root.setOnClickListener { v ->
@@ -2687,7 +2690,7 @@ class MainActivity : Activity() {
                 // Slim capsule (v1.71.0): coordinates, fps
                 // and short time/weather only.
                 infoText.text = InfoCapsule.text(
-                    state.px, state.py, state.pz,
+                    state.pxD, state.py, state.pzD,
                     state.fps, state.showFps, phase,
                     state.weatherKind, state.weatherEnabled,
                     dimension == 1
@@ -4478,7 +4481,7 @@ class MainActivity : Activity() {
         content.orientation = LinearLayout.VERTICAL
         // Bottom padding (v1.87.0): last row scrolls fully
         // into view instead of hugging the panel edge.
-        content.setPadding(0, 0, 0, dp(36))
+        content.setPadding(0, 0, 0, dp(48))
         fun groupHeader(text: String) {
             val header = TextView(this)
             header.text = text
@@ -4493,7 +4496,7 @@ class MainActivity : Activity() {
         groupHeader("画面")
         var renderSeek: GuardedSeekBar? = null
         settingRow(
-            content, "视距（区块）", { state.viewChunks.toString() },
+            content, "能看多远（区块）", { state.viewChunks.toString() },
             ChunkPipeline.MAX_VIEW_CHUNKS - ChunkPipeline.MIN_VIEW_CHUNKS,
             state.viewChunks - ChunkPipeline.MIN_VIEW_CHUNKS
         ) {
@@ -4510,7 +4513,7 @@ class MainActivity : Activity() {
             }
         }
         renderSeek = settingRow(
-            content, "渲染距离（区块）",
+            content, "方块看多远（区块）",
             { state.renderChunks.toString() },
             RenderDistance.MAX_RENDER_CHUNKS -
                 RenderDistance.MIN_RENDER_CHUNKS,
@@ -4580,7 +4583,7 @@ class MainActivity : Activity() {
         }
         content.addView(fpsCapButton)
         val scaleButton = menuButton(
-            "渲染分辨率：" + Perf.RENDER_SCALE_LABELS[state.renderScaleIndex]
+            "画面清晰度：" + Perf.RENDER_SCALE_LABELS[state.renderScaleIndex]
         )
         scaleButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(10)
@@ -4588,7 +4591,7 @@ class MainActivity : Activity() {
         scaleButton.setOnClickListener {
             state.renderScaleIndex = Perf.nextRenderScaleIndex(state.renderScaleIndex)
             scaleButton.text =
-                "渲染分辨率：" + Perf.RENDER_SCALE_LABELS[state.renderScaleIndex]
+                "画面清晰度：" + Perf.RENDER_SCALE_LABELS[state.renderScaleIndex]
             persistSettings()
             applyRenderScale()
             SoundFx.playClick()
@@ -4610,7 +4613,7 @@ class MainActivity : Activity() {
         }
         content.addView(fontButton)
         val msaaButton = menuButton(
-            "抗锯齿：" + Perf.MSAA_LABELS[settingMsaaIndex]
+            "边缘平滑：" + Perf.MSAA_LABELS[settingMsaaIndex]
         )
         msaaButton.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(10)
@@ -4618,14 +4621,14 @@ class MainActivity : Activity() {
         msaaButton.setOnClickListener {
             settingMsaaIndex = Perf.nextMsaaIndex(settingMsaaIndex)
             msaaButton.text =
-                "抗锯齿：" + Perf.MSAA_LABELS[settingMsaaIndex]
+                "边缘平滑：" + Perf.MSAA_LABELS[settingMsaaIndex]
             persistSettings()
-            showPickupToast("抗锯齿重启游戏后生效，吃性能")
+            showPickupToast("边缘平滑重启游戏后生效，吃性能")
             SoundFx.playClick()
         }
         content.addView(msaaButton)
         val lightingButton = menuButton(
-            "光影：" + Perf.LIGHTING_LABELS[state.lightingIndex]
+            "光影效果：" + Perf.LIGHTING_LABELS[state.lightingIndex]
         )
         lightingButton.layoutParams =
             LinearLayout.LayoutParams(-1, dp(52)).apply {
@@ -4634,7 +4637,7 @@ class MainActivity : Activity() {
         lightingButton.setOnClickListener {
             state.lightingIndex = Perf.nextLightingIndex(state.lightingIndex)
             lightingButton.text =
-                "光影：" + Perf.LIGHTING_LABELS[state.lightingIndex]
+                "光影效果：" + Perf.LIGHTING_LABELS[state.lightingIndex]
             applyLighting()
             persistSettings()
             SoundFx.playClick()
@@ -4768,7 +4771,7 @@ class MainActivity : Activity() {
         styleSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(styleSwitch)
         val nativeSwitch = Switch(this)
-        nativeSwitch.text = "快速构建地形（关掉更慢但更稳）"
+        nativeSwitch.text = "快速生成地形（关掉更慢但更稳）"
         nativeSwitch.textSize = fs(17f)
         nativeSwitch.setTextColor(Color.WHITE)
         nativeSwitch.isChecked = state.nativeMeshing
@@ -4780,7 +4783,7 @@ class MainActivity : Activity() {
         nativeSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(nativeSwitch)
         val simplifySwitch = Switch(this)
-        simplifySwitch.text = "远处地形自动简化（只简化渲染距离外的光滑地平线）"
+        simplifySwitch.text = "远处地形省电简化（只简化方块范围外的光滑地平线）"
         simplifySwitch.textSize = fs(17f)
         simplifySwitch.setTextColor(Color.WHITE)
         simplifySwitch.isChecked = state.autoSimplify
@@ -4806,8 +4809,17 @@ class MainActivity : Activity() {
         content.addView(logButton)
 
         val scrollContent = ScrollView(this)
+        scrollContent.isFillViewport = false
         scrollContent.addView(content)
-        val contentLp = LinearLayout.LayoutParams(dp(520), dp(360))
+        // v3.8.0: one scrolling region sized to the screen
+        // (was fixed 520x360 inside a second outer scroller:
+        // the two fought and the bottom was clipped on
+        // short landscape screens).
+        val dm = resources.displayMetrics
+        val panelW = minOf(dp(560), dm.widthPixels - dp(28))
+        val contentH = (dm.heightPixels - dp(190))
+            .coerceIn(dp(180), dp(520))
+        val contentLp = LinearLayout.LayoutParams(panelW, contentH)
         panel.addView(scrollContent, contentLp)
 
         val close = menuButton("关闭", primary = true)
@@ -4818,14 +4830,12 @@ class MainActivity : Activity() {
         close.layoutParams = closeLp
         panel.addView(close)
 
-        val scroll = ScrollView(this)
-        scroll.addView(panel)
         val lp = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
         lp.leftMargin = dp(14)
         lp.rightMargin = dp(14)
         lp.topMargin = dp(10)
         lp.bottomMargin = dp(10)
-        overlay.addView(scroll, lp)
+        overlay.addView(panel, lp)
         return overlay
     }
 
@@ -5311,7 +5321,7 @@ class MainActivity : Activity() {
                 }
                 subtitle = dyn.add(
                     when (settingsPage) {
-                        1 -> "画面"
+                        1 -> "画面 · 上下滑动看更多"
                         2 -> "操作"
                         3 -> "声音"
                         4 -> "游戏"
@@ -5381,13 +5391,13 @@ class MainActivity : Activity() {
                 when (settingsPage) {
                     1 -> {
                         slider(
-                            "视距（区块）",
+                            "能看多远（区块）",
                             ChunkPipeline.MIN_VIEW_CHUNKS.toFloat(),
                             ChunkPipeline.MAX_VIEW_CHUNKS.toFloat(),
                             state.viewChunks.toFloat(), 0
                         )
                         slider(
-                            "渲染距离（区块）",
+                            "方块看多远（区块）",
                             RenderDistance.MIN_RENDER_CHUNKS.toFloat(),
                             RenderDistance.MAX_RENDER_CHUNKS.toFloat(),
                             state.renderChunks.toFloat(), 0,
@@ -5397,15 +5407,15 @@ class MainActivity : Activity() {
                         )
                         cycle("帧率上限", Perf.fpsCapLabel(state.fpsCap))
                         cycle(
-                            "渲染分辨率",
+                            "画面清晰度",
                             Perf.RENDER_SCALE_LABELS[state.renderScaleIndex]
                         )
                         cycle(
-                            "抗锯齿（重启生效）",
+                            "边缘平滑（重启生效）",
                             Perf.MSAA_LABELS[settingMsaaIndex]
                         )
                         cycle(
-                            "光影",
+                            "光影效果",
                             Perf.LIGHTING_LABELS[state.lightingIndex]
                         )
                         cycle(
@@ -5419,8 +5429,8 @@ class MainActivity : Activity() {
                         toggle("显示帧率", state.showFps)
                         toggle("小地图", state.showMinimap)
                         toggle("区域名称", state.showRegionLabel)
-                        toggle("快速构建地形（关掉更慢但更稳）", state.nativeMeshing)
-                        toggle("远处地形自动简化", state.autoSimplify)
+                        toggle("快速生成地形（关掉更慢但更稳）", state.nativeMeshing)
+                        toggle("远处地形省电简化", state.autoSimplify)
                         rows.add(
                             NativeUi.PanelRow(
                                 type = NativeUi.ROW_TEXT,
@@ -5489,7 +5499,7 @@ class MainActivity : Activity() {
                         button("分享日志")
                     }
                     else -> {
-                        button("画面", "视距 · 帧率 · 抗锯齿 · 光影 · 亮度")
+                        button("画面", "看多远 · 帧率 · 边缘平滑 · 光影 · 亮度")
                         button("操作", "灵敏度 · 摇杆 · 按钮 · 挖掘速度")
                         button("声音", "音量 · 静音")
                         button("游戏", "天气 · 字体")
@@ -5829,7 +5839,7 @@ class MainActivity : Activity() {
         if (now - renderCapHintAtMs < 1500L) return
         renderCapHintAtMs = now
         SoundFx.playDenied()
-        showPickupToast("渲染距离不能超过可见距离，先调高视距")
+        showPickupToast("方块看多远不能超过能看多远，先调高能看多远")
     }
 
     /**
@@ -5858,9 +5868,9 @@ class MainActivity : Activity() {
         } else {
             ""
         }
-        return "渲染距离 $base 区块内是具体方块" +
+        return "方块看多远 $base 区块内是具体方块" +
             progress +
-            "；视距 ${state.viewChunks} 内更远处是光滑地平线" +
+            "；能看多远 ${state.viewChunks} 内更远处是光滑地平线" +
             "。越大越吃性能越发热"
     }
 
@@ -6031,7 +6041,7 @@ class MainActivity : Activity() {
                             settingMsaaIndex =
                                 Perf.nextMsaaIndex(settingMsaaIndex)
                             persistSettings()
-                            showPickupToast("抗锯齿重启游戏后生效，吃性能")
+                            showPickupToast("边缘平滑重启游戏后生效，吃性能")
                             refresh()
                         }
                         5 -> {
@@ -6077,9 +6087,9 @@ class MainActivity : Activity() {
                             persistSettings(); refresh()
                             showPickupToast(
                                 if (state.autoSimplify) {
-                                    "远处地形自动简化：开，只简化渲染距离外的光滑地平线"
+                                    "远处地形省电简化：开，只简化方块范围外的光滑地平线"
                                 } else {
-                                    "远处地形自动简化：关，光滑地平线更细"
+                                    "远处地形省电简化：关，光滑地平线更细"
                                 }
                             )
                         }

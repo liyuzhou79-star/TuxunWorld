@@ -1137,7 +1137,7 @@ object RegionLabel {
  */
 object InfoCapsule {
     fun text(
-        px: Float, py: Float, pz: Float,
+        px: Double, py: Float, pz: Double,
         fps: Float, showFps: Boolean,
         phase: String, weatherKind: Int,
         weatherEnabled: Boolean, inDimension: Boolean
