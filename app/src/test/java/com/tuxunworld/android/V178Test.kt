@@ -316,8 +316,10 @@ class V178Test {
             "src/main/java/com/tuxunworld/android/Renderer.kt",
             "repo/app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).map { java.io.File(it) }.first { it.exists() }.readText()
+        // FRAG, FRAG_SIMPLE, FRAG_CHUNK,
+        // FRAG_CHUNK_SIMPLE, FRAG_CHUNK_SAFE (v4.0.1).
         assertEquals(
-            4, renderer.split("uniform float uOpaqueFallback;")
+            5, renderer.split("uniform float uOpaqueFallback;")
                 .size - 1
         )
         assertTrue(renderer.contains("isnan(c.a)"))

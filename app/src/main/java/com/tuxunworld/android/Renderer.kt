@@ -1103,6 +1103,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val lightView = FloatArray(16)
     private val lightProj = FloatArray(16)
     private var shadowDrawCalls = 0
+    private var lastShadowStrength = 0f
+    private var lastShadowGlError = 0
     private var lineProgram = 0
     private var textureId = 0
     private var uploadedStyleVersion = -1
@@ -2396,6 +2398,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             chunkProgramLink = linkStatus(chunkProgram)
             chunkProgramSimple = true
         }
+        if (chunkProgramLink != 1) {
+            // Last resort (v4.0.1): a fragment shader
+            // with no shadow sampler, no uCam and no
+            // fine-tier block. Losing shadows beats
+            // losing the world: an unlinked chunk
+            // program draws nothing while counters
+            // and frame rate look healthy.
+            DiagLog.add(
+                "texevent chunkProgram simple link " +
+                    "failed, retrying safe shader"
+            )
+            chunkProgram = buildProgram(
+                VERT_CHUNK, FRAG_CHUNK_SAFE, "chunk-safe"
+            )
+            chunkProgramLink = linkStatus(chunkProgram)
+            chunkProgramSimple = true
+        }
         // Packed chunk program (v1.85.0): uvec2 vertex
         // decode, same fragment shader as the float
         // chunk program (including the simple retry).
@@ -2414,6 +2433,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             packedProgram = buildProgram(
                 VERT_CHUNK_PACKED, FRAG_CHUNK_SIMPLE,
                 "chunk-packed-simple"
+            )
+            packedProgramLink = linkStatus(packedProgram)
+        }
+        if (packedProgramLink != 1) {
+            DiagLog.add(
+                "texevent packedProgram simple link " +
+                    "failed, retrying safe shader"
+            )
+            packedProgram = buildProgram(
+                VERT_CHUNK_PACKED, FRAG_CHUNK_SAFE,
+                "chunk-packed-safe"
             )
             packedProgramLink = linkStatus(packedProgram)
         }
@@ -3204,6 +3234,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 shadowStrength = 0f
             }
         }
+        lastShadowStrength = shadowStrength
         // Draw order (v1.75.0): horizon disc first, then the
         // atlas bind + parameter re-assert, then each textured
         // program's uniforms immediately before its own draws.
@@ -3353,7 +3384,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniform3f(cuSunDir, sunDirX, sunDirY, sunDirZ)
         GLES30.glUniform3f(cuSkyColor, sky[0], sky[1], sky[2])
         GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTex)
+        GLES30.glBindTexture(
+            GLES30.GL_TEXTURE_2D,
+            if (shadowStrength > 0.001f && !shadowFailed) {
+                shadowTex
+            } else {
+                0
+            }
+        )
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glUniform2f(
             cuAtlas, Textures.COLS.toFloat(), Textures.ROWS.toFloat()
@@ -3651,6 +3689,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             cal.get(java.util.Calendar.HOUR_OF_DAY),
             cal.get(java.util.Calendar.MINUTE),
             cal.get(java.util.Calendar.SECOND)
+        )
+        DiagLog.add(
+            "shadow faces=" + diagDrawnFaces +
+                " draws=" + diagDrawCalls +
+                " glErr=" + lastShadowGlError +
+                " shadow=" + when {
+                    shadowFailed -> "failed"
+                    lastShadowStrength > 0.001f -> "on"
+                    else -> "off"
+                } +
+                " strength=" + lastShadowStrength +
+                " shadowDraws=" + shadowDrawCalls +
+                " chunkLink=" + chunkProgramLink +
+                " packedLink=" + packedProgramLink +
+                " simple=" + if (chunkProgramSimple) 1 else 0
         )
         DiagLog.add(
             DiagLog.renderLine(
@@ -4197,12 +4250,24 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             GLES30.GL_DEPTH_ATTACHMENT,
             GLES30.GL_TEXTURE_2D, shadowTex, 0
         )
+        // Depth-only FBO (v4.0.1): with no colour
+        // attachment the draw/read buffers must be
+        // declared NONE, or strict drivers report
+        // the framebuffer incomplete.
+        GLES30.glDrawBuffers(
+            1, intArrayOf(GLES30.GL_NONE), 0
+        )
+        GLES30.glReadBuffer(GLES30.GL_NONE)
         val complete = GLES30.glCheckFramebufferStatus(
             GLES30.GL_FRAMEBUFFER
         ) == GLES30.GL_FRAMEBUFFER_COMPLETE
+        val fboErr = GLES30.glGetError()
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        if (!complete || shadowFbo == 0) {
+        if (!complete || shadowFbo == 0 ||
+            fboErr != GLES30.GL_NO_ERROR
+        ) {
             DiagLog.add(
                 "texevent shadow FBO incomplete, shadows off"
             )
@@ -4258,6 +4323,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             Lighting.SHADOW_MAP_SIZE, Lighting.SHADOW_MAP_SIZE
         )
         GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glColorMask(false, false, false, false)
         GLES30.glDepthMask(true)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
@@ -4343,11 +4411,43 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 shadowDrawCalls++
             }
         }
+        // Full state restore (v4.0.1): nothing the
+        // depth pass touched may leak into the main
+        // pass -- FBO, viewport, VAO/EBO, program,
+        // texture unit, blend, depth, colour mask
+        // and polygon offset all return to the
+        // world-draw contract values.
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glBindVertexArray(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glBindBuffer(
+            GLES30.GL_ELEMENT_ARRAY_BUFFER, 0
+        )
+        GLES30.glUseProgram(0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindSampler(1, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glColorMask(true, true, true, true)
+        GLES30.glDepthMask(true)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         if (surfaceWidth > 0 && surfaceHeight > 0) {
             GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        }
+        val err = GLES30.glGetError()
+        lastShadowGlError = err
+        if (err != GLES30.GL_NO_ERROR) {
+            // Latch shadows off for this surface
+            // generation; the caller zeroes the
+            // strength and the world shades without
+            // shadows instead of risking the frame.
+            DiagLog.add(
+                "texevent shadow pass glErr=" + err +
+                    ", shadows off"
+            )
+            shadowFailed = true
+            return false
         }
         return true
     }
@@ -13779,11 +13879,11 @@ uniform mat4 uLightMvp;
 uniform float uShadowStrength;
 uniform vec3 uSunDir;
 uniform vec3 uSkyColor;
-uniform vec3 uCam;
+uniform highp vec3 uCam;
 in highp vec2 vLocal;
 in highp float vTile;
-in float vShade;
-in float vDist;
+in highp float vShade;
+in highp float vDist;
 in highp vec3 vWorld;
 out vec4 fragColor;
 void main() {
@@ -13953,11 +14053,11 @@ uniform mat4 uLightMvp;
 uniform float uShadowStrength;
 uniform vec3 uSunDir;
 uniform vec3 uSkyColor;
-uniform vec3 uCam;
+uniform highp vec3 uCam;
 in highp vec2 vLocal;
 in highp float vTile;
-in float vShade;
-in float vDist;
+in highp float vShade;
+in highp float vDist;
 in highp vec3 vWorld;
 out vec4 fragColor;
 void main() {
@@ -14078,6 +14178,62 @@ void main() {
             normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
         col += uSunTint * sunAmt * fogAmt * 0.10;
     }
+    fragColor = vec4(col,
+        uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
+}
+"""
+        // Safe chunk fragment (v4.0.1): no shadow
+        // sampler, no uCam, no fine-tier block, no
+        // derivatives. Final link fallback so a
+        // strict driver can never leave the chunk
+        // program unlinked (invisible world, live
+        // counters). Missing uniforms read as -1
+        // locations and their writes are ignored.
+        private const val FRAG_CHUNK_SAFE = """#version 300 es
+precision mediump float;
+uniform sampler2D uTex;
+uniform float uBright;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+uniform float uFogStart;
+uniform float uFogEnd;
+uniform float uTime;
+uniform float uChunkFade;
+uniform float uQuality;
+uniform vec3 uSunTint;
+uniform vec2 uAtlas;
+uniform vec2 uTileInset;
+uniform float uOpaqueFallback;
+in highp vec2 vLocal;
+in highp float vTile;
+in highp float vShade;
+in highp float vDist;
+in highp vec3 vWorld;
+out vec4 fragColor;
+void main() {
+    vec2 tileSize = 1.0 / uAtlas;
+    vec2 origin = vec2(mod(vTile, uAtlas.x),
+                       floor(vTile / uAtlas.x)) * tileSize;
+    vec2 f = fract(vLocal);
+    vec2 uv = origin +
+        (uTileInset + f * (1.0 - 2.0 * uTileInset)) * tileSize;
+    float alphaMul = 1.0;
+    if (int(vTile + 0.5) == 11) alphaMul = 0.62;
+    if (int(vTile + 0.5) == 48) alphaMul = 0.55;
+    vec4 c = texture(uTex, uv);
+    if (uOpaqueFallback > 0.5 &&
+        (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
+         isnan(c.b) || isnan(c.a))) {
+        c = vec4(0.55, 0.55, 0.55, 1.0);
+    } else if (c.a < 0.05) {
+        discard;
+    }
+    vec3 col = c.rgb * vShade * uBright * uSunTint;
+    float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+    float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    float fadeFog = 1.0 - uChunkFade;
+    col = mix(col, uFogColor,
+        clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }

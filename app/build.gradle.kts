@@ -11,7 +11,7 @@ android {
         applicationId = "com.tuxunworld.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 131
+        versionCode = 132
         versionName = "4.1.0"
 
         // Native C++ UI (HUD + main menu). arm64 only, matching the
