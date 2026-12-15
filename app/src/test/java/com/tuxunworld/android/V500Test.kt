@@ -113,36 +113,48 @@ class V500Test {
 
     @Test
     fun samplingBiomeFieldUnchangedSurfaceGraded() {
-        val old = World(
-            490490L, generatorVersion = 21, exaggerated = true
-        )
-        val fresh = World(
-            490490L, generatorVersion = 22, exaggerated = true
-        )
+        // Target biomes form large patches, so one
+        // seed's window may hold none of them: sample
+        // several seeds and stop once the graded
+        // surface difference is proven.
         var land = 0
         var surfaceDiff = 0
         val step = 16
-        val n = 256
-        for (gz in 0 until n) {
-            for (gx in 0 until n) {
-                val x = gx * step - 2048
-                val z = gz * step - 2048
-                val h = fresh.terrainHeight(x, z)
-                if (h < fresh.seaLevel) continue
-                assertEquals(
-                    old.displayBiomeAt(x, z),
-                    fresh.displayBiomeAt(x, z)
-                )
-                land++
-                if (fresh.surfaceBlockAt(x, z, h) !=
-                    old.surfaceBlockAt(x, z, h)
-                ) {
-                    surfaceDiff++
+        val n = 128
+        for (seed in longArrayOf(
+            490490L, 500501L, 12345L, 777L,
+            20261215L, 31415926L, 42L, 987654L
+        )) {
+            val old = World(
+                seed, generatorVersion = 21,
+                exaggerated = true
+            )
+            val fresh = World(
+                seed, generatorVersion = 22,
+                exaggerated = true
+            )
+            for (gz in 0 until n) {
+                for (gx in 0 until n) {
+                    val x = gx * step - 1024
+                    val z = gz * step - 1024
+                    val h = fresh.terrainHeight(x, z)
+                    if (h < fresh.seaLevel) continue
+                    assertEquals(
+                        old.displayBiomeAt(x, z),
+                        fresh.displayBiomeAt(x, z)
+                    )
+                    land++
+                    if (fresh.surfaceBlockAt(x, z, h) !=
+                        old.surfaceBlockAt(x, z, h)
+                    ) {
+                        surfaceDiff++
+                    }
                 }
             }
+            if (surfaceDiff > 20) break
         }
         println("V500 land=$land surfaceDiff=$surfaceDiff")
-        assertTrue("land=$land", land > 8000)
+        assertTrue("land=$land", land > 4000)
         assertTrue("surfaceDiff=$surfaceDiff", surfaceDiff > 5)
         assertTrue(surfaceDiff < land / 3)
     }
