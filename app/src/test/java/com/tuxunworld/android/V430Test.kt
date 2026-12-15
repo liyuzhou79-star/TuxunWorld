@@ -421,10 +421,9 @@ class V430Test {
     @Test
     fun plantTilesAlphaCutoutBothAtlases() {
         for (name in listOf("atlas.png", "atlas_pixel.png")) {
-            val img = javax.imageio.ImageIO.read(
+            val alpha = pngAlpha(
                 repoFile("app/src/main/assets/textures/$name")
             )
-            assertNotNull(name, img)
             for (tile in Textures.CUTOUT_TILES) {
                 val col = tile % 8
                 val row = tile / 8
@@ -432,9 +431,9 @@ class V430Test {
                 var total = 0
                 for (y in 0 until 128) {
                     for (x in 0 until 128) {
-                        val a = img.getRGB(
-                            col * 128 + x, row * 128 + y
-                        ) ushr 24 and 0xFF
+                        val a = alpha[
+                            (row * 128 + y) * 1024 + col * 128 + x
+                        ].toInt() and 0xFF
                         if (a < 128) transparent++
                         total++
                     }
@@ -728,5 +727,104 @@ class V430Test {
             Ambience.MUSIC
         )
         assertEquals(18, Ambience.MUSIC_GAP_SECONDS)
+    }
+
+    /** Minimal RGBA8 PNG alpha decoder (no ImageIO on
+     *  the Android unit-test classpath). */
+    private fun pngAlpha(file: File): ByteArray {
+        val bytes = file.readBytes()
+        var pos = 8
+        var width = 0
+        var height = 0
+        val idat = java.io.ByteArrayOutputStream()
+        while (pos + 8 <= bytes.size) {
+            val len = ((bytes[pos].toInt() and 0xFF) shl 24) or
+                ((bytes[pos + 1].toInt() and 0xFF) shl 16) or
+                ((bytes[pos + 2].toInt() and 0xFF) shl 8) or
+                (bytes[pos + 3].toInt() and 0xFF)
+            val type = String(bytes, pos + 4, 4)
+            when (type) {
+                "IHDR" -> {
+                    width = ((bytes[pos + 8].toInt() and 0xFF)
+                        shl 24) or
+                        ((bytes[pos + 9].toInt() and 0xFF)
+                            shl 16) or
+                        ((bytes[pos + 10].toInt() and 0xFF)
+                            shl 8) or
+                        (bytes[pos + 11].toInt() and 0xFF)
+                    height = ((bytes[pos + 12].toInt() and 0xFF)
+                        shl 24) or
+                        ((bytes[pos + 13].toInt() and 0xFF)
+                            shl 16) or
+                        ((bytes[pos + 14].toInt() and 0xFF)
+                            shl 8) or
+                        (bytes[pos + 15].toInt() and 0xFF)
+                    // 8-bit RGBA, non-interlaced only.
+                    assertEquals(8, bytes[pos + 16].toInt())
+                    assertEquals(6, bytes[pos + 17].toInt())
+                    assertEquals(0, bytes[pos + 20].toInt())
+                }
+                "IDAT" -> idat.write(bytes, pos + 8, len)
+                "IEND" -> break
+            }
+            pos += 12 + len
+        }
+        val raw = ByteArray(height * (1 + width * 4))
+        val inflater = java.util.zip.Inflater()
+        inflater.setInput(idat.toByteArray())
+        var off = 0
+        while (!inflater.finished() && off < raw.size) {
+            val n = inflater.inflate(raw, off, raw.size - off)
+            if (n <= 0) break
+            off += n
+        }
+        inflater.end()
+        val alpha = ByteArray(width * height)
+        val stride = width * 4
+        var prev = ByteArray(stride)
+        for (y in 0 until height) {
+            val rowStart = y * (1 + stride)
+            val filter = raw[rowStart].toInt()
+            val row = ByteArray(stride)
+            for (i in 0 until stride) {
+                val v = raw[rowStart + 1 + i].toInt() and 0xFF
+                val left = if (i >= 4) {
+                    row[i - 4].toInt() and 0xFF
+                } else {
+                    0
+                }
+                val up = prev[i].toInt() and 0xFF
+                val upLeft = if (i >= 4) {
+                    prev[i - 4].toInt() and 0xFF
+                } else {
+                    0
+                }
+                val recon = when (filter) {
+                    0 -> v
+                    1 -> v + left
+                    2 -> v + up
+                    3 -> v + (left + up) / 2
+                    4 -> {
+                        val p = left + up - upLeft
+                        val pa = kotlin.math.abs(p - left)
+                        val pb = kotlin.math.abs(p - up)
+                        val pc = kotlin.math.abs(p - upLeft)
+                        val pred = when {
+                            pa <= pb && pa <= pc -> left
+                            pb <= pc -> up
+                            else -> upLeft
+                        }
+                        v + pred
+                    }
+                    else -> v
+                }
+                row[i] = (recon and 0xFF).toByte()
+            }
+            for (x in 0 until width) {
+                alpha[y * width + x] = row[x * 4 + 3]
+            }
+            prev = row
+        }
+        return alpha
     }
 }
