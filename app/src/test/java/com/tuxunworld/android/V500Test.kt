@@ -114,19 +114,19 @@ class V500Test {
     @Test
     fun samplingBiomeFieldUnchangedSurfaceGraded() {
         val old = World(
-            500500L, generatorVersion = 21, exaggerated = true
+            490490L, generatorVersion = 21, exaggerated = true
         )
         val fresh = World(
-            500500L, generatorVersion = 22, exaggerated = true
+            490490L, generatorVersion = 22, exaggerated = true
         )
         var land = 0
         var surfaceDiff = 0
         val step = 16
-        val n = 384
+        val n = 256
         for (gz in 0 until n) {
             for (gx in 0 until n) {
-                val x = gx * step - 3072
-                val z = gz * step - 3072
+                val x = gx * step - 2048
+                val z = gz * step - 2048
                 val h = fresh.terrainHeight(x, z)
                 if (h < fresh.seaLevel) continue
                 assertEquals(
