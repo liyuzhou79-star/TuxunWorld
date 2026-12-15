@@ -2538,34 +2538,34 @@ class World(
     // (sampling medDiam 252 -> 315, shares on target).
     @PublishedApi
     internal val ecoFreq: Float = when {
-        generatorVersion >= 17 -> 0.00018f
+        generatorVersion >= 17 -> 0.00012f
         generatorVersion >= 15 -> 0.00032f
         generatorVersion >= 10 -> 0.0026f
         else -> 0.0045f
     }
     @PublishedApi
     internal val eco2Freq: Float = when {
-        generatorVersion >= 17 -> 0.00018f
+        generatorVersion >= 17 -> 0.00012f
         generatorVersion >= 15 -> 0.00032f
         generatorVersion >= 10 -> 0.006f
         else -> 0.011f
     }
     @PublishedApi
     internal val ecoRareFreq: Float = when {
-        generatorVersion >= 17 -> 0.00030f
+        generatorVersion >= 17 -> 0.00020f
         generatorVersion >= 15 -> 0.00054f
         generatorVersion >= 10 -> 0.0016f
         else -> 0.0024f
     }
     @PublishedApi
     internal val tempFreq: Float = when {
-        generatorVersion >= 17 -> 0.00023f
+        generatorVersion >= 17 -> 0.00015f
         generatorVersion >= 15 -> 0.000405f
         else -> 0.0028f
     }
     @PublishedApi
     internal val humidityFreq: Float = when {
-        generatorVersion >= 17 -> 0.00025f
+        generatorVersion >= 17 -> 0.00016f
         generatorVersion >= 15 -> 0.00045f
         else -> 0.0031f
     }
@@ -2741,7 +2741,7 @@ class World(
     internal fun anchorEntryFor(
         x: Int, z: Int, eco: Float, eco2: Float
     ): Int {
-        val cell = if (generatorVersion >= 17) 768 else 384
+        val cell = if (generatorVersion >= 17) 1024 else 384
         val warp = cell / 2f
         val wx = x + ((eco - 0.5f) * warp).toInt()
         val wz = z + ((eco2 - 0.5f) * warp).toInt()

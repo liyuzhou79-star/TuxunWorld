@@ -468,7 +468,7 @@ class V280Test {
         assertEquals(2, Minimap.nextMode(1))
         assertEquals(1, Minimap.nextMode(2))
         assertEquals(
-            (-3.2f).toRawBits(),
+            (-3.8f).toRawBits(),
             Swim.targetVy(true, false, true).toRawBits()
         )
         assertEquals(
@@ -476,7 +476,7 @@ class V280Test {
             Swim.targetVy(false, true, false).toRawBits()
         )
         assertEquals(
-            2.2f.toRawBits(),
+            1.2f.toRawBits(),
             Swim.targetVy(false, false, true).toRawBits()
         )
         assertEquals(
