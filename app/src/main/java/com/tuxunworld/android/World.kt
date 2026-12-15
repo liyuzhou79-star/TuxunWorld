@@ -7217,14 +7217,28 @@ class World(
                             }
                         }
                         // Deck guardrail (v6.33.0) on
-                        // the carriageway edge columns.
+                        // the carriageway edge columns,
+                        // sparse lamp posts (v6.45.0)
+                        // rising from the rail line.
                         if (col.roadHalfU -
                             col.roadDistU < 2f
                         ) {
-                            data.setLocal(
-                                lx, deck + 1, lz,
-                                Blocks.GUARDRAIL
-                            )
+                            if (BeijingTemplate
+                                    .deckLampAt(x, z)
+                            ) {
+                                for (y in deck + 1..
+                                    deck + 5) {
+                                    data.setLocal(
+                                        lx, y, lz,
+                                        Blocks.LAMP_POST
+                                    )
+                                }
+                            } else {
+                                data.setLocal(
+                                    lx, deck + 1, lz,
+                                    Blocks.GUARDRAIL
+                                )
+                            }
                         }
                         // Nanpu twin pylons (v6.29.0):
                         // tower columns through the

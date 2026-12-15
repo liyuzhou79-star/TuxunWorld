@@ -658,6 +658,10 @@ object BeijingTemplate {
     fun embankLampAt(x: Int, z: Int): Boolean =
         Math.floorMod(x * 31 + z * 17, 37) == 0
 
+    /** Elevated deck lamp spacing (v6.45.0). */
+    fun deckLampAt(x: Int, z: Int): Boolean =
+        Math.floorMod(x * 31 + z * 17, 29) == 0
+
     /** Bridge pier spacing (v6.17.0), deterministic. */
     fun pierAt(x: Int, z: Int): Boolean =
         Math.floorMod(x, 48) == 0 &&
