@@ -122,11 +122,11 @@ class V500Test {
         var land = 0
         var surfaceDiff = 0
         val step = 16
-        val n = 256
+        val n = 384
         for (gz in 0 until n) {
             for (gx in 0 until n) {
-                val x = gx * step - 2048
-                val z = gz * step - 2048
+                val x = gx * step - 3072
+                val z = gz * step - 3072
                 val h = fresh.terrainHeight(x, z)
                 if (h < fresh.seaLevel) continue
                 assertEquals(
