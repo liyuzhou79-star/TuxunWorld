@@ -95,7 +95,7 @@ class V6250Test {
         assertTrue(tpl.contains("EarthTemplate.SHANGHAI"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 176"))
-        assertTrue(gradle.contains("versionName = \"6.25.0\""))
+        assertTrue(gradle.contains("versionCode = 177"))
+        assertTrue(gradle.contains("versionName = \"6.26.0\""))
     }
 }

@@ -93,6 +93,13 @@ object Lighting {
         b == Blocks.CRYSTAL -> 7
         b == Blocks.GLOW_MUSHROOM -> 8
         b == Blocks.GLOW_BLOOM -> 6
+        // Template city night (v6.26.0): street lamps
+        // and shop signs really glow. Both are model
+        // blocks the main world never generates and
+        // the bag never offers, so this only lights
+        // template cities.
+        b == Blocks.LAMP_POST -> 13
+        b == Blocks.SIGN_BLOCK -> 9
         else -> 0
     }
 

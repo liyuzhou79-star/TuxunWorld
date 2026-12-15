@@ -6705,6 +6705,15 @@ class World(
                                 recipe != null &&
                                     recipe.shell == 4 ->
                                     when {
+                                        // Night equator
+                                        // lights (v6.26.0).
+                                        edge &&
+                                            (relFrac in
+                                                0.22f..0.25f ||
+                                                relFrac in
+                                                0.51f..0.54f) &&
+                                            (x + z) % 6 == 0 ->
+                                            Blocks.SIGN_BLOCK
                                         // Sphere bands: pink
                                         // brick, glass equator.
                                         relFrac in
@@ -6723,27 +6732,42 @@ class World(
                                     }
                                 recipe != null &&
                                     recipe.shell == 5 ->
-                                    if (rel % 72 < 3 ||
-                                        Math.floorMod(
-                                            x + z + rel / 4, 24
-                                        ) < 3
-                                    ) {
-                                        Blocks.PARAPET
-                                    } else {
-                                        Blocks.GLASS_WALL
+                                    when {
+                                        // Lit partition
+                                        // rings (v6.26.0).
+                                        edge &&
+                                            rel % 72 < 2 &&
+                                            (x + z) % 4 == 0 ->
+                                            Blocks.SIGN_BLOCK
+                                        rel % 72 < 3 ||
+                                            Math.floorMod(
+                                                x + z +
+                                                    rel / 4, 24
+                                            ) < 3 ->
+                                            Blocks.PARAPET
+                                        else ->
+                                            Blocks.GLASS_WALL
                                     }
                                 recipe != null &&
                                     recipe.shell == 6 ->
-                                    if (x % 10 == 0 ||
-                                        rel == hBlocks
-                                    ) {
-                                        Blocks.PARAPET
-                                    } else {
-                                        Blocks.GLASS_WALL
+                                    when {
+                                        edge &&
+                                            rel == hBlocks &&
+                                            (x + z) % 4 == 0 ->
+                                            Blocks.SIGN_BLOCK
+                                        x % 10 == 0 ||
+                                            rel == hBlocks ->
+                                            Blocks.PARAPET
+                                        else ->
+                                            Blocks.GLASS_WALL
                                     }
                                 recipe != null &&
                                     recipe.shell == 7 ->
                                     when {
+                                        edge &&
+                                            rel == hBlocks &&
+                                            (x + z) % 4 == 0 ->
+                                            Blocks.SIGN_BLOCK
                                         rel == hBlocks ->
                                             Blocks.EAVE
                                         (x + z) % 8 == 0 ->
@@ -6761,6 +6785,12 @@ class World(
                                 recipe != null &&
                                     recipe.shell == 8 ->
                                     when {
+                                        // Floodlit cornice
+                                        // (v6.26.0).
+                                        edge &&
+                                            rel == hBlocks - 1 &&
+                                            (x + z) % 4 == 0 ->
+                                            Blocks.SIGN_BLOCK
                                         col.landmark ==
                                             BeijingTemplate
                                                 .LM_BUND_CLOCK &&
@@ -6840,6 +6870,16 @@ class World(
                                     } else {
                                         Blocks.SHOP_FACADE
                                     }
+                                edge && rel % 6 == 0 &&
+                                    col.style == 6 &&
+                                    // Lit windows
+                                    // (v6.26.0): about one
+                                    // in seven, hashed.
+                                    Math.floorMod(
+                                        x * 31 + z * 17 +
+                                            rel * 13, 7
+                                    ) == 0 ->
+                                    Blocks.SIGN_BLOCK
                                 edge && rel % 6 == 0 &&
                                     (col.style == 1 ||
                                         col.style == 6 ||
