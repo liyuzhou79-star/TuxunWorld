@@ -96,6 +96,7 @@ class V520Test {
     fun samplingBiomeFieldUnchangedSurfaceGraded() {
         var land = 0
         var surfaceDiff = 0
+        var target = 0
         val step = 32
         val n = 256
         for (seed in longArrayOf(
@@ -104,7 +105,7 @@ class V520Test {
             2026L, 555L, 8888L, 271828L
         )) {
             val old = World(
-                seed, generatorVersion = 24,
+                seed, generatorVersion = 23,
                 exaggerated = true
             )
             val fresh = World(
@@ -129,10 +130,53 @@ class V520Test {
                     }
                 }
             }
+            // Target biomes are patchy; search a wide
+            // field for one patch, then sample inside
+            // it densely (same seeds, deterministic).
+            var fx = Int.MIN_VALUE
+            var fz = 0
+            var sx = -16384
+            while (sx <= 16384 && fx == Int.MIN_VALUE) {
+                var sz = -16384
+                while (sz <= 16384) {
+                    val b = fresh.displayBiomeAt(sx, sz)
+                    if (b == Survival.Biome.RAINFOREST ||
+                        b == Survival.Biome.JUNGLE ||
+                        b == Survival.Biome.WETLAND ||
+                        b == Survival.Biome.OASIS
+                    ) {
+                        fx = sx
+                        fz = sz
+                        break
+                    }
+                    sz += 64
+                }
+                sx += 64
+            }
+            if (fx != Int.MIN_VALUE) {
+                target++
+                for (dz in -128..128 step 4) {
+                    for (dx in -128..128 step 4) {
+                        val x = fx + dx
+                        val z = fz + dz
+                        val h = fresh.terrainHeight(x, z)
+                        if (h < fresh.seaLevel) continue
+                        if (fresh.surfaceBlockAt(x, z, h) !=
+                            old.surfaceBlockAt(x, z, h)
+                        ) {
+                            surfaceDiff++
+                        }
+                    }
+                }
+            }
             if (surfaceDiff > 20) break
         }
-        println("V520 land=$land surfaceDiff=$surfaceDiff")
+        println(
+            "V520 land=$land surfaceDiff=$surfaceDiff " +
+                "target=$target"
+        )
         assertTrue("land=$land", land > 4000)
+        assertTrue("target=$target", target > 0)
         assertTrue("surfaceDiff=$surfaceDiff", surfaceDiff > 5)
         assertTrue(surfaceDiff < land / 3)
     }
