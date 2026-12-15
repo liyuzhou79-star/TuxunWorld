@@ -60,22 +60,35 @@ object FarTerrain {
         val heights = sc.heights
         var minY = Float.MAX_VALUE
         var maxY = -Float.MAX_VALUE
+        // Corner cursors (v2.0.0): every corner
+        // recomputed gx/gz * quadStep and the
+        // gz * (cells + 1) + gx index, and read
+        // seaLevel twice. Row base plus walking
+        // coordinate/index cursors visit the exact
+        // same corners; seaY is the exact float
+        // seaLevel + 0.88f computed once.
+        val seaLevel = world.seaLevel
+        val seaY = seaLevel + 0.88f
+        val cornerStride = cells + 1
         for (gz in 0..cells) {
+            var at = gz * cornerStride
+            var wx = x0
+            val wz = z0 + gz * quadStep
             for (gx in 0..cells) {
                 // Height only (v1.28.0): surfaceEstimate also
                 // resolved biome/temperature/humidity per corner
                 // and the block was thrown away here.
-                val h = world.terrainHeight(
-                    x0 + gx * quadStep, z0 + gz * quadStep
-                )
-                val y = if (h < world.seaLevel) {
-                    world.seaLevel + 0.88f
+                val h = world.terrainHeight(wx, wz)
+                val y = if (h < seaLevel) {
+                    seaY
                 } else {
                     h + 1f
                 }
-                heights[gz * (cells + 1) + gx] = y
+                heights[at] = y
                 if (y < minY) minY = y
                 if (y > maxY) maxY = y
+                at++
+                wx += quadStep
             }
         }
         val out = FloatArray(cells * cells * 4 * 6)
@@ -98,6 +111,12 @@ object FarTerrain {
             val row1 = row0 + rowStride
             var cx = x0 + quadStep / 2
             val cz = z0 + gz * quadStep + quadStep / 2
+            // Vertex x walks the row, z is the row's
+            // (v2.0.0): px/pz were a multiply plus
+            // toFloat per cell; the walked values are
+            // small integers in float, exact.
+            var px = 0f
+            val pz = (gz * quadStep).toFloat()
             for (gx in 0 until cells) {
                 // Block only (v1.31.0): the estimate's height
                 // half and its IntArray were thrown away, and
@@ -127,8 +146,6 @@ object FarTerrain {
                 // Chunk-local vertices (v1.81.0): 0..16,
                 // renderer restores the chunk origin via
                 // the uOrigin uniform (see ChunkMesher).
-                val px = (gx * quadStep).toFloat()
-                val pz = (gz * quadStep).toFloat()
                 // Indexed quad A,B,C,D (v1.28.0): pattern
                 // 0,1,2,0,2,3 gives the same two triangles,
                 // counter-clockwise seen from above.
@@ -141,6 +158,7 @@ object FarTerrain {
                 out[at++] = px + s; out[at++] = y10; out[at++] = pz
                 out[at++] = uv[2]; out[at++] = uv[3]; out[at++] = shade
                 cx += quadStep
+                px += s
             }
         }
         return FarMeshData(out, minY, maxY)

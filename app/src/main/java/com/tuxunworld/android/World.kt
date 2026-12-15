@@ -2426,6 +2426,19 @@ class World(
     private val spawnFadeHi: Float =
         116f - 20f * exKCached.coerceAtMost(1.5f)
 
+    // Ecosystem noise frequencies once (v2.0.0):
+    // ecoNoise/ecoNoise2/ecoRare re-judged the
+    // generator version on every call to pick a
+    // frequency -- 1728 calls a chunk in the
+    // sampling grid alone, plus far-surface and
+    // eco-height fallbacks. Same literals, fields.
+    private val ecoFreq: Float =
+        if (generatorVersion >= 10) 0.0026f else 0.0045f
+    private val eco2Freq: Float =
+        if (generatorVersion >= 10) 0.006f else 0.011f
+    private val ecoRareFreq: Float =
+        if (generatorVersion >= 10) 0.0016f else 0.0024f
+
     /**
      * Ecosystem patch noises: district / medium / rare.
      * v10 (v1.27.0) uses lower frequencies so patches are
@@ -2433,25 +2446,15 @@ class World(
      * v9 worlds keep the exact old scales.
      */
     fun ecoNoise(x: Int, z: Int): Float =
-        if (generatorVersion >= 10) {
-            valueNoise(x * 0.0026f + 21000f, z * 0.0026f + 21000f)
-        } else {
-            valueNoise(x * 0.0045f + 21000f, z * 0.0045f + 21000f)
-        }
+        valueNoise(x * ecoFreq + 21000f, z * ecoFreq + 21000f)
 
     fun ecoNoise2(x: Int, z: Int): Float =
-        if (generatorVersion >= 10) {
-            valueNoise(x * 0.006f + 23000f, z * 0.006f + 23000f)
-        } else {
-            valueNoise(x * 0.011f + 23000f, z * 0.011f + 23000f)
-        }
+        valueNoise(x * eco2Freq + 23000f, z * eco2Freq + 23000f)
 
     fun ecoRare(x: Int, z: Int): Float =
-        if (generatorVersion >= 10) {
-            valueNoise(x * 0.0016f + 25000f, z * 0.0016f + 25000f)
-        } else {
-            valueNoise(x * 0.0024f + 25000f, z * 0.0024f + 25000f)
-        }
+        valueNoise(
+            x * ecoRareFreq + 25000f, z * ecoRareFreq + 25000f
+        )
 
     private fun biomeForGen(
         x: Int, z: Int,
@@ -4894,11 +4897,18 @@ class World(
         val oreCut1 = ORE_CUTOFFS[1]
         val oreCut2 = ORE_CUTOFFS[2]
         val oreCut3 = ORE_CUTOFFS[3]
+        // Sampling cursors (v2.0.0): both 24x24
+        // passes recomputed cell = gz * gridSize + gx
+        // and the x/z coordinates for every cell, and
+        // the fade read spawnDist back out of the
+        // grid it had just been written to. Row base
+        // plus walking cell/x cursors visit the exact
+        // same slots at the exact same coordinates.
         for (gz in 0 until gridSize) {
+            var cell = gz * gridSize
+            var x = baseX - margin
+            val z = baseZ - margin + gz
             for (gx in 0 until gridSize) {
-                val x = baseX - margin + gx
-                val z = baseZ - margin + gz
-                val cell = gz * gridSize + gx
                 tempGrid[cell] = temperatureAt(x, z)
                 humidityGrid[cell] = humidityAt(x, z)
                 riverGrid[cell] = riverMask(x, z)
@@ -4907,8 +4917,10 @@ class World(
                     eco2Grid[cell] = ecoNoise2(x, z)
                     ecoRareGrid[cell] = ecoRare(x, z)
                 }
+                var dist = 0f
                 if (hasSpawnDist) {
-                    spawnDistGrid[cell] = spawnDist(x, z)
+                    dist = spawnDist(x, z)
+                    spawnDistGrid[cell] = dist
                 }
                 if (hasMasks) {
                     // One spawn fade per cell for all three
@@ -4917,7 +4929,7 @@ class World(
                     // smoothstep over the sampled distance
                     // (v1.35.0), the exact spawnFade formula.
                     val fade = if (hasSpawnDist) {
-                        smoothstep(60f, 280f, spawnDistGrid[cell])
+                        smoothstep(60f, 280f, dist)
                     } else {
                         spawnFade(x, z)
                     }
@@ -4925,6 +4937,8 @@ class World(
                     valleyGrid[cell] = valleyMask(x, z, fade)
                     mountainGrid[cell] = mountainMask(x, z, fade)
                 }
+                cell++
+                x++
             }
         }
         // One reused sample holder (v1.33.0): was one
@@ -4932,10 +4946,10 @@ class World(
         // formula only reads it during the call.
         val sample = scratch.sample
         for (gz in 0 until gridSize) {
+            var cell = gz * gridSize
+            var x = baseX - margin
+            val z = baseZ - margin + gz
             for (gx in 0 until gridSize) {
-                val x = baseX - margin + gx
-                val z = baseZ - margin + gz
-                val cell = gz * gridSize + gx
                 heightGrid[cell] = if (generatorVersion >= 3) {
                     sample.temperature = tempGrid[cell]
                     sample.humidity = humidityGrid[cell]
@@ -4963,6 +4977,8 @@ class World(
                 } else {
                     terrainHeightRaw(x, z)
                 }
+                cell++
+                x++
             }
         }
         fun cellOf(x: Int, z: Int): Int =
@@ -5002,6 +5018,13 @@ class World(
         // Per-chunk constants (v1.41.0): snowLineLocal/exK() were
         // re-read several times per column below.
         val snowLineLocal = snowLine()
+        // Snow-cover edges once per chunk (v2.0.0):
+        // every column converted the same four
+        // snow-line/sea offsets to float again.
+        val snowCoverLo = (snowLineLocal - 9).toFloat()
+        val snowCoverHi = (snowLineLocal + 3).toFloat()
+        val snowCoverSea = (SEA + 4).toFloat()
+        val snowCoverMid = (snowLineLocal - 4).toFloat()
         val plateauMinY = (29f + 23f * exK()).toInt()
         val spawn = spawnBlock()
         // Cave y terms once per chunk (v1.96.0): the
@@ -5118,14 +5141,13 @@ class World(
                 // patchy snow near the snow line / cold edge instead
                 // of a hard white boundary.
                 val snowCover = if (generatorVersion >= 4) {
+                    val hiF = hi.toFloat()
                     val byHeight = smoothstep(
-                        (snowLineLocal - 9).toFloat(), (snowLineLocal + 3).toFloat(),
-                        hi.toFloat()
+                        snowCoverLo, snowCoverHi, hiF
                     )
                     val byTemp = 1f - smoothstep(0.26f, 0.44f, colTemp)
                     max(byHeight, byTemp * smoothstep(
-                        (SEA + 4).toFloat(), (snowLineLocal - 4).toFloat(),
-                        hi.toFloat()
+                        snowCoverSea, snowCoverMid, hiF
                     ))
                 } else {
                     1f

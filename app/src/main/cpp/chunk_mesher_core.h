@@ -532,6 +532,25 @@ inline bool build(int cx, int cz, int topY,
                         ? 0.68f
                         : (flags & kFlagLeavesLight) != 0 ? 1.22f
                                                            : 1.0f;
+                // Water top height once per block
+                // (v2.0.0, mirrors ChunkMesher.kt): it
+                // depends only on the block and its
+                // upper neighbour, yet every visible
+                // face recomputed it. Water surface
+                // below block top, lower for weaker
+                // flow (v1.24.0; ids: 10/85 source,
+                // 106..112 flow levels 1..7).
+                float topH = 1.0f;
+                if ((flags & kFlagWater) != 0 &&
+                    (nbFlags[2] & kFlagWater) == 0) {
+                    int level = 8;
+                    if (b >= 106 && b <= 112) level = b - 105;
+                    if (b == 10 || b == 85) {
+                        topH = 0.88f;
+                    } else if (level < 8) {
+                        topH = level / 8.0f * 0.88f;
+                    }
+                }
                 for (int dir = 0; dir < 6; dir++) {
                     if (!faceVisible(flags, nb[dir],
                                      nbFlags[dir])) {
@@ -575,20 +594,6 @@ inline bool build(int cx, int cz, int topY,
                                                          (corner ? 1 : 0));
                             ao[i] = 1.0f -
                                     aoStrength * 0.16f * (3 - level);
-                        }
-                    }
-                    // Water surface below block top, lower for
-                    // weaker flow (v1.24.0, mirrors ChunkMesher.kt;
-                    // ids: 10/85 source, 106..112 flow levels 1..7).
-                    float topH = 1.0f;
-                    if ((flags & kFlagWater) != 0 &&
-                        (nbFlags[2] & kFlagWater) == 0) {
-                        int level = 8;
-                        if (b >= 106 && b <= 112) level = b - 105;
-                        if (b == 10 || b == 85) {
-                            topH = 0.88f;
-                        } else if (level < 8) {
-                            topH = level / 8.0f * 0.88f;
                         }
                     }
                     const int32_t tile =

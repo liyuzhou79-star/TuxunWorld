@@ -1483,6 +1483,25 @@ object ChunkMesher {
                     // the greedy shade re-judged it
                     // for every face.
                     val blockGlow = faceGlow(b)
+                    // Water top height and local coords
+                    // once per block (v2.0.0, mirrors
+                    // the C++ core): topH depends only
+                    // on the block and its upper
+                    // neighbour, yet every visible face
+                    // re-judged both water checks and
+                    // recomputed it, and the greedy
+                    // branch recomputed x - x0 / z - z0
+                    // per face. Same faces, same order.
+                    val topH = if (
+                        blockIsWater &&
+                        !WaterFlow.isWater(nb2)
+                    ) {
+                        WaterFlow.surfaceHeight(b)
+                    } else {
+                        1f
+                    }
+                    val lx = x - x0
+                    val lz = z - z0
                     for (dir in 0..5) {
                         val nb = when (dir) {
                             0 -> nb0
@@ -1503,14 +1522,7 @@ object ChunkMesher {
                         // lower for weaker flow (v1.24.0): lakes no
                         // longer read as solid cubes flush with the
                         // shore, and streams visibly thin out.
-                        val topH = if (
-                            blockIsWater &&
-                            !WaterFlow.isWater(nb2)
-                        ) {
-                            WaterFlow.surfaceHeight(b)
-                        } else {
-                            1f
-                        }
+                        // topH itself is per-block (v2.0.0).
                         val ao = if (aoBase) {
                             faceAo(get, x, y, z, dir)
                         } else {
@@ -1528,8 +1540,6 @@ object ChunkMesher {
                         if (greedy && target === opaque && uniformAo) {
                             val shade = faceShade(dir, light, b) *
                                 (ao?.get(0) ?: 1f) + blockGlow
-                            val lx = x - x0
-                            val lz = z - z0
                             val plane: Int
                             val a: Int
                             val bb: Int
@@ -1553,7 +1563,7 @@ object ChunkMesher {
                             )
                         } else {
                             emitFace(
-                                target, x - x0, y, z - z0, dir,
+                                target, lx, y, lz, dir,
                                 tile, light, b, topH, ao
                             )
                         }
