@@ -3764,6 +3764,18 @@ class World(
                 ),
                 sunlit
             )
+            // Scree apron, far form (v4.7.0, v20): the
+            // south drop already sampled for aspect is
+            // the slope proxy, no extra sampling.
+            if (generatorVersion >= 20 && grassy &&
+                hash2(x * 83 + 7, z * 83 + 13) <
+                Nature20.screeChance(
+                    kotlin.math.abs(farDropSouth), h, SEA,
+                    moist
+                )
+            ) {
+                return Blocks.GRAVEL
+            }
             if (grassy && h > SEA + 6 &&
                 hash2(x * 61 + 7, z * 61 + 13) <
                 Nature18.snowCover(
@@ -3813,18 +3825,6 @@ class World(
                 Nature18.aridExposure(temp, moist)
             ) {
                 return Blocks.SANDSTONE
-            }
-            // Scree apron, far form (v4.7.0, v20): the
-            // south drop already sampled for aspect is
-            // the slope proxy, no extra sampling.
-            if (generatorVersion >= 20 && grassy &&
-                hash2(x * 83 + 7, z * 83 + 13) <
-                Nature20.screeChance(
-                    kotlin.math.abs(farDropSouth), h, SEA,
-                    moist
-                )
-            ) {
-                return Blocks.GRAVEL
             }
         }
         return when {
@@ -6290,6 +6290,33 @@ class World(
                                     } -> Blocks.DIRT
                                 else -> Blocks.GRASS
                             }
+                            // Scree apron (v4.7.0, v20):
+                            // gravel talus on grassy
+                            // mountain shoulders below the
+                            // steep-cliff rule.
+                            generatorVersion >= 20 &&
+                                (biome ==
+                                    Survival.Biome.PLAINS ||
+                                    biome ==
+                                    Survival.Biome.OAK_FOREST ||
+                                    biome ==
+                                    Survival.Biome.GRASSLAND ||
+                                    biome ==
+                                    Survival.Biome.CONIFER_FOREST ||
+                                    biome ==
+                                    Survival.Biome.MEADOW ||
+                                    biome ==
+                                    Survival.Biome.CHERRY ||
+                                    biome ==
+                                    Survival.Biome.MAPLE ||
+                                    biome ==
+                                    Survival.Biome.FLOWER_PLAINS ||
+                                    biome ==
+                                    Survival.Biome.TUNDRA) &&
+                                hash2(x * 83 + 7, z * 83 + 13) <
+                                Nature20.screeChance(
+                                    slope, hi, SEA, natureMoist
+                                ) -> Blocks.GRAVEL
                             generatorVersion >= 18 &&
                                 hi > SEA + 6 &&
                                 (biome ==
@@ -6358,33 +6385,6 @@ class World(
                             } else {
                                 Blocks.GRAVEL
                             }
-                            // Scree apron (v4.7.0, v20):
-                            // gravel talus on grassy
-                            // mountain shoulders below the
-                            // steep-cliff rule.
-                            generatorVersion >= 20 &&
-                                (biome ==
-                                    Survival.Biome.PLAINS ||
-                                    biome ==
-                                    Survival.Biome.OAK_FOREST ||
-                                    biome ==
-                                    Survival.Biome.GRASSLAND ||
-                                    biome ==
-                                    Survival.Biome.CONIFER_FOREST ||
-                                    biome ==
-                                    Survival.Biome.MEADOW ||
-                                    biome ==
-                                    Survival.Biome.CHERRY ||
-                                    biome ==
-                                    Survival.Biome.MAPLE ||
-                                    biome ==
-                                    Survival.Biome.FLOWER_PLAINS ||
-                                    biome ==
-                                    Survival.Biome.TUNDRA) &&
-                                hash2(x * 83 + 7, z * 83 + 13) <
-                                Nature20.screeChance(
-                                    slope, hi, SEA, natureMoist
-                                ) -> Blocks.GRAVEL
                             // Shore transition: patchy sand one block
                             // above the beach line (v4).
                             generatorVersion >= 4 && hi == SEA + 2 &&
