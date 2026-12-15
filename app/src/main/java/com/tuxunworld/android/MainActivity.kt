@@ -3686,10 +3686,22 @@ class MainActivity : Activity() {
         template: Int = EarthTemplate.ICELAND
     ) {
         when (EarthTemplate.migrate(template)) {
-            EarthTemplate.BEIJING -> {
-                if (BeijingTemplate.loaded) return
-                assets.open("earth/beijing_ring2").use {
-                    BeijingTemplate.load(it)
+            EarthTemplate.BEIJING,
+            EarthTemplate.BEIJING5 -> {
+                if (BeijingTemplate.loaded &&
+                    BeijingTemplate.loadedId == template
+                ) {
+                    return
+                }
+                val asset = if (
+                    template == EarthTemplate.BEIJING5
+                ) {
+                    "earth/beijing_ring5"
+                } else {
+                    "earth/beijing_ring2"
+                }
+                assets.open(asset).use {
+                    BeijingTemplate.load(it, template)
                 }
             }
             EarthTemplate.ICELAND -> {

@@ -2616,10 +2616,12 @@ class World(
 ) {
     val isEarth: Boolean
         get() = (earthTemplate == EarthTemplate.ICELAND ||
-            earthTemplate == EarthTemplate.BEIJING) &&
+            earthTemplate == EarthTemplate.BEIJING ||
+            earthTemplate == EarthTemplate.BEIJING5) &&
             dimension == 0
     val isBeijing: Boolean
-        get() = earthTemplate == EarthTemplate.BEIJING &&
+        get() = (earthTemplate == EarthTemplate.BEIJING ||
+            earthTemplate == EarthTemplate.BEIJING5) &&
             dimension == 0
     val isDimension: Boolean get() = dimension == 1
 
@@ -4667,7 +4669,14 @@ class World(
     // the seed; values are identical.
     @PublishedApi
     internal val spawnCenterCache: IntArray =
-        if (earthTemplate == EarthTemplate.BEIJING &&
+        if (earthTemplate == EarthTemplate.BEIJING5 &&
+            dimension == 0
+        ) {
+            intArrayOf(
+                (BeijingTemplate.SPAWN5_X * earthScale).toInt(),
+                (BeijingTemplate.SPAWN5_Z * earthScale).toInt()
+            )
+        } else if (earthTemplate == EarthTemplate.BEIJING &&
             dimension == 0
         ) {
             intArrayOf(

@@ -24,9 +24,9 @@ class V6100Test {
 
     @Test
     fun catalogAndFilters() {
-        assertEquals(2, TemplateLibrary.CATALOG.size)
+        assertEquals(3, TemplateLibrary.CATALOG.size)
         assertTrue(
-            TemplateLibrary.filter("全部").size == 2
+            TemplateLibrary.filter("全部").size == 3
         )
         assertEquals(
             "冰岛", TemplateLibrary.filter("欧洲")[0].name
@@ -104,7 +104,7 @@ class V6100Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 164"))
-        assertTrue(gradle.contains("versionName = \"6.13.0\""))
+        assertTrue(gradle.contains("versionCode = 165"))
+        assertTrue(gradle.contains("versionName = \"6.14.0\""))
     }
 }

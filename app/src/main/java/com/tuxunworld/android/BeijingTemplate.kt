@@ -28,6 +28,14 @@ object BeijingTemplate {
     const val SPAWN_X = 974
     const val SPAWN_Z = 998
 
+    /** Ring-5 origin differs; same square, other offset. */
+    const val SPAWN5_X = 2989
+    const val SPAWN5_Z = -1221
+
+    /** Which Beijing asset is resident (3 ring2, 4 ring5). */
+    @Volatile var loadedId: Int = 0
+        private set
+
     /** Flat ground surface y (legacy coordinates). */
     const val GROUND = World.SEA + 2
 
@@ -135,10 +143,11 @@ object BeijingTemplate {
     }
 
     /** Load the baked vector asset (gzipped). */
-    fun load(gz: InputStream) {
-        if (loaded) return
+    fun load(gz: InputStream, id: Int = EarthTemplate.BEIJING) {
+        if (loaded && loadedId == id) return
         synchronized(this) {
-            if (loaded) return
+            if (loaded && loadedId == id) return
+            loadedId = id
             val raw = GZIPInputStream(gz).readBytes()
             val r = Reader(raw)
             require(String(r.bytes(4)) == "TWBJ") { "beijing magic" }
@@ -230,7 +239,7 @@ object BeijingTemplate {
         roads = emptyArray(); areas = emptyArray()
         pois = emptyArray()
         bIndex = emptyMap(); rIndex = emptyMap()
-        aIndex = emptyMap()
+        aIndex = emptyMap(); loadedId = 0
     }
 
     private fun inPoly(verts: IntArray, x: Float, z: Float): Boolean {

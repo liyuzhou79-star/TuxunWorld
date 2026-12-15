@@ -8,14 +8,23 @@ OSM2World Simple-3D-Buildings tags; code is original.
 import gzip, math, struct, sys, zlib, collections
 
 PBF = '/home/hatch/workspace/tuxunworld-project/earth-templates/beijing/raw/beijing-latest.osm.pbf'
-OUT = '/home/hatch/workspace/tuxunworld-project/repo/app/src/main/assets/earth/beijing_ring2'
-PREVIEW = '/home/hatch/workspace/tuxunworld-project/repo/app/src/main/assets/earth/beijing_preview.png'
+import os
+RING = os.environ.get('BJ_RING', '2')
+OUT = '/home/hatch/workspace/tuxunworld-project/repo/app/src/main/assets/earth/beijing_ring' + RING
+PREVIEW = '/home/hatch/workspace/tuxunworld-project/repo/app/src/main/assets/earth/beijing_preview' + ('_ring5' if RING == '5' else '') + '.png'
 
 POLY2 = [(116.365,39.952),(116.418,39.952),(116.432,39.930),(116.432,39.890),
          (116.418,39.867),(116.365,39.867),(116.352,39.890),(116.352,39.930)]
-LON0, LAT0 = 116.392, 39.9095
+POLY5 = [(116.270,40.018),(116.490,40.018),(116.545,39.970),(116.545,39.850),
+         (116.490,39.782),(116.270,39.782),(116.215,39.850),(116.215,39.970)]
+if RING == '5':
+    POLY2 = POLY5
+    LON0, LAT0 = 116.38, 39.90
+    BBOX = (116.20, 39.77, 116.56, 40.03)
+else:
+    LON0, LAT0 = 116.392, 39.9095
+    BBOX = (116.34, 39.855, 116.445, 39.965)
 KX = 111320 * math.cos(math.radians(39.91)); KY = 110990
-BBOX = (116.34, 39.855, 116.445, 39.965)
 
 def inpoly(x, y, poly=POLY2):
     ins = False
@@ -205,7 +214,8 @@ def dp(pts, tol):
             keep[bi] = True; stack.append((a, bi)); stack.append((bi, b))
     return [p for p, k in zip(pts, keep) if k]
 
-def ring(coords, tol=0.5):
+def ring(coords, tol=None):
+    if tol is None: tol = 2.5 if RING == '5' else 0.5
     pts = [proj(c) for c in coords]
     if len(pts) > 1 and pts[0] == pts[-1]: pts = pts[:-1]
     if len(pts) > 4:
@@ -245,6 +255,9 @@ LANDMARK_H = {
     '国家大剧院': 47, '北京站': 40, '北京西站': 50, '北京南站': 40,
     '北京北站': 30, '雍和宫': 25, '白塔': 51, '景山': 20,
     '天坛': 38, '地坛': 20, '月坛': 15, '日坛': 15,
+    '中国尊': 480, '中央电视台总部大楼': 245, '国家体育场': 69,
+    '国家游泳中心': 40, '国家速滑馆': 33, '望京SOHO': 200,
+    '北京西站': 50, '北京南站': 40, '工人体育场': 40,
 }
 STYLE = {'residential':1,'apartments':1,'house':1,'detached':1,'dormitory':1,
          'commercial':2,'retail':2,'office':6,'hotel':6,'school':3,
@@ -325,17 +338,18 @@ def add_building(t, coords):
     r = ring(coords)
     if len(r) < 3 or len(r) > 600: return
     a = area_m2(coords)
-    if a < 12: return
+    if a < (25 if RING == '5' else 12): return
     buildings.append((style_of(t), min(255, height_of(t, a)),
                       nid(t.get('name', '')), r))
 
-def add_area(kind, coords, tol=1.0):
+def add_area(kind, coords, tol=None):
+    if tol is None: tol = 4.0 if RING == '5' else 1.0
     if len(coords) < 3: return
     c = cent(coords)
     if not inpoly(c[0], c[1]): return
     r = ring(coords, tol)
     if len(r) < 3 or len(r) > 1200: return
-    if area_m2(coords) < 60: return
+    if area_m2(coords) < (500 if RING == '5' else 60): return
     areas.append((kind, r))
 
 for t, coords in rel_feats:
@@ -350,6 +364,9 @@ for wid, (t, coords) in ways.items():
     elif 'highway' in t:
         hw = t['highway']
         if hw not in ROAD_W: continue
+        if RING == '5' and hw in ('footway','path','cycleway',
+                'steps','track','service'):
+            continue
         if t.get('tunnel') in ('yes','building_passage'): continue
         if t.get('covered') == 'yes': continue
         cls = ROAD_CLASS.get(hw.replace('_link', ''), 6)
@@ -360,7 +377,7 @@ for wid, (t, coords) in ways.items():
             w = max(w, lanes * 3.5 + 4)
         wq = max(2, min(90, round(w * 2)))
         nm = nid(t.get('name', ''))
-        pts = dp([proj(c) for c in coords], 0.5)
+        pts = dp([proj(c) for c in coords], 2.5 if RING == '5' else 0.5)
         for i in range(len(pts) - 1):
             mid = ((coords[i][0] + coords[i+1][0]) / 2 if i + 1 < len(coords) else coords[i][0],
                    (coords[i][1] + coords[i+1][1]) / 2 if i + 1 < len(coords) else coords[i][1])
@@ -401,9 +418,23 @@ for _name, _lon, _lat in [
         ('王府井', 116.4100, 39.9130),
         ('西单', 116.3740, 39.9070),
         ('南锣鼓巷', 116.4030, 39.9370),
-        ('雍和宫', 116.4170, 39.9470)]:
+        ('雍和宫', 116.4170, 39.9470),
+        ('国家体育场', 116.3960, 40.0000),
+        ('鸟巢', 116.3960, 40.0000),
+        ('国家游泳中心', 116.3890, 39.9990),
+        ('中国尊', 116.4610, 39.9130),
+        ('中央电视台总部大楼', 116.4570, 39.9150),
+        ('望京SOHO', 116.4800, 39.9960),
+        ('颐和园', 116.2730, 39.9990),
+        ('圆明园', 116.2980, 40.0080),
+        ('清华大学', 116.3260, 40.0030),
+        ('北京大学', 116.3100, 39.9920),
+        ('三里屯', 116.4550, 39.9330),
+        ('国贸', 116.4600, 39.9090)]:
     pois.append((_name, _lon, _lat))
 
+if RING == '5' and len(pois) > 6000:
+    pois = pois[:5800] + pois[-200:]
 poi_out = []
 seen = set()
 for name, lon, lat in pois:
@@ -444,11 +475,12 @@ print('raw', len(raw), 'gzip', len(gz), '->', OUT)
 
 # preview: real city look, no labels/legend
 from PIL import Image, ImageDraw
-W, H = 1100, 1520
+W, H = (1100, 1024) if RING == '5' else (1100, 1520)
 img = Image.new('RGB', (W, H), (168, 198, 140))
 dr = ImageDraw.Draw(img)
-def px(x, z):  # 0.5m units -> px; extent x +-7200, z +-9900
-    return ((x + 7200) / 14400 * W, (z + 9900) / 19800 * H)
+EX, EZ = (29000, 27000) if RING == '5' else (7200, 9900)
+def px(x, z):  # 0.5m units -> px
+    return ((x + EX) / (2 * EX) * W, (z + EZ) / (2 * EZ) * H)
 for kind, r in areas:
     col = {1:(110,170,215),2:(140,190,120),3:(200,200,195),4:(220,205,140),5:(170,205,160)}[kind]
     dr.polygon([px(x, z) for x, z in r], fill=col)
@@ -462,6 +494,7 @@ for style, h, nm, r in buildings:
     v = max(120, 235 - h * 2)
     col = (v, v - 18, v - 42) if style != 7 else (190, 150, 70)
     dr.polygon([px(x, z) for x, z in r], fill=col)
+img = img.quantize(colors=128)
 img.save(PREVIEW, optimize=True)
 import os
 print('preview', os.path.getsize(PREVIEW), PREVIEW)

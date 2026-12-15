@@ -36,6 +36,13 @@ object TemplateLibrary {
             "北京", "故宫 · 天安门 · 胡同 · 长安街",
             "earth/beijing_preview.png", 0.5f, 13660, 18860,
             "数据 © OpenStreetMap contributors · ODbL 1.0"
+        ),
+        Entry(
+            EarthTemplate.BEIJING5, "北京 · 五环", "亚洲", "华北",
+            "北京", "鸟巢 · 中国尊 · 颐和园 · 望京",
+            "earth/beijing_preview_ring5.png", 0.5f,
+            56360, 52380,
+            "数据 © OpenStreetMap contributors · ODbL 1.0"
         )
     )
 

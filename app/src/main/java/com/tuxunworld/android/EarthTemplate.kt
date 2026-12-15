@@ -21,6 +21,7 @@ object EarthTemplate {
     const val NONE = 0
     const val ICELAND = 1
     const val BEIJING = 3
+    const val BEIJING5 = 4
 
     /**
      * Removed template id (v6.11.0): Shuizhai town was
@@ -33,7 +34,8 @@ object EarthTemplate {
 
     /** Normalise a stored template id (migration). */
     fun migrate(id: Int): Int =
-        if (id == ICELAND || id == BEIJING) id else NONE
+        if (id == ICELAND || id == BEIJING ||
+            id == BEIJING5) id else NONE
 
     fun isRemoved(id: Int): Boolean = id == REMOVED_SHUIZHAI
 
