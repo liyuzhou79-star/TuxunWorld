@@ -8,8 +8,7 @@ import java.io.File
 /**
  * v6.2.0 stage 9 loop, natural harmony part
  * sixteen (generator v34, new saves only):
- * oak dry leaf, cherry shade soil and maple
- * wet leaf. Biome identity stays the v33
+ * plains, grassland and meadow dry soil. Biome identity stays the v33
  * field. Plus the wet dispatch audit.
  */
 class V620Test {
@@ -32,28 +31,28 @@ class V620Test {
     ).readText()
 
     @Test
-    fun oakDryLeafGentleDrySunlit() {
-        assertEquals(0f, Nature34.oakDryLeafChance(3, 0f, 1f), 0f)
-        assertEquals(0f, Nature34.oakDryLeafChance(0, 0.60f, 1f), 0f)
-        assertTrue(Nature34.oakDryLeafChance(0, 0f, 1f) > Nature34.oakDryLeafChance(0, 0f, 0f))
-        assertTrue(Nature34.oakDryLeafChance(0, 0f, 1f) > Nature34.oakDryLeafChance(0, 0.45f, 1f))
-        assertTrue(Nature34.oakDryLeafChance(0, 0f, 1f) <= 0.24f)
+    fun plainsDrySoilGentleDrySunlit() {
+        assertEquals(0f, Nature34.plainsDrySoilChance(3, 0f, 1f), 0f)
+        assertEquals(0f, Nature34.plainsDrySoilChance(0, 0.45f, 1f), 0f)
+        assertTrue(Nature34.plainsDrySoilChance(0, 0f, 1f) > Nature34.plainsDrySoilChance(0, 0f, 0f))
+        assertTrue(Nature34.plainsDrySoilChance(0, 0f, 1f) > Nature34.plainsDrySoilChance(0, 0.35f, 1f))
+        assertTrue(Nature34.plainsDrySoilChance(0, 0f, 1f) <= 0.26f)
     }
     @Test
-    fun cherryShadeSoilFlatMoistShaded() {
-        assertEquals(0f, Nature34.cherryShadeSoilChance(2, 1f, 0f), 0f)
-        assertEquals(0f, Nature34.cherryShadeSoilChance(0, 0.40f, 0f), 0f)
-        assertTrue(Nature34.cherryShadeSoilChance(0, 1f, 0f) > Nature34.cherryShadeSoilChance(0, 1f, 1f))
-        assertTrue(Nature34.cherryShadeSoilChance(0, 1f, 0f) > Nature34.cherryShadeSoilChance(0, 0.55f, 0f))
-        assertTrue(Nature34.cherryShadeSoilChance(0, 1f, 0f) <= 0.24f)
+    fun grasslandDrySoilGentleDrySunlit() {
+        assertEquals(0f, Nature34.grasslandDrySoilChance(4, 0f, 1f), 0f)
+        assertEquals(0f, Nature34.grasslandDrySoilChance(0, 0.50f, 1f), 0f)
+        assertTrue(Nature34.grasslandDrySoilChance(3, 0f, 1f) > Nature34.grasslandDrySoilChance(0, 0f, 1f))
+        assertTrue(Nature34.grasslandDrySoilChance(0, 0f, 1f) > Nature34.grasslandDrySoilChance(0, 0f, 0f))
+        assertTrue(Nature34.grasslandDrySoilChance(3, 0f, 1f) <= 0.26f)
     }
     @Test
-    fun mapleWetLeafGentleMoistShaded() {
-        assertEquals(0f, Nature34.mapleWetLeafChance(3, 1f, 0f), 0f)
-        assertEquals(0f, Nature34.mapleWetLeafChance(0, 0.45f, 0f), 0f)
-        assertTrue(Nature34.mapleWetLeafChance(2, 1f, 0f) > Nature34.mapleWetLeafChance(0, 1f, 0f))
-        assertTrue(Nature34.mapleWetLeafChance(0, 1f, 0f) > Nature34.mapleWetLeafChance(0, 1f, 1f))
-        assertTrue(Nature34.mapleWetLeafChance(2, 1f, 0f) <= 0.24f)
+    fun meadowDrySoilGentleDrySunlit() {
+        assertEquals(0f, Nature34.meadowDrySoilChance(3, 0f, 1f), 0f)
+        assertEquals(0f, Nature34.meadowDrySoilChance(0, 0.40f, 1f), 0f)
+        assertTrue(Nature34.meadowDrySoilChance(0, 0f, 1f) > Nature34.meadowDrySoilChance(0, 0f, 0f))
+        assertTrue(Nature34.meadowDrySoilChance(0, 0f, 1f) > Nature34.meadowDrySoilChance(0, 0.30f, 1f))
+        assertTrue(Nature34.meadowDrySoilChance(0, 0f, 1f) <= 0.24f)
     }
 
     @Test
@@ -101,9 +100,9 @@ class V620Test {
                 var sz = -16384
                 while (sz <= 16384) {
                     val b = fresh.displayBiomeAt(sx, sz)
-                    if (b == Survival.Biome.OAK_FOREST ||
-                        b == Survival.Biome.CHERRY ||
-                        b == Survival.Biome.MAPLE
+                    if (b == Survival.Biome.PLAINS ||
+                        b == Survival.Biome.GRASSLAND ||
+                        b == Survival.Biome.MEADOW
                     ) {
                         fx = sx
                         fz = sz

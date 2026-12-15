@@ -4337,26 +4337,26 @@ class World(
             ) {
                 return Blocks.DIRT
             }
-            // Oak dry leaf / cherry shade soil /
-            // maple wet leaf, far form (v6.2.0,
+            // Plains / grassland / meadow dry
+            // soil, far form (v6.2.0,
             // v34): same hashes, gates first.
             if (generatorVersion >= 34 &&
-                farSlope <= 2 && moist < 0.60f &&
-                biome == Survival.Biome.OAK_FOREST &&
+                farSlope <= 2 && moist < 0.45f &&
+                biome == Survival.Biome.PLAINS &&
                 hash2(x * 283 + 3, z * 283 + 11) <
-                Nature34.oakDryLeafChance(farSlope, moist, sunlit)
+                Nature34.plainsDrySoilChance(farSlope, moist, sunlit)
             ) { return Blocks.DIRT }
             if (generatorVersion >= 34 &&
-                farSlope <= 1 && moist > 0.40f &&
-                biome == Survival.Biome.CHERRY &&
+                farSlope <= 3 && moist < 0.50f &&
+                biome == Survival.Biome.GRASSLAND &&
                 hash2(x * 293 + 5, z * 293 + 13) <
-                Nature34.cherryShadeSoilChance(farSlope, moist, sunlit)
+                Nature34.grasslandDrySoilChance(farSlope, moist, sunlit)
             ) { return Blocks.DIRT }
             if (generatorVersion >= 34 &&
-                farSlope <= 2 && moist > 0.45f &&
-                biome == Survival.Biome.MAPLE &&
+                farSlope <= 2 && moist < 0.40f &&
+                biome == Survival.Biome.MEADOW &&
                 hash2(x * 307 + 7, z * 307 + 17) <
-                Nature34.mapleWetLeafChance(farSlope, moist, sunlit)
+                Nature34.meadowDrySoilChance(farSlope, moist, sunlit)
             ) { return Blocks.DIRT }
             if (h in SEA + 1..SEA + 3 &&
                 !when (biome) {
@@ -7212,34 +7212,34 @@ class World(
                                     slope, natureMoist,
                                     sunlit
                                 ) -> Blocks.DIRT
-                            // Oak dry leaf / cherry
-                            // shade / maple wet leaf
+                            // Plains / grassland /
+                            // meadow dry soil
                             // (v6.2.0, v34).
                             generatorVersion >= 34 &&
                                 slope <= 2 &&
-                                natureMoist < 0.60f &&
+                                natureMoist < 0.45f &&
                                 biome ==
-                                Survival.Biome.OAK_FOREST &&
+                                Survival.Biome.PLAINS &&
                                 hash2(x * 283 + 3, z * 283 + 11) <
-                                Nature34.oakDryLeafChance(
+                                Nature34.plainsDrySoilChance(
                                     slope, natureMoist, sunlit
                                 ) -> Blocks.DIRT
                             generatorVersion >= 34 &&
-                                slope <= 1 &&
-                                natureMoist > 0.40f &&
+                                slope <= 3 &&
+                                natureMoist < 0.50f &&
                                 biome ==
-                                Survival.Biome.CHERRY &&
+                                Survival.Biome.GRASSLAND &&
                                 hash2(x * 293 + 5, z * 293 + 13) <
-                                Nature34.cherryShadeSoilChance(
+                                Nature34.grasslandDrySoilChance(
                                     slope, natureMoist, sunlit
                                 ) -> Blocks.DIRT
                             generatorVersion >= 34 &&
                                 slope <= 2 &&
-                                natureMoist > 0.45f &&
+                                natureMoist < 0.40f &&
                                 biome ==
-                                Survival.Biome.MAPLE &&
+                                Survival.Biome.MEADOW &&
                                 hash2(x * 307 + 7, z * 307 + 17) <
-                                Nature34.mapleWetLeafChance(
+                                Nature34.meadowDrySoilChance(
                                     slope, natureMoist, sunlit
                                 ) -> Blocks.DIRT
                             valley && hi > SEA + 1 -> when (biome) {
