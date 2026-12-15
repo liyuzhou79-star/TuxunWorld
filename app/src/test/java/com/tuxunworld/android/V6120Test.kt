@@ -144,10 +144,12 @@ class V6120Test {
             // 34 m at 0.5 m/block = 68 blocks of building.
             val ground = BeijingTemplate.GROUND + w.yOffset
             assertEquals(ground + 68, topBuilding)
-            // Grass plain beside the building.
+            // Grass plain away from the building
+            // (chunk 0,0 is inside its footprint).
+            val plain = w.generateChunkData(5, 5)
             assertEquals(
                 Blocks.GRASS,
-                data.getLocal(15, ground, 15)
+                plain.getLocal(0, ground, 0)
             )
         } finally {
             BeijingTemplate.clearForTest()

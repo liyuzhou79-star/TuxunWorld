@@ -387,6 +387,23 @@ for wid, (t, coords) in ways.items():
     elif t.get('amenity') in ('parking',):
         if wid not in member_ways: add_area(3, coords)
 
+# Handmade landmark name points (relations whose name
+# does not land on a single building outline).
+for _name, _lon, _lat in [
+        ('天安门', 116.3977, 39.9087),
+        ('天安门广场', 116.3975, 39.9055),
+        ('人民大会堂', 116.3940, 39.9035),
+        ('故宫', 116.3972, 39.9163),
+        ('景山公园', 116.3960, 39.9250),
+        ('北海公园', 116.3890, 39.9240),
+        ('什刹海', 116.3880, 39.9380),
+        ('天坛公园', 116.4100, 39.8820),
+        ('王府井', 116.4100, 39.9130),
+        ('西单', 116.3740, 39.9070),
+        ('南锣鼓巷', 116.4030, 39.9370),
+        ('雍和宫', 116.4170, 39.9470)]:
+    pois.append((_name, _lon, _lat))
+
 poi_out = []
 seen = set()
 for name, lon, lat in pois:
