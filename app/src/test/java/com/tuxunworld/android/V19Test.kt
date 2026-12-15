@@ -105,8 +105,9 @@ class V19Test {
         world.set(0, 20, 0, Blocks.BRICK)
         assertEquals(before, snapshot.get(0, 20, 0))
         assertEquals(Blocks.BRICK, world.get(0, 20, 0))
-        // Missing neighbours read as air so border faces are emitted.
-        assertEquals(Blocks.AIR, snapshot.get(-1, 20, 0))
+        // Missing neighbours read as stone so interior
+        // faces are culled (v4.8.0 x-ray fix).
+        assertEquals(Blocks.STONE, snapshot.get(-1, 20, 0))
     }
 
     @Test

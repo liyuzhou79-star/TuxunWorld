@@ -720,8 +720,8 @@ object ChunkPipeline {
         // instead of the ring closing uniformly.
         val tilt = when {
             urgent || distance <= 2 -> 0
-            aheadDot > 0.5f -> -minOf(16, distance)
-            aheadDot < -0.5f -> 16
+            aheadDot > 0.5f -> -minOf(8, distance)
+            aheadDot < -0.5f -> 8
             else -> 0
         }
         return priority(distance, urgent) + tilt

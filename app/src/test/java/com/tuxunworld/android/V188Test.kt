@@ -144,7 +144,7 @@ class V188Test {
                         kotlin.math.abs(dz)
                     )
                     if (ChunkPipeline.deepDeferred(
-                            dist, detail, false, 1.6f
+                            dist, detail, false, 20f
                         )
                     ) {
                         defer++

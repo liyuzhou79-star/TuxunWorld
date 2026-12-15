@@ -62,8 +62,8 @@ class V280Test {
             val dot = rnd.nextFloat() * 2f - 1f
             val tilt = when {
                 urgent || dist <= 2 -> 0
-                dot > 0.5f -> -minOf(16, dist)
-                dot < -0.5f -> 16
+                dot > 0.5f -> -minOf(8, dist)
+                dot < -0.5f -> 8
                 else -> 0
             }
             assertEquals(

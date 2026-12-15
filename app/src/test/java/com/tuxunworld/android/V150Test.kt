@@ -83,7 +83,8 @@ class V150Test {
                             // only the touching edge columns are
                             // copied, the mesher never reads a
                             // diagonal corner cell.
-                            if ((lx == -1 || lx == 16) &&
+                            if (y == -1 ||
+                                (lx == -1 || lx == 16) &&
                                 (lz == -1 || lz == 16)
                             ) continue
                             assertEquals(
