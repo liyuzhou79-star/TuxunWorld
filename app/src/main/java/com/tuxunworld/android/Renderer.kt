@@ -1170,6 +1170,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var airLeft = Survival.AIR_SECONDS
     private var drownTimer = 0f
     private var regenTimer = 0f
+    private var springTimer = 0f
     private var sinceHurt = 99f
     private var hurtCooldown = 0f
     private var fallProtectTimer = 0f
@@ -5428,6 +5429,45 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 state.hunger = (state.hunger - Hunger.REGEN_COST)
                     .coerceAtLeast(0f)
             }
+        }
+
+        // Hot-spring soak (v4.3.0): standing in a
+        // spring pool heals 1 point every 2 seconds,
+        // no hunger cost. Checked only while hurt.
+        val inSpring = if (
+            state.health in 1 until Survival.MAX_HEALTH &&
+            state.world.generatorVersion >= 17 &&
+            !state.world.isDimension &&
+            WaterFlow.isWater(
+                state.world.get(
+                    floor(state.px).toInt(),
+                    floor(state.py).toInt(),
+                    floor(state.pz).toInt()
+                )
+            )
+        ) {
+            val site = state.world.siteNear(
+                floor(state.px).toInt(),
+                floor(state.pz).toInt(), 12
+            )
+            site != null &&
+                site[4] == ExpeditionSites.SPRING &&
+                state.py >= site[1] - 2f &&
+                state.py <= site[1] + 3f
+        } else {
+            false
+        }
+        if (inSpring) {
+            springTimer += dt
+            if (springTimer >=
+                Survival.SPRING_HEAL_INTERVAL_SECONDS
+            ) {
+                springTimer = 0f
+                state.health =
+                    Survival.springHealedHealth(state.health)
+            }
+        } else {
+            springTimer = 0f
         }
 
         tickMonsters(dt)

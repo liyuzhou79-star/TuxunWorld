@@ -2369,7 +2369,10 @@ class World(
      *  crystal cave; new saves only);
      *  16 = watchtowers (v4.2.0; terrain formula
      *  identical to v15, towers stamp like mansions,
-     *  old saves never change).
+     *  old saves never change);
+     *  17 = expedition sites (v4.3.0; terrain formula
+     *  identical to v16, seven discoverable places
+     *  stamp after the deep fill, old saves frozen).
      *  Each version is only for saves created with it; older
      *  formulas never change. */
     val generatorVersion: Int = 1,
@@ -6511,6 +6514,12 @@ class World(
         if (generatorVersion >= 16) {
             stampWatchtowers(data, baseX, baseZ)
         }
+        if (generatorVersion >= 17 && yOffset == 0) {
+            // Legacy-depth v17 worlds stamp here; deep
+            // worlds stamp after the deep fill below so
+            // the strata never overwrite the sites.
+            stampExpeditionSites(data, baseX, baseZ)
+        }
         if (yOffset > 0) {
             // Deep underground (v1.75.0): the whole surface
             // column above was generated in legacy
@@ -6531,6 +6540,9 @@ class World(
                 }
             }
             fillDeepUnderground(data, baseX, baseZ, scratch)
+            if (generatorVersion >= 17) {
+                stampExpeditionSites(data, baseX, baseZ)
+            }
         }
         return data
     }
@@ -8086,6 +8098,7 @@ class World(
     private val patternCenterCache = HashMap<Long, IntArray>()
     private val mansionCenterCache = HashMap<Long, IntArray>()
     private val towerCenterCache = HashMap<Long, IntArray>()
+    private val siteCenterCache = HashMap<Long, IntArray>()
 
     // Last-region pattern centre (v1.93.0): on
     // generator v14 every terrainHeight column paid
@@ -8806,6 +8819,401 @@ class World(
         return loot
     }
 
+
+    /**
+     * Expedition site centre (x, baseY raw, z, facing,
+     * kind, variant) for a 288x288 region, or null
+     * (v4.3.0, generator v17). Hash pass ~78%, then
+     * spawn/pattern/village/mansion/tower avoidance;
+     * the kind follows the terrain: deep water gets
+     * ruins, shores salt or spring, land picks by
+     * biome and roll. Same seed, same answer.
+     */
+    fun siteCenterRaw(rx: Int, rz: Int): IntArray? {
+        if (generatorVersion < 17 || isDimension) return null
+        val key = (rx.toLong() shl 32) or
+            (rz.toLong() and 0xFFFFFFFFL)
+        synchronized(siteCenterCache) {
+            siteCenterCache[key]?.let {
+                return if (it.isEmpty()) null else it
+            }
+        }
+        val found = computeSiteCenter(rx, rz)
+        synchronized(siteCenterCache) {
+            trimCacheHalf(siteCenterCache)
+            siteCenterCache[key] = found ?: IntArray(0)
+        }
+        return found
+    }
+
+    private fun computeSiteCenter(
+        rx: Int, rz: Int
+    ): IntArray? {
+        if (hash2(rx * 104729 + 43001, rz * 104729 - 27011) >
+            0.78f
+        ) {
+            return null
+        }
+        val cx = rx * ExpeditionSites.REGION + 40 +
+            (hash2(rx * 719 + 17, rz * 719 + 3) * 208).toInt()
+        val cz = rz * ExpeditionSites.REGION + 40 +
+            (hash2(rx * 541 - 7, rz * 541 + 23) * 208).toInt()
+        val spawn = spawnBlock()
+        val sdx = (cx - spawn[0]).toLong()
+        val sdz = (cz - spawn[2]).toLong()
+        if (sdx * sdx + sdz * sdz < 80L * 80L) return null
+        val pc = patternCenterRaw(
+            Math.floorDiv(cx, GiantPattern.REGION),
+            Math.floorDiv(cz, GiantPattern.REGION)
+        )
+        if (GiantPattern.inBandPadded(cx - pc[0], cz - pc[2], 32)) {
+            return null
+        }
+        if (nearVillage(cx, cz, 40)) return null
+        if (mansionNearRaw(cx, cz, 64) != null) return null
+        if (towerNearRaw(cx, cz, 36) != null) return null
+        val h = terrainHeightRaw(cx, cz)
+        val slope = maxOf(
+            abs(terrainHeightRaw(cx + 8, cz) - h),
+            abs(terrainHeightRaw(cx - 8, cz) - h),
+            abs(terrainHeightRaw(cx, cz + 8) - h),
+            abs(terrainHeightRaw(cx, cz - 8) - h)
+        )
+        val roll = hash2(cx * 3 + 4307, cz * 3 - 2903)
+        var baseY = h
+        val kind: Int
+        when {
+            h <= SEA - 4 -> {
+                if (slope > 5) return null
+                kind = ExpeditionSites.RUINS
+            }
+            h <= SEA + 1 -> {
+                if (slope > 3) return null
+                kind = if (roll < 0.5f) {
+                    ExpeditionSites.SALT
+                } else {
+                    ExpeditionSites.SPRING
+                }
+                baseY = if (kind == ExpeditionSites.SALT) {
+                    SEA
+                } else {
+                    SEA + 1
+                }
+            }
+            else -> {
+                if (slope > 12) return null
+                val biome = biomeAt(cx, cz)
+                var picked = when (biome) {
+                    Survival.Biome.SALT_FLAT ->
+                        ExpeditionSites.SALT
+                    Survival.Biome.FLOWER_PLAINS,
+                    Survival.Biome.MEADOW ->
+                        if (roll < 0.7f) {
+                            ExpeditionSites.TERRACE
+                        } else {
+                            ExpeditionSites.SPRING
+                        }
+                    Survival.Biome.CRYSTAL_CAVE ->
+                        ExpeditionSites.CRYSTAL
+                    Survival.Biome.SNOW,
+                    Survival.Biome.VOLCANO,
+                    Survival.Biome.TUNDRA ->
+                        if (roll < 0.5f) {
+                            ExpeditionSites.MINE
+                        } else {
+                            ExpeditionSites.CRYSTAL
+                        }
+                    Survival.Biome.DESERT,
+                    Survival.Biome.GOBI,
+                    Survival.Biome.BADLANDS ->
+                        when {
+                            roll < 0.4f -> ExpeditionSites.MINE
+                            roll < 0.7f -> ExpeditionSites.SALT
+                            else -> ExpeditionSites.RIVER
+                        }
+                    else -> when {
+                        roll < 0.22f -> ExpeditionSites.MINE
+                        roll < 0.42f -> ExpeditionSites.CRYSTAL
+                        roll < 0.60f -> ExpeditionSites.RIVER
+                        roll < 0.75f -> ExpeditionSites.SPRING
+                        roll < 0.88f -> ExpeditionSites.TERRACE
+                        else -> ExpeditionSites.SALT
+                    }
+                }
+                // Flat kinds fall back on a slope; high
+                // cold ground never gets spring/terrace.
+                if ((picked == ExpeditionSites.SPRING ||
+                        picked == ExpeditionSites.SALT) &&
+                    slope > 3
+                ) {
+                    picked = if (slope <= 10) {
+                        ExpeditionSites.TERRACE
+                    } else {
+                        ExpeditionSites.MINE
+                    }
+                }
+                if (h > snowLine() - 2 &&
+                    (picked == ExpeditionSites.SPRING ||
+                        picked == ExpeditionSites.TERRACE ||
+                        picked == ExpeditionSites.SALT)
+                ) {
+                    picked = ExpeditionSites.MINE
+                }
+                kind = picked
+            }
+        }
+        // Terraces rise toward local -v; face that way
+        // uphill so the steps hug the hillside.
+        val facing = if (kind == ExpeditionSites.TERRACE) {
+            val heights = intArrayOf(
+                terrainHeightRaw(cx, cz - 12),
+                terrainHeightRaw(cx - 12, cz),
+                terrainHeightRaw(cx, cz + 12),
+                terrainHeightRaw(cx + 12, cz)
+            )
+            var best = 0
+            for (i in 1..3) {
+                if (heights[i] > heights[best]) best = i
+            }
+            best
+        } else {
+            (hash2(cx * 5 + 31, cz * 5 - 37) * 4f)
+                .toInt().coerceIn(0, 3)
+        }
+        val variant = (hash2(cx * 7 - 41, cz * 7 + 43) * 3f)
+            .toInt().coerceIn(0, 2)
+        return intArrayOf(cx, baseY, cz, facing, kind, variant)
+    }
+
+    /** Expedition site centre in world coordinates. */
+    fun siteCenter(rx: Int, rz: Int): IntArray? {
+        val raw = siteCenterRaw(rx, rz) ?: return null
+        return intArrayOf(
+            raw[0], raw[1] + yOffset, raw[2],
+            raw[3], raw[4], raw[5]
+        )
+    }
+
+    /** Nearest expedition site within [radius], raw. */
+    fun siteNearRaw(x: Int, z: Int, radius: Int): IntArray? {
+        if (generatorVersion < 17 || isDimension) return null
+        val rx0 = Math.floorDiv(
+            x - radius, ExpeditionSites.REGION
+        )
+        val rx1 = Math.floorDiv(
+            x + radius, ExpeditionSites.REGION
+        )
+        val rz0 = Math.floorDiv(
+            z - radius, ExpeditionSites.REGION
+        )
+        val rz1 = Math.floorDiv(
+            z + radius, ExpeditionSites.REGION
+        )
+        var best: IntArray? = null
+        var bestDist = Long.MAX_VALUE
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val c = siteCenterRaw(rx, rz) ?: continue
+            val dx = (c[0] - x).toLong()
+            val dz = (c[2] - z).toLong()
+            val d = dx * dx + dz * dz
+            if (d <= radius.toLong() * radius && d < bestDist) {
+                bestDist = d
+                best = c
+            }
+        }
+        return best
+    }
+
+    /** Nearest expedition site within [radius], world. */
+    fun siteNear(x: Int, z: Int, radius: Int): IntArray? {
+        val raw = siteNearRaw(x, z, radius) ?: return null
+        return intArrayOf(
+            raw[0], raw[1] + yOffset, raw[2],
+            raw[3], raw[4], raw[5]
+        )
+    }
+
+    /**
+     * Stamp expedition sites into a generating chunk
+     * through the pure [ExpeditionSites.blockAt]. Runs
+     * after the deep fill (world Y = raw base + yOffset
+     * + dy); surface kinds get a dirt/stone foundation
+     * under their lowest claimed cell so pools, salt
+     * crusts and terraces never float on a slope.
+     */
+    private fun stampExpeditionSites(
+        data: ChunkColumn, baseX: Int, baseZ: Int
+    ) {
+        val reach = 18
+        val rx0 = Math.floorDiv(
+            baseX - reach, ExpeditionSites.REGION
+        )
+        val rx1 = Math.floorDiv(
+            baseX + CHUNK + reach, ExpeditionSites.REGION
+        )
+        val rz0 = Math.floorDiv(
+            baseZ - reach, ExpeditionSites.REGION
+        )
+        val rz1 = Math.floorDiv(
+            baseZ + CHUNK + reach, ExpeditionSites.REGION
+        )
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val center = siteCenterRaw(rx, rz) ?: continue
+            if (!stampReaches(
+                    center[0], center[2], baseX, baseZ, reach
+                )
+            ) {
+                continue
+            }
+            val facing = center[3]
+            val kind = center[4]
+            val baseY = center[1] + yOffset
+            val surfaceKind = kind == ExpeditionSites.RUINS ||
+                kind == ExpeditionSites.SPRING ||
+                kind == ExpeditionSites.SALT ||
+                kind == ExpeditionSites.TERRACE
+            for (lz in 0 until CHUNK) {
+                for (lx in 0 until CHUNK) {
+                    val x = baseX + lx
+                    val z = baseZ + lz
+                    val local = ExpeditionSites.offsetToLocal(
+                        x - center[0], z - center[2], facing
+                    )
+                    val u = local[0]
+                    val v = local[1]
+                    var lowest = Int.MAX_VALUE
+                    for (dy in ExpeditionSites.dyMin(kind)..
+                        ExpeditionSites.dyMax(kind)) {
+                        val b = ExpeditionSites.blockAt(
+                            kind, u, v, dy, facing
+                        )
+                        if (b == Mansion.LEAVE) continue
+                        val y = baseY + dy
+                        if (y !in 1 until HEIGHT) continue
+                        data.setLocal(lx, y, lz, b)
+                        if (dy < lowest) lowest = dy
+                    }
+                    if (surfaceKind && lowest != Int.MAX_VALUE) {
+                        val ground = terrainHeightRaw(x, z) +
+                            yOffset
+                        var fy = baseY + lowest - 1
+                        val floorY = maxOf(ground - 2, fy - 16)
+                        while (fy > ground && fy >= floorY &&
+                            fy >= 1
+                        ) {
+                            data.setLocal(
+                                lx, fy, lz,
+                                if (kind ==
+                                    ExpeditionSites.TERRACE
+                                ) {
+                                    Blocks.DIRT
+                                } else {
+                                    Blocks.STONE
+                                }
+                            )
+                            fy--
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Kind of the expedition-site chest at (x, y, z),
+     * or -1 when the cell is not a site chest.
+     */
+    fun siteChestKind(x: Int, y: Int, z: Int): Int {
+        val center = siteNearRaw(x, z, 18) ?: return -1
+        val local = ExpeditionSites.offsetToLocal(
+            x - center[0], z - center[2], center[3]
+        )
+        val chest = ExpeditionSites.CHESTS[center[4]]
+        return if (local[0] == chest[0] &&
+            local[1] == chest[1] &&
+            y - yOffset - center[1] == chest[2]
+        ) {
+            center[4]
+        } else {
+            -1
+        }
+    }
+
+    /** Deterministic themed site chest loot (v4.3.0). */
+    fun siteLoot(
+        kind: Int, x: Int, y: Int, z: Int
+    ): List<Pair<Int, Int>> {
+        val loot = ArrayList<Pair<Int, Int>>()
+        val r1 = hash3(x * 3 + 431, y, z * 3 - 223)
+        val r2 = hash3(x * 5 - 239, y + 7, z * 5 + 251)
+        val r3 = hash3(x * 7 + 257, y - 3, z * 7 + 263)
+        when (kind) {
+            ExpeditionSites.MINE -> {
+                loot.add(Blocks.COAL.toInt() to 4 + (r1 * 6).toInt())
+                loot.add(
+                    Blocks.IRON_ORE.toInt() to 2 + (r2 * 4).toInt()
+                )
+                loot.add(Items.RAIL to 4 + (r3 * 6).toInt())
+                loot.add(Blocks.TORCH.toInt() to 3 + (r1 * 4).toInt())
+                loot.add(Items.BREAD to 2 + (r2 * 3).toInt())
+                if (r3 < 0.4f) loot.add(Items.MINECART to 1)
+            }
+            ExpeditionSites.RUINS -> {
+                loot.add(Blocks.CRYSTAL.toInt() to 1 + (r1 * 2).toInt())
+                loot.add(Blocks.GOLD.toInt() to 2 + (r2 * 4).toInt())
+                loot.add(Items.GLASS_CYAN to 2 + (r3 * 3).toInt())
+                loot.add(Blocks.CORAL_PINK.toInt() to 2)
+                loot.add(Items.COOKED_FISH to 2 + (r1 * 3).toInt())
+            }
+            ExpeditionSites.CRYSTAL -> {
+                loot.add(Blocks.CRYSTAL.toInt() to 2 + (r1 * 3).toInt())
+                loot.add(
+                    Building.placedId(Items.LANTERN, 0) to
+                        1 + (r2 * 2).toInt()
+                )
+                loot.add(
+                    Blocks.SIGNAL_WIRE.toInt() to 4 + (r3 * 6).toInt()
+                )
+                if (r2 < 0.45f) loot.add(Items.EMBER_CRYSTAL to 1)
+            }
+            ExpeditionSites.RIVER -> {
+                loot.add(Items.COOKED_FISH to 2 + (r1 * 3).toInt())
+                loot.add(Items.RAW_FISH to 2 + (r2 * 4).toInt())
+                loot.add(
+                    Building.placedId(Items.LANTERN, 0) to 1
+                )
+                loot.add(Items.BERRY_BREAD to 2 + (r3 * 3).toInt())
+                loot.add(Blocks.REED.toInt() to 3 + (r1 * 4).toInt())
+            }
+            ExpeditionSites.SPRING -> {
+                loot.add(Items.BERRY_BREAD to 3 + (r1 * 3).toInt())
+                loot.add(Items.BREAD to 2 + (r2 * 3).toInt())
+                loot.add(Items.BERRY to 3 + (r3 * 5).toInt())
+                loot.add(
+                    Building.placedId(Items.LANTERN, 0) to 1
+                )
+            }
+            ExpeditionSites.SALT -> {
+                loot.add(Blocks.SNOW.toInt() to 6 + (r1 * 6).toInt())
+                loot.add(Blocks.GLASS.toInt() to 2 + (r2 * 3).toInt())
+                loot.add(
+                    Blocks.SANDSTONE.toInt() to 3 + (r3 * 4).toInt()
+                )
+                loot.add(Items.BREAD to 2 + (r1 * 2).toInt())
+            }
+            else -> {
+                loot.add(Items.WHEAT_SEEDS to 4 + (r1 * 5).toInt())
+                loot.add(Items.BERRY_SEEDS to 3 + (r2 * 4).toInt())
+                loot.add(Items.WHEAT to 3 + (r3 * 4).toInt())
+                loot.add(Items.BERRY_BREAD to 2 + (r1 * 3).toInt())
+                loot.add(
+                    Blocks.FLOWER_BLUE.toInt() to 2 + (r2 * 3).toInt()
+                )
+            }
+        }
+        return loot
+    }
+
     /**
      * Deterministic chest loot for a chest at (x, y, z): item id to count.
      * Same seed and position always give the same loot.
@@ -8814,6 +9222,8 @@ class World(
         val tier = mansionChestTier(x, y, z)
         if (tier > 0) return mansionLoot(x, y, z, tier)
         if (isTowerChest(x, y, z)) return towerLoot(x, y, z)
+        val siteKind = siteChestKind(x, y, z)
+        if (siteKind >= 0) return siteLoot(siteKind, x, y, z)
         val loot = ArrayList<Pair<Int, Int>>()
         val r1 = hash3(x * 3 + 17, y, z * 3 - 9)
         val r2 = hash3(x * 5 - 3, y + 7, z * 5 + 21)
@@ -8950,6 +9360,35 @@ class World(
                                 lx + 0.5f,
                                 tower[1] + yOffset + light[2] + 0.5f,
                                 lz + 0.5f, 1.2f
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        // Expedition site lamps/torches (v4.3.0), same
+        // spots the stamp places.
+        if (generatorVersion >= 17) {
+            val site = siteNearRaw(
+                baseX + CHUNK / 2, baseZ + CHUNK / 2, 40
+            )
+            if (site != null) {
+                for (light in
+                    ExpeditionSites.LIGHTS[site[4]]) {
+                    val off = ExpeditionSites.localToOffset(
+                        light[0], light[1], site[3]
+                    )
+                    val lx = site[0] + off[0]
+                    val lz = site[2] + off[1]
+                    if (lx in baseX - 16 until baseX + CHUNK + 16 &&
+                        lz in baseZ - 16 until baseZ + CHUNK + 16
+                    ) {
+                        lights.add(
+                            floatArrayOf(
+                                lx + 0.5f,
+                                site[1] + yOffset + light[2] +
+                                    0.5f,
+                                lz + 0.5f, 1.1f
                             )
                         )
                     }

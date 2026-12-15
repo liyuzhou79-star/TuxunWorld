@@ -23,6 +23,16 @@ object Survival {
     /** Seconds per regenerated health point. */
     const val REGEN_INTERVAL_SECONDS = 2.5f
 
+    /** Hot-spring soak (v4.3.0): seconds per healed point. */
+    const val SPRING_HEAL_INTERVAL_SECONDS = 2f
+
+    /**
+     * Health after one hot-spring heal tick: +1 up to
+     * full, never revives the dead, no hunger cost.
+     */
+    inline fun springHealedHealth(health: Int): Int =
+        if (health in 1 until MAX_HEALTH) health + 1 else health
+
     const val MONSTER_MAX_HEALTH = 12
     const val MONSTER_DAMAGE = 3
     const val MONSTER_ATTACK_COOLDOWN = 1.1f

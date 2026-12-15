@@ -1332,3 +1332,451 @@ object Watchtower {
         else -> intArrayOf(dz, -dx)
     }
 }
+
+
+/**
+ * Expedition sites (v4.3.0, generator v17 new saves
+ * only): seven discoverable places from the candidate
+ * pool -- abandoned mine, underwater ruins, crystal
+ * cave, underground river, hot spring, salt lake and
+ * flower terraces. Pure geometry like [Watchtower]:
+ * [blockAt] answers every claimed local cell (u/v
+ * centred, dy above the surface slab dy 0, negative
+ * underground) so stamps agree across chunk borders
+ * and unit tests can walk the stairs. The kind is
+ * chosen by terrain in World; each site has one themed
+ * chest and structure lights.
+ */
+object ExpeditionSites {
+    const val REGION = 288
+    const val MINE = 0
+    const val RUINS = 1
+    const val CRYSTAL = 2
+    const val RIVER = 3
+    const val SPRING = 4
+    const val SALT = 5
+    const val TERRACE = 6
+    const val KIND_COUNT = 7
+
+    val NAMES = listOf(
+        "废弃矿洞", "水下遗迹", "晶洞", "地下河",
+        "温泉", "盐湖", "花海梯田"
+    )
+
+    private val RADII = intArrayOf(14, 11, 13, 14, 10, 13, 13)
+    private val DY_MIN = intArrayOf(-15, 0, -19, -17, -2, -1, -2)
+    private val DY_MAX = intArrayOf(4, 7, 3, 4, 3, 2, 8)
+
+    /** Chest cell (u, v, dy) per kind. */
+    val CHESTS = listOf(
+        intArrayOf(0, -11, -13),
+        intArrayOf(0, 0, 1),
+        intArrayOf(3, -6, -17),
+        intArrayOf(8, -6, -15),
+        intArrayOf(7, 5, 1),
+        intArrayOf(9, 6, 1),
+        intArrayOf(-8, 10, 1)
+    )
+
+    /** Structure light spots (u, v, dy) per kind. */
+    val LIGHTS: List<List<IntArray>> = listOf(
+        listOf(
+            intArrayOf(-3, 13, 1), intArrayOf(3, 13, 1),
+            intArrayOf(-2, -6, -12), intArrayOf(2, -11, -12)
+        ),
+        listOf(intArrayOf(0, -4, 3), intArrayOf(4, 4, 2)),
+        listOf(
+            intArrayOf(0, -4, -13), intArrayOf(-5, -6, -16),
+            intArrayOf(2, 13, 1)
+        ),
+        listOf(
+            intArrayOf(6, 0, -11), intArrayOf(-6, -8, -13),
+            intArrayOf(9, 13, 1)
+        ),
+        listOf(
+            intArrayOf(-7, -5, 1), intArrayOf(7, -5, 1),
+            intArrayOf(5, 7, 1)
+        ),
+        listOf(intArrayOf(-9, 6, 1), intArrayOf(9, -6, 1)),
+        listOf(
+            intArrayOf(-8, -10, 6), intArrayOf(8, 10, 1),
+            intArrayOf(0, 12, 1)
+        )
+    )
+
+    fun radius(kind: Int): Int =
+        RADII[kind.coerceIn(0, KIND_COUNT - 1)]
+
+    fun dyMin(kind: Int): Int =
+        DY_MIN[kind.coerceIn(0, KIND_COUNT - 1)]
+
+    fun dyMax(kind: Int): Int =
+        DY_MAX[kind.coerceIn(0, KIND_COUNT - 1)]
+
+    fun name(kind: Int): String =
+        NAMES[kind.coerceIn(0, KIND_COUNT - 1)]
+
+    /** Rotate centred local (u, v) to a world offset. */
+    inline fun localToOffset(
+        u: Int, v: Int, facing: Int
+    ): IntArray = Watchtower.localToOffset(u, v, facing)
+
+    /** Inverse of [localToOffset]. */
+    inline fun offsetToLocal(
+        dx: Int, dz: Int, facing: Int
+    ): IntArray = Watchtower.offsetToLocal(dx, dz, facing)
+
+    private fun disc(u: Int, v: Int, r: Int): Boolean =
+        u * u + v * v <= r * r
+
+    /**
+     * Descending stair along -v at column [u0]: floor
+     * dy goes 0 at v=[vTop] down one per step to
+     * [depth] (negative). Returns the block for the
+     * stair shaft, or LEAVE outside it. Three wide,
+     * two air cells of headroom, stone side walls with
+     * log supports, plank ceiling once underground.
+     */
+    private fun stairAt(
+        u: Int, v: Int, dy: Int, u0: Int, vTop: Int,
+        depth: Int
+    ): Int {
+        val steps = -depth
+        if (v !in (vTop - steps)..vTop) return Mansion.LEAVE
+        val floor = v - vTop
+        val du = u - u0
+        return when {
+            du in -1..1 && dy == floor ->
+                if ((v and 1) == 0) Blocks.PLANKS
+                else Blocks.STONE
+            du in -1..1 && dy in (floor + 1)..(floor + 2) ->
+                Blocks.AIR
+            (du == -2 || du == 2) &&
+                dy in (floor + 1)..(floor + 3) ->
+                if (v % 4 == 0) Blocks.LOG else Blocks.STONE
+            du in -2..2 && dy == floor + 4 && floor <= -3 ->
+                Blocks.PLANKS
+            else -> Mansion.LEAVE
+        }
+    }
+
+    private fun mineAt(
+        u: Int, v: Int, dy: Int, facing: Int
+    ): Int {
+        // Surface apron, timber frame and torches.
+        if (dy == 0 && ((v in 13..14 && u in -3..3) ||
+                (kotlin.math.abs(u) == 3 && v in 10..12))
+        ) {
+            return Blocks.GRAVEL
+        }
+        if ((u == -2 || u == 2) && v == 12 && dy in 1..3) {
+            return Blocks.LOG
+        }
+        if (u in -2..2 && v == 12 && dy == 4) return Blocks.LOG
+        if ((u == -3 || u == 3) && v == 13 && dy == 1) {
+            return Blocks.TORCH
+        }
+        if (u == 3 && v == 10 && dy == 1) return Blocks.CAMPFIRE
+        // Cross tunnels at dy -14 floor.
+        val inMain = u in -2..2 && v in -12..-2
+        val inBranch = u in -10..10 && v in -9..-7
+        if (inMain || inBranch) {
+            val railShape = if ((facing and 1) == 0) {
+                if (inMain) Rail.SHAPE_NS else Rail.SHAPE_EW
+            } else {
+                if (inMain) Rail.SHAPE_EW else Rail.SHAPE_NS
+            }
+            return when {
+                dy == -14 ->
+                    if ((u + v) % 3 == 0) Blocks.GRAVEL
+                    else Blocks.STONE
+                dy == -13 && u == 0 && v == -11 -> Blocks.CHEST
+                dy == -13 && inMain && u == 0 &&
+                    v in -10..-3 -> Rail.id(false, false, railShape)
+                dy == -13 && inBranch && v == -8 &&
+                    u in -9..9 && !(inMain && u == 0) ->
+                    Rail.id(false, false, railShape)
+                dy == -12 && ((u == -2 && v == -6) ||
+                    (u == 2 && v == -6) ||
+                    (u == 2 && v == -11)) -> Blocks.TORCH
+                dy in -13..-11 -> Blocks.AIR
+                dy == -10 ->
+                    if (u == -2 || u == 2 || v == -9 ||
+                        v == -7
+                    ) {
+                        Blocks.PLANKS
+                    } else {
+                        Blocks.STONE_BRICK
+                    }
+                else -> Mansion.LEAVE
+            }
+        }
+        // Ore veins in the tunnel walls.
+        if ((u == -3 || u == 3) && v in -12..-2 &&
+            dy in -13..-11
+        ) {
+            val roll = ((u * 31 + v * 17 + dy * 13) % 11 + 11) % 11
+            return when {
+                roll == 0 -> Blocks.GOLD
+                roll in 1..2 -> Blocks.IRON_ORE
+                roll in 3..5 -> Blocks.COAL
+                roll == 6 -> Blocks.CRYSTAL
+                else -> Blocks.STONE
+            }
+        }
+        return stairAt(u, v, dy, 0, 12, -14)
+    }
+
+    private fun ruinsAt(u: Int, v: Int, dy: Int): Int {
+        if (!disc(u, v, 10)) return Mansion.LEAVE
+        // Broken pillars on a ring, heights vary.
+        val pillar = (u == -7 && v == -7) ||
+            (u == 7 && v == -7) || (u == -7 && v == 7) ||
+            (u == 7 && v == 7) || (u == 0 && v == -9) ||
+            (u == -9 && v == 0) || (u == 9 && v == 0)
+        val pillarTop = when {
+            u == 0 && v == -9 -> 6
+            u == 7 && v == 7 -> 2
+            u == -9 -> 3
+            else -> 4
+        }
+        return when {
+            dy == 0 ->
+                if (disc(u, v, 6)) Blocks.STONE_BRICK
+                else if ((u + v) % 3 == 0) Blocks.GRAVEL
+                else Blocks.SANDSTONE
+            u == 0 && v == 0 && dy == 1 -> Blocks.CHEST
+            u == 0 && v == -4 && dy in 1..2 -> Blocks.STONE_BRICK
+            u == 0 && v == -4 && dy == 3 ->
+                Blocks.SIGNAL_LAMP_ON
+            u == 4 && v == 4 && dy == 1 -> Blocks.STONE_BRICK
+            u == 4 && v == 4 && dy == 2 ->
+                Building.placedId(Items.LANTERN, 0)
+            pillar && dy in 1..pillarTop -> Blocks.STONE_BRICK
+            // Partial broken walls, never sealing the ruin.
+            dy in 1..2 && v == -6 && u in -5..-2 ->
+                Blocks.SANDSTONE
+            dy == 1 && v == 6 && u in 2..5 -> Blocks.SANDSTONE
+            dy == 1 && (u + v * 3) % 7 == 0 && disc(u, v, 8) ->
+                if ((u and 1) == 0) Blocks.CORAL_PINK
+                else Blocks.CORAL_ORANGE
+            // Interior stays water: no air pocket.
+            else -> Mansion.LEAVE
+        }
+    }
+
+    private fun crystalAt(u: Int, v: Int, dy: Int): Int {
+        // Surface marker by the entrance: gravel apron,
+        // a crystal cluster and a torch.
+        if (dy == 0 && ((v in 13..14 && u in -3..3) ||
+                (kotlin.math.abs(u) == 3 && v in 10..12))
+        ) {
+            return Blocks.GRAVEL
+        }
+        if (u == 3 && v == 12 && dy == 1) return Blocks.CRYSTAL
+        if (u == 2 && v == 13 && dy == 1) return Blocks.TORCH
+        // Chamber: ellipsoid centred (0, -4, -15).
+        val du = u.toDouble() / 9.0
+        val dv = (v + 4).toDouble() / 9.0
+        val dd = (dy + 15).toDouble() / 4.5
+        val inside = du * du + dv * dv + dd * dd <= 1.0
+        // The stair shaft cuts through the chamber's
+        // north side; its steps win over chamber air.
+        if (u in -2..2 && v in -6..12) {
+            val stair = stairAt(u, v, dy, 0, 12, -18)
+            if (stair != Mansion.LEAVE) return stair
+        }
+        if (inside && v <= 5) {
+            return when {
+                dy == -18 ->
+                    if ((u + v) % 4 == 0) Blocks.BASALT
+                    else Blocks.STONE
+                u == 3 && v == -6 && dy == -17 -> Blocks.CHEST
+                u == -5 && v == -6 && dy == -16 -> Blocks.TORCH
+                u == 0 && v == -4 && dy == -13 ->
+                    Blocks.SIGNAL_LAMP_ON
+                dy == -17 && (u * 7 + v * 11) % 9 == 0 ->
+                    Blocks.CRYSTAL
+                dy == -12 && (u * 5 - v * 3) % 8 == 0 ->
+                    Blocks.STALACTITE
+                dy in -17..-12 -> Blocks.AIR
+                else -> Blocks.STONE
+            }
+        }
+        return stairAt(u, v, dy, 0, 12, -18)
+    }
+
+    /** River centre column for row [v]: gentle meander. */
+    fun riverCentre(v: Int): Int = when {
+        v < -8 -> -3
+        v < -3 -> -1
+        v < 3 -> 1
+        v < 8 -> 3
+        else -> 1
+    }
+
+    private fun riverAt(u: Int, v: Int, dy: Int): Int {
+        if (dy == 0 && ((v in 13..14 && u in 6..10) ||
+                ((u == 6 || u == 10) && v in 10..12))
+        ) {
+            return Blocks.GRAVEL
+        }
+        if (u == 9 && v == 13 && dy == 1) return Blocks.TORCH
+        if (u == 6 && v == 10 && dy == 1) return Blocks.CAMPFIRE
+        // East bank platform where the stair lands.
+        if (u in 6..8 && v in -13..-5 && dy in -17..-12) {
+            return when {
+                dy == -17 -> Blocks.GRAVEL
+                dy == -16 -> Blocks.STONE
+                dy == -15 && u == 8 && v == -6 -> Blocks.CHEST
+                dy in -15..-13 -> Blocks.AIR
+                else -> Blocks.STONE
+            }
+        }
+        // Channel hall: v -13..13, u -8..5 (east bank
+        // and stair shaft stay clear of the hall claim).
+        if (v in -13..13 && u in -8..5 && dy in -17..-12) {
+            val centre = riverCentre(v)
+            val dist = kotlin.math.abs(u - centre)
+            return when {
+                dy == -17 -> Blocks.GRAVEL
+                dy == -16 && dist <= 1 -> Blocks.WATER
+                dy == -16 && dist == 2 ->
+                    if ((u + v) % 2 == 0) Blocks.SAND
+                    else Blocks.GRAVEL
+                dy == -16 -> Blocks.STONE
+                dy == -13 && u == -6 && v == -8 -> Blocks.TORCH
+                dy == -16 && u == -6 && v == -8 ->
+                    Blocks.CRYSTAL
+                // Plank bridge over the channel at v 0..1.
+                dy == -15 && v in 0..1 && dist <= 3 ->
+                    Blocks.PLANKS
+                dy in -15..-13 -> Blocks.AIR
+                dy == -12 ->
+                    if ((u * 3 + v) % 9 == 0) {
+                        Blocks.STALACTITE
+                    } else {
+                        Blocks.STONE
+                    }
+                else -> Mansion.LEAVE
+            }
+        }
+        if (u == 6 && v == 0 && dy == -11) return Blocks.TORCH
+        return stairAt(u, v, dy, 8, 12, -16)
+    }
+
+    private fun springAt(u: Int, v: Int, dy: Int): Int {
+        if (!disc(u, v, 9)) return Mansion.LEAVE
+        val r2 = u * u + v * v
+        return when {
+            dy == -2 && r2 <= 36 -> Blocks.GRAVEL
+            dy == -1 && r2 <= 25 -> Blocks.SAND
+            dy == -1 && r2 <= 49 -> Blocks.STONE
+            dy == 0 && r2 <= 25 -> Blocks.WATER
+            dy == 0 && r2 <= 49 ->
+                if ((u + v) % 3 == 0) Blocks.BASALT
+                else Blocks.STONE
+            dy == 0 -> Blocks.GRAVEL
+            // Wooden deck on the south rim.
+            dy == 1 && v in 6..8 && u in -4..4 -> Blocks.PLANKS
+            dy == 1 && u == 7 && v == 5 -> Blocks.CHEST
+            dy == 1 && ((u == -7 && v == -5) ||
+                (u == 7 && v == -5) || (u == 5 && v == 7)) ->
+                Building.placedId(Items.LANTERN, 0)
+            dy == 1 && u == -6 && v == 6 -> Blocks.CAMPFIRE
+            dy == 1 && r2 in 50..81 && (u + v) % 4 == 0 ->
+                Blocks.FENCE
+            dy in 1..3 && r2 <= 49 -> Blocks.AIR
+            else -> Mansion.LEAVE
+        }
+    }
+
+    private fun saltAt(u: Int, v: Int, dy: Int): Int {
+        if (!disc(u, v, 12)) return Mansion.LEAVE
+        val r2 = u * u + v * v
+        return when {
+            dy == -1 && r2 <= 100 -> Blocks.SAND
+            // Shallow brine pools in the middle.
+            dy == 0 && r2 <= 16 && (u + v) % 2 == 0 ->
+                Blocks.WATER
+            dy == 0 && r2 <= 100 -> Blocks.SNOW
+            dy == 0 -> Blocks.SAND
+            dy == 1 && u == 9 && v == 6 -> Blocks.CHEST
+            dy == 1 && ((u == -9 && v == 6) ||
+                (u == 9 && v == -6)) ->
+                Building.placedId(Items.LANTERN, 0)
+            // Salt piles and dead bushes on the crust.
+            dy == 1 && r2 in 20..90 && (u * 5 + v * 7) % 13 == 0 ->
+                Blocks.SNOW
+            dy == 1 && r2 in 60..130 &&
+                (u * 3 - v * 5) % 11 == 0 -> Blocks.DEAD_BUSH
+            dy in 1..2 && r2 <= 100 -> Blocks.AIR
+            else -> Mansion.LEAVE
+        }
+    }
+
+    private fun terraceAt(u: Int, v: Int, dy: Int): Int {
+        if (u !in -12..12 || v !in -12..12) {
+            return Mansion.LEAVE
+        }
+        // Six steps rising toward -v, each 4 rows deep;
+        // the bottom row is a water channel.
+        val step = ((12 - v) / 4).coerceIn(0, 5)
+        val top = step
+        val row = ((v % 4) + 4) % 4
+        return when {
+            v >= 11 && dy == -1 -> Blocks.SAND
+            v >= 11 && dy == 0 -> Blocks.WATER
+            dy < top - 1 -> Mansion.LEAVE
+            dy == top - 1 -> Blocks.DIRT
+            dy == top -> when {
+                row == 3 -> Blocks.FARMLAND_WET
+                else -> Blocks.GRASS
+            }
+            dy == top + 1 -> when {
+                u == -8 && v == 10 -> Blocks.CHEST
+                (u == -8 && v == -10) || (u == 8 && v == 10) ||
+                    (u == 0 && v == 12) ->
+                    Building.placedId(Items.LANTERN, 0)
+                row == 3 && u % 2 == 0 ->
+                    if (step % 2 == 0) Blocks.WHEAT_CROP_3
+                    else Blocks.BERRY_CROP_3
+                row == 1 -> when ((u + step) % 3) {
+                    0 -> Blocks.FLOWER_YELLOW
+                    1 -> Blocks.FLOWER_BLUE
+                    else -> Blocks.RAIN_FLOWER
+                }
+                row == 2 && u % 3 == 0 -> Blocks.GRASS_TUFT
+                u == -12 || u == 12 -> Blocks.FENCE
+                else -> Blocks.AIR
+            }
+            dy == top + 2 -> Blocks.AIR
+            else -> Mansion.LEAVE
+        }
+    }
+
+    /**
+     * Block at local (u, v, dy) for [kind], or
+     * [Mansion.LEAVE] when the site does not claim the
+     * cell. [facing] only orients mine rails.
+     */
+    fun blockAt(
+        kind: Int, u: Int, v: Int, dy: Int, facing: Int
+    ): Int {
+        if (kotlin.math.abs(u) > radius(kind) + 2 ||
+            kotlin.math.abs(v) > radius(kind) + 2 ||
+            dy < dyMin(kind) || dy > dyMax(kind)
+        ) {
+            return Mansion.LEAVE
+        }
+        return when (kind) {
+            MINE -> mineAt(u, v, dy, facing)
+            RUINS -> ruinsAt(u, v, dy)
+            CRYSTAL -> crystalAt(u, v, dy)
+            RIVER -> riverAt(u, v, dy)
+            SPRING -> springAt(u, v, dy)
+            SALT -> saltAt(u, v, dy)
+            else -> terraceAt(u, v, dy)
+        }
+    }
+}

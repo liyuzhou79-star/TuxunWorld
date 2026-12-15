@@ -498,8 +498,22 @@ class HudView(
             val inMansion = mansion != null &&
                 state.py >= mansion[1] - 8f &&
                 state.py <= mansion[1] + Mansion.TOWER_HEIGHT
+            // Expedition site (v4.3.0): inside a site
+            // the region label names it, same toast.
+            val site = if (w.generatorVersion >= 17 &&
+                !w.isDimension
+            ) {
+                w.siteNear(bx, bz, 16)
+            } else {
+                null
+            }
+            val inSite = site != null &&
+                state.py >= site[1] - 20f &&
+                state.py <= site[1] + 10f
             val name = if (inMansion) {
                 "林间大宅"
+            } else if (inSite && site != null) {
+                ExpeditionSites.name(site[4])
             } else {
                 RegionLabel.nameAt(
                 w.biomeAt(bx, bz), height, w.seaLevel,

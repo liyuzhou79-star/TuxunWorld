@@ -1,0 +1,418 @@
+package com.tuxunworld.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * v4.3.0 roadmap stage 7 content batch two: seven
+ * expedition sites (generator v17, new saves only) --
+ * abandoned mine, underwater ruins, crystal cave,
+ * underground river, hot spring, salt lake and flower
+ * terraces -- with themed chest loot, villager
+ * rumours, hot-spring healing and LAN/save clamps
+ * raised to generator v17.
+ */
+class V430Test {
+
+    private fun repoFile(path: String): File {
+        val candidates = listOf(
+            File(path),
+            File("../$path"),
+            File("repo/$path"),
+            File(
+                System.getProperty("user.home") +
+                    "/workspace/tuxunworld-project/repo/" + path
+            )
+        )
+        return candidates.first { it.exists() }
+    }
+
+    private fun src(name: String): String = repoFile(
+        "app/src/main/java/com/tuxunworld/android/$name"
+    ).readText()
+
+    private fun at(
+        kind: Int, u: Int, v: Int, dy: Int, facing: Int = 0
+    ): Int = ExpeditionSites.blockAt(kind, u, v, dy, facing)
+
+    @Test
+    fun mineGeometryTunnelRailsOresChest() {
+        val k = ExpeditionSites.MINE
+        // Timber frame over the entrance, apron clear of
+        // the stair shaft headroom.
+        assertEquals(Blocks.LOG, at(k, -2, 12, 2))
+        assertEquals(Blocks.LOG, at(k, 0, 12, 4))
+        assertEquals(Blocks.GRAVEL, at(k, 0, 14, 0))
+        assertEquals(Blocks.AIR, at(k, 0, 11, 0))
+        // Cross tunnels: floor, rails both ways, chest.
+        assertTrue(Blocks.isSolid(at(k, 0, -5, -14)))
+        assertTrue(Rail.isRail(at(k, 0, -5, -13)))
+        assertTrue(Rail.isRail(at(k, 5, -8, -13)))
+        assertEquals(Blocks.CHEST, at(k, 0, -11, -13))
+        assertEquals(Blocks.TORCH, at(k, -2, -6, -12))
+        assertEquals(Blocks.AIR, at(k, 1, -5, -12))
+        // Ore veins embedded in the tunnel walls.
+        var ores = 0
+        for (v in -12..-2) for (dy in -13..-11) {
+            for (u in intArrayOf(-3, 3)) {
+                val b = at(k, u, v, dy)
+                if (b == Blocks.COAL || b == Blocks.IRON_ORE ||
+                    b == Blocks.GOLD || b == Blocks.CRYSTAL
+                ) {
+                    ores++
+                }
+            }
+        }
+        assertTrue("mine ores $ores", ores >= 8)
+        // Rails rotate with facing.
+        assertEquals(
+            Rail.SHAPE_NS,
+            Rail.shapeOf(at(k, 0, -5, -13, facing = 0))
+        )
+        assertEquals(
+            Rail.SHAPE_EW,
+            Rail.shapeOf(at(k, 0, -5, -13, facing = 1))
+        )
+    }
+
+    @Test
+    fun stairsDescendContinuously() {
+        // Mine stair: v 12..-2, floor dy 0..-14.
+        for (v in 12 downTo -2) {
+            val floor = v - 12
+            assertTrue(
+                "mine step v=$v",
+                Blocks.isSolid(
+                    at(ExpeditionSites.MINE, 0, v, floor)
+                )
+            )
+            assertEquals(
+                Blocks.AIR,
+                at(ExpeditionSites.MINE, 0, v, floor + 1)
+            )
+        }
+        // Crystal stair reaches the chamber floor level.
+        for (v in 12 downTo -6) {
+            val floor = v - 12
+            assertTrue(
+                "crystal step v=$v",
+                Blocks.isSolid(
+                    at(ExpeditionSites.CRYSTAL, 0, v, floor)
+                )
+            )
+        }
+        // River stair lands on the east bank.
+        for (v in 12 downTo -4) {
+            val floor = v - 12
+            assertTrue(
+                "river step v=$v",
+                Blocks.isSolid(
+                    at(ExpeditionSites.RIVER, 8, v, floor)
+                )
+            )
+        }
+    }
+
+    @Test
+    fun ruinsCrystalRiverGeometry() {
+        val ruins = ExpeditionSites.RUINS
+        assertEquals(Blocks.STONE_BRICK, at(ruins, 0, 0, 0))
+        assertEquals(Blocks.CHEST, at(ruins, 0, 0, 1))
+        assertEquals(
+            Blocks.SIGNAL_LAMP_ON, at(ruins, 0, -4, 3)
+        )
+        assertEquals(Blocks.STONE_BRICK, at(ruins, 0, -9, 6))
+        // Interior stays water (unclaimed), no air pocket.
+        assertEquals(Mansion.LEAVE, at(ruins, 2, 2, 2))
+
+        val crystal = ExpeditionSites.CRYSTAL
+        assertTrue(Blocks.isSolid(at(crystal, 0, -4, -18)))
+        assertEquals(Blocks.CHEST, at(crystal, 3, -6, -17))
+        assertEquals(
+            Blocks.SIGNAL_LAMP_ON, at(crystal, 0, -4, -13)
+        )
+        assertEquals(Blocks.CRYSTAL, at(crystal, 3, 12, 1))
+        var clusters = 0
+        for (u in -8..8) for (v in -12..4) {
+            if (at(crystal, u, v, -17) == Blocks.CRYSTAL) {
+                clusters++
+            }
+        }
+        assertTrue("crystal clusters $clusters", clusters >= 4)
+
+        val river = ExpeditionSites.RIVER
+        assertEquals(
+            Blocks.WATER,
+            at(river, ExpeditionSites.riverCentre(0), 0, -16)
+        )
+        assertEquals(
+            Blocks.PLANKS,
+            at(river, ExpeditionSites.riverCentre(0), 0, -15)
+        )
+        assertEquals(Blocks.CHEST, at(river, 8, -6, -15))
+        assertEquals(Blocks.TORCH, at(river, -6, -8, -13))
+        // The channel meanders but stays in the hall.
+        for (v in -13..13) {
+            val c = ExpeditionSites.riverCentre(v)
+            assertTrue(c in -3..3)
+            assertEquals(Blocks.WATER, at(river, c, v, -16))
+        }
+    }
+
+    @Test
+    fun springSaltTerraceGeometry() {
+        val spring = ExpeditionSites.SPRING
+        assertEquals(Blocks.WATER, at(spring, 0, 0, 0))
+        assertEquals(Blocks.SAND, at(spring, 0, 0, -1))
+        assertTrue(Blocks.isSolid(at(spring, 6, 0, 0)))
+        assertEquals(Blocks.PLANKS, at(spring, 0, 7, 1))
+        assertEquals(Blocks.CHEST, at(spring, 7, 5, 1))
+        assertEquals(Blocks.AIR, at(spring, 0, 0, 1))
+
+        val salt = ExpeditionSites.SALT
+        assertEquals(Blocks.WATER, at(salt, 0, 0, 0))
+        assertEquals(Blocks.SNOW, at(salt, 5, 0, 0))
+        assertEquals(Blocks.SNOW, at(salt, -8, 3, 0))
+        assertEquals(Blocks.CHEST, at(salt, 9, 6, 1))
+
+        val terrace = ExpeditionSites.TERRACE
+        // Steps rise toward -v; bottom channel is water.
+        assertEquals(Blocks.WATER, at(terrace, 0, 12, 0))
+        assertTrue(Blocks.isSolid(at(terrace, 0, 9, 0)))
+        assertTrue(Blocks.isSolid(at(terrace, 0, -10, 5)))
+        assertEquals(Blocks.FARMLAND_WET, at(terrace, 1, 7, 1))
+        val crop = at(terrace, 0, 7, 2)
+        assertTrue(
+            crop == Blocks.WHEAT_CROP_3 ||
+                crop == Blocks.BERRY_CROP_3
+        )
+        var flowers = 0
+        for (u in -12..12) for (v in -12..10) {
+            for (dy in 0..7) {
+                val b = at(terrace, u, v, dy)
+                if (b == Blocks.FLOWER_YELLOW ||
+                    b == Blocks.FLOWER_BLUE ||
+                    b == Blocks.RAIN_FLOWER
+                ) {
+                    flowers++
+                }
+            }
+        }
+        assertTrue("terrace flowers $flowers", flowers >= 40)
+        assertEquals(Blocks.CHEST, at(terrace, -8, 10, 1))
+    }
+
+    @Test
+    fun chestAndLightCellsMatchGeometry() {
+        for (kind in 0 until ExpeditionSites.KIND_COUNT) {
+            val chest = ExpeditionSites.CHESTS[kind]
+            assertEquals(
+                "chest kind $kind",
+                Blocks.CHEST,
+                at(kind, chest[0], chest[1], chest[2])
+            )
+            for (light in ExpeditionSites.LIGHTS[kind]) {
+                val b = at(kind, light[0], light[1], light[2])
+                assertTrue(
+                    "light kind $kind at " +
+                        light.contentToString() + " = $b",
+                    b == Blocks.TORCH ||
+                        b == Blocks.SIGNAL_LAMP_ON ||
+                        b == Blocks.CAMPFIRE ||
+                        Building.isLantern(b)
+                )
+            }
+            // Outside the footprint is not claimed.
+            assertEquals(
+                Mansion.LEAVE, at(kind, 20, 0, 0)
+            )
+        }
+    }
+
+    @Test
+    fun rotationRoundTrips() {
+        for (facing in 0..3) {
+            for (u in -14..14) for (v in -14..14) {
+                val off = ExpeditionSites.localToOffset(
+                    u, v, facing
+                )
+                val back = ExpeditionSites.offsetToLocal(
+                    off[0], off[1], facing
+                )
+                assertEquals(u, back[0])
+                assertEquals(v, back[1])
+            }
+        }
+    }
+
+    @Test
+    fun sitesOnlyInGenerator17AndDeterministic() {
+        val old = World(430430L, generatorVersion = 16)
+        val fresh = World(430430L, generatorVersion = 17)
+        var found = 0
+        var regions = 0
+        val kinds = HashSet<Int>()
+        for (rz in -6..6) for (rx in -6..6) {
+            assertNull(old.siteCenterRaw(rx, rz))
+            val a = fresh.siteCenterRaw(rx, rz)
+            val b = World(430430L, generatorVersion = 17)
+                .siteCenterRaw(rx, rz)
+            if (a == null) {
+                assertNull(b)
+            } else {
+                assertNotNull(b)
+                assertTrue(a.contentEquals(b!!))
+                assertTrue(
+                    a[4] in 0 until ExpeditionSites.KIND_COUNT
+                )
+                kinds.add(a[4])
+                found++
+            }
+            regions++
+        }
+        println(
+            "V430 sites $found/$regions kinds=" + kinds.size
+        )
+        assertTrue("sites $found/$regions", found >= 30)
+        assertTrue("kinds present ${kinds.size}", kinds.size >= 4)
+    }
+
+    @Test
+    fun stampedSiteChestAndThemedLoot() {
+        val w = World(430431L, generatorVersion = 17)
+        var site: IntArray? = null
+        outer@ for (rz in -8..8) for (rx in -8..8) {
+            val c = w.siteCenter(rx, rz)
+            if (c != null) {
+                site = c
+                break@outer
+            }
+        }
+        assertNotNull("a site exists near spawn regions", site)
+        val s = site!!
+        val chest = ExpeditionSites.CHESTS[s[4]]
+        val off = ExpeditionSites.localToOffset(
+            chest[0], chest[1], s[3]
+        )
+        val cx = s[0] + off[0]
+        val cz = s[2] + off[1]
+        val cy = s[1] + chest[2]
+        assertEquals(s[4], w.siteChestKind(cx, cy, cz))
+        val loot = w.lootFor(cx, cy, cz)
+        assertTrue("loot ${loot.size}", loot.size >= 4)
+        assertTrue(loot.all { it.second > 0 })
+        assertEquals(loot, w.lootFor(cx, cy, cz))
+        w.ensureChunk(w.chunkXOf(cx), w.chunkZOf(cz))
+        println(
+            "V430 site=" + s.contentToString() +
+                " chestY=" + cy +
+                " chestBlock=" + w.get(cx, cy, cz)
+        )
+        assertEquals(Blocks.CHEST, w.get(cx, cy, cz))
+        // Every kind's loot is themed and non-empty.
+        for (kind in 0 until ExpeditionSites.KIND_COUNT) {
+            val themed = w.siteLoot(kind, 100, 40, -100)
+            assertTrue(themed.size >= 4)
+            assertTrue(themed.all { it.second > 0 })
+        }
+        assertTrue(
+            w.siteLoot(ExpeditionSites.MINE, 1, 2, 3)
+                .any { it.first == Items.RAIL }
+        )
+        assertTrue(
+            w.siteLoot(ExpeditionSites.CRYSTAL, 1, 2, 3)
+                .any { it.first == Blocks.CRYSTAL.toInt() }
+        )
+    }
+
+    @Test
+    fun springHealingRules() {
+        assertEquals(2f, Survival.SPRING_HEAL_INTERVAL_SECONDS)
+        assertEquals(11, Survival.springHealedHealth(10))
+        assertEquals(20, Survival.springHealedHealth(19))
+        assertEquals(20, Survival.springHealedHealth(20))
+        assertEquals(0, Survival.springHealedHealth(0))
+    }
+
+    @Test
+    fun villagerRumoursMentionSites() {
+        val all = (0..3).flatMap { profession ->
+            (0 until 8).map {
+                Villagers.lineFor(profession, 0.25f, it)
+            }
+        }
+        for (word in listOf("矿洞", "遗迹", "温泉", "梯田")) {
+            assertTrue(word, all.any { it.contains(word) })
+        }
+        // Watchtower rumours still rotate in.
+        assertTrue(all.any { it.contains("瞭望塔") })
+    }
+
+    @Test
+    fun lanWorldRoundTripsGenerator17() {
+        val msg = LanProtocol.Msg.WorldMsg(
+            seed = 430430L,
+            generatorVersion = 17,
+            exaggerated = true,
+            dimension = 0,
+            px = 10f, py = 40f, pz = -20f,
+            editsB64 = "QUJD",
+            dimEditsB64 = "",
+            exaggeratedLevel = 2.5f,
+            undergroundDepth = 208,
+            pxD = 1234567.5, pzD = -7654321.25,
+            abstractProb = 0.75f,
+            abstractArea = 1.5f,
+            abstractLayers = 4,
+            abstractLayerHeight = 24
+        )
+        val decoded = LanProtocol.decode(
+            LanProtocol.encode(msg)
+        ) as LanProtocol.Msg.WorldMsg
+        assertEquals(17, decoded.generatorVersion)
+        val hostile = LanProtocol.decode(
+            "TW1 WORLD 99 99 1 0 1.0 40.0 2.0 - - 1.0 128 " +
+                "0 0 9.0 99.0 99 9999"
+        ) as LanProtocol.Msg.WorldMsg
+        assertEquals(17, hostile.generatorVersion)
+        // Save clamp raised to v17, old saves keep theirs.
+        assertEquals(
+            17,
+            SaveStore.decodeMeta("generatorVersion=99\n")
+                .generatorVersion
+        )
+        assertEquals(
+            16,
+            SaveStore.decodeMeta("generatorVersion=16\n")
+                .generatorVersion
+        )
+    }
+
+    @Test
+    fun wiringGuards() {
+        val world = src("World.kt")
+        assertTrue(world.contains("stampExpeditionSites"))
+        assertTrue(world.contains("generatorVersion >= 17"))
+        assertTrue(world.contains("siteChestKind"))
+        val main = src("MainActivity.kt")
+        assertTrue(main.contains("generatorVersion = 17"))
+        val save = src("SaveStore.kt")
+        assertTrue(save.contains("coerceIn(1, 17)"))
+        val renderer = src("Renderer.kt")
+        assertTrue(renderer.contains("springHealedHealth"))
+        assertTrue(renderer.contains("ExpeditionSites.SPRING"))
+        val hud = src("HudView.kt")
+        assertTrue(hud.contains("ExpeditionSites.name"))
+    }
+
+    @Test
+    fun versionGuard() {
+        val gradle = repoFile("app/build.gradle.kts").readText()
+        assertTrue(gradle.contains("versionCode = 134"))
+        assertTrue(gradle.contains("versionName = \"4.3.0\""))
+    }
+}
