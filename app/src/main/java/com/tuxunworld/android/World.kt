@@ -7065,6 +7065,16 @@ class World(
                                     ) == 0 ->
                                     Blocks.SIGN_BLOCK
                                 edge && rel % 6 == 0 &&
+                                    col.style == 1 &&
+                                    // Residential lit
+                                    // windows (v6.47.0):
+                                    // about one in nine.
+                                    Math.floorMod(
+                                        x * 17 + z * 29 +
+                                            rel * 11, 9
+                                    ) == 0 ->
+                                    Blocks.SIGN_BLOCK
+                                edge && rel % 6 == 0 &&
                                     (col.style == 1 ||
                                         col.style == 6 ||
                                         col.style == 0) ->
