@@ -8,72 +8,13 @@ import kotlin.math.floor
  * never the main world's biome colour blocks.
  * Coastline outline, glacier/river/lake/black-sand/
  * land-cover colours, elevation hillshade and
- * contour lines, real place-name labels by zoom
- * tier. The detail preview image is painted with
+ * contour lines. No labels, legend or text on the
+ * map (v6.11.0). The detail preview image is painted with
  * this same palette (tools/paint_template_preview.py).
  * Future city templates follow the same rule:
- * road network / buildings / rivers / place names.
+ * road network / buildings / rivers, no labels.
  */
 object TemplateMap {
-
-    data class Place(
-        val name: String, val x: Int, val z: Int,
-        val tier: Int
-    )
-
-    /** Iceland places in template world coords (scale 1). */
-    val ICELAND_PLACES = listOf(
-        Place("雷克雅未克", -2251, 1482, 1),
-        Place("阿克雷里", -50, -844, 1),
-        Place("瓦特纳冰川", 686, 1102, 1),
-        Place("埃伊尔斯塔济", 2064, -220, 2),
-        Place("伊萨菲厄泽", -2931, -1436, 2),
-        Place("赫本", 1595, 1330, 2),
-        Place("维克", -576, 2592, 2),
-        Place("朗格冰川", -1028, 569, 2),
-        Place("凯夫拉维克", -2606, 1710, 3),
-        Place("塞尔福斯", -1714, 1816, 3),
-        Place("辛格韦德利", -1788, 1315, 3),
-        Place("盖歇尔", -1314, 1238, 3),
-        Place("胡萨维克", 378, -1391, 3),
-        Place("博尔加内斯", -2240, 889, 3),
-        Place("教会山", -3034, 281, 3)
-    )
-
-    /** Labels visible at a map scale (px per block). */
-    fun labelVisible(tier: Int, scale: Float): Boolean =
-        when (tier) {
-            1 -> scale >= 0.02f
-            2 -> scale >= 0.06f
-            else -> scale >= 0.14f
-        }
-
-    fun placesFor(template: Int): List<Place> =
-        if (template == EarthTemplate.ICELAND) {
-            ICELAND_PLACES
-        } else {
-            emptyList()
-        }
-
-    /** Nearest place name within [radius] blocks. */
-    fun nearestPlace(
-        template: Int, x: Int, z: Int, radius: Int
-    ): String? {
-        var best: Place? = null
-        var bestD = Long.MAX_VALUE
-        for (p in placesFor(template)) {
-            val dx = (p.x - x).toLong()
-            val dz = (p.z - z).toLong()
-            val d = dx * dx + dz * dz
-            if (d < bestD) { bestD = d; best = p }
-        }
-        val b = best ?: return null
-        return if (bestD <= radius.toLong() * radius) {
-            b.name
-        } else {
-            null
-        }
-    }
 
     /** Surface-type name for the tap popup / legend. */
     fun surfaceName(code: Int): String = when (code) {

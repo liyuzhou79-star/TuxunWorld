@@ -97,7 +97,7 @@ class V6100Test {
         assertTrue(main.contains("newScroll"))
         assertTrue(main.contains("savesTemplateTab"))
         assertFalse(src("NativeUi.kt").contains("玩法说明"))
-        assertTrue(src("HudView.kt").contains("nearestPlace"))
+        assertTrue(src("HudView.kt").contains("surfaceName"))
         assertFalse(src("World.kt").contains("stampShuizhai"))
     }
 

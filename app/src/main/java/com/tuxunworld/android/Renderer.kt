@@ -5722,6 +5722,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun tickMonsters(dt: Float) {
         val w = state.world
+        if (!TemplateIsolation.entities(w)) {
+            if (monsters.isNotEmpty()) monsters.clear()
+            return
+        }
         // Creative mode: no monsters at all (v1.9.0).
         if (state.inventory.creative) {
             monsters.clear()
@@ -6387,6 +6391,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun tickAnimals(dt: Float) {
         val w = state.world
+        if (!TemplateIsolation.entities(w)) {
+            if (animals.isNotEmpty()) animals.clear()
+            return
+        }
         animalSpawnTimer -= dt
         if (Animals.spawnWindow(state.timeOfDay) &&
             animals.size < Animals.MAX_ANIMALS && animalSpawnTimer <= 0f
@@ -6801,6 +6809,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun tickVillagers(dt: Float) {
         val w = state.world
+        if (!TemplateIsolation.entities(w)) {
+            if (villagers.isNotEmpty()) villagers.clear()
+            return
+        }
         villagerScanTimer -= dt
         if (villagerScanTimer <= 0f) {
             villagerScanTimer = 2f
@@ -11008,6 +11020,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * Bounded probes, pool-capped, no per-frame scan.
      */
     private fun shedLeaves() {
+        if (!TemplateIsolation.ecologyFx(state.world)) return
         if (particles.size >=
             ChunkPipeline.MAX_PARTICLES - 8
         ) {

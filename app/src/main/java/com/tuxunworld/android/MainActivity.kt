@@ -3705,13 +3705,16 @@ class MainActivity : Activity() {
         // by slider band plus spaced stone-forest spires.
         // Old saves keep their own version, depth and
         // terrain exactly.
+        val template = earthTemplate != EarthTemplate.NONE
         val world = World(
-            seed, generatorVersion = 37, exaggerated = exaggerated,
+            seed, generatorVersion = 37,
+            // Generation settings never enter templates.
+            exaggerated = exaggerated && !template,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel),
             undergroundDepth = TerrainScale.depthFor(
-                exaggerated, exaggeratedLevel
+                exaggerated && !template, exaggeratedLevel
             ),
-            abstractProb = abstractProb,
+            abstractProb = if (template) 0f else abstractProb,
             abstractArea = abstractArea,
             abstractLayers = abstractLayers,
             abstractLayerHeight = abstractLayerHeight,

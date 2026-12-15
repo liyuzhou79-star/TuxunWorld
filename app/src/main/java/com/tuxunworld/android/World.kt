@@ -6474,9 +6474,66 @@ class World(
         }
     }
 
+    /**
+     * Template chunk (v6.11.0 isolation): ONLY the
+     * baked template data -- real height + surface
+     * mapping + water. No trees, vegetation, scatter,
+     * ores, caves, decorations, structures or pattern
+     * from the main world, ever.
+     */
+    private fun generateTemplateChunk(
+        cx: Int, cz: Int
+    ): ChunkColumn {
+        val data = ChunkColumn()
+        val baseX = cx * CHUNK
+        val baseZ = cz * CHUNK
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                val x = baseX + lx
+                val z = baseZ + lz
+                val code = EarthTemplate.codeAt(x, z, earthScale)
+                val hi = (EarthTemplate.heightAt(x, z, earthScale) +
+                    yOffset).coerceIn(2, HEIGHT - 8)
+                val surface = when (code) {
+                    1 -> Blocks.BASALT
+                    3 -> Blocks.GRASS
+                    4 -> Blocks.GRAVEL
+                    5 -> Blocks.ICE
+                    6 -> Blocks.SNOW
+                    7, 8 -> Blocks.BASALT
+                    0, 9, 10 -> Blocks.GRAVEL
+                    else -> Blocks.GRASS
+                }
+                val sub = when (code) {
+                    1, 7, 8 -> Blocks.BASALT
+                    4, 5, 6 -> Blocks.STONE
+                    0, 9, 10 -> Blocks.SAND
+                    else -> Blocks.DIRT
+                }
+                data.setLocal(lx, 0, lz, Blocks.BEDROCK)
+                if (hi > 4) {
+                    data.fillColumn(lx, lz, 1, hi - 4, Blocks.STONE)
+                }
+                for (y in maxOf(1, hi - 3) until hi) {
+                    data.setLocal(lx, y, lz, sub)
+                }
+                data.setLocal(lx, hi, lz, surface)
+                if (hi < seaLevel) {
+                    for (y in hi + 1..seaLevel) {
+                        data.setLocal(lx, y, lz, Blocks.WATER)
+                    }
+                }
+            }
+        }
+        return data
+    }
+
     private fun generateChunkWith(
         cx: Int, cz: Int, scratch: GenScratch
     ): ChunkColumn {
+        if (isEarth) {
+            return generateTemplateChunk(cx, cz)
+        }
         val data = ChunkColumn()
         fun idx(lx: Int, y: Int, lz: Int) = (y * CHUNK + lz) * CHUNK + lx
         val baseX = cx * CHUNK

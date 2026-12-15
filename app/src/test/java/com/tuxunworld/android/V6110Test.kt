@@ -144,30 +144,96 @@ class V6110Test {
     }
 
     @Test
-    fun placeLabelsTieredByZoom() {
-        assertTrue(TemplateMap.ICELAND_PLACES.size >= 12)
-        assertTrue(TemplateMap.labelVisible(1, 0.03f))
-        assertFalse(TemplateMap.labelVisible(3, 0.03f))
-        assertTrue(TemplateMap.labelVisible(3, 0.2f))
+    fun isolationTableThreeCategories() {
+        val table = TemplateIsolation.TABLE
+        assertTrue(table.size >= 70)
+        for (cat in listOf("A", "B", "C")) {
+            assertTrue(
+                cat,
+                table.count { it.category == cat } >= 5
+            )
+        }
+        val items = table.map { it.item }
+        // Retained shared systems must stay listed (B).
+        for (must in listOf(
+            "飞行权限", "世界命名", "删除存档", "光照/发光",
+            "传送标点", "背景音乐", "环境音", "天气",
+            "大地图", "挖掘放置"
+        )) {
+            val row = table.first { it.item == must }
+            assertEquals(must, "B", row.category)
+        }
+        for (must in listOf("树木/巨树/倒木", "矿石", "村庄")) {
+            assertEquals(
+                must, "A",
+                table.first { it.item == must }.category
+            )
+        }
         assertEquals(
-            "雷克雅未克",
-            TemplateMap.nearestPlace(1, -2251, 1482, 100)
+            "C",
+            table.first { it.item == "模型方块" }.category
         )
-        assertNull(TemplateMap.nearestPlace(1, 0, 0, 50))
-        assertNull(TemplateMap.nearestPlace(0, -2251, 1482, 500))
+        assertTrue(items.distinct().size == items.size)
+    }
+
+    @Test
+    fun templateChunkHasNoMainWorldContent() {
+        val size = EarthTemplate.WIDTH * EarthTemplate.HEIGHT
+        val heights = ByteArray(size) { 90 }
+        val biomes = ByteArray(size) { 2 }
+        EarthTemplate.injectForTest(heights, biomes)
+        try {
+            val w = World(
+                7L, generatorVersion = 37,
+                earthTemplate = EarthTemplate.ICELAND
+            )
+            assertTrue(w.isEarth)
+            assertFalse(TemplateIsolation.entities(w))
+            assertFalse(TemplateIsolation.mainWorldContent(w))
+            val data = w.generateChunkData(0, 0)
+            val allowed = setOf(
+                Blocks.AIR, Blocks.BEDROCK, Blocks.STONE,
+                Blocks.DIRT, Blocks.GRASS, Blocks.WATER,
+                Blocks.SAND, Blocks.GRAVEL, Blocks.BASALT,
+                Blocks.ICE, Blocks.SNOW
+            )
+            for (y in 0 until World.HEIGHT) {
+                for (lz in 0 until World.CHUNK) {
+                    for (lx in 0 until World.CHUNK) {
+                        val b = data.getLocal(lx, y, lz)
+                        assertTrue(
+                            "block $b at $lx,$y,$lz",
+                            b in allowed
+                        )
+                    }
+                }
+            }
+            // Main world: content allowed, no model blocks
+            // in the catalog.
+            val main = World(7L, generatorVersion = 37)
+            assertTrue(TemplateIsolation.entities(main))
+            assertTrue(TemplateIsolation.mainWorldContent(main))
+        } finally {
+            EarthTemplate.clearForTest()
+        }
     }
 
     @Test
     fun wiringGuards() {
         val mapView = src("MapView.kt")
-        assertTrue(mapView.contains("drawPlaceLabels"))
-        assertTrue(mapView.contains("地表图例"))
+        assertFalse(mapView.contains("drawLegend(canvas)"))
+        assertFalse(mapView.contains("drawPlaceLabels(canvas"))
+        assertFalse(mapView.contains("drawTapPopup(canvas"))
+        assertTrue(mapView.contains("No legend, labels or text"))
         assertTrue(mapView.contains("!w.isEarth && key !in explored"))
         val engine = src("MapEngine.kt")
         assertTrue(engine.contains("templateSample"))
         assertTrue(engine.contains("if (w.isEarth)"))
         val main = src("MainActivity.kt")
         assertTrue(main.contains("migratedRemovedTemplate"))
+        val renderer = src("Renderer.kt")
+        assertTrue(renderer.contains("TemplateIsolation.entities"))
+        assertTrue(src("World.kt").contains("generateTemplateChunk"))
         assertFalse(main.contains("shuizhai"))
         assertFalse(src("World.kt").contains("stampShuizhai"))
     }

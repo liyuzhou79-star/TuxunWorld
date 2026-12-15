@@ -2,10 +2,10 @@
 """Repaint the Iceland detail preview with the same real
 cartographic palette as the in-game template map
 (TemplateMap.kt): land cover, hillshade, contours,
-coastline, place labels. v6.11.0."""
+coastline, no labels. v6.11.0."""
 import gzip
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
 
 W, H = 8000, 5543
 OUT_W, OUT_H = 1600, 1108
@@ -59,28 +59,5 @@ coast = land & (~np.roll(land, -1, axis=1) | ~np.roll(land, -1, axis=0))
 img[coast] = (52, 74, 88)
 
 im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
-d = ImageDraw.Draw(im)
-try:
-    font = ImageFont.truetype(
-        '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 22)
-    font_big = ImageFont.truetype(
-        '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', 27)
-except Exception:
-    font = ImageFont.load_default()
-    font_big = font
-PLACES = [
-    ('雷克雅未克', -2251, 1482, 1), ('阿克雷里', -50, -844, 1),
-    ('瓦特纳冰川', 686, 1102, 1), ('埃伊尔斯塔济', 2064, -220, 2),
-    ('伊萨菲厄泽', -2931, -1436, 2), ('赫本', 1595, 1330, 2),
-    ('维克', -576, 2592, 2), ('朗格冰川', -1028, 569, 2),
-]
-for name, x, z, tier in PLACES:
-    px = (x + W // 2) / W * OUT_W
-    py = (z + H // 2) / H * OUT_H
-    d.ellipse([px - 4, py - 4, px + 4, py + 4],
-              fill=(255, 255, 255), outline=(34, 56, 74), width=2)
-    f = font_big if tier == 1 else font
-    d.text((px + 8, py - 12), name, font=f, fill=(255, 255, 255),
-           stroke_width=3, stroke_fill=(24, 40, 54))
 im.save('app/src/main/assets/earth/iceland_preview.png', optimize=True)
 print('preview', im.size)
