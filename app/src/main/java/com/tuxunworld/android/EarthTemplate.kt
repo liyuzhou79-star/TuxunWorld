@@ -242,7 +242,21 @@ object EarthTemplate {
         Triple("维克镇", -577, 2068),
         Triple("凯夫拉维克", -2606, 1298),
         Triple("阿斯恰火山", 714, -108),
-        Triple("埃亚菲亚德拉冰盖", -926, 1785)
+        Triple("埃亚菲亚德拉冰盖", -926, 1785),
+        // South coast / Golden Circle (v6.36.0),
+        // same lon/lat -> cell formula as above.
+        Triple("蓝湖", -2543, 1447),
+        Triple("辛格韦德利", -1789, 933),
+        Triple("间歇泉", -1314, 866),
+        Triple("塞里雅兰瀑布", -1137, 1799),
+        Triple("斯科加瀑布", -863, 1920),
+        Triple("钻石沙滩", 1040, 1231),
+        Triple("迪霍拉里", -646, 2096),
+        Triple("斯奈菲尔冰川", -3303, 190),
+        Triple("惠拉盖尔济", -1817, 1298),
+        Triple("朗格冰川", -1069, 271),
+        Triple("赫伦瀑布", -1703, 338),
+        Triple("草帽山", -2691, 14)
     )
 
     /** Nearest place name within radius cells, or "". */
