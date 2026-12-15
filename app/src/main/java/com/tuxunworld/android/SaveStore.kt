@@ -103,7 +103,12 @@ data class SaveMeta(
     var mansionState: String = "",
     /** Chest contents by position (v1.87.0); old saves empty,
      *  old versions ignore the unknown key. */
-    var chests: String = ""
+    var chests: String = "",
+    /** Abstract stacking (v3.4.0); old saves off. */
+    var abstractProb: Float = 0f,
+    var abstractArea: Float = 1f,
+    var abstractLayers: Int = 3,
+    var abstractLayerHeight: Int = 18
 )
 
 /**
@@ -314,6 +319,12 @@ class SaveStore(private val dir: File) {
             appendLine("mansionState=${meta.mansionState}")
             appendLine("chests=${meta.chests}")
             appendLine("undergroundDepth=${meta.undergroundDepth}")
+            appendLine("abstractProb=${meta.abstractProb}")
+            appendLine("abstractArea=${meta.abstractArea}")
+            appendLine("abstractLayers=${meta.abstractLayers}")
+            appendLine(
+                "abstractLayerHeight=${meta.abstractLayerHeight}"
+            )
             // Double positions (v1.81.0): only written
             // when present, old readers ignore them.
             if (meta.pxD.isFinite()) {
@@ -382,12 +393,22 @@ class SaveStore(private val dir: File) {
                 .coerceIn(-1e7f, 1e7f)
             meta.hunger = finite("hunger", 20f).coerceIn(0f, 20f)
             meta.generatorVersion =
-                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 14)
+                (map["generatorVersion"]?.toIntOrNull() ?: 1).coerceIn(1, 15)
             meta.exaggerated = map["exaggerated"] == "true"
             meta.exaggeratedLevel = TerrainScale.clampLevel(
                 map["exaggeratedLevel"]?.toFloatOrNull()
                     ?: TerrainScale.DEFAULT_LEVEL
             )
+            meta.abstractProb =
+                finite("abstractProb", 0f).coerceIn(0f, 1f)
+            meta.abstractArea =
+                finite("abstractArea", 1f).coerceIn(0.4f, 3f)
+            meta.abstractLayers =
+                (map["abstractLayers"]?.toIntOrNull() ?: 3)
+                    .coerceIn(1, 6)
+            meta.abstractLayerHeight =
+                (map["abstractLayerHeight"]?.toIntOrNull()
+                    ?: 18).coerceIn(6, 48)
             meta.villagers = map["villagers"] ?: ""
             meta.experience = map["experience"] ?: ""
             meta.dimension =

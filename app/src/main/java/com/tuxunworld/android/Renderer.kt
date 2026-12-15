@@ -8160,7 +8160,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Height already known (v1.35.0): biomeAt recomputed it.
         val estimate = when {
             h < w.seaLevel -> Blocks.color(Blocks.WATER)
-            h <= w.seaLevel + 1 -> Blocks.color(Blocks.SAND)
+            h <= w.seaLevel + 1 &&
+                w.generatorVersion < 15 ->
+                Blocks.color(Blocks.SAND)
+            w.generatorVersion >= 15 ->
+                Ecology32.mapColor(w.biomeAtHeight(x, z, h))
             else -> when (w.biomeAtHeight(x, z, h)) {
                 Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
                 Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
@@ -12776,7 +12780,7 @@ in float vDist;
 out vec4 fragColor;
 void main() {
     vec2 uv = vUv;
-    // Water tile (col 3, row 1 of the 8x10 atlas): ripple the UVs
+    // Water tile 11 (col 3, row 1 of the 8x18 atlas): ripple UVs
     // and force translucency. The shipped tile is opaque, which
     // made every lake a solid blue block (v1.24.0 fix); the old
     // ripple bounds also predated the taller atlas.
@@ -12787,7 +12791,7 @@ void main() {
         uv = clamp(uv, vec2(0.378, 0.0586), vec2(0.497, 0.1081));
         alphaMul = 0.62;
     }
-    // Waterfall curtain tile (col 0, row 6): scroll downwards,
+    // Waterfall curtain tile 48 (col 0, row 6 of 8x18): scroll,
     // translucent sheet instead of a solid slab.
     if (uv.x < 0.125 && uv.y > 0.3333 && uv.y < 0.3889) {
         uv.y = 0.3333 + fract((uv.y - 0.3333) * 18.0 + uTime * 0.35) * 0.0556;

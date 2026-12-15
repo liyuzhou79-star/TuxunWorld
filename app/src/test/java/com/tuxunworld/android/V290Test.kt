@@ -245,7 +245,8 @@ class V290Test {
             )
             assertEquals(
                 biome != Survival.Biome.CAVE &&
-                    biome != Survival.Biome.STALACTITE,
+                    biome != Survival.Biome.STALACTITE &&
+                    biome != Survival.Biome.CRYSTAL_CAVE,
                 Animals.canSpawnIn(biome)
             )
             for (roll in listOf(0f, 0.25f, 0.5f, 0.75f, 0.99f)) {

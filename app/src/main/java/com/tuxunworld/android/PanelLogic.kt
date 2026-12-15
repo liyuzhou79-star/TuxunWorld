@@ -853,3 +853,97 @@ sb.appendLine(
 return sb.toString().trimEnd()
 }
 }
+
+/**
+ * Map distribution legend (v3.4.0): viewport biome
+ * shares for the right-hand legend menu. Pure logic:
+ * counts in, sorted percentage rows out; resampling is
+ * throttled so dragging/zooming never stalls a frame.
+ */
+object MapLegend {
+
+    /** One legend row: label, vivid colour, share %. */
+    class Row(
+        val label: String,
+        val color: Int,
+        val pct: Float
+    )
+
+    const val SAMPLE_COLS = 48
+    const val SAMPLE_ROWS = 32
+    const val THROTTLE_MS = 250L
+    const val SEA_LABEL = "海洋"
+    const val SEA_COLOR = 0xFF2E6EA8.toInt()
+
+    /**
+     * Rows from sampled counts: [seaCount] open-water
+     * samples plus per-biome counts, sorted by share
+     * descending, percentages of all samples.
+     */
+    fun rows(
+        counts: Map<Survival.Biome, Int>, seaCount: Int
+    ): List<Row> {
+        val total = counts.values.sum() + seaCount
+        if (total <= 0) return emptyList()
+        val out = ArrayList<Row>()
+        if (seaCount > 0) {
+            out.add(
+                Row(
+                    SEA_LABEL, SEA_COLOR,
+                    seaCount * 100f / total
+                )
+            )
+        }
+        for ((biome, n) in counts) {
+            if (n <= 0) continue
+            out.add(
+                Row(
+                    Ecology32.legendName(biome),
+                    Ecology32.mapColor(biome),
+                    n * 100f / total
+                )
+            )
+        }
+        out.sortByDescending { it.pct }
+        return out
+    }
+
+    /**
+     * Resample gate: menu open, throttle elapsed, and
+     * the viewport actually moved/zoomed since the last
+     * sample (centre moved by at least 2% of span or
+     * scale changed by at least 2%).
+     */
+    fun shouldResample(
+        open: Boolean, nowMs: Long, lastMs: Long,
+        centerX: Double, centerZ: Double, scale: Float,
+        lastX: Double, lastZ: Double, lastScale: Float,
+        spanBlocks: Float
+    ): Boolean {
+        if (!open) return false
+        if (lastMs == 0L) return true
+        if (nowMs - lastMs < THROTTLE_MS) return false
+        val moved = maxOf(
+            kotlin.math.abs(centerX - lastX),
+            kotlin.math.abs(centerZ - lastZ)
+        )
+        if (moved > spanBlocks * 0.02) return true
+        if (lastScale > 0f &&
+            kotlin.math.abs(scale / lastScale - 1f) > 0.02f
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /** Legend scroll clamp for [rowCount] rows. */
+    fun clampScroll(
+        scroll: Float, rowCount: Int,
+        rowHeight: Float, viewHeight: Float
+    ): Float {
+        val maxScroll = maxOf(
+            0f, rowCount * rowHeight - viewHeight
+        )
+        return scroll.coerceIn(0f, maxScroll)
+    }
+}

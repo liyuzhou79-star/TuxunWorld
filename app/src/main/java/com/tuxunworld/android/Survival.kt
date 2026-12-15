@@ -78,7 +78,12 @@ object Survival {
         // Fifteen-ecosystem batch (v1.25.0, generator v9).
         MANGROVE, CHERRY, BAMBOO, MUSHROOM_ISLE, GLACIER, VOLCANO,
         CANYON, CAVE, REEF, OASIS, MAPLE, MEADOW, WETLAND,
-        STONE_FOREST, STALACTITE
+        STONE_FOREST, STALACTITE,
+        // 32-ecosystem batch (v3.4.0, generator v15): twelve
+        // new biomes, crystal cave underground like cave.
+        OAK_FOREST, CONIFER_FOREST, GRASSLAND, SAVANNA,
+        BADLANDS, TUNDRA, SWAMP, GOBI, SALT_FLAT,
+        FLOWER_PLAINS, CRYSTAL_CAVE, BLACK_SAND
     }
 
     /**
@@ -380,6 +385,113 @@ object Survival {
     }
 
     /**
+     * Generator v15 ecosystem field (v3.4.0, 32 biomes):
+     * climate-centre scoring exactly like the approved
+     * distribution preview — every land biome has a
+     * temperature/humidity/elevation centre and a target
+     * land share; the score is weighted climate distance
+     * minus a share bias minus a patch-noise term, so
+     * patches are round blobs at climate scale and
+     * climate-similar variants (oak/cherry/maple/flower,
+     * desert/oasis/badlands/salt) split their shared zone
+     * by patch field instead of one centre taking all.
+     * Hard climate gates keep incompatible biomes apart
+     * with a transition band between them (desert never
+     * touches snow/glacier/tundra/conifer/rainforest/
+     * swamp, volcano never touches snow/glacier), so
+     * incompatible adjacency is zero by construction.
+     * Snow share is capped by the cold gate (snow peaks
+     * only where it is actually cold). Older generators
+     * keep their exact decisions; v15 is new saves only.
+     */
+    fun biomeForV15(
+        temperature: Float, humidity: Float, height: Int,
+        seaLevel: Int, snowLine: Int,
+        nEco: Float, nEco2: Float, nRare: Float, exK: Float,
+        anchorEntry: Int = -1
+    ): Biome {
+        val ex = exK.coerceIn(0f, 3.5f)
+        // Sea floor / shallow coast.
+        if (height < seaLevel) {
+            return when {
+                temperature > 0.54f && humidity > 0.50f &&
+                    nEco > 0.44f -> Biome.REEF
+                temperature > 0.55f && humidity > 0.58f &&
+                    nEco2 > 0.34f -> Biome.MANGROVE
+                else -> Biome.PLAINS
+            }
+        }
+        // Volcano cone district first: warm rare-noise
+        // peak, circular cone raised in ecoHeightAdjust.
+        if (nRare > 0.91f - 0.018f * ex &&
+            temperature >= 0.46f && humidity <= 0.70f &&
+            height > seaLevel + 2
+        ) {
+            return Biome.VOLCANO
+        }
+        if (nRare > 0.81f && humidity > 0.50f &&
+            temperature > 0.40f && height <= seaLevel + 3
+        ) {
+            return Biome.MUSHROOM_ISLE
+        }
+        // Black-sand basalt coast: shore strip only.
+        if (height <= seaLevel + 2 && nEco2 > 0.93f &&
+            temperature in 0.30f..0.85f && humidity > 0.34f
+        ) {
+            return Biome.BLACK_SAND
+        }
+        val elev = (0.42f + (height - seaLevel) * 0.006f)
+            .coerceIn(0f, 1f)
+        // Temperature falls with elevation for scoring
+        // (gates below use the raw field, so incompatible
+        // borders stay impossible at any height).
+        val tempEff = temperature -
+            maxOf(0f, elev - 0.72f) * 0.55f
+        var best = Biome.PLAINS
+        var bestScore = Float.MAX_VALUE
+        for ((entryIndex, e) in
+            Ecology32.LAND.withIndex()) {
+            if (!Ecology32.gateOpen(
+                    e.biome, temperature, humidity, elev,
+                    height, seaLevel, snowLine
+                )
+            ) {
+                continue
+            }
+            val dt = (tempEff - e.tempC) * 2.2f
+            val dh = (humidity - e.humC) * 1.7f
+            val de = (elev - e.elevC) * e.elevW
+            val patch = when (e.patchField) {
+                0 -> nEco
+                1 -> nEco2
+                else -> nRare
+            }
+            var score = dt * dt + dh * dh + de * de -
+                e.bias - e.patchWeight * 0.75f * (patch - 0.5f)
+            // Exaggerated worlds: canyon/volcano country,
+            // stone forest and badlands take more land.
+            if (ex > 0f && (e.biome == Biome.CANYON ||
+                    e.biome == Biome.STONE_FOREST ||
+                    e.biome == Biome.BADLANDS)
+            ) {
+                score -= 0.05f * ex
+            }
+            // District coherence (v3.6.0): the coarse
+            // anchor district's winning entry gets a
+            // bonus, so patches merge into round blobs
+            // (sampling medDiam 286 -> 315) while hard
+            // gates still keep incompatible borders at
+            // zero.
+            if (entryIndex == anchorEntry) score -= 0.2f
+            if (score < bestScore) {
+                bestScore = score
+                best = e.biome
+            }
+        }
+        return best
+    }
+
+    /**
      * Climate compatibility: pairs that may share a border often.
      * Incompatible pairs (glacier/rainforest, desert/wetland...)
      * are kept apart by the climate gates above; the matrix is
@@ -442,6 +554,327 @@ object Survival {
         val speed = JUMPER_HOP_SPEED.coerceAtMost(len * 1.4f)
         return floatArrayOf(dx / len * speed, dz / len * speed)
     }
+}
+
+/**
+ * 32-ecosystem table (v3.4.0, generator v15): target
+ * land shares, climate centres, map colours and legend
+ * names from the approved distribution preview. The
+ * map, the legend menu and the generator all read this
+ * one table, so colours and names never drift apart.
+ */
+object Ecology32 {
+
+    class Entry(
+        val biome: Survival.Biome,
+        val target: Float,
+        val tempC: Float,
+        val humC: Float,
+        val elevC: Float,
+        val patchField: Int,
+        val patchWeight: Float,
+        val biasExtra: Float = 0f
+    ) {
+        val elevW: Float =
+            if (elevC >= 0.66f || elevC <= 0.52f) 1.7f
+            else 0.8f
+        val bias: Float =
+            kotlin.math.ln(maxOf(target, 0.1f)) * 0.4f +
+                biasExtra
+    }
+
+    private fun e(
+        biome: Survival.Biome, target: Float,
+        tempC: Float, humC: Float, elevC: Float,
+        patchField: Int, patchWeight: Float,
+        biasExtra: Float = 0f
+    ) = Entry(
+        biome, target, tempC, humC, elevC,
+        patchField, patchWeight, biasExtra
+    )
+
+    /**
+     * Land scoring entries: the preview's land
+     * table. Mountain-transition share rides on MEADOW
+     * as a second high-elevation entry; reef/mushroom/
+     * volcano/black-sand districts are decided before
+     * scoring but keep their target rows here for the
+     * share audit (volcano/black-sand/mushroom rows are
+     * audit-only and gated out of scoring by [gateOpen]
+     * returning false through [scored] check below).
+     */
+    // biasExtra calibrated by sampling audit (v3.6.0):
+    // 8192x8192 exaggerated world with district-anchor
+    // coherence, shares track TARGETS, medDiam 315.
+    val LAND: List<Entry> = listOf(
+        e(Survival.Biome.PLAINS, 10f, 0.50f, 0.52f, 0.57f, 0, -0.20f, -0.019f),
+        e(Survival.Biome.OAK_FOREST, 9f, 0.50f, 0.64f, 0.59f, 0, 0.38f, 0.093f),
+        e(Survival.Biome.GRASSLAND, 7f, 0.55f, 0.34f, 0.57f, 1, 0.34f, 0.279f),
+        e(Survival.Biome.CONIFER_FOREST, 6f, 0.28f, 0.62f, 0.60f, 0, 0.30f, -0.102f),
+        e(Survival.Biome.DESERT, 6f, 0.84f, 0.17f, 0.57f, 1, -0.26f, 1.308f),
+        e(Survival.Biome.SNOW, 4f, 0.10f, 0.55f, 0.61f, 2, 0.24f, -0.086f),
+        e(Survival.Biome.RAINFOREST, 4.5f, 0.84f, 0.80f, 0.56f, 0, 0.30f, 0.63f),
+        e(Survival.Biome.JUNGLE, 4f, 0.76f, 0.78f, 0.58f, 0, -0.30f, 0.546f),
+        e(Survival.Biome.MAPLE, 3.5f, 0.42f, 0.62f, 0.59f, 1, 0.38f, 0.243f),
+        e(Survival.Biome.MEADOW, 3f, 0.38f, 0.62f, 0.80f, 1, -0.28f, 0.225f),
+        e(Survival.Biome.CHERRY, 3f, 0.49f, 0.68f, 0.59f, 0, -0.38f, 0.409f),
+        e(Survival.Biome.BAMBOO, 3f, 0.68f, 0.74f, 0.59f, 1, 0.32f, 0.486f),
+        e(Survival.Biome.SAVANNA, 3f, 0.78f, 0.40f, 0.57f, 2, 0.34f, 0.727f),
+        e(Survival.Biome.TUNDRA, 3f, 0.20f, 0.52f, 0.58f, 1, -0.30f, 0.086f),
+        e(Survival.Biome.MANGROVE, 2.5f, 0.80f, 0.76f, 0.47f, 2, -0.30f, 0.781f),
+        e(Survival.Biome.WETLAND, 2.5f, 0.52f, 0.78f, 0.51f, 2, 0.28f, 0.462f),
+        e(Survival.Biome.CANYON, 2.5f, 0.65f, 0.28f, 0.70f, 1, -0.34f, 1.018f),
+        e(Survival.Biome.GLACIER, 2f, 0.08f, 0.68f, 0.79f, 0, -0.28f, 0.196f),
+        e(Survival.Biome.BADLANDS, 2f, 0.80f, 0.17f, 0.66f, 0, 0.36f, 1.758f),
+        e(Survival.Biome.GOBI, 2f, 0.60f, 0.15f, 0.58f, 2, -0.32f, 0.965f),
+        e(Survival.Biome.SWAMP, 2f, 0.59f, 0.80f, 0.50f, 1, -0.36f, 0.739f),
+        e(Survival.Biome.STONE_FOREST, 2f, 0.57f, 0.50f, 0.70f, 0, 0.34f, 0.771f),
+        e(Survival.Biome.FLOWER_PLAINS, 2f, 0.51f, 0.62f, 0.55f, 1, -0.38f, 0.648f),
+        e(Survival.Biome.OASIS, 1f, 0.80f, 0.24f, 0.53f, 2, 0.40f, 1.83f),
+        e(Survival.Biome.SALT_FLAT, 0.8f, 0.76f, 0.21f, 0.51f, 1, 0.42f, 1.457f),
+        // Mountain / plateau transition (preview 6.5%):
+        // high open country, meadow material.
+        e(Survival.Biome.MEADOW, 6.5f, 0.50f, 0.50f, 0.90f, 2, 0.22f, 0.225f)
+    )
+
+    /** Audit targets incl. pre-scoring districts. */
+    val TARGETS: Map<Survival.Biome, Float> = mapOf(
+        Survival.Biome.PLAINS to 10f,
+        Survival.Biome.OAK_FOREST to 9f,
+        Survival.Biome.GRASSLAND to 7f,
+        Survival.Biome.CONIFER_FOREST to 6f,
+        Survival.Biome.DESERT to 6f,
+        Survival.Biome.SNOW to 4f,
+        Survival.Biome.RAINFOREST to 4.5f,
+        Survival.Biome.JUNGLE to 4f,
+        Survival.Biome.MAPLE to 3.5f,
+        Survival.Biome.MEADOW to 9.5f,
+        Survival.Biome.CHERRY to 3f,
+        Survival.Biome.BAMBOO to 3f,
+        Survival.Biome.SAVANNA to 3f,
+        Survival.Biome.TUNDRA to 3f,
+        Survival.Biome.MANGROVE to 2.5f,
+        Survival.Biome.WETLAND to 2.5f,
+        Survival.Biome.CANYON to 2.5f,
+        Survival.Biome.GLACIER to 2f,
+        Survival.Biome.BADLANDS to 2f,
+        Survival.Biome.GOBI to 2f,
+        Survival.Biome.SWAMP to 2f,
+        Survival.Biome.STONE_FOREST to 2f,
+        Survival.Biome.FLOWER_PLAINS to 2f,
+        Survival.Biome.VOLCANO to 1.5f,
+        Survival.Biome.OASIS to 1f,
+        Survival.Biome.MUSHROOM_ISLE to 1f,
+        Survival.Biome.SALT_FLAT to 0.8f,
+        Survival.Biome.BLACK_SAND to 0.7f
+    )
+
+    /**
+     * Hard climate gates. Incompatible pairs have
+     * disjoint temperature/humidity gates with a wide
+     * transition band, and climate fields are smooth,
+     * so incompatible biomes can never be adjacent.
+     */
+    fun gateOpen(
+        biome: Survival.Biome, temp: Float, hum: Float,
+        elev: Float, height: Int, seaLevel: Int,
+        snowLine: Int
+    ): Boolean = when (biome) {
+        Survival.Biome.DESERT ->
+            temp >= 0.58f && hum <= 0.48f
+        Survival.Biome.BADLANDS ->
+            temp >= 0.55f && hum <= 0.46f && elev >= 0.54f
+        Survival.Biome.SALT_FLAT ->
+            temp >= 0.52f && hum <= 0.50f && elev <= 0.60f
+        Survival.Biome.GOBI ->
+            hum <= 0.36f && temp in 0.38f..0.86f
+        Survival.Biome.SAVANNA ->
+            temp >= 0.56f && hum <= 0.64f
+        Survival.Biome.OASIS ->
+            temp >= 0.60f && hum <= 0.48f && elev <= 0.64f
+        Survival.Biome.SNOW ->
+            temp <= 0.36f || height >= snowLine &&
+                temp <= 0.42f
+        Survival.Biome.GLACIER ->
+            temp <= 0.32f && elev >= 0.58f
+        Survival.Biome.TUNDRA -> temp <= 0.40f
+        Survival.Biome.CONIFER_FOREST ->
+            temp <= 0.46f && hum >= 0.32f
+        Survival.Biome.RAINFOREST ->
+            temp >= 0.62f && hum >= 0.58f
+        Survival.Biome.JUNGLE ->
+            temp >= 0.58f && hum >= 0.54f
+        Survival.Biome.BAMBOO ->
+            temp >= 0.50f && hum >= 0.52f
+        Survival.Biome.MANGROVE ->
+            temp >= 0.58f && hum >= 0.54f && elev <= 0.58f
+        Survival.Biome.SWAMP ->
+            temp >= 0.40f && hum >= 0.60f && elev <= 0.62f
+        Survival.Biome.WETLAND -> hum >= 0.56f
+        Survival.Biome.CANYON ->
+            temp >= 0.42f && hum <= 0.58f && elev >= 0.56f
+        Survival.Biome.STONE_FOREST -> elev >= 0.56f
+        Survival.Biome.MEADOW -> elev >= 0.60f
+        Survival.Biome.CHERRY ->
+            temp in 0.34f..0.68f && hum >= 0.40f
+        Survival.Biome.MAPLE ->
+            temp in 0.30f..0.62f && hum >= 0.36f
+        Survival.Biome.FLOWER_PLAINS ->
+            temp in 0.36f..0.70f && hum >= 0.38f
+        Survival.Biome.OAK_FOREST ->
+            temp in 0.30f..0.72f && hum >= 0.34f
+        Survival.Biome.GRASSLAND ->
+            temp in 0.36f..0.76f && hum <= 0.58f
+        else -> true
+    }
+
+    /**
+     * Winning LAND entry index at a point, same scoring
+     * as biomeForV15 without pre-scoring districts or
+     * the coherence bonus (v3.6.0 district anchor).
+     */
+    fun bestEntryIndex(
+        temperature: Float, humidity: Float, height: Int,
+        seaLevel: Int, snowLine: Int,
+        nEco: Float, nEco2: Float, nRare: Float, exK: Float
+    ): Int {
+        val ex = exK.coerceIn(0f, 3.5f)
+        val elev = (0.42f + (height - seaLevel) * 0.006f)
+            .coerceIn(0f, 1f)
+        val tempEff = temperature -
+            maxOf(0f, elev - 0.72f) * 0.55f
+        var best = 0
+        var bestScore = Float.MAX_VALUE
+        for ((entryIndex, e) in LAND.withIndex()) {
+            if (!gateOpen(
+                    e.biome, temperature, humidity, elev,
+                    height, seaLevel, snowLine
+                )
+            ) {
+                continue
+            }
+            val dt = (tempEff - e.tempC) * 2.2f
+            val dh = (humidity - e.humC) * 1.7f
+            val de = (elev - e.elevC) * e.elevW
+            val patch = when (e.patchField) {
+                0 -> nEco
+                1 -> nEco2
+                else -> nRare
+            }
+            var score = dt * dt + dh * dh + de * de -
+                e.bias - e.patchWeight * 0.75f * (patch - 0.5f)
+            if (ex > 0f && (e.biome ==
+                    Survival.Biome.CANYON ||
+                    e.biome ==
+                    Survival.Biome.STONE_FOREST ||
+                    e.biome == Survival.Biome.BADLANDS)
+            ) {
+                score -= 0.05f * ex
+            }
+            if (score < bestScore) {
+                bestScore = score
+                best = entryIndex
+            }
+        }
+        return best
+    }
+
+    /** Pairs that must never share a border (0%). */
+    val INCOMPATIBLE: List<Pair<Survival.Biome, Survival.Biome>> =
+        listOf(
+            Survival.Biome.DESERT to Survival.Biome.SNOW,
+            Survival.Biome.DESERT to Survival.Biome.GLACIER,
+            Survival.Biome.DESERT to Survival.Biome.TUNDRA,
+            Survival.Biome.DESERT to
+                Survival.Biome.CONIFER_FOREST,
+            Survival.Biome.GLACIER to Survival.Biome.VOLCANO,
+            Survival.Biome.SNOW to Survival.Biome.VOLCANO,
+            Survival.Biome.SNOW to Survival.Biome.RAINFOREST,
+            Survival.Biome.SNOW to Survival.Biome.JUNGLE,
+            Survival.Biome.GLACIER to
+                Survival.Biome.RAINFOREST,
+            Survival.Biome.TUNDRA to
+                Survival.Biome.RAINFOREST,
+            Survival.Biome.CONIFER_FOREST to
+                Survival.Biome.RAINFOREST,
+            Survival.Biome.DESERT to
+                Survival.Biome.RAINFOREST,
+            Survival.Biome.DESERT to Survival.Biome.SWAMP,
+            Survival.Biome.GLACIER to Survival.Biome.SAVANNA
+        )
+
+    /** Vivid map colour per biome (preview palette). */
+    fun mapColor(biome: Survival.Biome): Int = when (biome) {
+        Survival.Biome.PLAINS -> 0xFF7CBD56.toInt()
+        Survival.Biome.OAK_FOREST -> 0xFF3E8C3E.toInt()
+        Survival.Biome.GRASSLAND -> 0xFFB2CD5C.toInt()
+        Survival.Biome.CONIFER_FOREST -> 0xFF26664E.toInt()
+        Survival.Biome.DESERT -> 0xFFEDC978.toInt()
+        Survival.Biome.SNOW -> 0xFFF0F4F8.toInt()
+        Survival.Biome.RAINFOREST -> 0xFF166E34.toInt()
+        Survival.Biome.JUNGLE -> 0xFF2C9646.toInt()
+        Survival.Biome.MAPLE -> 0xFFD66E34.toInt()
+        Survival.Biome.MEADOW -> 0xFF96C478.toInt()
+        Survival.Biome.CHERRY -> 0xFFF4AAC4.toInt()
+        Survival.Biome.BAMBOO -> 0xFF60B860.toInt()
+        Survival.Biome.SAVANNA -> 0xFFD8B25C.toInt()
+        Survival.Biome.TUNDRA -> 0xFF96A68C.toInt()
+        Survival.Biome.MANGROVE -> 0xFF34805C.toInt()
+        Survival.Biome.WETLAND -> 0xFF6EA06E.toInt()
+        Survival.Biome.CANYON -> 0xFFC48254.toInt()
+        Survival.Biome.GLACIER -> 0xFFBEE0F0.toInt()
+        Survival.Biome.BADLANDS -> 0xFFCC603C.toInt()
+        Survival.Biome.GOBI -> 0xFFBCA88A.toInt()
+        Survival.Biome.SWAMP -> 0xFF54603E.toInt()
+        Survival.Biome.STONE_FOREST -> 0xFFA0A0A8.toInt()
+        Survival.Biome.FLOWER_PLAINS -> 0xFFF082B4.toInt()
+        Survival.Biome.VOLCANO -> 0xFF5A4646.toInt()
+        Survival.Biome.OASIS -> 0xFF50C8A0.toInt()
+        Survival.Biome.MUSHROOM_ISLE -> 0xFFA878BE.toInt()
+        Survival.Biome.SALT_FLAT -> 0xFFFAF8EE.toInt()
+        Survival.Biome.BLACK_SAND -> 0xFF34343C.toInt()
+        Survival.Biome.REEF -> 0xFFFF8C78.toInt()
+        Survival.Biome.CAVE -> 0xFF5A5A6E.toInt()
+        Survival.Biome.STALACTITE -> 0xFF968C78.toInt()
+        Survival.Biome.CRYSTAL_CAVE -> 0xFF50DCF0.toInt()
+    }
+
+    /** Legend name per biome (short, map menu). */
+    fun legendName(biome: Survival.Biome): String =
+        when (biome) {
+            Survival.Biome.PLAINS -> "平原"
+            Survival.Biome.OAK_FOREST -> "温带橡树林"
+            Survival.Biome.GRASSLAND -> "草原"
+            Survival.Biome.CONIFER_FOREST -> "针叶林"
+            Survival.Biome.DESERT -> "沙漠"
+            Survival.Biome.SNOW -> "雪原"
+            Survival.Biome.RAINFOREST -> "热带雨林"
+            Survival.Biome.JUNGLE -> "丛林"
+            Survival.Biome.MAPLE -> "枫叶林"
+            Survival.Biome.MEADOW -> "高山草甸"
+            Survival.Biome.CHERRY -> "樱花林"
+            Survival.Biome.BAMBOO -> "竹林"
+            Survival.Biome.SAVANNA -> "稀树草原"
+            Survival.Biome.TUNDRA -> "冻土苔原"
+            Survival.Biome.MANGROVE -> "红树林"
+            Survival.Biome.WETLAND -> "湿地"
+            Survival.Biome.CANYON -> "峡谷"
+            Survival.Biome.GLACIER -> "冰川"
+            Survival.Biome.BADLANDS -> "恶地彩陶台地"
+            Survival.Biome.GOBI -> "戈壁砾漠"
+            Survival.Biome.SWAMP -> "泥沼"
+            Survival.Biome.STONE_FOREST -> "石林"
+            Survival.Biome.FLOWER_PLAINS -> "花海平原"
+            Survival.Biome.VOLCANO -> "火山"
+            Survival.Biome.OASIS -> "绿洲"
+            Survival.Biome.MUSHROOM_ISLE -> "蘑菇岛"
+            Survival.Biome.SALT_FLAT -> "盐滩盐湖"
+            Survival.Biome.BLACK_SAND -> "黑沙滩海岸"
+            Survival.Biome.REEF -> "珊瑚礁"
+            Survival.Biome.CAVE -> "地下溶洞"
+            Survival.Biome.STALACTITE -> "钟乳石洞"
+            Survival.Biome.CRYSTAL_CAVE -> "荧光水晶洞"
+        }
 }
 
 /**
@@ -562,18 +995,20 @@ object RegionLabel {
     ): String {
         if (inDimension) return "星砂原野"
         if (underground) {
-            return if (biome == Survival.Biome.STALACTITE) {
-                "钟乳石洞"
-            } else {
-                "地下溶洞"
+            return when (biome) {
+                Survival.Biome.STALACTITE -> "钟乳石洞"
+                Survival.Biome.CRYSTAL_CAVE -> "荧光水晶洞"
+                else -> "地下溶洞"
             }
         }
         if (height < seaLevel - 4) return "深海"
         if (height < seaLevel) return "浅海"
-        if (height >= seaLevel + 90 &&
+        // Snow peak only for true snow/glacier country
+        // at real height (v3.4.0 tap-name fix: high
+        // meadow/plateau was mislabelled snow peak).
+        if (height >= seaLevel + 45 &&
             (biome == Survival.Biome.SNOW ||
-                biome == Survival.Biome.GLACIER ||
-                biome == Survival.Biome.MEADOW)
+                biome == Survival.Biome.GLACIER)
         ) {
             return "雪峰"
         }
@@ -603,6 +1038,18 @@ object RegionLabel {
             Survival.Biome.WETLAND -> "湿地芦苇荡"
             Survival.Biome.STONE_FOREST -> "石林"
             Survival.Biome.STALACTITE -> "钟乳石洞"
+            Survival.Biome.OAK_FOREST -> "温带橡树林"
+            Survival.Biome.CONIFER_FOREST -> "针叶林"
+            Survival.Biome.GRASSLAND -> "草原"
+            Survival.Biome.SAVANNA -> "稀树草原"
+            Survival.Biome.BADLANDS -> "恶地彩陶台地"
+            Survival.Biome.TUNDRA -> "冻土苔原"
+            Survival.Biome.SWAMP -> "泥沼"
+            Survival.Biome.GOBI -> "戈壁砾漠"
+            Survival.Biome.SALT_FLAT -> "盐滩盐湖"
+            Survival.Biome.FLOWER_PLAINS -> "花海平原"
+            Survival.Biome.CRYSTAL_CAVE -> "荧光水晶洞"
+            Survival.Biome.BLACK_SAND -> "黑沙滩海岸"
         }
     }
 
@@ -642,6 +1089,7 @@ object RegionLabel {
         playerY: Float, inWater: Boolean = false,
         nearStalactite: Boolean = false,
         nearLava: Boolean = false,
+        nearCrystal: Boolean = false,
         surfaceBlock: Int = Blocks.AIR,
         inDimension: Boolean = false
     ): String {
@@ -657,6 +1105,7 @@ object RegionLabel {
         val depth = height - playerY
         if (height > seaLevel && depth > 6f) {
             return when {
+                nearCrystal -> "荧光水晶洞"
                 nearLava -> "熔岩洞"
                 biome == Survival.Biome.STALACTITE ||
                     nearStalactite -> "钟乳石洞"

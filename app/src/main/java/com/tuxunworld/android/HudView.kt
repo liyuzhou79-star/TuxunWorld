@@ -467,6 +467,7 @@ class HudView(
                 )
             var nearStalactite = false
             var nearLava = false
+            var nearCrystal = false
             if (!w.isDimension && state.py < height - 2f) {
                 for (dy in -2..3) for (dz in -2..2) {
                     for (dx in -2..2) {
@@ -475,6 +476,10 @@ class HudView(
                             nearStalactite = true
                         } else if (b == Blocks.LAVA) {
                             nearLava = true
+                        } else if (b == Blocks.CRYSTAL &&
+                            w.generatorVersion >= 15
+                        ) {
+                            nearCrystal = true
                         }
                     }
                 }
@@ -502,6 +507,7 @@ class HudView(
                 inWater = inWater,
                 nearStalactite = nearStalactite,
                 nearLava = nearLava,
+                nearCrystal = nearCrystal,
                 surfaceBlock = w.get(bx, height, bz),
                 inDimension = w.isDimension
                 )
