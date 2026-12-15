@@ -7008,9 +7008,19 @@ class World(
                                 x, z, col.roadClass,
                                 col.roadDistU, col.roadHalfU
                             ) -> Blocks.ZEBRA
+                            // Widest majors get a
+                            // median strip (v6.33.0).
+                            col.roadDistU < 1.6f &&
+                                col.roadClass < 3 &&
+                                col.roadHalfU >= 14f ->
+                                Blocks.MEDIAN
                             col.roadDistU < 1f &&
                                 col.roadClass < 5 ->
                                 Blocks.CENTER_YELLOW
+                            BeijingTemplate.laneDashAt(
+                                x, z, col.roadClass,
+                                col.roadDistU, col.roadHalfU
+                            ) -> Blocks.LANE_WHITE
                             edge < 3f &&
                                 col.roadClass < 8 ->
                                 Blocks.SIDEWALK
@@ -7092,6 +7102,16 @@ class World(
                                     lx, y, lz, Blocks.CURB
                                 )
                             }
+                        }
+                        // Deck guardrail (v6.33.0) on
+                        // the carriageway edge columns.
+                        if (col.roadHalfU -
+                            col.roadDistU < 2f
+                        ) {
+                            data.setLocal(
+                                lx, deck + 1, lz,
+                                Blocks.GUARDRAIL
+                            )
                         }
                         // Nanpu twin pylons (v6.29.0):
                         // tower columns through the

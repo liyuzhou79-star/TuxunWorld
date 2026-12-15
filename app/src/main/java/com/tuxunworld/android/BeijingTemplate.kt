@@ -620,6 +620,23 @@ object BeijingTemplate {
         return ((x + z) / 3) % 2 == 0
     }
 
+    /**
+     * Lane dashes (v6.33.0): white dashed lane line
+     * at about half carriageway width on major
+     * roads. Pure function of position + road shape.
+     */
+    fun laneDashAt(
+        x: Int, z: Int, roadClass: Int,
+        distU: Float, halfU: Float
+    ): Boolean {
+        if (roadClass >= 3 || halfU < 10f) return false
+        val lane = halfU * 0.5f
+        if (kotlin.math.abs(distU - lane) > 1.2f) {
+            return false
+        }
+        return Math.floorMod(x + z, 12) < 6
+    }
+
     /** Bridge pier spacing (v6.17.0), deterministic. */
     fun pierAt(x: Int, z: Int): Boolean =
         Math.floorMod(x, 48) == 0 &&
