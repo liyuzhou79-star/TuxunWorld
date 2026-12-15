@@ -899,6 +899,88 @@ object Ecology32 {
         Survival.Biome.CRYSTAL_CAVE -> 0xFF50DCF0.toInt()
     }
 
+
+    /** Best and second LAND entries with their score
+     *  margin (v4.5.0 ecotone mixing). Scoring mirrors
+     *  biomeForV15 exactly (elevation damping, anchor
+     *  bonus and share adjust when [v17ShareAdjust]),
+     *  without the pre-scoring districts. */
+    class TopTwo(
+        val best: Survival.Biome,
+        val second: Survival.Biome,
+        val margin: Float
+    )
+
+    fun topTwo(
+        temperature: Float, humidity: Float, height: Int,
+        seaLevel: Int, snowLine: Int,
+        nEco: Float, nEco2: Float, nRare: Float, exK: Float,
+        anchorEntry: Int = -1, v17ShareAdjust: Boolean = false
+    ): TopTwo {
+        val ex = exK.coerceIn(0f, 3.5f)
+        val elev = (0.42f + (height - seaLevel) * 0.006f)
+            .coerceIn(0f, 1f)
+        val tempEff = temperature -
+            maxOf(0f, elev - 0.72f) * 0.55f
+        var best = Survival.Biome.PLAINS
+        var second = Survival.Biome.PLAINS
+        var bestScore = Float.MAX_VALUE
+        var secondScore = Float.MAX_VALUE
+        for ((entryIndex, e) in LAND.withIndex()) {
+            if (!gateOpen(
+                    e.biome, temperature, humidity, elev,
+                    height, seaLevel, snowLine
+                )
+            ) {
+                continue
+            }
+            val dt = (tempEff - e.tempC) * 2.2f
+            val dh = (humidity - e.humC) * 1.7f
+            val de = (elev - e.elevC) * e.elevW
+            val patch = when (e.patchField) {
+                0 -> nEco
+                1 -> nEco2
+                else -> nRare
+            }
+            val elevTerm = if (v17ShareAdjust) {
+                de * de * 0.15f
+            } else {
+                de * de
+            }
+            var score = dt * dt + dh * dh + elevTerm -
+                e.bias - e.patchWeight * 0.75f * (patch - 0.5f)
+            if (ex > 0f && (e.biome ==
+                    Survival.Biome.CANYON ||
+                    e.biome ==
+                    Survival.Biome.STONE_FOREST ||
+                    e.biome == Survival.Biome.BADLANDS)
+            ) {
+                score -= 0.05f * ex
+            }
+            if (entryIndex == anchorEntry) {
+                score -= if (v17ShareAdjust) 0.85f else 0.2f
+            }
+            if (v17ShareAdjust) {
+                score += v17Adjust(e.biome)
+            }
+            if (score < bestScore) {
+                secondScore = bestScore
+                second = best
+                bestScore = score
+                best = e.biome
+            } else if (score < secondScore) {
+                secondScore = score
+                second = e.biome
+            }
+        }
+        val margin = if (secondScore == Float.MAX_VALUE) {
+            1f
+        } else {
+            secondScore - bestScore
+        }
+        return TopTwo(best, second, margin)
+    }
+
     /** Legend name per biome (short, map menu). */
     fun legendName(biome: Survival.Biome): String =
         when (biome) {
@@ -935,6 +1017,193 @@ object Ecology32 {
             Survival.Biome.STALACTITE -> "钟乳石洞"
             Survival.Biome.CRYSTAL_CAVE -> "荧光水晶洞"
         }
+}
+
+
+/**
+ * Natural-system deepening (v4.5.0, generator v18,
+ * new saves only): climate, hydrology, vegetation and
+ * transition bands as pure functions. Biome identity,
+ * shares and patch shapes stay exactly the v17 field;
+ * these functions only grade the surface and planting
+ * inside and between biomes, so a wet riverbank, a
+ * cold slope and a dry edge no longer look identical
+ * to the biome interior.
+ */
+object Nature18 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /** Temperature after elevation lapse: cooling
+     *  starts 18 blocks above the sea, capped. */
+    fun lapseTemp(
+        temperature: Float, height: Int, seaLevel: Int
+    ): Float {
+        val drop = maxOf(0, height - seaLevel - 18) *
+            0.004f
+        return (temperature - minOf(drop, 0.18f))
+            .coerceIn(0f, 1f)
+    }
+
+    /** Effective moisture: humidity plus river
+     *  proximity and low coastal ground. Monotone in
+     *  river mask; capped at 1. */
+    fun moisture(
+        humidity: Float, riverMask: Float,
+        height: Int, seaLevel: Int
+    ): Float {
+        val river = riverMask.coerceIn(0f, 1f) * 0.22f
+        val coast = when {
+            height <= seaLevel + 1 -> 0.08f
+            height <= seaLevel + 3 -> 0.05f
+            height <= seaLevel + 6 -> 0.02f
+            else -> 0f
+        }
+        return (humidity + river + coast).coerceIn(0f, 1f)
+    }
+
+    /** Snow line moves with climate: cold country
+     *  holds snow lower, warm country higher, damp
+     *  air slightly lower. */
+    fun effectiveSnowLine(
+        temperature: Float, moisture: Float, snowLine: Int
+    ): Float = snowLine + (temperature - 0.42f) * 36f -
+        moisture * 4f
+
+    /** Snow-cover probability 0..1: patchy near the
+     *  effective snow line and on cold low slopes,
+     *  retreating on warm high ground. Monotone up
+     *  with height, down with temperature. */
+    fun snowCover(
+        temperature: Float, height: Int, seaLevel: Int,
+        snowLine: Int, moisture: Float
+    ): Float {
+        val eff = effectiveSnowLine(
+            temperature, moisture, snowLine
+        )
+        val byHeight = smoothstep(
+            eff - 9f, eff + 3f, height.toFloat()
+        )
+        val byTemp = (1f - smoothstep(
+            0.24f, 0.40f, temperature
+        )) * smoothstep(
+            (seaLevel + 3).toFloat(),
+            (seaLevel + 14).toFloat(),
+            height.toFloat()
+        )
+        return maxOf(byHeight, byTemp).coerceIn(0f, 1f)
+    }
+
+    /** Beach-sand probability by height above the sea
+     *  and moisture: wet shores turn green quickly,
+     *  dry shores drag sand further inland. */
+    fun shoreSandChance(
+        height: Int, seaLevel: Int, moisture: Float
+    ): Float {
+        val m = moisture.coerceIn(0f, 1f)
+        return when (height - seaLevel) {
+            1 -> 0.85f - 0.35f * m
+            2 -> 0.55f - 0.35f * m
+            3 -> 0.28f - 0.20f * m
+            else -> 0f
+        }.coerceIn(0f, 0.95f)
+    }
+
+    /** Bare sandstone/gravel exposure on hot, dry
+     *  grassland edges; near water it vanishes. */
+    fun aridExposure(
+        temperature: Float, moisture: Float
+    ): Float = smoothstep(0.58f, 0.78f, temperature) *
+        (1f - smoothstep(0.25f, 0.50f, moisture)) * 0.55f
+
+    /** Riparian green-belt strength beside a channel:
+     *  strongest on the low bank, gone in the channel
+     *  itself and away from the river. */
+    fun riparian(
+        riverMask: Float, height: Int, seaLevel: Int
+    ): Float {
+        if (height < seaLevel + 2 ||
+            height > seaLevel + 5
+        ) {
+            return 0f
+        }
+        return smoothstep(0.08f, 0.30f, riverMask) *
+            (1f - smoothstep(0.45f, 0.60f, riverMask))
+    }
+
+    /** Tree-density multiplier 0.35..1.65 from
+     *  moisture, lapsed temperature, elevation, slope
+     *  and river proximity. Cold-adapted biomes keep a
+     *  floor; open-country biomes gain a riverbank
+     *  forest bonus. */
+    fun vegetationFactor(
+        biome: Survival.Biome, temperature: Float,
+        moisture: Float, height: Int, seaLevel: Int,
+        slope: Int, riverMask: Float
+    ): Float {
+        val m = moisture.coerceIn(0f, 1f)
+        var f = 0.55f + 0.9f * m
+        val lt = lapseTemp(temperature, height, seaLevel)
+        val coldAdapted =
+            biome == Survival.Biome.CONIFER_FOREST ||
+                biome == Survival.Biome.TUNDRA ||
+                biome == Survival.Biome.SNOW
+        var suit = smoothstep(0.08f, 0.30f, lt) *
+            (1f - 0.45f * smoothstep(0.75f, 0.95f, lt))
+        if (coldAdapted) suit = maxOf(suit, 0.8f)
+        f *= 0.45f + 0.55f * suit
+        val high = smoothstep(
+            (seaLevel + 28).toFloat(),
+            (seaLevel + 55).toFloat(),
+            height.toFloat()
+        )
+        val highFloor = if (
+            biome == Survival.Biome.MEADOW ||
+            biome == Survival.Biome.CONIFER_FOREST
+        ) {
+            0.75f
+        } else {
+            0.5f
+        }
+        f *= 1f - (1f - highFloor) * high
+        if (slope >= 3) {
+            f *= maxOf(0.45f, 1f - 0.18f * slope)
+        }
+        val openCountry =
+            biome == Survival.Biome.PLAINS ||
+                biome == Survival.Biome.GRASSLAND ||
+                biome == Survival.Biome.SAVANNA ||
+                biome == Survival.Biome.OAK_FOREST ||
+                biome == Survival.Biome.CHERRY ||
+                biome == Survival.Biome.MAPLE ||
+                biome == Survival.Biome.FLOWER_PLAINS
+        if (openCountry) {
+            f += 0.35f * riparian(
+                riverMask, height, seaLevel
+            )
+        }
+        return f.coerceIn(0.35f, 1.65f)
+    }
+
+    /** Ecotone weight from the biome score margin:
+     *  near-ties are transition bands, clear winners
+     *  are biome interior. */
+    fun ecotoneWeight(margin: Float): Float =
+        1f - smoothstep(0.02f, 0.14f, margin)
+
+    /** Whether a tree in a transition band takes the
+     *  neighbouring biome's species. [roll] is a
+     *  deterministic per-column hash in 0..1. */
+    fun shouldMix(margin: Float, roll: Float): Boolean {
+        val w = ecotoneWeight(margin)
+        return w > 0.35f && roll < w * 0.5f
+    }
 }
 
 /**

@@ -2372,7 +2372,12 @@ class World(
      *  old saves never change);
      *  17 = expedition sites (v4.3.0; terrain formula
      *  identical to v16, seven discoverable places
-     *  stamp after the deep fill, old saves frozen).
+     *  stamp after the deep fill, old saves frozen);
+     *  18 = natural deepening (v4.5.0; biome field
+     *  identical to v17, climate snow line, riverbank
+     *  green belts, shore/arid transitions, moisture
+     *  vegetation and ecotone tree mixing grade the
+     *  surface and planting, old saves frozen).
      *  Each version is only for saves created with it; older
      *  formulas never change. */
     val generatorVersion: Int = 1,
@@ -3696,6 +3701,82 @@ class World(
             if (h >= snowLine()) return Blocks.SNOW
         }
         val biome = biomeForGen(x, z, temperatureAt(x, z), humidityAt(x, z), h)
+        // Natural deepening (v4.5.0, generator v18):
+        // far terrain follows the same climate snow
+        // cover, shore gradient, riverbank belt and
+        // arid exposure as chunk generation, so the
+        // distant surface does not change character
+        // when the real chunk arrives.
+        if (generatorVersion >= 18) {
+            val temp = temperatureAt(x, z)
+            val river = if (h in SEA + 2..SEA + 5) {
+                riverMask(x, z)
+            } else {
+                0f
+            }
+            val moist = Nature18.moisture(
+                humidityAt(x, z), river, h, SEA
+            )
+            val grassy = biome == Survival.Biome.PLAINS ||
+                biome == Survival.Biome.OAK_FOREST ||
+                biome == Survival.Biome.GRASSLAND ||
+                biome == Survival.Biome.CONIFER_FOREST ||
+                biome == Survival.Biome.MEADOW ||
+                biome == Survival.Biome.CHERRY ||
+                biome == Survival.Biome.MAPLE ||
+                biome == Survival.Biome.FLOWER_PLAINS ||
+                biome == Survival.Biome.TUNDRA
+            if (grassy && h > SEA + 6 &&
+                hash2(x * 61 + 7, z * 61 + 13) <
+                Nature18.snowCover(
+                    temp, h, SEA, snowLine(), moist
+                )
+            ) {
+                return Blocks.SNOW
+            }
+            if (Nature18.riparian(river, h, SEA) > 0.25f &&
+                biome != Survival.Biome.BLACK_SAND &&
+                biome != Survival.Biome.SALT_FLAT &&
+                biome != Survival.Biome.VOLCANO &&
+                biome != Survival.Biome.GLACIER &&
+                biome != Survival.Biome.SNOW
+            ) {
+                return if (
+                    hash2(x * 67 + 3, z * 67 + 11) < 0.45f
+                ) {
+                    Blocks.DIRT
+                } else {
+                    Blocks.GRASS
+                }
+            }
+            if (h in SEA + 1..SEA + 3 &&
+                biome != Survival.Biome.JUNGLE &&
+                biome != Survival.Biome.RAINFOREST &&
+                biome != Survival.Biome.MANGROVE &&
+                biome != Survival.Biome.WETLAND &&
+                biome != Survival.Biome.SWAMP &&
+                biome != Survival.Biome.BLACK_SAND &&
+                biome != Survival.Biome.SALT_FLAT &&
+                biome != Survival.Biome.DESERT
+            ) {
+                return if (
+                    hash2(x * 71 + 5, z * 71 + 17) <
+                    Nature18.shoreSandChance(h, SEA, moist)
+                ) {
+                    Blocks.SAND
+                } else {
+                    Blocks.GRASS
+                }
+            }
+            if ((biome == Survival.Biome.PLAINS ||
+                    biome == Survival.Biome.GRASSLAND ||
+                    biome == Survival.Biome.FLOWER_PLAINS) &&
+                hash2(x * 73 + 9, z * 73 + 21) <
+                Nature18.aridExposure(temp, moist)
+            ) {
+                return Blocks.SANDSTONE
+            }
+        }
         return when {
             biome == Survival.Biome.DESERT -> Blocks.SAND
             biome == Survival.Biome.BLACK_SAND -> Blocks.BASALT
@@ -5859,6 +5940,29 @@ class World(
                 val riverBed = river > 0.55f && hi < SEA
                 val riverBank = river in 0.18f..0.55f &&
                     hi in SEA..SEA + 3 && !plateau
+                // Natural deepening (v4.5.0, generator
+                // v18): moisture and climate snow cover
+                // once per column; older generators skip
+                // both and keep their exact surface.
+                val natureMoist = if (
+                    generatorVersion >= 18
+                ) {
+                    Nature18.moisture(
+                        colHumidity, river, hi, SEA
+                    )
+                } else {
+                    colHumidity
+                }
+                val natureSnow = if (
+                    generatorVersion >= 18
+                ) {
+                    Nature18.snowCover(
+                        colTemp, hi, SEA, snowLineLocal,
+                        natureMoist
+                    )
+                } else {
+                    0f
+                }
                 // Deep stone in one fill (v1.39.0): rows
                 // 1..hi-4 are unconditionally stone; the loop
                 // below only decides subsurface/surface.
@@ -6043,10 +6147,111 @@ class World(
                             generatorVersion >= 9 &&
                                 biome == Survival.Biome.REEF ->
                                 Blocks.SAND
-                            hi <= SEA + 1 &&
+                            // v18 shore gradient below
+                            // decides SEA+1 itself.
+                            generatorVersion < 18 &&
+                                hi <= SEA + 1 &&
                                 !(generatorVersion >= 4 && hi == SEA + 1 &&
                                     hash2(x * 31 + 5, z * 31 + 9) >= 0.55f) ->
                                 Blocks.SAND
+                            // Natural deepening (v4.5.0,
+                            // generator v18): riverbank
+                            // green belt, climate patchy
+                            // snow, shore gradient and
+                            // arid exposure. Hard biome
+                            // surfaces above still win.
+                            generatorVersion >= 18 &&
+                                Nature18.riparian(
+                                    river, hi, SEA
+                                ) > 0.25f &&
+                                biome !=
+                                Survival.Biome.BLACK_SAND &&
+                                biome !=
+                                Survival.Biome.SALT_FLAT &&
+                                biome !=
+                                Survival.Biome.VOLCANO &&
+                                biome !=
+                                Survival.Biome.GLACIER &&
+                                biome !=
+                                Survival.Biome.SNOW -> when {
+                                biome ==
+                                    Survival.Biome.RAINFOREST ->
+                                    Blocks.RAIN_GRASS
+                                biome ==
+                                    Survival.Biome.JUNGLE ->
+                                    Blocks.JUNGLE_GRASS
+                                hash2(x * 67 + 3, z * 67 + 11) <
+                                    0.45f -> Blocks.DIRT
+                                else -> Blocks.GRASS
+                            }
+                            generatorVersion >= 18 &&
+                                hi > SEA + 6 &&
+                                (biome ==
+                                    Survival.Biome.PLAINS ||
+                                    biome ==
+                                    Survival.Biome.OAK_FOREST ||
+                                    biome ==
+                                    Survival.Biome.GRASSLAND ||
+                                    biome ==
+                                    Survival.Biome.CONIFER_FOREST ||
+                                    biome ==
+                                    Survival.Biome.MEADOW ||
+                                    biome ==
+                                    Survival.Biome.CHERRY ||
+                                    biome ==
+                                    Survival.Biome.MAPLE ||
+                                    biome ==
+                                    Survival.Biome.FLOWER_PLAINS ||
+                                    biome ==
+                                    Survival.Biome.TUNDRA) &&
+                                hash2(x * 61 + 7, z * 61 + 13) <
+                                natureSnow -> Blocks.SNOW
+                            generatorVersion >= 18 &&
+                                hi in SEA + 1..SEA + 3 &&
+                                biome !=
+                                Survival.Biome.JUNGLE &&
+                                biome !=
+                                Survival.Biome.RAINFOREST &&
+                                biome !=
+                                Survival.Biome.MANGROVE &&
+                                biome !=
+                                Survival.Biome.WETLAND &&
+                                biome !=
+                                Survival.Biome.SWAMP &&
+                                biome !=
+                                Survival.Biome.BLACK_SAND &&
+                                biome !=
+                                Survival.Biome.SALT_FLAT &&
+                                biome !=
+                                Survival.Biome.DESERT ->
+                                if (hash2(
+                                        x * 71 + 5, z * 71 + 17
+                                    ) < Nature18.shoreSandChance(
+                                        hi, SEA, natureMoist
+                                    )
+                                ) {
+                                    Blocks.SAND
+                                } else {
+                                    Blocks.GRASS
+                                }
+                            generatorVersion >= 18 &&
+                                (biome ==
+                                    Survival.Biome.PLAINS ||
+                                    biome ==
+                                    Survival.Biome.GRASSLAND ||
+                                    biome ==
+                                    Survival.Biome.FLOWER_PLAINS) &&
+                                hash2(x * 73 + 9, z * 73 + 21) <
+                                Nature18.aridExposure(
+                                    colTemp, natureMoist
+                                ) -> if (hash2(
+                                    x * 79 + 15, z * 79 + 27
+                                ) < 0.5f
+                            ) {
+                                Blocks.SANDSTONE
+                            } else {
+                                Blocks.GRAVEL
+                            }
                             // Shore transition: patchy sand one block
                             // above the beach line (v4).
                             generatorVersion >= 4 && hi == SEA + 2 &&
@@ -6443,10 +6648,12 @@ class World(
         // cellOf's multiply inside gridHeight/gridRiver/
         // gridBiome/gridTemp for every candidate. Same
         // cells, same sampled values, same decisions.
-        val treeDensityCap = if (generatorVersion >= 10) {
-            0.075f
-        } else {
-            0.05f
+        val treeDensityCap = when {
+            // v18 moisture factor can lift wet forest
+            // density past the old cap (v4.5.0).
+            generatorVersion >= 18 -> 0.11f
+            generatorVersion >= 10 -> 0.075f
+            else -> 0.05f
         }
         val treeCut = hashRawCutoffAbove(treeDensityCap)
         for (gzOff in margin - 2 until margin + CHUNK + 2) {
@@ -6547,8 +6754,78 @@ class World(
                         else -> 0.012f
                     }
                 }
-                if (treeHash > density) continue
-                when (biome) {
+                // Natural deepening (v4.5.0, generator
+                // v18): density graded by moisture,
+                // climate, elevation, slope and river
+                // proximity; transition bands mix the
+                // neighbouring biome's tree species.
+                val effDensity = if (
+                    generatorVersion >= 18
+                ) {
+                    val treeSlope = maxOf(
+                        abs(heightGrid[cell + 1] - hi),
+                        abs(heightGrid[cell + gridSize] - hi)
+                    )
+                    (density * Nature18.vegetationFactor(
+                        biome, tempGrid[cell],
+                        Nature18.moisture(
+                            humidityGrid[cell],
+                            riverGrid[cell], hi, SEA
+                        ),
+                        hi, SEA, treeSlope,
+                        riverGrid[cell]
+                    )).coerceAtMost(treeDensityCap)
+                } else {
+                    density
+                }
+                if (treeHash > effDensity) continue
+                val plantBiome = if (
+                    generatorVersion >= 18
+                ) {
+                    val top = Ecology32.topTwo(
+                        tempGrid[cell], humidityGrid[cell],
+                        hi, SEA, snowLineLocal,
+                        ecoGrid[cell], eco2Grid[cell],
+                        ecoRareGrid[cell], ecoEx,
+                        anchorEntryFor(
+                            gx, gz, ecoGrid[cell],
+                            eco2Grid[cell]
+                        ),
+                        v17ShareAdjust = true
+                    )
+                    val second = top.second
+                    val plantable =
+                        second != Survival.Biome.DESERT &&
+                            second !=
+                            Survival.Biome.VOLCANO &&
+                            second !=
+                            Survival.Biome.GLACIER &&
+                            second !=
+                            Survival.Biome.CANYON &&
+                            second !=
+                            Survival.Biome.STONE_FOREST &&
+                            second != Survival.Biome.REEF &&
+                            second !=
+                            Survival.Biome.BADLANDS &&
+                            second != Survival.Biome.GOBI &&
+                            second !=
+                            Survival.Biome.SALT_FLAT &&
+                            second !=
+                            Survival.Biome.BLACK_SAND &&
+                            second != biome
+                    if (plantable && Nature18.shouldMix(
+                            top.margin,
+                            hash2(gx * 53 + 19, gz * 53 + 29)
+                        )
+                    ) {
+                        second
+                    } else {
+                        biome
+                    }
+                } else {
+                    biome
+                }
+                when (plantBiome) {
                     Survival.Biome.RAINFOREST ->
                         plantRainTree(data, baseX, baseZ, gx, hi + 1, gz)
                     Survival.Biome.CHERRY -> plantTree(
@@ -6571,10 +6848,14 @@ class World(
                     )
                     else -> plantTree(
                         data, baseX, baseZ, gx, hi + 1, gz,
-                        pine = biome == Survival.Biome.SNOW ||
-                            biome == Survival.Biome.CONIFER_FOREST ||
-                            biome == Survival.Biome.TUNDRA,
-                        jungle = biome == Survival.Biome.JUNGLE
+                        pine = plantBiome ==
+                            Survival.Biome.SNOW ||
+                            plantBiome ==
+                            Survival.Biome.CONIFER_FOREST ||
+                            plantBiome ==
+                            Survival.Biome.TUNDRA,
+                        jungle = plantBiome ==
+                            Survival.Biome.JUNGLE
                     )
                 }
             }
