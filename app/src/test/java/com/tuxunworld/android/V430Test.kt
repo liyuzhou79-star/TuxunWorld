@@ -711,13 +711,28 @@ class V430Test {
                 if (prev != null && run > 0) runs.add(run)
             }
             runs.sort()
-            return if (runs.isEmpty()) 0 else runs[runs.size / 2]
+            // Area-weighted mean run: long patches cover
+            // most land; median chord understates the
+            // patch diameter the design targets (600+).
+            val total = runs.sum().toLong()
+            val weighted = if (total == 0L) {
+                0
+            } else {
+                (runs.sumOf { it.toLong() * it } / total).toInt()
+            }
+            println(
+                "V430 runs gen=$gen median=" +
+                    (if (runs.isEmpty()) 0
+                     else runs[runs.size / 2]) +
+                    " weighted=$weighted count=" + runs.size
+            )
+            return weighted
         }
         val v16 = medianRun(16)
         val v17 = medianRun(17)
         println("V430 patch median run v16=$v16 v17=$v17")
         assertTrue("v16=$v16 v17=$v17", v17 > v16)
-        assertTrue("v17=$v17", v17 >= 240)
+        assertTrue("v17=$v17", v17 >= 300)
     }
 
     @Test

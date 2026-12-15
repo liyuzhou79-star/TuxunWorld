@@ -481,7 +481,7 @@ object Survival {
             // weight lets climate districts run 600+
             // wide as round blobs instead of strips.
             val elevTerm = if (v17ShareAdjust) {
-                de * de * 0.4f
+                de * de * 0.15f
             } else {
                 de * de
             }
@@ -502,7 +502,7 @@ object Survival {
             // gates still keep incompatible borders at
             // zero.
             if (entryIndex == anchorEntry) {
-                score -= if (v17ShareAdjust) 0.5f else 0.2f
+                score -= if (v17ShareAdjust) 0.85f else 0.2f
             }
             if (v17ShareAdjust) {
                 score += Ecology32.v17Adjust(e.biome)
