@@ -410,7 +410,9 @@ object BeijingTemplate {
                 name = nm,
                 u = ((ux - b.minX) / w).coerceIn(0f, 1f),
                 v = ((uz - b.minZ) / d).coerceIn(0f, 1f),
-                landmark = landmarkOf(nm)
+                landmark = landmarkAt(
+                    nm, b.style, b.heightM, ux, uz
+                )
             )
         }
         var bestRoad: Road? = null
@@ -615,6 +617,14 @@ object BeijingTemplate {
     const val LM_BUND_CLOCK = 8
     const val LM_BUND_PEACE = 9
     const val LM_BUND_CLASSIC = 10
+    // Yuyuan / Shanghai old-town eaves (v6.25.0).
+    const val LM_EAVES = 11
+
+    // Yuyuan garden centre (Huxinting), asset units,
+    // verified in the shanghai_inner pack.
+    const val YUYUAN_CX = 461f
+    const val YUYUAN_CZ = -812f
+    const val YUYUAN_RADIUS_U = 300f
 
     /** Bund international-architecture row (v6.24.0). */
     val BUND_CLASSIC_NAMES = setOf(
@@ -644,6 +654,33 @@ object BeijingTemplate {
         name.contains("和平饭店") -> LM_BUND_PEACE
         name in BUND_CLASSIC_NAMES -> LM_BUND_CLASSIC
         else -> LM_NONE
+    }
+
+    /**
+     * Landmark for a building column (v6.25.0): named
+     * recipes first; in Shanghai, ancient-style
+     * buildings (style 7: temples, halls, pavilions)
+     * and the low halls of the Yuyuan garden quarter
+     * get the flying-eaves recipe. Beijing style 7
+     * (Forbidden City etc.) keeps its current look.
+     */
+    fun landmarkAt(
+        name: String, style: Int, heightM: Int,
+        ux: Float, uz: Float
+    ): Int {
+        val named = landmarkOf(name)
+        if (named != LM_NONE) return named
+        if (loadedId != EarthTemplate.SHANGHAI) {
+            return LM_NONE
+        }
+        if (style == 7) return LM_EAVES
+        if (heightM <= 16 &&
+            hypot(ux - YUYUAN_CX, uz - YUYUAN_CZ) <=
+            YUYUAN_RADIUS_U
+        ) {
+            return LM_EAVES
+        }
+        return LM_NONE
     }
 
     /** Radial distance in footprint space, 0 centre. */
@@ -780,6 +817,26 @@ object BeijingTemplate {
                     abs(u - 0.5f), abs(v - 0.5f)
                 ) * 2f
                 Recipe(1f - 0.06f * e, 0f, 8)
+            }
+            LM_EAVES -> {
+                // Flying eaves: ridge high in the
+                // middle, roof sloping down to the
+                // eave line, corners kicked back up.
+                val du = abs(u - 0.5f) * 2f
+                val dv = abs(v - 0.5f) * 2f
+                val e = maxOf(du, dv)
+                val corner = if (du > 0.72f &&
+                    dv > 0.72f
+                ) {
+                    0.10f
+                } else {
+                    0f
+                }
+                Recipe(
+                    (1f - 0.34f * e * e + corner)
+                        .coerceAtMost(1f),
+                    0f, 3
+                )
             }
             else -> null
         }

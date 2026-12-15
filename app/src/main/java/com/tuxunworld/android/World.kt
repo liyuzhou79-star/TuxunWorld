@@ -6793,6 +6793,27 @@ class World(
                                             Blocks.SHOP_FACADE
                                         else -> Blocks.BRICK
                                     }
+                                // Yuyuan flying eaves
+                                // (v6.25.0): dark tile
+                                // roof over red walls,
+                                // eave lip at the top.
+                                // Qinian (shell 3 too)
+                                // is matched above by
+                                // landmark first.
+                                recipe != null &&
+                                    recipe.shell == 3 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.EAVE
+                                        rel >= hBlocks - 2 ->
+                                            Blocks.ROOF_SLOPE
+                                        rel <= 2 && edge &&
+                                            col.landmark ==
+                                            BeijingTemplate
+                                                .LM_EAVES ->
+                                            Blocks.SHOP_FACADE
+                                        else -> Blocks.BRICK
+                                    }
                                 rel == hBlocks && edge &&
                                     col.style != 7 &&
                                     !lowRise ->
