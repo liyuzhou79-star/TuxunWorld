@@ -623,7 +623,7 @@ object RegionLabel {
     const val LABEL_LEFT_DP = 12f
 
     /** Region-label top edge (dp) below the capsule. */
-    fun labelTopDp(fontScale: Float): Float =
+    inline fun labelTopDp(fontScale: Float): Float =
         CAPSULE_TOP_DP +
             CAPSULE_HEIGHT_DP * fontScale.coerceAtLeast(0.5f) +
             LABEL_GAP_DP

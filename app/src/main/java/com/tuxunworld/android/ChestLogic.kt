@@ -25,16 +25,16 @@ data class SlotStack(val item: Int = 0, val count: Int = 0) {
 data class ChestKey(val dim: Int, val x: Int, val y: Int, val z: Int)
 
 class ChestStore {
-    private val chests = LinkedHashMap<ChestKey, MutableList<SlotStack>>()
+    @PublishedApi internal val chests = LinkedHashMap<ChestKey, MutableList<SlotStack>>()
 
     /** Slots of the chest at [key], created empty on first use.
      *  The returned list is live: mutate it, then save. */
     fun slots(key: ChestKey): MutableList<SlotStack> =
         chests.getOrPut(key) { MutableList(SLOTS) { SlotStack.EMPTY } }
 
-    fun peek(key: ChestKey): List<SlotStack>? = chests[key]
+    inline fun peek(key: ChestKey): List<SlotStack>? = chests[key]
 
-    fun has(key: ChestKey): Boolean = chests.containsKey(key)
+    inline fun has(key: ChestKey): Boolean = chests.containsKey(key)
 
     /** Remove and return the contents (digging the chest). */
     fun takeAll(key: ChestKey): List<SlotStack> =
@@ -196,9 +196,9 @@ class ChestTransfer(
         private set
 
     /** Item the detail bar should describe: cursor first. */
-    fun detailItem(fallback: Int): Int = cursor?.item ?: fallback
+    inline fun detailItem(fallback: Int): Int = cursor?.item ?: fallback
 
-    private fun creative(): Boolean = inventory.creative
+    private inline fun creative(): Boolean = inventory.creative
 
     /** Replace the cursor stack (quick-move remainder). */
     fun replaceCursor(stack: SlotStack?) {

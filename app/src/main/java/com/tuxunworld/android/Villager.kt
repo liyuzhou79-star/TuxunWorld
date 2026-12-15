@@ -94,7 +94,7 @@ object Villagers {
     // Trades are read-only everywhere, so one table per
     // profession (index 3 = fisher, the old else branch) plus
     // prebuilt discounted costs serve every call.
-    private val TRADE_TABLES: Array<List<Trade>> = arrayOf(
+    @PublishedApi internal val TRADE_TABLES: Array<List<Trade>> = arrayOf(
         buildTrades(FARMER), buildTrades(WOODCUTTER),
         buildTrades(FISHER), buildTrades(MASON)
     )
@@ -112,7 +112,7 @@ object Villagers {
             }
         }
 
-    fun tradesFor(profession: Int): List<Trade> =
+    inline fun tradesFor(profession: Int): List<Trade> =
         if (profession in TRADE_TABLES.indices) {
             TRADE_TABLES[profession]
         } else {
@@ -169,7 +169,7 @@ object Villagers {
         }
 
     /** The original standing offer (tier 0) of a profession. */
-    fun tradeFor(profession: Int): Trade = tradesFor(profession)[0]
+    inline fun tradeFor(profession: Int): Trade = tradesFor(profession)[0]
 
     const val MAX_AFFECTION = 10
     const val AFFECTION_UNLOCK = 3
@@ -353,7 +353,7 @@ object Villagers {
 class VillagerBook {
     private val states = HashMap<String, Villagers.VillagerState>()
 
-    private fun key(centerX: Int, centerZ: Int, index: Int): String =
+    private inline fun key(centerX: Int, centerZ: Int, index: Int): String =
         "$centerX:$centerZ:$index"
 
     fun stateFor(

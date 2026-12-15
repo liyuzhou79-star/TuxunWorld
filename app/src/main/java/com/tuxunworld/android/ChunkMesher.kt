@@ -954,15 +954,15 @@ object ChunkMesher {
         }
 
         /** Grow once for a whole face (v1.31.0 bulk emit). */
-        fun ensure(extra: Int) {
+        inline fun ensure(extra: Int) {
             if (size + extra > arr.size) {
                 var cap = arr.size * 2
                 while (cap < size + extra) cap *= 2
                 arr = arr.copyOf(cap)
             }
         }
-        fun toArray(): FloatArray = arr.copyOf(size)
-        fun reset() { size = 0 }
+        inline fun toArray(): FloatArray = arr.copyOf(size)
+        inline fun reset() { size = 0 }
     }
 
     // Worker-thread scratch (v1.14.0): meshing runs on a small pool,
@@ -984,8 +984,8 @@ object ChunkMesher {
         var counts = IntArray(1088)
         val grid = IntArray(16 * World.HEIGHT) { -1 }
         var size = 0
-        fun reset() { size = 0 }
-        fun add(p: Int, k: Long) {
+        inline fun reset() { size = 0 }
+        inline fun add(p: Int, k: Long) {
             if (size >= pos.size) {
                 pos = pos.copyOf(pos.size * 2)
                 key = key.copyOf(key.size * 2)
@@ -1132,7 +1132,7 @@ object ChunkMesher {
      * revalidating them on every chunk. Any other tables
      * object gets the full native validation.
      */
-    fun isCachedTables(tables: NativeTables): Boolean =
+    inline fun isCachedTables(tables: NativeTables): Boolean =
         tables === nativeTables
 
     fun buildNativeTables(): NativeTables {
@@ -1229,7 +1229,7 @@ object ChunkMesher {
 
     // One light's reach test (member since v1.60.0, was
     // a per-call local fun in nearTorches).
-    private fun torchNear(
+    private inline fun torchNear(
         torches: FloatArray, at: Int,
         x0: Int, z0: Int, topY: Int
     ): Boolean {

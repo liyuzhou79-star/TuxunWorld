@@ -129,7 +129,7 @@ class Inventory {
         }
 
         /** Hotbar save encoding helpers (list of item ids). */
-        fun encodeHotbar(hotbar: List<Int>): String = hotbar.joinToString(",")
+        inline fun encodeHotbar(hotbar: List<Int>): String = hotbar.joinToString(",")
 
         fun decodeHotbar(text: String?, fallback: List<Int>): List<Int> {
             if (text.isNullOrBlank()) return fallback

@@ -115,7 +115,7 @@ object Enchants {
     /** A tool carries at most two different enchantments (v1.34.0). */
     const val MAX_SLOTS = 2
 
-    fun typeName(type: Int): String = when (type) {
+    inline fun typeName(type: Int): String = when (type) {
         SWIFT -> "疾掘"
         TOUGH -> "坚韧"
         EDGE -> "锋芒"
@@ -125,7 +125,7 @@ object Enchants {
         else -> ""
     }
 
-    fun roman(level: Int): String = when (level) {
+    inline fun roman(level: Int): String = when (level) {
         1 -> "I"
         2 -> "II"
         3 -> "III"
@@ -331,7 +331,7 @@ object Enchants {
         }
     }
 
-    fun effectText(type: Int, level: Int): String = when (type) {
+    inline fun effectText(type: Int, level: Int): String = when (type) {
         SWIFT -> "挖掘速度 +" + (35 * level) + "%"
         TOUGH -> "每 " + (level + 1) + " 次使用才扣 1 点耐久"
         EDGE -> "打怪伤害 +" + (2 * level)

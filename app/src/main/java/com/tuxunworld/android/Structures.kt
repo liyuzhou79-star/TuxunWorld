@@ -29,7 +29,7 @@ object GiantPattern {
      * synchronized cache lookup per column added up
      * over a 576-cell generation grid.
      */
-    fun regionOf(coord: Int): Int = coord shr 14
+    inline fun regionOf(coord: Int): Int = coord shr 14
     const val EDGE_MARGIN = 2900
     const val OUTER_R = 2475
     const val INNER_R = 2310
@@ -48,7 +48,7 @@ object GiantPattern {
      * (width 165, ends meeting the ring's inner edge).
      * Long arithmetic: exact at +/-10M coordinates.
      */
-    fun inBand(dx: Int, dz: Int): Boolean {
+    inline fun inBand(dx: Int, dz: Int): Boolean {
         val adx = abs(dx)
         val adz = abs(dz)
         if (adx > OUTER_R || adz > OUTER_R) return false
@@ -63,7 +63,7 @@ object GiantPattern {
     }
 
     /** Band widened by [pad] on every side (skirt/exclusion). */
-    fun inBandPadded(dx: Int, dz: Int, pad: Int): Boolean {
+    inline fun inBandPadded(dx: Int, dz: Int, pad: Int): Boolean {
         val adx = abs(dx)
         val adz = abs(dz)
         if (adx > OUTER_R + pad || adz > OUTER_R + pad) {
@@ -178,7 +178,7 @@ object GiantPattern {
      * (cx, cz), so the ring and bars stay recognisable at
      * minimum map zoom (cell 128, line width 165).
      */
-    fun mapCoverage(
+    inline fun mapCoverage(
         x: Int, z: Int, cell: Int, cx: Int, cz: Int
     ): Boolean {
         val step = maxOf(1, cell / 3)
@@ -746,7 +746,7 @@ object Mansion {
     }
 
     /** True for the two stacked stair rooms (NW and SE). */
-    private fun inStairRun(u: Int, v: Int): Int {
+    private inline fun inStairRun(u: Int, v: Int): Int {
         // Returns step index 0..7 or -1. NW stair climbs
         // east along v 2..3; SE stair climbs west along
         // v 49..50. Both stack identically on every floor.
@@ -755,10 +755,10 @@ object Mansion {
         return -1
     }
 
-    private fun inStairOpening(u: Int, v: Int): Boolean =
+    private inline fun inStairOpening(u: Int, v: Int): Boolean =
         (v in 2..3 && u in 2..13) || (v in 49..50 && u in 59..70)
 
-    private fun isTower(u: Int, v: Int): Boolean =
+    private inline fun isTower(u: Int, v: Int): Boolean =
         u in 57..71 && v in 1..15
 
     /**
@@ -1114,7 +1114,7 @@ object Mansion {
      * Rotate local (u, v) to a world offset from the
      * mansion centre for facing 0..3 (0 = entrance south).
      */
-    fun localToOffset(u: Int, v: Int, facing: Int): IntArray {
+    inline fun localToOffset(u: Int, v: Int, facing: Int): IntArray {
         val du = u - W / 2
         val dv = v - D / 2
         return when (facing and 3) {
@@ -1126,7 +1126,7 @@ object Mansion {
     }
 
     /** Inverse of [localToOffset] for a world offset. */
-    fun offsetToLocal(dx: Int, dz: Int, facing: Int): IntArray {
+    inline fun offsetToLocal(dx: Int, dz: Int, facing: Int): IntArray {
         val (du, dv) = when (facing and 3) {
             0 -> dx to dz
             1 -> -dz to dx
@@ -1177,6 +1177,6 @@ object MansionState {
         return out
     }
 
-    fun key(cx: Int, cz: Int): Long =
+    inline fun key(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 }

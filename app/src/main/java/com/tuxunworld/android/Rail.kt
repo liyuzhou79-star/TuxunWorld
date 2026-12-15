@@ -70,7 +70,7 @@ object Rail {
     fun allIds(): List<Int> =
         (0 until 3 * SHAPE_COUNT).map { (BASE_UNSIGNED + it) }
 
-    private fun unsigned(b: Int): Int = b
+    private inline fun unsigned(b: Int): Int = b
 
     inline fun isRail(b: Int): Boolean =
         b in BASE_UNSIGNED until BASE_UNSIGNED + 3 * SHAPE_COUNT
@@ -377,7 +377,7 @@ object Rail {
         /** Facing angle for drawing, radians (atan2 style). */
         var facing = 0f
 
-        fun speed(): Float = hypot(vx, vz)
+        inline fun speed(): Float = hypot(vx, vz)
     }
 
     /** Riding state machine: mount, dismount, forced dismount. */

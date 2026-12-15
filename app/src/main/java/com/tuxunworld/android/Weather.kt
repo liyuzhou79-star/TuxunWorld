@@ -51,7 +51,7 @@ class WeatherSystem(seed: Long = 20261213L) {
     private var rainbowTimer = 0f
     private var strikeTimer = 6f
     private var thunderDelay = -1f
-    private var thunderPending = false
+    @PublishedApi internal var thunderPending = false
     private var elapsed = 0f
     private var windAngle = rnd.nextFloat() * 6.2832f
 
@@ -101,7 +101,7 @@ class WeatherSystem(seed: Long = 20261213L) {
     }
 
     /** True once when delayed thunder should sound; consumes it. */
-    fun consumeThunder(): Boolean {
+    inline fun consumeThunder(): Boolean {
         if (!thunderPending) return false
         thunderPending = false
         return true
@@ -299,7 +299,7 @@ class WeatherSystem(seed: Long = 20261213L) {
          * Fog is mist only (drawn by the wind-leaf pool); before
          * v1.33.0 fog also drew the full 1600 rain streaks.
          */
-        fun drawsPrecipitation(kind: Kind): Boolean =
+        inline fun drawsPrecipitation(kind: Kind): Boolean =
             kind == Kind.RAIN || kind == Kind.SNOW ||
                 kind == Kind.THUNDER
     }

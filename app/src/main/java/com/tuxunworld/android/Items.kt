@@ -220,7 +220,7 @@ object Items {
         ARCH_DECK to "木拱桥面"
     )
 
-    fun name(item: Int): String = when {
+    inline fun name(item: Int): String = when {
         // Enchanted variant (v1.19.0): "石镐·疾掘II".
         Enchants.isVariant(item) -> Enchants.displayName(item)
         item in Blocks.PLACEABLE -> Blocks.NAMES[item] ?: "物品"
@@ -229,7 +229,7 @@ object Items {
     }
 
     /** Hotbar / panel colour, ARGB. */
-    fun color(item: Int): Int = when (Enchants.baseItem(item)) {
+    inline fun color(item: Int): Int = when (Enchants.baseItem(item)) {
         STICK -> 0xFFB07F45.toInt()
         WOOD_PICK, WOOD_AXE -> 0xFFC49A5C.toInt()
         STONE_PICK, STONE_AXE -> 0xFF8B8B92.toInt()
@@ -931,7 +931,7 @@ object Crafting {
         )
     )
 
-    fun canCraft(inventory: Inventory, recipe: Recipe): Boolean =
+    inline fun canCraft(inventory: Inventory, recipe: Recipe): Boolean =
         inventory.creative || inventory.canAfford(recipe.cost)
 
     /** First missing material as "名字×数量", or null when craftable. */
