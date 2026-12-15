@@ -339,6 +339,7 @@ class V400Test {
         val candidates = listOf(
             File("app/build.gradle.kts"),
             File("repo/app/build.gradle.kts"),
+            File("build.gradle.kts"),
             File(
                 System.getProperty("user.home") +
                     "/workspace/tuxunworld-project/repo/" +
