@@ -146,7 +146,7 @@ class V6120Test {
             assertEquals(ground + 68, topBuilding)
             // Grass plain away from the building
             // (chunk 0,0 is inside its footprint).
-            val plain = w.generateChunkData(5, 5)
+            val plain = w.generateChunkData(20, 20)
             assertEquals(
                 Blocks.GRASS,
                 plain.getLocal(0, ground, 0)
