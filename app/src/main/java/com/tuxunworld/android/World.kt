@@ -3803,6 +3803,10 @@ class World(
             } else {
                 0
             }
+            // Far slope once per cell (v5.7.0
+            // audit): thirty-odd branches each took
+            // abs(farDropSouth); same value, one abs.
+            val farSlope = kotlin.math.abs(farDropSouth)
             val sunlit = if (generatorVersion >= 19 &&
                 grassy && h > SEA + 3
             ) {
@@ -3833,11 +3837,11 @@ class World(
             // south drop already sampled for aspect is
             // the slope proxy, no extra sampling.
             if (generatorVersion >= 20 && grassy &&
-                kotlin.math.abs(farDropSouth) >= 1 &&
+                farSlope >= 1 &&
                 h > SEA + 6 &&
                 hash2(x * 83 + 7, z * 83 + 13) <
                 Nature20.screeChance(
-                    kotlin.math.abs(farDropSouth), h, SEA,
+                    farSlope, h, SEA,
                     moist
                 )
             ) {
@@ -3869,7 +3873,7 @@ class World(
                     hash2(x * 67 + 3, z * 67 + 11) <
                     if (generatorVersion >= 20) {
                         Nature20.siltChance(
-                            kotlin.math.abs(farDropSouth),
+                            farSlope,
                             riparianV
                         )
                     } else {
@@ -3887,13 +3891,13 @@ class World(
             // south drop already sampled (0 on flat
             // low ground, where litter lives).
             if (generatorVersion >= 21 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 (biome == Survival.Biome.OAK_FOREST ||
                     biome == Survival.Biome.MAPLE ||
                     biome == Survival.Biome.CHERRY) &&
                 hash2(x * 97 + 3, z * 97 + 11) <
                 Nature21.litterChance(
-                    kotlin.math.abs(farDropSouth),
+                    farSlope,
                     moist, sunlit
                 )
             ) {
@@ -3929,11 +3933,11 @@ class World(
             // same hashes as chunk generation, cheap
             // gates before the hash (v5.0.0 audit).
             if (generatorVersion >= 22 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 biome == Survival.Biome.CONIFER_FOREST &&
                 hash2(x * 107 + 3, z * 107 + 11) <
                 Nature22.mossChance(
-                    kotlin.math.abs(farDropSouth),
+                    farSlope,
                     moist, sunlit
                 )
             ) {
@@ -3961,11 +3965,11 @@ class World(
             // same hashes as chunk generation, cheap
             // gates before the hash.
             if (generatorVersion >= 23 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 biome == Survival.Biome.BAMBOO &&
                 hash2(x * 127 + 3, z * 127 + 11) <
                 Nature23.bambooHumusChance(
-                    kotlin.math.abs(farDropSouth),
+                    farSlope,
                     moist, sunlit
                 )
             ) {
@@ -3980,11 +3984,11 @@ class World(
                 return Blocks.DIRT
             }
             if (generatorVersion >= 23 &&
-                kotlin.math.abs(farDropSouth) <= 2 &&
+                farSlope <= 2 &&
                 biome == Survival.Biome.STONE_FOREST &&
                 hash2(x * 137 + 7, z * 137 + 17) <
                 Nature23.stoneCreviceChance(
-                    kotlin.math.abs(farDropSouth), moist
+                    farSlope, moist
                 )
             ) {
                 return Blocks.DIRT
@@ -3994,35 +3998,35 @@ class World(
             // same hashes as chunk generation, cheap
             // gates before the hash.
             if (generatorVersion >= 24 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 (biome == Survival.Biome.RAINFOREST ||
                     biome == Survival.Biome.JUNGLE) &&
                 hash2(x * 139 + 3, z * 139 + 11) <
                 Nature24.rainHumusChance(
-                    kotlin.math.abs(farDropSouth),
+                    farSlope,
                     moist, sunlit
                 )
             ) {
                 return Blocks.DIRT
             }
             if (generatorVersion >= 24 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 biome == Survival.Biome.OASIS &&
                 hash2(x * 149 + 5, z * 149 + 13) <
                 Nature24.oasisDampChance(
-                    kotlin.math.abs(farDropSouth), moist
+                    farSlope, moist
                 )
             ) {
                 return Blocks.DIRT
             }
             if (generatorVersion >= 24 &&
                 h in SEA..SEA + 3 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 biome == Survival.Biome.WETLAND &&
                 hash2(x * 151 + 7, z * 151 + 17) <
                 Nature24.wetlandMudChance(
                     h, SEA,
-                    kotlin.math.abs(farDropSouth), moist
+                    farSlope, moist
                 )
             ) {
                 return Blocks.DIRT
@@ -4032,33 +4036,33 @@ class World(
             // v25): same hashes as chunk
             // generation, cheap gates first.
             if (generatorVersion >= 25 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 biome == Survival.Biome.MANGROVE &&
                 hash2(x * 157 + 3, z * 157 + 11) <
                 Nature25.mangroveMudChance(
-                    kotlin.math.abs(farDropSouth), moist
+                    farSlope, moist
                 )
             ) {
                 return Blocks.DIRT
             }
             if (generatorVersion >= 25 &&
                 h >= SEA + 2 && temp < 0.40f &&
-                kotlin.math.abs(farDropSouth) <= 2 &&
+                farSlope <= 2 &&
                 biome == Survival.Biome.GLACIER &&
                 hash2(x * 163 + 5, z * 163 + 13) <
                 Nature25.glacierMoraineChance(
                     h, SEA,
-                    kotlin.math.abs(farDropSouth), temp
+                    farSlope, temp
                 )
             ) {
                 return Blocks.GRAVEL
             }
             if (generatorVersion >= 25 &&
-                kotlin.math.abs(farDropSouth) <= 3 &&
+                farSlope <= 3 &&
                 biome == Survival.Biome.BADLANDS &&
                 hash2(x * 167 + 7, z * 167 + 17) <
                 Nature25.badlandsTalusChance(
-                    kotlin.math.abs(farDropSouth), moist
+                    farSlope, moist
                 )
             ) {
                 return Blocks.GRAVEL
@@ -4068,32 +4072,32 @@ class World(
             // same hashes as chunk generation,
             // cheap gates first.
             if (generatorVersion >= 26 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 biome == Survival.Biome.SWAMP &&
                 hash2(x * 173 + 3, z * 173 + 11) <
                 Nature26.swampMossChance(
-                    kotlin.math.abs(farDropSouth), moist
+                    farSlope, moist
                 )
             ) {
                 return Blocks.GRASS
             }
             if (generatorVersion >= 26 &&
-                kotlin.math.abs(farDropSouth) <= 3 &&
+                farSlope <= 3 &&
                 biome == Survival.Biome.CANYON &&
                 hash2(x * 179 + 5, z * 179 + 13) <
                 Nature26.canyonSandChance(
-                    kotlin.math.abs(farDropSouth), moist
+                    farSlope, moist
                 )
             ) {
                 return Blocks.SAND
             }
             if (generatorVersion >= 26 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 temp >= 0.60f && moist < 0.45f &&
                 biome == Survival.Biome.DESERT &&
                 hash2(x * 181 + 7, z * 181 + 17) <
                 Nature26.desertCrustChance(
-                    kotlin.math.abs(farDropSouth),
+                    farSlope,
                     temp, moist
                 )
             ) {
@@ -4104,35 +4108,67 @@ class World(
             // same hashes as chunk generation,
             // cheap gates first.
             if (generatorVersion >= 27 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 moist < 0.50f &&
                 biome == Survival.Biome.GOBI &&
                 hash2(x * 191 + 3, z * 191 + 11) <
                 Nature27.gobiStoneChance(
-                    kotlin.math.abs(farDropSouth), moist
+                    farSlope, moist
                 )
             ) {
                 return Blocks.STONE
             }
             if (generatorVersion >= 27 &&
                 h in SEA..SEA + 3 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 biome == Survival.Biome.SALT_FLAT &&
                 hash2(x * 193 + 5, z * 193 + 13) <
                 Nature27.saltMudChance(
                     h, SEA,
-                    kotlin.math.abs(farDropSouth), moist
+                    farSlope, moist
                 )
             ) {
                 return Blocks.DIRT
             }
             if (generatorVersion >= 27 &&
-                kotlin.math.abs(farDropSouth) <= 1 &&
+                farSlope <= 1 &&
                 biome == Survival.Biome.MUSHROOM_ISLE &&
                 hash2(x * 197 + 7, z * 197 + 17) <
                 Nature27.mushroomHumusChance(
-                    kotlin.math.abs(farDropSouth),
+                    farSlope,
                     moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            // Volcano ash / black-sand pebbles /
+            // plains loam, far form (v5.7.0, v29):
+            // same hashes as chunk generation, cheap
+            // gates first.
+            if (generatorVersion >= 29 &&
+                farSlope <= 2 && moist < 0.55f &&
+                biome == Survival.Biome.VOLCANO &&
+                hash2(x * 199 + 3, z * 199 + 11) <
+                Nature29.volcanoAshChance(farSlope, moist)
+            ) {
+                return Blocks.GRAVEL
+            }
+            if (generatorVersion >= 29 &&
+                h in SEA..SEA + 3 && farSlope <= 2 &&
+                biome == Survival.Biome.BLACK_SAND &&
+                hash2(x * 211 + 5, z * 211 + 13) <
+                Nature29.blackSandPebbleChance(
+                    h, SEA, farSlope
+                )
+            ) {
+                return Blocks.STONE
+            }
+            if (generatorVersion >= 29 &&
+                farSlope <= 1 &&
+                biome == Survival.Biome.PLAINS &&
+                hash2(x * 223 + 7, z * 223 + 17) <
+                Nature29.plainsLoamChance(
+                    farSlope, moist, sunlit
                 )
             ) {
                 return Blocks.DIRT
@@ -6781,6 +6817,43 @@ class World(
                                     x * 197 + 7, z * 197 + 17
                                 ) <
                                 Nature27.mushroomHumusChance(
+                                    slope, natureMoist,
+                                    sunlit
+                                ) -> Blocks.DIRT
+                            // Volcano ash / black-sand
+                            // pebbles / plains loam
+                            // (v5.7.0, v29), gates
+                            // before hash.
+                            generatorVersion >= 29 &&
+                                slope <= 2 &&
+                                natureMoist < 0.55f &&
+                                biome ==
+                                Survival.Biome.VOLCANO &&
+                                hash2(
+                                    x * 199 + 3, z * 199 + 11
+                                ) <
+                                Nature29.volcanoAshChance(
+                                    slope, natureMoist
+                                ) -> Blocks.GRAVEL
+                            generatorVersion >= 29 &&
+                                hi in SEA..SEA + 3 &&
+                                slope <= 2 &&
+                                biome ==
+                                Survival.Biome.BLACK_SAND &&
+                                hash2(
+                                    x * 211 + 5, z * 211 + 13
+                                ) <
+                                Nature29.blackSandPebbleChance(
+                                    hi, SEA, slope
+                                ) -> Blocks.STONE
+                            generatorVersion >= 29 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.PLAINS &&
+                                hash2(
+                                    x * 223 + 7, z * 223 + 17
+                                ) <
+                                Nature29.plainsLoamChance(
                                     slope, natureMoist,
                                     sunlit
                                 ) -> Blocks.DIRT

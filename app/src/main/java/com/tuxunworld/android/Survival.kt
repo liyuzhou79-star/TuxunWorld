@@ -2404,6 +2404,73 @@ object Nature27 {
 }
 
 /**
+ * Natural harmony eleven (v5.7.0, generator v29,
+ * new saves only): volcano ash, black-sand basalt
+ * pebbles and plains loam, so the last flat
+ * single-colour surfaces breathe too. Pure
+ * probabilities; column and far forms share them.
+ */
+object Nature29 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Volcano ash probability: gentle dry slopes
+     * (slope <= 2, moisture < 0.55) hold pale ash
+     * over basalt. Wet or steep ground is 0.
+     */
+    fun volcanoAshChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 2 || moisture >= 0.55f) return 0f
+        val dry = 1f - smoothstep(
+            0.15f, 0.55f, moisture.coerceIn(0f, 1f)
+        )
+        return (0.26f * (0.4f + 0.6f * dry))
+            .coerceIn(0f, 0.26f)
+    }
+
+    /**
+     * Black-sand basalt pebble probability: low
+     * gentle shore (SEA..SEA+3, slope <= 2) where
+     * waves round the basalt. High or steep is 0.
+     */
+    fun blackSandPebbleChance(
+        height: Int, seaLevel: Int, slope: Int
+    ): Float {
+        if (slope > 2 || height < seaLevel ||
+            height > seaLevel + 3
+        ) {
+            return 0f
+        }
+        val low = 1f - (height - seaLevel) * 0.12f
+        return (0.24f * low).coerceIn(0f, 0.24f)
+    }
+
+    /**
+     * Plains loam probability: flat moist shaded
+     * ground (slope <= 1) shows soil through the
+     * grass. Dry (moisture <= 0.25) or steep is 0.
+     */
+    fun plainsLoamChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1) return 0f
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.22f * smoothstep(
+            0.25f, 0.90f, moisture.coerceIn(0f, 1f)
+        ) * (0.6f + 0.4f * shade))
+            .coerceIn(0f, 0.22f)
+    }
+}
+
+/**
  * Ecology big version (v5.6.0, generator v28, new
  * saves only): 28 surface biomes each own a tree
  * family -- shape, trunk, canopy, accent and

@@ -323,7 +323,7 @@ class V320Test {
             File("app/build.gradle.kts"),
             File("repo/app/build.gradle.kts")
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 147"))
-        assertTrue(gradle.contains("versionName = \"5.6.0\""))
+        assertTrue(gradle.contains("versionCode = 148"))
+        assertTrue(gradle.contains("versionName = \"5.7.0\""))
     }
 }
