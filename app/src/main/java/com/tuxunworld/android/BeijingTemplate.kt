@@ -649,6 +649,15 @@ object BeijingTemplate {
             else -> 0
         }
 
+    /** Park path grid (v6.39.0), deterministic. */
+    fun parkPathAt(x: Int, z: Int): Boolean =
+        Math.floorMod(x, 32) < 2 ||
+            Math.floorMod(z, 32) < 2
+
+    /** Embankment lamp spacing (v6.39.0). */
+    fun embankLampAt(x: Int, z: Int): Boolean =
+        Math.floorMod(x * 31 + z * 17, 37) == 0
+
     /** Bridge pier spacing (v6.17.0), deterministic. */
     fun pierAt(x: Int, z: Int): Boolean =
         Math.floorMod(x, 48) == 0 &&

@@ -7209,21 +7209,35 @@ class World(
                         )
                         // Stone embankment at the
                         // shoreline (v6.13.0).
+                        val embank = BeijingTemplate
+                            .edgeOf(
+                                BeijingTemplate
+                                    .neighborKinds(
+                                        x, z, earthScale
+                                    ),
+                                BeijingTemplate.WATER
+                            )
                         data.setLocal(
                             lx, ground, lz,
-                            if (BeijingTemplate.edgeOf(
-                                    BeijingTemplate
-                                        .neighborKinds(
-                                            x, z, earthScale
-                                        ),
-                                    BeijingTemplate.WATER
-                                )
-                            ) {
+                            if (embank) {
                                 Blocks.EMBANKMENT
                             } else {
                                 Blocks.WATER
                             }
                         )
+                        // Riverfront lamps (v6.39.0).
+                        if (embank &&
+                            BeijingTemplate
+                                .embankLampAt(x, z)
+                        ) {
+                            for (y in ground + 1..
+                                ground + 5) {
+                                data.setLocal(
+                                    lx, y, lz,
+                                    Blocks.LAMP_POST
+                                )
+                            }
+                        }
                     }
                     BeijingTemplate.PLAZA -> {
                         data.setLocal(
@@ -7235,8 +7249,21 @@ class World(
                         lx, ground, lz, Blocks.FIELD_CROP
                     )
                     else -> {
+                        // Park paths (v6.39.0) on
+                        // green areas; plain grass
+                        // elsewhere. No trees: the
+                        // superflat spec stands.
                         data.setLocal(
-                            lx, ground, lz, Blocks.GRASS
+                            lx, ground, lz,
+                            if (col.kind ==
+                                BeijingTemplate.GREEN &&
+                                BeijingTemplate
+                                    .parkPathAt(x, z)
+                            ) {
+                                Blocks.PLAZA_TILE
+                            } else {
+                                Blocks.GRASS
+                            }
                         )
                         cantilever(lx, lz, x, z)
                     }
