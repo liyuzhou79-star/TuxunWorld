@@ -3036,6 +3036,7 @@ class MainActivity : Activity() {
                         abstractLayers = main.abstractLayers,
                         abstractLayerHeight =
                             main.abstractLayerHeight,
+                        earthTemplate = main.earthTemplate,
                         dimension = dimension,
                         px = state.px, py = state.py, pz = state.pz,
                         pxD = state.pxD, pzD = state.pzD,
@@ -3175,6 +3176,9 @@ class MainActivity : Activity() {
 
     /** Guest: enter the host's world without touching local saves. */
     private fun loadLanWorld(world: LanProtocol.Msg.WorldMsg) {
+        if (world.earthTemplate != EarthTemplate.NONE) {
+            ensureEarthLoaded()
+        }
         val edits = LanProtocol.decodeBytes(world.editsB64)
         if (edits != null && edits.size > LanProtocol.MAX_WORLD_BYTES) {
             showPickupToast("房主世界改动太多，加入失败")
@@ -3188,7 +3192,8 @@ class MainActivity : Activity() {
             abstractProb = world.abstractProb,
             abstractArea = world.abstractArea,
             abstractLayers = world.abstractLayers,
-            abstractLayerHeight = world.abstractLayerHeight
+            abstractLayerHeight = world.abstractLayerHeight,
+            earthTemplate = world.earthTemplate
         )
         if (edits != null) main.applyEncoded(edits)
         mainWorld = main
@@ -3333,6 +3338,32 @@ class MainActivity : Activity() {
         // showed both selected and neither could be cleared.
         modeGroup.check(survivalRadio.id)
         layout.addView(modeGroup)
+        // Real-Earth mode (v6.8.0): Iceland natural
+        // template with preview, no cities.
+        val earthCheck = android.widget.CheckBox(this)
+        earthCheck.text = "真实地球：冰岛（只自然，不含城市）"
+        earthCheck.textSize = fs(16f)
+        layout.addView(earthCheck)
+        val earthPreview = android.widget.ImageView(this)
+        earthPreview.adjustViewBounds = true
+        earthPreview.visibility = View.GONE
+        try {
+            assets.open("earth/iceland_preview.png").use {
+                earthPreview.setImageBitmap(
+                    android.graphics.BitmapFactory.decodeStream(it)
+                )
+            }
+        } catch (e: Throwable) {
+            // Preview is decoration; creation still works.
+        }
+        layout.addView(
+            earthPreview,
+            LinearLayout.LayoutParams(-1, dp(150))
+        )
+        earthCheck.setOnCheckedChangeListener { _, checked ->
+            earthPreview.visibility =
+                if (checked) View.VISIBLE else View.GONE
+        }
         val exaggeratedCheck = android.widget.CheckBox(this)
         exaggeratedCheck.text = "夸张的地形生成器"
         exaggeratedCheck.isChecked = settingExaggerated
@@ -3592,7 +3623,13 @@ class MainActivity : Activity() {
                         0f
                     },
                     abstractAreaValue, abstractLayersValue,
-                    abstractLayerHeightValue
+                    abstractLayerHeightValue,
+                    if (earthCheck.isChecked) {
+                        ensureEarthLoaded()
+                        EarthTemplate.ICELAND
+                    } else {
+                        EarthTemplate.NONE
+                    }
                 )
             }
             .setNegativeButton("取消", null)
@@ -3694,6 +3731,16 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Load the Iceland template grids from assets once. */
+    private fun ensureEarthLoaded() {
+        if (EarthTemplate.loaded) return
+        assets.open("earth/iceland_height.gz").use { h ->
+            assets.open("earth/iceland_biome.gz").use { b ->
+                EarthTemplate.load(h, b)
+            }
+        }
+    }
+
     private fun newGame(
         name: String = "",
         seedText: String = "",
@@ -3710,7 +3757,8 @@ class MainActivity : Activity() {
         abstractArea: Float = settingAbstractArea,
         abstractLayers: Int = settingAbstractLayers,
         abstractLayerHeight: Int =
-            settingAbstractLayerHeight
+            settingAbstractLayerHeight,
+        earthTemplate: Int = EarthTemplate.NONE
     ) {
         // Blank seed = truly fresh random (v1.27.0 root fix):
         // system entropy, never equal to an existing save seed
@@ -3729,7 +3777,8 @@ class MainActivity : Activity() {
             abstractProb = abstractProb,
             abstractArea = abstractArea,
             abstractLayers = abstractLayers,
-            abstractLayerHeight = abstractLayerHeight
+            abstractLayerHeight = abstractLayerHeight,
+            earthTemplate = earthTemplate
         )
         mainWorld = world
         dimWorld = null
@@ -3831,6 +3880,7 @@ class MainActivity : Activity() {
                 abstractArea = main.abstractArea,
                 abstractLayers = main.abstractLayers,
                 abstractLayerHeight = main.abstractLayerHeight,
+                earthTemplate = main.earthTemplate,
                 villagers = state.villagerBook.encode(),
                 experience = state.experience.encode(),
                 dimension = dimension,
@@ -3929,6 +3979,9 @@ class MainActivity : Activity() {
             val bytes = saveStore.readWorldBytes(entry.id) ?: return false
             val seed = World.seedFromEncoded(bytes) ?: entry.seed
             val meta = saveStore.readMeta(entry.id) ?: SaveMeta()
+            if (meta.earthTemplate != EarthTemplate.NONE) {
+                ensureEarthLoaded()
+            }
             val world = World(
                 seed, meta.generatorVersion, meta.exaggerated,
                 exaggeratedLevel = meta.exaggeratedLevel,
@@ -3936,7 +3989,8 @@ class MainActivity : Activity() {
                 abstractProb = meta.abstractProb,
                 abstractArea = meta.abstractArea,
                 abstractLayers = meta.abstractLayers,
-                abstractLayerHeight = meta.abstractLayerHeight
+                abstractLayerHeight = meta.abstractLayerHeight,
+                earthTemplate = meta.earthTemplate
             )
             if (!world.applyEncoded(bytes)) return false
             mainWorld = world

@@ -337,3 +337,12 @@ https://docs.ambientcg.com/license/，2026-12-15 复核）。
   music_night（夜晚）、music_menu（主菜单）。
 
 逐格微变体为着色器内哈希染色，无新增素材。
+
+真实地球·冰岛模板（v6.8.0）：海岸线/冰川/河流数据来自
+Natural Earth 10m（https://www.naturalearthdata.com/，
+公有领域，可任意使用再分发）；高程来自 Mapzen/Tilezen
+Terrarium 地形瓦片（SRTM/GMTED/ETOPO 公开高程合成，
+开放数据，署名见 https://github.com/tilezen/joerd/blob/master/docs/data-sources.md）。
+湖泊/部分河流/火山地热位置为本项目手工近似。
+模板文件 assets/earth/iceland_height.gz、
+iceland_biome.gz、iceland_preview.png，2026-12-16 构建。

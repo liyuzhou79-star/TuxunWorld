@@ -1,0 +1,129 @@
+package com.tuxunworld.android
+
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
+import kotlin.math.pow
+
+/**
+ * Real-Earth template skeleton layer (v6.8.0, Iceland
+ * first). The template is a height grid + biome-code
+ * grid baked offline from public data (Natural Earth
+ * public domain coastline/glaciers, Terrarium public
+ * elevation composite with attribution; see CREDITS).
+ * Nature only: no cities, roads or buildings.
+ *
+ * World coordinates: template centre is the origin,
+ * 1 block = 1 template cell (about 82 m for Iceland),
+ * north is -z. Outside the template the ocean extends
+ * forever, so there is no air wall.
+ */
+object EarthTemplate {
+    const val NONE = 0
+    const val ICELAND = 1
+
+    const val WIDTH = 8000
+    const val HEIGHT = 5543
+
+    /** Spawn on the south-coast lowland grassland. */
+    const val SPAWN_X = -400
+    const val SPAWN_Z = 1929
+
+    @Volatile
+    private var heights: ByteArray? = null
+
+    @Volatile
+    private var biomes: ByteArray? = null
+
+    val loaded: Boolean
+        get() = heights != null && biomes != null
+
+    /** Load both grids from gzipped asset streams. */
+    fun load(heightGz: InputStream, biomeGz: InputStream) {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            val h = GZIPInputStream(heightGz).readBytes()
+            val b = GZIPInputStream(biomeGz).readBytes()
+            require(h.size == WIDTH * HEIGHT) {
+                "earth height grid size ${h.size}"
+            }
+            require(b.size == WIDTH * HEIGHT) {
+                "earth biome grid size ${b.size}"
+            }
+            heights = h
+            biomes = b
+        }
+    }
+
+    /** Test hook: inject synthetic grids. */
+    internal fun injectForTest(h: ByteArray, b: ByteArray) {
+        heights = h
+        biomes = b
+    }
+
+    internal fun clearForTest() {
+        heights = null
+        biomes = null
+    }
+
+    private fun cell(x: Int, z: Int): Int {
+        val tx = x + WIDTH / 2
+        val tz = z + HEIGHT / 2
+        if (tx !in 0 until WIDTH || tz !in 0 until HEIGHT) {
+            return -1
+        }
+        return tz * WIDTH + tx
+    }
+
+    /** Raw biome code at a world column, 0 = ocean. */
+    fun codeAt(x: Int, z: Int): Int {
+        val i = cell(x, z)
+        if (i < 0) return 0
+        return biomes?.get(i)?.toInt()?.and(0xFF) ?: 0
+    }
+
+    /** Real elevation in metres at a world column. */
+    fun metersAt(x: Int, z: Int): Float {
+        val i = cell(x, z)
+        if (i < 0) return -400f
+        val v = heights?.get(i)?.toInt()?.and(0xFF) ?: 0
+        // u8 quantization: -200..2100 m over 0..255.
+        return v / 255f * 2300f - 200f
+    }
+
+    /**
+     * Surface height in legacy world coordinates (sea
+     * level = [World.SEA]). Land follows the design
+     * exaggeration (m/2000)^0.8 * 220; seabed shelves
+     * down to -40; lakes and rivers sit below water.
+     */
+    fun heightAt(x: Int, z: Int): Int {
+        val code = codeAt(x, z)
+        if (code == 9 || code == 10) return World.SEA - 2
+        val m = metersAt(x, z)
+        if (code == 0 || m <= 0f) {
+            val depth = (-m / 50f).toInt().coerceIn(2, 40)
+            return World.SEA - depth
+        }
+        val land = (m / 2000f).toDouble().pow(0.8) * 220.0
+        val glacierBonus = if (code == 5) 6 else 0
+        return World.SEA + 2 + land.toInt() + glacierBonus
+    }
+
+    /** Game biome for a template biome code. */
+    fun biomeForCode(code: Int): Survival.Biome = when (code) {
+        1 -> Survival.Biome.BLACK_SAND
+        2 -> Survival.Biome.GRASSLAND
+        3 -> Survival.Biome.TUNDRA
+        4 -> Survival.Biome.GOBI
+        5 -> Survival.Biome.GLACIER
+        6 -> Survival.Biome.SNOW
+        7, 8 -> Survival.Biome.VOLCANO
+        9, 10, 12 -> Survival.Biome.WETLAND
+        11 -> Survival.Biome.OAK_FOREST
+        else -> Survival.Biome.PLAINS
+    }
+
+    fun biomeAt(x: Int, z: Int): Survival.Biome =
+        biomeForCode(codeAt(x, z))
+}

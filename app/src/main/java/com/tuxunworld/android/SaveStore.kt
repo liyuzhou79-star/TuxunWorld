@@ -108,7 +108,9 @@ data class SaveMeta(
     var abstractProb: Float = 0f,
     var abstractArea: Float = 1f,
     var abstractLayers: Int = 3,
-    var abstractLayerHeight: Int = 18
+    var abstractLayerHeight: Int = 18,
+    /** Real-Earth template id (v6.8.0); old saves 0. */
+    var earthTemplate: Int = 0
 )
 
 /**
@@ -325,6 +327,7 @@ class SaveStore(private val dir: File) {
             appendLine(
                 "abstractLayerHeight=${meta.abstractLayerHeight}"
             )
+            appendLine("earthTemplate=${meta.earthTemplate}")
             // Double positions (v1.81.0): only written
             // when present, old readers ignore them.
             if (meta.pxD.isFinite()) {
@@ -409,6 +412,9 @@ class SaveStore(private val dir: File) {
             meta.abstractLayerHeight =
                 (map["abstractLayerHeight"]?.toIntOrNull()
                     ?: 18).coerceIn(6, 48)
+            meta.earthTemplate =
+                (map["earthTemplate"]?.toIntOrNull() ?: 0)
+                    .coerceIn(0, 1)
             meta.villagers = map["villagers"] ?: ""
             meta.experience = map["experience"] ?: ""
             meta.dimension =

@@ -2528,8 +2528,14 @@ class World(
     val abstractProb: Float = 0f,
     val abstractArea: Float = 1f,
     val abstractLayers: Int = 3,
-    val abstractLayerHeight: Int = 18
+    val abstractLayerHeight: Int = 18,
+    /** Real-Earth template id (v6.8.0): 0 = procedural,
+     *  1 = Iceland natural skeleton. New saves only. */
+    val earthTemplate: Int = EarthTemplate.NONE
 ) {
+    val isEarth: Boolean
+        get() = earthTemplate != EarthTemplate.NONE &&
+            dimension == 0
     val isDimension: Boolean get() = dimension == 1
 
     /** Sea level y of this world (v1.75.0). */
@@ -4576,7 +4582,13 @@ class World(
     // the seed; values are identical.
     @PublishedApi
     internal val spawnCenterCache: IntArray =
-        if (generatorVersion < 10) {
+        if (earthTemplate != EarthTemplate.NONE &&
+            dimension == 0
+        ) {
+            intArrayOf(
+                EarthTemplate.SPAWN_X, EarthTemplate.SPAWN_Z
+            )
+        } else if (generatorVersion < 10) {
             intArrayOf(0, 0)
         } else {
             val hx = strongMix(seed xor 0x535041574E58L)
@@ -5256,7 +5268,9 @@ class World(
     inline fun snowLine(): Int = snowLineCached
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
-        if (isDimension) {
+        if (isEarth) {
+            EarthTemplate.biomeAt(x, z)
+        } else if (isDimension) {
             Survival.Biome.DESERT
         } else {
             biomeForGen(
@@ -5274,7 +5288,9 @@ class World(
     fun biomeAtHeight(
         x: Int, z: Int, height: Int
     ): Survival.Biome =
-        if (isDimension) {
+        if (isEarth) {
+            EarthTemplate.biomeAt(x, z)
+        } else if (isDimension) {
             Survival.Biome.DESERT
         } else biomeForGen(
             x, z, temperatureAt(x, z), humidityAt(x, z),
@@ -5699,7 +5715,9 @@ class World(
      * older formula stays bit-identical.
      */
     fun terrainHeight(x: Int, z: Int): Int {
-        if (generatorVersion >= 14 && !isDimension) {
+        if (generatorVersion >= 14 && !isDimension &&
+            !isEarth
+        ) {
             patternBaseAt(x, z)?.let { return it + yOffset }
         }
         return terrainHeightRaw(x, z) + yOffset
@@ -5711,6 +5729,7 @@ class World(
     private fun terrainHeightSampled(
         x: Int, z: Int, sample: ColumnSample?
     ): Int {
+        if (isEarth) return EarthTemplate.heightAt(x, z)
         if (isDimension) return starHeight(x, z)
         if (generatorVersion < 2) {
             // Legacy formula: old saves keep their exact terrain forever.
@@ -8420,15 +8439,19 @@ class World(
             stampEcology28(data, baseX, baseZ, sampler, spawn)
         }
         stampWaterfalls(data, baseX, baseZ)
-        stampVillages(data, baseX, baseZ)
-        if (generatorVersion >= 14) {
+        // Real-Earth worlds are nature only (v6.8.0):
+        // no villages, mansions, pattern or towers.
+        if (!isEarth) {
+            stampVillages(data, baseX, baseZ)
+        }
+        if (generatorVersion >= 14 && !isEarth) {
             stampMansions(data, baseX, baseZ)
             stampGiantPattern(data, baseX, baseZ)
         }
-        if (generatorVersion >= 16) {
+        if (generatorVersion >= 16 && !isEarth) {
             stampWatchtowers(data, baseX, baseZ)
         }
-        if (generatorVersion >= 17 && yOffset == 0) {
+        if (generatorVersion >= 17 && yOffset == 0 && !isEarth) {
             // Legacy-depth v17 worlds stamp here; deep
             // worlds stamp after the deep fill below so
             // the strata never overwrite the sites.
@@ -8454,7 +8477,7 @@ class World(
                 }
             }
             fillDeepUnderground(data, baseX, baseZ, scratch)
-            if (generatorVersion >= 17) {
+            if (generatorVersion >= 17 && !isEarth) {
                 stampExpeditionSites(data, baseX, baseZ)
             }
         }
