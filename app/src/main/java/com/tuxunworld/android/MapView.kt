@@ -45,6 +45,26 @@ object MapMarkers {
     const val MANSION_EXPLORED_CHUNK_RADIUS = 3
     const val VILLAGE_COLOR = 0xFFFFC44A.toInt()
     const val MANSION_COLOR = 0xFFB48AE8.toInt()
+    const val WATCHTOWER_COLOR = 0xFFE63A3A.toInt()
+    /** Buildings hide beyond this east-west span. */
+    const val BUILDING_HIDE_SPAN = 4096f
+
+    fun buildingsVisible(spanBlocks: Float): Boolean =
+        spanBlocks <= BUILDING_HIDE_SPAN
+
+    /** Solid dot radius dp, clamped across zoom. */
+    fun dotRadiusDp(scale: Float, big: Boolean): Float {
+        val base = 3.2f + scale * 5f
+        return (if (big) base * 1.35f else base)
+            .coerceIn(3.5f, if (big) 9f else 7f)
+    }
+
+    /** Building filter table: new buildings join here. */
+    val BUILDINGS: List<Triple<String, Int, Int>> = listOf(
+        Triple("村庄", VILLAGE_COLOR, 0),
+        Triple("林间大宅", MANSION_COLOR, 1),
+        Triple("瞭望塔", WATCHTOWER_COLOR, 2)
+    )
 
     fun mansionVisible(
         filterOn: Boolean, generatorVersion: Int,
@@ -199,12 +219,13 @@ class MapView(context: Context, private val state: GameState) :
                     val d = density()
                     val filterTop = panel.top + 54f * d
                     val row = ((event.y - filterTop) /
-                        (44f * d)).toInt()
-                    if (event.y >= filterTop && row in 0..1) {
-                        if (row == 0) {
-                            showVillages = !showVillages
-                        } else {
-                            showMansions = !showMansions
+                        (40f * d)).toInt()
+                    if (event.y >= filterTop && row in 0..2) {
+                        when (row) {
+                            0 -> showVillages = !showVillages
+                            1 -> showMansions = !showMansions
+                            else ->
+                                showWatchtowers = !showWatchtowers
                         }
                         legendDragging = false
                         invalidate()
@@ -259,6 +280,36 @@ class MapView(context: Context, private val state: GameState) :
                 val wasDragging = dragging
                 dragging = false
                 if (wasDragging) scheduleRender()
+                // Distribution row tap: highlight toggle,
+                // throttled, zoom/pan follow via render.
+                if (legendDragging &&
+                    event.actionMasked == MotionEvent.ACTION_UP &&
+                    hypot(event.x - downX, event.y - downY) <
+                    14f * density() &&
+                    event.eventTime - highlightTapMs > 200
+                ) {
+                    val panel = legendPanelRect()
+                    val d = density()
+                    val listTop = panel.top + 54f * d +
+                        3 * 40f * d + 8f * d
+                    val idx = ((event.y - listTop +
+                        legendScroll) / (30f * d)).toInt()
+                    val rows = legendRows
+                    if (event.y >= listTop && idx in rows.indices) {
+                        val biome = rows[idx].biome
+                        highlightBiome =
+                            if (highlightBiome == biome) {
+                                null
+                            } else {
+                                biome
+                            }
+                        highlightTapMs = event.eventTime
+                        // Force re-render with highlight.
+                        cacheBitmap = null
+                        scheduleRender()
+                        invalidate()
+                    }
+                }
                 if (legendTapDown &&
                     event.actionMasked == MotionEvent.ACTION_UP &&
                     hypot(event.x - downX, event.y - downY) <
@@ -360,7 +411,17 @@ class MapView(context: Context, private val state: GameState) :
 
     private fun startRender() {
         if (width == 0 || height == 0) return
-        val cell = cellBlocks(scale)
+        var cell = cellBlocks(scale)
+        // Graded cell caps (v4.4.0): buffered grid at
+        // most ~50k cells, visible about 20k, so drag
+        // and zoom stay on the existing bitmap while
+        // the background refills without heap spikes.
+        while ((width / scale * CACHE_MARGIN / cell) *
+            (height / scale * CACHE_MARGIN / cell) > 50000f &&
+            cell < 256
+        ) {
+            cell *= 2
+        }
         // Skip if the cache already covers the view at this cell.
         val bmp = cacheBitmap
         if (bmp != null && cacheCell == cell) {
@@ -371,9 +432,11 @@ class MapView(context: Context, private val state: GameState) :
             if (centerX - halfW >= cacheX0 && centerX + halfW <= coverX1 &&
                 centerZ - halfH >= cacheZ0 && centerZ + halfH <= coverZ1
             ) {
+                bufferHits++
                 return
             }
         }
+        bufferRenders++
         val gen = ++renderGeneration
         val spanX = (width / scale * CACHE_MARGIN).toInt()
         val spanZ = (height / scale * CACHE_MARGIN).toInt()
@@ -470,9 +533,28 @@ class MapView(context: Context, private val state: GameState) :
         // loaded (green, then white).
         if (w.generatorVersion >= 15 && !w.isDimension) {
             val mild = 0.90f + (shade - 1f) * 0.35f
-            return shadeColor(
+            val base = shadeColor(
                 Ecology32.mapColor(w.displayBiomeAt(x, z)), mild
             )
+            // Distribution highlight (v4.4.0): solid
+            // translucent fill over the parent biome's
+            // whole fused region, never an outline.
+            val hl = highlightBiome
+            if (hl != null && w.parentBiomeAt(x, z) == hl) {
+                val hc = Ecology32.mapColor(hl)
+                return Color.rgb(
+                    (Color.red(base) * 0.35f +
+                        Color.red(hc) * 0.35f + 76f)
+                        .toInt().coerceIn(0, 255),
+                    (Color.green(base) * 0.35f +
+                        Color.green(hc) * 0.35f + 76f)
+                        .toInt().coerceIn(0, 255),
+                    (Color.blue(base) * 0.35f +
+                        Color.blue(hc) * 0.35f + 76f)
+                        .toInt().coerceIn(0, 255)
+                )
+            }
+            return base
         }
         if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
             val b = w.topBlockAt(x, z)
@@ -528,8 +610,11 @@ class MapView(context: Context, private val state: GameState) :
                 scheduleRender()
             }
         }
-        drawVillageMarkers(canvas, w)
-        drawMansionMarkers(canvas, w)
+        if (MapMarkers.buildingsVisible(width / scale)) {
+            drawVillageMarkers(canvas, w)
+            drawMansionMarkers(canvas, w)
+            drawWatchtowerMarkers(canvas, w)
+        }
         val homeX = if (state.hasRespawn) state.respawnX else w.spawnX()
         val homeZ = if (state.hasRespawn) state.respawnZ else w.spawnZ()
         drawMarker(canvas, homeX, homeZ, 0xFF7AE08A.toInt(), "家")
@@ -546,13 +631,34 @@ class MapView(context: Context, private val state: GameState) :
         val span = (width / scale).toInt()
         val title = (if (w.isDimension) "星砂维度地图" else "世界地图") +
             " · 横跨约 " + span + " 格 · 北 ↑"
-        canvas.drawText(title, 16f * d, 30f * d, textPaint)
+        // Title/hint chips: same dark translucent,
+        // thin-border style as the legend panel.
+        fun chip(text: String, top: Float) {
+            val tw = textPaint.measureText(text)
+            val rect = RectF(
+                10f * d, top, 10f * d + tw + 20f * d,
+                top + 30f * d
+            )
+            paint.style = Paint.Style.FILL
+            paint.color = 0xD9182028.toInt()
+            canvas.drawRoundRect(rect, 10f * d, 10f * d, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1f * d
+            paint.color = 0x66FFFFFF
+            canvas.drawRoundRect(rect, 10f * d, 10f * d, paint)
+            paint.style = Paint.Style.FILL
+            textPaint.color = Color.WHITE
+            canvas.drawText(text, 20f * d, top + 21f * d, textPaint)
+        }
+        chip(title, 10f * d)
         val hint = if (state.inventory.creative) {
             "双指缩放 · 拖动平移 · 点任意处标记或传送"
         } else {
             "双指缩放 · 拖动平移 · 点任意处看坐标并标记"
         }
-        canvas.drawText(hint, 16f * d, height - 16f * d, textPaint)
+        textPaint.textSize = 13f * d *
+            Perf.fontScale(state.fontScaleIndex)
+        chip(hint, height - 42f * d)
         drawTapPopup(canvas, w)
         drawLegend(canvas)
     }
@@ -750,7 +856,7 @@ class MapView(context: Context, private val state: GameState) :
         left = left.coerceIn(8f * d, maxOf(8f * d, width - boxW - 8f * d))
         top = top.coerceIn(8f * d, maxOf(8f * d, height - boxH - 8f * d))
         val box = RectF(left, top, left + boxW, top + boxH)
-        paint.color = 0xF01C2B22.toInt()
+        paint.color = 0xF0182028.toInt()
         canvas.drawRoundRect(box, 14f * d, 14f * d, paint)
         canvas.drawText(lines[0], left + 12f * d, top + 24f * d, textPaint)
         canvas.drawText(lines[1], left + 12f * d, top + 46f * d, textPaint)
@@ -775,11 +881,11 @@ class MapView(context: Context, private val state: GameState) :
         popupMarkRect = markRect
         popupTeleportRect = teleportRect
         popupCancelRect = cancelRect
-        paint.color = 0xFF2E7A4A.toInt()
+        paint.color = 0xFF2E6E4E.toInt()
         canvas.drawRoundRect(markRect, 9f * d, 9f * d, paint)
-        paint.color = if (creative) 0xFF2E5A8A.toInt() else 0xFF3A444C.toInt()
+        paint.color = if (creative) 0xFF2E5A8A.toInt() else 0xFF333D46.toInt()
         canvas.drawRoundRect(teleportRect, 9f * d, 9f * d, paint)
-        paint.color = 0xFF44555F.toInt()
+        paint.color = 0xFF3A454F.toInt()
         canvas.drawRoundRect(cancelRect, 9f * d, 9f * d, paint)
         textPaint.textSize = 15f * d
         val markLabel = if (isMarked) "已标记" else "标记"
@@ -831,6 +937,7 @@ class MapView(context: Context, private val state: GameState) :
         canvas.drawText(info, left + 7f * d, y - 30f * d, textPaint)
     }
 
+    /** Solid colour dot, no ring, no character (v4.4.0). */
     private fun drawMarker(
         canvas: Canvas, worldX: Float, worldZ: Float,
         color: Int, label: String
@@ -842,18 +949,15 @@ class MapView(context: Context, private val state: GameState) :
         ) {
             return
         }
-        val d = density()
         paint.color = color
-        canvas.drawCircle(x, y, 9f * d, paint)
-        paint.color = 0xFF10222E.toInt()
-        canvas.drawCircle(x, y, 7f * d, paint)
-        textPaint.textSize = 12f * d
-        val tw = textPaint.measureText(label)
-        canvas.drawText(label, x - tw / 2f, y + 4.5f * d, textPaint)
+        canvas.drawCircle(
+            x, y,
+            MapMarkers.dotRadiusDp(scale, false) * density(),
+            paint
+        )
     }
 
-
-    /** Mansion: large purple diamond, white edge. */
+    /** Mansion: larger solid purple dot (v4.4.0). */
     private fun drawMansionMarker(
         canvas: Canvas, worldX: Float, worldZ: Float
     ) {
@@ -864,28 +968,53 @@ class MapView(context: Context, private val state: GameState) :
         ) {
             return
         }
-        val d = density()
-        val r = 13f * d
-        val path = Path()
-        path.moveTo(x, y - r)
-        path.lineTo(x + r, y)
-        path.lineTo(x, y + r)
-        path.lineTo(x - r, y)
-        path.close()
-        paint.color = Color.WHITE
-        canvas.drawPath(path, paint)
-        val inner = Path()
-        val ri = r - 2.5f * d
-        inner.moveTo(x, y - ri)
-        inner.lineTo(x + ri, y)
-        inner.lineTo(x, y + ri)
-        inner.lineTo(x - ri, y)
-        inner.close()
         paint.color = MapMarkers.MANSION_COLOR
-        canvas.drawPath(inner, paint)
-        textPaint.textSize = 12f * d
-        val tw = textPaint.measureText("宅")
-        canvas.drawText("宅", x - tw / 2f, y + 4.5f * d, textPaint)
+        canvas.drawCircle(
+            x, y,
+            MapMarkers.dotRadiusDp(scale, true) * density(),
+            paint
+        )
+    }
+
+    /** Watchtower markers: solid red dots (v4.4.0). */
+    private fun drawWatchtowerMarkers(canvas: Canvas, w: World) {
+        if (w.isDimension || w.generatorVersion < 16 ||
+            !showWatchtowers
+        ) {
+            return
+        }
+        val halfW = width / 2f / scale
+        val halfH = height / 2f / scale
+        val rx0 = Math.floorDiv(
+            floor(centerX - halfW).toInt(), Watchtower.REGION
+        )
+        val rx1 = Math.floorDiv(
+            floor(centerX + halfW).toInt(), Watchtower.REGION
+        )
+        val rz0 = Math.floorDiv(
+            floor(centerZ - halfH).toInt(), Watchtower.REGION
+        )
+        val rz1 = Math.floorDiv(
+            floor(centerZ + halfH).toInt(), Watchtower.REGION
+        )
+        var drawn = 0
+        for (rz in rz0..rz1) {
+            for (rx in rx0..rx1) {
+                if (drawn >= MAX_VILLAGE_MARKERS) return
+                val c = w.towerCenter(rx, rz) ?: continue
+                drawMarker(
+                    canvas, c[0].toFloat(), c[2].toFloat(),
+                    MapMarkers.WATCHTOWER_COLOR, "塔"
+                )
+                if (scale >= 0.25f) {
+                    drawMarkerInfo(
+                        canvas, w, c[0].toFloat(),
+                        c[2].toFloat(), "瞭望塔"
+                    )
+                }
+                drawn++
+            }
+        }
     }
 
     // ---- distribution legend (v3.4.0) -------------------
@@ -898,6 +1027,14 @@ class MapView(context: Context, private val state: GameState) :
     // markers can be toggled, default shown.
     private var showVillages = true
     private var showMansions = true
+    private var showWatchtowers = true
+    // Distribution highlight (v4.4.0): selected parent
+    // biome, solid translucent fill, tap again to clear.
+    @Volatile private var highlightBiome: Survival.Biome? = null
+    private var highlightTapMs = 0L
+    // Buffer perf (v4.4.0): cache hits vs renders.
+    private var bufferHits = 0
+    private var bufferRenders = 0
     private var legendAnim = 0f
     private var legendScroll = 0f
     private var legendDragging = false
@@ -978,7 +1115,7 @@ class MapView(context: Context, private val state: GameState) :
                     ).toInt()
                     val h = w.terrainHeight(x, z)
                     if (h < w.seaLevel && !w.isDimension) {
-                        val b = w.displayBiomeAtHeight(
+                        val b = w.parentBiomeAtHeight(
                             x, z, h
                         )
                         if (b == Survival.Biome.REEF ||
@@ -989,7 +1126,7 @@ class MapView(context: Context, private val state: GameState) :
                             sea++
                         }
                     } else {
-                        val b = w.displayBiomeAtHeight(
+                        val b = w.parentBiomeAtHeight(
                             x, z, h
                         )
                         counts[b] = (counts[b] ?: 0) + 1
@@ -1020,10 +1157,20 @@ class MapView(context: Context, private val state: GameState) :
         // Panel (slides in from the right edge).
         if (legendAnim > 0f) {
             val panel = legendPanelRect()
-            paint.color = 0xE6121E28.toInt()
+            // Unified dark translucent panel, thin border,
+            // restrained radius (v4.4.0 map UI redo).
+            paint.style = Paint.Style.FILL
+            paint.color = 0xE6182028.toInt()
             canvas.drawRoundRect(
-                panel, 14f * d, 14f * d, paint
+                panel, 16f * d, 16f * d, paint
             )
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1f * d
+            paint.color = 0x66FFFFFF
+            canvas.drawRoundRect(
+                panel, 16f * d, 16f * d, paint
+            )
+            paint.style = Paint.Style.FILL
             val rows = legendRows
             textPaint.textSize = 15f * d
             textPaint.color = Color.WHITE
@@ -1043,11 +1190,13 @@ class MapView(context: Context, private val state: GameState) :
             // only, 44dp touch rows, coexist with the
             // distribution list below.
             val filterTop = panel.top + 54f * d
-            val filterRowH = 44f * d
-            for ((i, item) in listOf(
-                "村庄" to showVillages,
-                "林间大宅" to showMansions
-            ).withIndex()) {
+            val filterRowH = 40f * d
+            val filterStates = listOf(
+                showVillages, showMansions, showWatchtowers
+            )
+            for ((i, building) in
+                MapMarkers.BUILDINGS.withIndex()) {
+                val item = building.first to filterStates[i]
                 val y = filterTop + i * filterRowH
                 paint.color = 0xFF22384A.toInt()
                 canvas.drawRoundRect(
@@ -1058,42 +1207,16 @@ class MapView(context: Context, private val state: GameState) :
                     ),
                     10f * d, 10f * d, paint
                 )
-                val box = RectF(
-                    panel.left + 18f * d, y + 11f * d,
-                    panel.left + 40f * d, y + 33f * d
-                )
+                // Same solid dot colour as the map marker.
                 paint.color = if (item.second) {
-                    0xFF7AE08A.toInt()
+                    building.second
                 } else {
                     0xFF44555F.toInt()
                 }
-                canvas.drawRoundRect(
-                    box, 5f * d, 5f * d, paint
+                canvas.drawCircle(
+                    panel.left + 29f * d, y + filterRowH / 2f,
+                    6f * d, paint
                 )
-                if (item.second) {
-                    paint.color = 0xFF10222E.toInt()
-                    val tick = Path()
-                    tick.moveTo(
-                        box.left + 4f * d, box.centerY()
-                    )
-                    tick.lineTo(
-                        box.left + 9f * d, box.bottom - 5f * d
-                    )
-                    tick.lineTo(
-                        box.right - 4f * d, box.top + 5f * d
-                    )
-                    tick.lineTo(
-                        box.right - 7f * d, box.top + 3f * d
-                    )
-                    tick.lineTo(
-                        box.left + 9f * d, box.bottom - 9f * d
-                    )
-                    tick.lineTo(
-                        box.left + 6f * d, box.centerY() - 2f * d
-                    )
-                    tick.close()
-                    canvas.drawPath(tick, paint)
-                }
                 textPaint.textSize = 15f * d
                 textPaint.color = Color.WHITE
                 canvas.drawText(
@@ -1111,8 +1234,8 @@ class MapView(context: Context, private val state: GameState) :
                     y + 28f * d, textPaint
                 )
             }
-            val rowH = 27f * d
-            val listTop = filterTop + 2 * filterRowH + 8f * d
+            val rowH = 30f * d
+            val listTop = filterTop + 3 * filterRowH + 8f * d
             val listH = panel.bottom - listTop - 10f * d
             legendScroll = MapLegend.clampScroll(
                 legendScroll, rows.size, rowH, listH
@@ -1130,13 +1253,26 @@ class MapView(context: Context, private val state: GameState) :
                 ) {
                     continue
                 }
+                if (row.biome != null &&
+                    row.biome == highlightBiome
+                ) {
+                    paint.color = 0x33FFFFFF
+                    canvas.drawRoundRect(
+                        RectF(
+                            panel.left + 8f * d, y + 2f * d,
+                            panel.right - 8f * d,
+                            y + rowH - 2f * d
+                        ),
+                        8f * d, 8f * d, paint
+                    )
+                }
                 paint.color = row.color
                 canvas.drawRoundRect(
                     RectF(
-                        panel.left + 14f * d, y + 4f * d,
-                        panel.left + 32f * d, y + 22f * d
+                        panel.left + 14f * d, y + 6f * d,
+                        panel.left + 32f * d, y + 24f * d
                     ),
-                    4f * d, 4f * d, paint
+                    5f * d, 5f * d, paint
                 )
                 textPaint.color = Color.WHITE
                 canvas.drawText(
@@ -1165,11 +1301,19 @@ class MapView(context: Context, private val state: GameState) :
         }
         // Arrow capsule button on the right edge.
         val btn = legendButtonRect()
-        paint.color = 0xE61E3444.toInt()
+        paint.style = Paint.Style.FILL
+        paint.color = 0xE6182028.toInt()
         canvas.drawRoundRect(
             btn, btn.height() / 2f, btn.height() / 2f, paint
         )
-        paint.color = 0xFF7AE08A.toInt()
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f * d
+        paint.color = 0x66FFFFFF
+        canvas.drawRoundRect(
+            btn, btn.height() / 2f, btn.height() / 2f, paint
+        )
+        paint.style = Paint.Style.FILL
+        paint.color = 0xFFD8E4EC.toInt()
         val cx = btn.left + 20f * d
         val cy = btn.centerY()
         val dir = if (legendOpen) 1f else -1f
@@ -1191,7 +1335,7 @@ class MapView(context: Context, private val state: GameState) :
         const val MIN_SCALE = 0.045f
         const val MAX_SCALE = 3.2f
         const val RENDER_DEBOUNCE_MS = 90L
-        const val CACHE_MARGIN = 1.6f
+        const val CACHE_MARGIN = 1.8f
         const val MAX_GRID = 512
         const val MAX_VILLAGE_MARKERS = 60
 

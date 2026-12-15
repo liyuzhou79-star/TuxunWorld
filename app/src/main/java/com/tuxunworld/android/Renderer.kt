@@ -1338,6 +1338,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var fleeZ = 0f
         // Colour variant fixed at spawn (reef fish, v1.38.0).
         var variant = 0
+        // Bird flight (v4.4.0): state machine + circle centre.
+        var flightState = BirdFlight.PERCH
+        var flightTimer = 2f
+        var circleX = 0f
+        var circleZ = 0f
+        var cruiseY = 0f
     }
 
     private val animals = ArrayList<Animal>()
@@ -6466,6 +6472,105 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     a.walkPhase += adt * 7f
                 }
             }
+            // Bird flight (v4.4.0): perch, takeoff climb,
+            // circling at cruise height, landing descent.
+            // Ground clearance and collision unstick keep
+            // birds out of the ground and out of trees.
+            val flyer = Animals.isFlyer(a.kind) ||
+                Animals.isFlutterer(a.kind)
+            var airborne = false
+            if (flyer) {
+                val flutter = Animals.isFlutterer(a.kind)
+                if (a.fleeTimer > 0f &&
+                    a.flightState == BirdFlight.PERCH
+                ) {
+                    a.flightState = BirdFlight.TAKEOFF
+                    a.flightTimer = BirdFlight.stateSeconds(
+                        BirdFlight.TAKEOFF, flutter, 0.5f
+                    )
+                }
+                a.flightTimer -= adt
+                val groundY = w.terrainHeight(
+                    floor(a.x).toInt(), floor(a.z).toInt()
+                ).toFloat()
+                if (a.flightTimer <= 0f) {
+                    a.flightState = BirdFlight.nextState(
+                        a.flightState, flutter
+                    )
+                    a.flightTimer = BirdFlight.stateSeconds(
+                        a.flightState, flutter, rnd.nextFloat()
+                    )
+                    if (a.flightState == BirdFlight.CIRCLE) {
+                        val rad = 13f + rnd.nextFloat() * 8f
+                        a.circleX = a.x + cos(a.facing) * rad
+                        a.circleZ = a.z - sin(a.facing) * rad
+                        a.cruiseY = groundY +
+                            Animals.cruiseHeight(a.kind)
+                    }
+                    if (a.flightState == BirdFlight.TAKEOFF) {
+                        a.cruiseY = groundY +
+                            Animals.cruiseHeight(a.kind)
+                    }
+                }
+                if (a.flightState != BirdFlight.PERCH) {
+                    airborne = true
+                    a.grazeTimer = 0f
+                    val speed = Animals.flightSpeed(a.kind)
+                    if (a.flightState == BirdFlight.CIRCLE) {
+                        // Tangent around the circle centre,
+                        // steered back to the ring radius.
+                        val toCx = a.circleX - a.x
+                        val toCz = a.circleZ - a.z
+                        val distC = kotlin.math.sqrt(
+                            toCx * toCx + toCz * toCz
+                        ).coerceAtLeast(0.1f)
+                        val ring = 16f
+                        val radial = ((distC - ring) / ring)
+                            .coerceIn(-0.7f, 0.7f)
+                        var dirX = -toCz / distC +
+                            toCx / distC * radial
+                        var dirZ = toCx / distC +
+                            toCz / distC * radial
+                        val dl = kotlin.math.sqrt(
+                            dirX * dirX + dirZ * dirZ
+                        ).coerceAtLeast(0.1f)
+                        dirX /= dl; dirZ /= dl
+                        a.dirX = dirX; a.dirZ = dirZ
+                        a.facing = kotlin.math.atan2(dirX, dirZ)
+                        // Cruise follows terrain so hills
+                        // never clip the circle.
+                        val wantCruise = groundY +
+                            Animals.cruiseHeight(a.kind)
+                        if (wantCruise > a.cruiseY) {
+                            a.cruiseY = wantCruise
+                        }
+                    } else if (a.dirX == 0f && a.dirZ == 0f) {
+                        a.dirX = sin(a.facing)
+                        a.dirZ = cos(a.facing)
+                    }
+                    moveX = a.dirX * speed * adt
+                    moveZ = a.dirZ * speed * adt
+                    val targetY = when (a.flightState) {
+                        BirdFlight.LAND -> groundY + 0.05f
+                        else -> a.cruiseY
+                    }
+                    a.vy = BirdFlight.verticalSpeed(
+                        a.flightState, a.y, targetY, groundY
+                    )
+                    a.walkPhase += adt * 11f *
+                        BirdFlight.wingRate(a.flightState)
+                    if (a.flightState == BirdFlight.LAND &&
+                        a.onGround
+                    ) {
+                        a.flightState = BirdFlight.PERCH
+                        a.flightTimer = BirdFlight.stateSeconds(
+                            BirdFlight.PERCH, flutter,
+                            rnd.nextFloat()
+                        )
+                        airborne = false
+                    }
+                }
+            }
             // Reef fish swim (v1.38.0): in water they hold depth
             // with a gentle bob instead of falling; out of water
             // they flop under normal gravity.
@@ -6487,7 +6592,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 a.vy += (bob - a.vy) * min(1f, adt * 3.5f)
                 // Keep the school below the surface skin.
                 if (a.y > state.world.seaLevel - 0.25f && a.vy > 0f) a.vy = 0f
-            } else {
+            } else if (!airborne) {
                 a.vy -= 26f * adt
                 if (a.vy < -40f) a.vy = -40f
             }
@@ -6503,12 +6608,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             a.xD += moveX.toDouble()
             if (animalCollides(a)) {
                 a.xD = oldX
-                if (a.onGround) a.vy = 8.2f
+                if (airborne) {
+                    // Tree/wall unstick: climb and turn.
+                    a.vy = maxOf(
+                        a.vy, BirdFlight.unstickVy(a.flightState)
+                    )
+                    a.facing += 1.25f
+                    a.dirX = sin(a.facing)
+                    a.dirZ = cos(a.facing)
+                } else if (a.onGround) a.vy = 8.2f
             }
             a.zD += moveZ.toDouble()
             if (animalCollides(a)) {
                 a.zD = oldZ
-                if (a.onGround) a.vy = 8.2f
+                if (airborne) {
+                    a.vy = maxOf(
+                        a.vy, BirdFlight.unstickVy(a.flightState)
+                    )
+                    a.facing -= 1.25f
+                    a.dirX = sin(a.facing)
+                    a.dirZ = cos(a.facing)
+                } else if (a.onGround) a.vy = 8.2f
             }
             val oldY = a.y
             a.y += a.vy * adt
@@ -7102,6 +7222,34 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val flash = a.flash
             val swing = sin(a.walkPhase) * 0.12f
             val graze = if (a.grazeTimer > 0f) 0.22f else 0f
+            // Front face (v4.4.0): eyes, nose/beak/muzzle
+            // and mouth per species, over the body model.
+            run {
+                val f = Animals.faceFor(a.kind)
+                val hy = f.headY - graze
+                val hz = f.headZ
+                for (side in -1..1 step 2) {
+                    emitBox(data, erx, a.y, erz, a.facing,
+                        side * f.eyeDx, hy + f.eyeSize * 0.6f, hz,
+                        f.eyeSize, f.eyeSize, 0.025f,
+                        0.97f, 0.97f, 0.95f)
+                    emitBox(data, erx, a.y, erz, a.facing,
+                        side * f.eyeDx, hy + f.eyeSize * 0.6f,
+                        hz + 0.02f,
+                        f.eyeSize * 0.55f, f.eyeSize * 0.55f,
+                        0.02f, f.eyeR, f.eyeG, f.eyeB)
+                }
+                emitBox(data, erx, a.y, erz, a.facing,
+                    0f, hy - f.noseH * 0.4f, hz + f.muzzle * 0.5f,
+                    f.noseW, f.noseH, f.muzzle,
+                    mixFlash(f.noseR, flash),
+                    mixFlash(f.noseG, flash),
+                    mixFlash(f.noseB, flash))
+                emitBox(data, erx, a.y, erz, a.facing,
+                    0f, hy - f.noseH * 1.5f, hz + 0.01f,
+                    f.headHalfW * 0.62f, 0.022f, 0.02f,
+                    0.18f, 0.13f, 0.12f)
+            }
             if (a.kind == Animals.SHEEP) {
                 // Fluffy white body, dark face, four legs.
                 emitBox(data, erx, a.y, erz, a.facing, 0f, 0.62f, 0f,
@@ -7123,7 +7271,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             } else if (a.kind == Animals.PARROT) {
                 // Parrot: scarlet body, blue wing, long tail, pale beak.
-                val flap = sin(a.walkPhase * 2.2f) * 0.10f
+                val flap = sin(a.walkPhase * 2.2f) *
+                    BirdFlight.wingAmp(a.flightState)
                 emitBox(data, erx, a.y, erz, a.facing, 0f, 0.34f, 0f,
                     0.20f, 0.26f, 0.26f, mixFlash(0.85f, flash), mixFlash(0.20f, flash), mixFlash(0.18f, flash))
                 emitBox(data, erx, a.y, erz, a.facing, 0f, 0.62f - graze, 0.20f,
@@ -7199,7 +7348,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             } else if (a.kind == Animals.BIRD) {
                 // Songbird: sky-blue body, cream belly, flutter wings.
-                val flap = sin(a.walkPhase * 3.0f) * 0.09f
+                val flap = sin(a.walkPhase * 3.0f) *
+                    BirdFlight.wingAmp(a.flightState)
                 emitBox(data, erx, a.y, erz, a.facing, 0f, 0.30f, 0f,
                     0.16f, 0.18f, 0.24f, mixFlash(0.36f, flash), mixFlash(0.62f, flash), mixFlash(0.92f, flash))
                 emitBox(data, erx, a.y, erz, a.facing, 0f, 0.20f, 0.06f,

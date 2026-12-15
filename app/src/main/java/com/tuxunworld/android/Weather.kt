@@ -1006,4 +1006,212 @@ object Animals {
     /** Hop launch speed for [kind], 0f when it never hops. */
     inline fun hopVy(kind: Int): Float =
         if (kind in HOP_VY.indices) HOP_VY[kind] else 0f
+
+    const val KIND_COUNT = 45
+
+    /**
+     * Front face per species (v4.4.0): head anchor,
+     * eye placement, nose/beak/muzzle and mouth line,
+     * drawn over the body so every animal reads face-on.
+     * Coordinates are animal-local (forward +z).
+     */
+    class Face(
+        val headY: Float, val headZ: Float,
+        val headHalfW: Float, val eyeDx: Float,
+        val eyeSize: Float, val noseW: Float,
+        val noseH: Float, val muzzle: Float,
+        val eyeR: Float, val eyeG: Float, val eyeB: Float,
+        val noseR: Float, val noseG: Float, val noseB: Float
+    )
+
+    private fun face(
+        headY: Float, headZ: Float, halfW: Float,
+        muzzle: Float = 0.10f,
+        nose: FloatArray = floatArrayOf(0.16f, 0.13f, 0.13f),
+        eye: FloatArray = floatArrayOf(0.07f, 0.07f, 0.09f)
+    ): Face = Face(
+        headY, headZ, halfW, halfW * 0.55f,
+        maxOf(0.035f, halfW * 0.30f),
+        maxOf(0.05f, halfW * 0.55f),
+        maxOf(0.04f, halfW * 0.42f), muzzle,
+        eye[0], eye[1], eye[2], nose[0], nose[1], nose[2]
+    )
+
+    fun faceFor(kind: Int): Face = when (kind) {
+        SHEEP -> face(0.72f, 0.70f, 0.20f, 0.06f,
+            floatArrayOf(0.20f, 0.17f, 0.17f))
+        CHICKEN -> face(0.62f, 0.34f, 0.14f, 0.16f,
+            floatArrayOf(0.96f, 0.62f, 0.16f))
+        PARROT -> face(0.62f, 0.36f, 0.16f, 0.18f,
+            floatArrayOf(0.95f, 0.88f, 0.72f))
+        FROG -> face(0.34f, 0.40f, 0.24f, 0.04f,
+            floatArrayOf(0.20f, 0.50f, 0.22f),
+            floatArrayOf(0.10f, 0.10f, 0.08f))
+        RABBIT -> face(0.46f, 0.51f, 0.17f, 0.06f,
+            floatArrayOf(0.92f, 0.52f, 0.60f),
+            floatArrayOf(0.55f, 0.16f, 0.20f))
+        CRAB -> face(0.26f, 0.30f, 0.30f, 0.03f,
+            floatArrayOf(0.70f, 0.24f, 0.16f))
+        GOAT -> face(0.74f, 0.72f, 0.18f, 0.08f)
+        BIRD -> face(0.52f, 0.32f, 0.14f, 0.16f,
+            floatArrayOf(0.96f, 0.72f, 0.20f))
+        LIZARD -> face(0.20f, 0.54f, 0.16f, 0.08f,
+            floatArrayOf(0.55f, 0.42f, 0.24f))
+        FOX, DUNE_FENNEC -> face(0.62f, 0.68f, 0.20f, 0.22f)
+        BAMBOO_BEAR, BAMBOO_PANDA ->
+            face(0.72f, 0.68f, 0.30f, 0.08f)
+        REEF_FISH -> face(0.32f, 0.38f, 0.13f, 0.06f,
+            floatArrayOf(0.85f, 0.45f, 0.40f))
+        LAVA_BEAST -> face(0.58f, 0.62f, 0.28f, 0.12f,
+            floatArrayOf(0.98f, 0.45f, 0.12f),
+            floatArrayOf(1f, 0.55f, 0.15f))
+        MAPLE_DEER, SNOW_REINDEER, PLAINS_GAZELLE ->
+            face(0.86f, 0.66f, 0.18f, 0.18f)
+        MUSHROOM_BEAST -> face(0.52f, 0.54f, 0.26f, 0.08f,
+            floatArrayOf(0.85f, 0.55f, 0.55f))
+        MARMOT, MEADOW_PIKA, CANYON_HYRAX, PLAINS_MEERKAT ->
+            face(0.44f, 0.46f, 0.18f, 0.08f,
+            floatArrayOf(0.55f, 0.35f, 0.30f))
+        REED_HERON -> face(0.92f, 0.42f, 0.13f, 0.34f,
+            floatArrayOf(0.96f, 0.72f, 0.24f))
+        CANYON_SWIFT -> face(0.44f, 0.36f, 0.13f, 0.12f,
+            floatArrayOf(0.30f, 0.26f, 0.30f))
+        STONE_BADGER, WETLAND_BEAVER, MANGROVE_OTTER ->
+            face(0.46f, 0.56f, 0.20f, 0.12f)
+        OASIS_JERBOA, OASIS_GERBIL ->
+            face(0.42f, 0.42f, 0.16f, 0.06f,
+                floatArrayOf(0.92f, 0.55f, 0.60f))
+        CHERRY_HEDGEHOG, STONE_PANGOLIN ->
+            face(0.34f, 0.52f, 0.16f, 0.20f,
+                floatArrayOf(0.25f, 0.18f, 0.16f))
+        GLACIER_PENGUIN -> face(0.78f, 0.30f, 0.18f, 0.20f,
+            floatArrayOf(0.96f, 0.62f, 0.18f))
+        MOSS_SLOTH -> face(0.60f, 0.48f, 0.22f, 0.05f,
+            floatArrayOf(0.45f, 0.35f, 0.28f))
+        SNOW_YAK, DESERT_CAMEL, JUNGLE_TAPIR ->
+            face(0.84f, 0.78f, 0.24f, 0.20f,
+                floatArrayOf(0.35f, 0.26f, 0.22f))
+        MUSHROOM_SNAIL -> face(0.34f, 0.42f, 0.14f, 0.04f,
+            floatArrayOf(0.80f, 0.60f, 0.55f))
+        MAPLE_SQUIRREL -> face(0.48f, 0.46f, 0.16f, 0.08f,
+            floatArrayOf(0.60f, 0.38f, 0.30f))
+        MANGROVE_MUDSKIPPER -> face(0.30f, 0.44f, 0.18f, 0.04f,
+            floatArrayOf(0.40f, 0.45f, 0.35f),
+            floatArrayOf(0.95f, 0.80f, 0.25f))
+        GLACIER_SEAL -> face(0.42f, 0.58f, 0.22f, 0.10f,
+            floatArrayOf(0.25f, 0.22f, 0.24f))
+        RAINFOREST_TOUCAN -> face(0.66f, 0.40f, 0.16f, 0.42f,
+            floatArrayOf(0.98f, 0.62f, 0.14f))
+        CHERRY_PHEASANT -> face(0.58f, 0.40f, 0.14f, 0.18f,
+            floatArrayOf(0.85f, 0.70f, 0.45f))
+        LAVA_SALAMANDER -> face(0.24f, 0.52f, 0.16f, 0.06f,
+            floatArrayOf(0.90f, 0.40f, 0.15f),
+            floatArrayOf(1f, 0.60f, 0.20f))
+        REEF_TURTLE -> face(0.34f, 0.62f, 0.16f, 0.10f,
+            floatArrayOf(0.35f, 0.55f, 0.38f))
+        else -> face(0.52f, 0.52f, 0.20f)
+    }
+
+    /** True flyers; chicken/pheasant only flutter. */
+    inline fun isFlyer(kind: Int): Boolean =
+        kind == BIRD || kind == PARROT ||
+            kind == REED_HERON || kind == CANYON_SWIFT ||
+            kind == RAINFOREST_TOUCAN
+
+    inline fun isFlutterer(kind: Int): Boolean =
+        kind == CHICKEN || kind == CHERRY_PHEASANT
+
+    /** Cruise height above ground per flyer. */
+    fun cruiseHeight(kind: Int): Float = when (kind) {
+        CANYON_SWIFT -> 16f
+        REED_HERON -> 12f
+        RAINFOREST_TOUCAN, PARROT -> 10f
+        BIRD -> 9f
+        else -> 2.5f
+    }
+
+    fun flightSpeed(kind: Int): Float = when (kind) {
+        CANYON_SWIFT -> 7.5f
+        REED_HERON -> 5.5f
+        RAINFOREST_TOUCAN, PARROT -> 5.0f
+        BIRD -> 4.6f
+        else -> 3.2f
+    }
 }
+
+/**
+ * Bird flight state machine (v4.4.0, pure): perch,
+ * takeoff climb, circling at cruise height, landing
+ * descent. The renderer owns position/collision; this
+ * decides vertical speed, turn rate and wing rate, and
+ * guarantees ground clearance while airborne.
+ */
+object BirdFlight {
+    const val PERCH = 0
+    const val TAKEOFF = 1
+    const val CIRCLE = 2
+    const val LAND = 3
+
+    /** Wing flap rate multiplier per state. */
+    fun wingRate(state: Int): Float = when (state) {
+        TAKEOFF -> 2.6f
+        CIRCLE -> 1.1f
+        LAND -> 1.9f
+        else -> 0.25f
+    }
+
+    /** Wing amplitude per state (glide = shallow). */
+    fun wingAmp(state: Int): Float = when (state) {
+        TAKEOFF -> 0.30f
+        CIRCLE -> 0.13f
+        LAND -> 0.24f
+        else -> 0.03f
+    }
+
+    /**
+     * Vertical speed toward [targetY] with ground
+     * clearance: airborne birds never sink below
+     * ground + 1.2 unless landing on the target.
+     */
+    fun verticalSpeed(
+        state: Int, y: Float, targetY: Float, groundY: Float
+    ): Float {
+        val want = when (state) {
+            TAKEOFF -> 3.4f
+            CIRCLE -> (targetY - y).coerceIn(-1.6f, 1.6f)
+            LAND -> (targetY - y).coerceIn(-2.0f, 0.6f)
+            else -> 0f
+        }
+        return if (state != LAND && state != PERCH &&
+            y < groundY + 1.2f
+        ) {
+            maxOf(want, 2.2f)
+        } else {
+            want
+        }
+    }
+
+    /** Next state when the state timer expires. */
+    fun nextState(state: Int, flutterer: Boolean): Int =
+        when (state) {
+            PERCH -> TAKEOFF
+            TAKEOFF -> if (flutterer) LAND else CIRCLE
+            CIRCLE -> LAND
+            else -> PERCH
+        }
+
+    /** Seconds a state lasts, from a 0..1 roll. */
+    fun stateSeconds(
+        state: Int, flutterer: Boolean, roll: Float
+    ): Float = when (state) {
+        PERCH -> 3f + roll * 7f
+        TAKEOFF -> if (flutterer) 0.9f else 2.2f
+        CIRCLE -> 8f + roll * 14f
+        else -> 6f
+    }
+
+    /** Unstick: collision while airborne climbs+turns. */
+    fun unstickVy(state: Int): Float =
+        if (state == PERCH) 0f else 4.2f
+}
+

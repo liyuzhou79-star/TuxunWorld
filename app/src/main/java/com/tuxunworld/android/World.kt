@@ -4563,6 +4563,48 @@ class World(
         )
     }
 
+    /**
+     * Parent biome for map highlight (v4.4.0): derived
+     * biomes inside a plateau (canyon, cherry, mountain
+     * meadow...) belong to the plateau parent; abstract
+     * stacked biomes belong to the base biome they were
+     * fused onto. Independent canyon keeps its own
+     * identity. Sampling and rendering share this.
+     */
+    fun parentBiomeAt(x: Int, z: Int): Survival.Biome {
+        val display = displayBiomeAt(x, z)
+        if (isDimension) return display
+        if (generatorVersion >= 15 && abstractStacked(x, z)) {
+            val base = plateauOverride(
+                x, z, terrainHeightRaw(x, z),
+                temperatureAt(x, z),
+                Survival.biomeForV15(
+                    temperatureAt(x, z), humidityAt(x, z),
+                    terrainHeightRaw(x, z), SEA,
+                    snowLineCached, ecoNoise(x, z),
+                    ecoNoise2(x, z), ecoRare(x, z), ecoEx,
+                    anchorEntryFor(
+                        x, z, ecoNoise(x, z), ecoNoise2(x, z)
+                    ),
+                    v17ShareAdjust = generatorVersion >= 17
+                )
+            )
+            if (display != base) return base
+        }
+        if (isPlateau(x, z) &&
+            display != Survival.Biome.MEADOW &&
+            display != Survival.Biome.SNOW &&
+            display != Survival.Biome.DESERT
+        ) {
+            return Survival.Biome.MEADOW
+        }
+        return display
+    }
+
+    fun parentBiomeAtHeight(
+        x: Int, z: Int, heightWorld: Int
+    ): Survival.Biome = parentBiomeAt(x, z)
+
     /** Plateau mask 0..1: flat-topped highland regions. Generator v3
      *  uses a lower frequency so plateaus are whole districts, and the
      *  mask edge is wide so the rim is a continuous slope, not steps. */

@@ -904,7 +904,8 @@ object MapLegend {
     class Row(
         val label: String,
         val color: Int,
-        val pct: Float
+        val pct: Float,
+        val biome: Survival.Biome? = null
     )
 
     const val SAMPLE_COLS = 48
@@ -938,7 +939,8 @@ object MapLegend {
                 Row(
                     Ecology32.legendName(biome),
                     Ecology32.mapColor(biome),
-                    n * 100f / total
+                    n * 100f / total,
+                    biome
                 )
             )
         }
