@@ -6884,6 +6884,49 @@ class World(
                                         else ->
                                             Blocks.GOV_FACADE
                                     }
+                                // Beijing landmarks II
+                                // shells (v6.30.0).
+                                recipe != null &&
+                                    recipe.shell == 15 ->
+                                    when {
+                                        edge &&
+                                            rel == hBlocks &&
+                                            (x + z) % 4 == 0 ->
+                                            Blocks.SIGN_BLOCK
+                                        (x + z) % 8 == 0 ->
+                                            Blocks.PARAPET
+                                        else ->
+                                            Blocks.GLASS_WALL
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 16 ->
+                                    // Bubble facade:
+                                    // blue-white checker.
+                                    if ((x / 4 + z / 4 +
+                                            rel / 4) % 2 == 0
+                                    ) {
+                                        Blocks.GLASS_WALL
+                                    } else {
+                                        Blocks.PARAPET
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 17 ->
+                                    when {
+                                        rel % 14 < 3 ->
+                                            Blocks.GLASS_WALL
+                                        else ->
+                                            Blocks.PARAPET
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 18 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.EAVE
+                                        rel % 18 < 2 ->
+                                            Blocks.GOV_FACADE
+                                        else ->
+                                            Blocks.PARAPET
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {

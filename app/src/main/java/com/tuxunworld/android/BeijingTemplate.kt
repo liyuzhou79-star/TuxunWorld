@@ -649,6 +649,12 @@ object BeijingTemplate {
     const val LM_CHINA_PAV = 14
     const val LM_MUSEUM = 15
     const val LM_THEATRE = 16
+    // Beijing landmarks II (v6.30.0).
+    const val LM_CITIC = 17
+    const val LM_WATERCUBE = 18
+    const val LM_EGG = 19
+    const val LM_MONUMENT = 20
+    const val LM_GATE = 21
 
     // Yuyuan garden centre (Huxinting), asset units,
     // verified in the shanghai_inner pack.
@@ -691,6 +697,11 @@ object BeijingTemplate {
         name.contains("中华艺术宫") -> LM_CHINA_PAV
         name == "上海博物馆" -> LM_MUSEUM
         name.contains("上海大剧院") -> LM_THEATRE
+        name == "中国尊" -> LM_CITIC
+        name == "国家游泳中心" -> LM_WATERCUBE
+        name == "国家大剧院" -> LM_EGG
+        name == "人民英雄纪念碑" -> LM_MONUMENT
+        name == "正阳门" -> LM_GATE
         else -> LM_NONE
     }
 
@@ -919,6 +930,41 @@ object BeijingTemplate {
                 // Grand Theatre curved roof rising
                 // to one side.
                 Recipe(0.55f + 0.45f * u, 0f, 14)
+            }
+            LM_CITIC -> {
+                // CITIC Tower crown rim: columns
+                // rise slightly toward the edge.
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                Recipe(0.90f + 0.10f * e, 0f, 15)
+            }
+            LM_WATERCUBE -> Recipe(1f, 0f, 16)
+            LM_EGG -> {
+                // National Centre dome ellipsoid.
+                val s = sqrt(
+                    maxOf(0f, 1f - minOf(r, 1f) *
+                        minOf(r, 1f))
+                )
+                Recipe(0.35f + 0.65f * s, 0f, 17)
+            }
+            LM_MONUMENT -> {
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                Recipe(1f - 0.25f * e, 0f, 18)
+            }
+            LM_GATE -> {
+                // Zhengyangmen gate tower tiers.
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                val h = when {
+                    e <= 0.34f -> 1f
+                    e <= 0.66f -> 0.72f
+                    else -> 0.48f
+                }
+                Recipe(h, 0f, 3)
             }
             else -> null
         }
