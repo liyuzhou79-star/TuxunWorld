@@ -336,7 +336,8 @@ private class DropItem(
 private class Particle(
     x0: Double, var y: Float, z0: Double,
     var vx: Float, var vy: Float, var vz: Float,
-    var life: Float, val r: Float, val g: Float, val b: Float
+    var life: Float, val r: Float, val g: Float, val b: Float,
+    val grav: Float = 13f, val sway: Float = 0f
 ) {
     // Double position (v1.81.0), see DropItem.
     var xD: Double = x0
@@ -1162,6 +1163,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var digKey = Long.MIN_VALUE
     private var placeCooldown = 0f
     private var particleTimer = 0f
+    private var shedTimer = 0f
     private var stepTimer = 0f
     private var wasInWater = false
     /** Feet height where the current jump started (step-up guard). */
@@ -2921,7 +2923,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         phaseStartNs = System.nanoTime()
         if (!state.frozen) {
             updateParticles(dt)
-            if (state.playing) tickDrops(dt)
+            if (state.playing) {
+                tickDrops(dt)
+                shedTimer -= dt
+                if (shedTimer <= 0f) {
+                    shedTimer = Plants.SHED_INTERVAL
+                    shedLeaves()
+                }
+            }
         }
 
         val sky = skyColor()
@@ -10992,6 +11001,46 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     // ---- particles -------------------------------------------------------
 
+    /**
+     * Falling leaves (v6.6.0): probe a few random
+     * canopy cells near the player; leaf blocks shed
+     * slow swaying particles in their own colour.
+     * Bounded probes, pool-capped, no per-frame scan.
+     */
+    private fun shedLeaves() {
+        if (particles.size >=
+            ChunkPipeline.MAX_PARTICLES - 8
+        ) {
+            return
+        }
+        val px = floor(state.px).toInt()
+        val py = floor(state.py).toInt()
+        val pz = floor(state.pz).toInt()
+        repeat(3) {
+            val x = px + rnd.nextInt(
+                Plants.SHED_RADIUS * 2 + 1
+            ) - Plants.SHED_RADIUS
+            val z = pz + rnd.nextInt(
+                Plants.SHED_RADIUS * 2 + 1
+            ) - Plants.SHED_RADIUS
+            val y = py + 3 + rnd.nextInt(9)
+            val block = state.world.get(x, y, z)
+            if (!Plants.shedsLeaves(block)) return@repeat
+            val c = Plants.leafParticleColor(block)
+            particles.add(
+                Particle(
+                    x + 0.5, y.toFloat(), z + 0.5,
+                    0f, -Plants.SHED_FALL_SPEED, 0f,
+                    3.5f + rnd.nextFloat() * 2.5f,
+                    ((c shr 16) and 0xFF) / 255f,
+                    ((c shr 8) and 0xFF) / 255f,
+                    (c and 0xFF) / 255f,
+                    grav = 0f, sway = Plants.SHED_SWAY
+                )
+            )
+        }
+    }
+
     private fun spawnParticles(bx: Int, by: Int, bz: Int, block: Int, count: Int) {
         val c = Blocks.color(block)
         val r = ((c shr 16) and 0xFF) / 255f
@@ -11019,7 +11068,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val p = it.next()
             p.life -= dt
             if (p.life <= 0f) { it.remove(); continue }
-            p.vy -= 13f * dt
+            if (p.sway > 0f) {
+                // Falling leaf (v6.6.0): terminal slow
+                // fall plus sideways sway, no gravity
+                // acceleration.
+                p.vy = -Plants.SHED_FALL_SPEED
+                p.vx = kotlin.math.sin(
+                    p.life * 3.1f + p.y
+                ) * p.sway
+            } else {
+                p.vy -= p.grav * dt
+            }
             p.xD += (p.vx * dt).toDouble()
             p.y += p.vy * dt
             p.zD += (p.vz * dt).toDouble()

@@ -1123,9 +1123,13 @@ object Textures {
             }
         }
         tile(T_LEAVES) { c, r ->
-            c.noisy(56, 118, 44, 18, r)
-            c.speckle(r, 110, argb(36, 84, 30), 3)
-            c.speckle(r, 70, argb(84, 152, 60), 2)
+            // Leaf clusters (v6.6.0): clumped light and
+            // shade masses with bright tips, healthy
+            // 128-degree green, no flat noise wall.
+            c.noisy(46, 128, 52, 14, r)
+            c.speckle(r, 46, argb(28, 96, 40), 5)
+            c.speckle(r, 34, argb(76, 168, 72), 4)
+            c.speckle(r, 60, argb(120, 204, 96), 2)
         }
         tile(T_PLANKS) { c, r ->
             c.noisy(194, 152, 92, 9, r)
@@ -1939,9 +1943,10 @@ object Textures {
 
         // Ecosystem tiles (v1.25.0), procedural fallback.
         tile(T_CHERRY) { c, r ->
-            c.noisy(238, 168, 198, 14, r)
-            c.speckle(r, 90, argb(255, 220, 234), 3)
-            c.speckle(r, 50, argb(226, 138, 178), 2)
+            c.noisy(242, 172, 202, 12, r)
+            c.speckle(r, 40, argb(228, 138, 182), 5)
+            c.speckle(r, 34, argb(255, 206, 226), 4)
+            c.speckle(r, 64, argb(255, 240, 246), 2)
         }
         tile(T_BAMBOO) { c, r ->
             for (sx in intArrayOf(8, 16, 24)) {
@@ -1955,9 +1960,10 @@ object Textures {
             c.speckle(r, 30, argb(64, 150, 58), 2)
         }
         tile(T_MAPLE) { c, r ->
-            c.noisy(206, 96, 40, 14, r)
-            c.speckle(r, 80, argb(244, 180, 60), 3)
-            c.speckle(r, 50, argb(188, 64, 34), 2)
+            c.noisy(214, 104, 42, 12, r)
+            c.speckle(r, 40, argb(186, 66, 34), 5)
+            c.speckle(r, 32, argb(244, 150, 52), 4)
+            c.speckle(r, 54, argb(252, 204, 92), 2)
         }
         tile(T_CORAL_PINK) { c, r ->
             for (i in 0 until 22) {
@@ -2070,14 +2076,16 @@ object Textures {
         oreTile(T_JADE_ORE, 52, 196, 120)
         oreTile(T_YAO_DIAMOND_ORE, 150, 230, 255)
         tile(T_LEAVES_DARK) { c, r ->
-            c.noisy(26, 92, 62, 14, r)
-            c.speckle(r, 90, argb(16, 64, 46), 3)
-            c.speckle(r, 50, argb(44, 128, 84), 2)
+            c.noisy(24, 98, 66, 12, r)
+            c.speckle(r, 42, argb(14, 68, 48), 5)
+            c.speckle(r, 30, argb(40, 138, 92), 4)
+            c.speckle(r, 44, argb(84, 178, 124), 2)
         }
         tile(T_LEAVES_LIGHT) { c, r ->
-            c.noisy(92, 190, 62, 16, r)
-            c.speckle(r, 90, argb(64, 152, 44), 3)
-            c.speckle(r, 60, argb(140, 224, 96), 2)
+            c.noisy(84, 196, 66, 14, r)
+            c.speckle(r, 40, argb(56, 158, 48), 5)
+            c.speckle(r, 32, argb(122, 224, 92), 4)
+            c.speckle(r, 54, argb(178, 244, 138), 2)
         }
 
         // Piston tiles (v1.26.0), procedural fallback: wooden
