@@ -174,6 +174,36 @@ object EarthTemplate {
         x: Int, z: Int, scale: Float, code: Int
     ): Int = heightForCode(code, metersAt(x, z, scale))
 
+    /**
+     * Iceland surface block (v6.31.0): steep grass
+     * slopes expose rock, glaciers are snow with
+     * deterministic ice crevasse stripes, volcanic
+     * ground carries sparse ember blocks. Pure
+     * function of code/slope/position.
+     */
+    fun surfaceFor(
+        code: Int, slope: Int, x: Int, z: Int
+    ): Int = when {
+        code == 5 ->
+            if (Math.floorMod(x * 3 + z * 7, 29) < 2) {
+                Blocks.ICE
+            } else {
+                Blocks.SNOW
+            }
+        (code == 2 || code == 3 || code == 11) &&
+            slope >= 6 -> Blocks.STONE
+        (code == 7 || code == 8) &&
+            Math.floorMod(x * 31 + z * 17, 211) == 0 ->
+            Blocks.EMBER_BLOCK
+        code == 1 || code == 7 || code == 8 ->
+            Blocks.BASALT
+        code == 4 -> Blocks.GRAVEL
+        code == 6 -> Blocks.SNOW
+        code == 0 || code == 9 || code == 10 ->
+            Blocks.GRAVEL
+        else -> Blocks.GRASS
+    }
+
     /** Game biome for a template biome code. */
     fun biomeForCode(code: Int): Survival.Biome = when (code) {
         1 -> Survival.Biome.BLACK_SAND

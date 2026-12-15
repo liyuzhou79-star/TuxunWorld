@@ -7150,16 +7150,39 @@ class World(
                 val hi = (EarthTemplate.heightAtCode(
                     x, z, earthScale, code
                 ) + yOffset).coerceIn(2, HEIGHT - 8)
-                val surface = when (code) {
-                    1 -> Blocks.BASALT
-                    3 -> Blocks.GRASS
-                    4 -> Blocks.GRAVEL
-                    5 -> Blocks.ICE
-                    6 -> Blocks.SNOW
-                    7, 8 -> Blocks.BASALT
-                    0, 9, 10 -> Blocks.GRAVEL
-                    else -> Blocks.GRASS
+                // Slope only where it changes the
+                // surface (grass codes, v6.31.0).
+                val slope = if (code == 2 || code == 3 ||
+                    code == 11
+                ) {
+                    maxOf(
+                        abs(
+                            EarthTemplate.heightAt(
+                                x + 1, z, earthScale
+                            ) + yOffset - hi
+                        ),
+                        abs(
+                            EarthTemplate.heightAt(
+                                x - 1, z, earthScale
+                            ) + yOffset - hi
+                        ),
+                        abs(
+                            EarthTemplate.heightAt(
+                                x, z + 1, earthScale
+                            ) + yOffset - hi
+                        ),
+                        abs(
+                            EarthTemplate.heightAt(
+                                x, z - 1, earthScale
+                            ) + yOffset - hi
+                        )
+                    )
+                } else {
+                    0
                 }
+                val surface = EarthTemplate.surfaceFor(
+                    code, slope, x, z
+                )
                 val sub = when (code) {
                     1, 7, 8 -> Blocks.BASALT
                     4, 5, 6 -> Blocks.STONE
