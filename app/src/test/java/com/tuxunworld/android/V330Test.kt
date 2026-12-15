@@ -76,11 +76,11 @@ class V330Test {
             3.2f, 10f
         )) {
             assertEquals(
-                scale.coerceIn(0.045f, 3.2f),
+                scale.coerceIn(MapView.MIN_SCALE, 3.2f),
                 MapView.clampScale(scale)
             )
             var cell = 1
-            while (cell * scale < 5f && cell < 128) cell *= 2
+            while (cell * scale < 4f && cell < 512) cell *= 2
             assertEquals(cell, MapView.cellBlocks(scale))
             checked += 2
             for (w in listOf(0, 320, 1080, 2400)) {

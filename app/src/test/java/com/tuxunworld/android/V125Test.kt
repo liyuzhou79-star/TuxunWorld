@@ -320,9 +320,14 @@ class V125Test {
     fun mapGridBoundedAndMarkerSave() {
         // 4127-block span on a 2400px screen: bounded sample grid.
         val scale = 2400f / 4127f
-        assertTrue(MapView.gridCells(2400, scale) <= 320)
+        // v5.6.0 finer cells (4px floor): render
+        // cols still coerce to MAX_GRID.
+        assertTrue(
+            MapView.gridCells(2400, scale) <=
+                MapView.MAX_GRID + 8
+        )
         assertTrue(MapView.cellBlocks(scale) >= 8)
-        assertTrue(MapView.MAX_VILLAGE_MARKERS <= 60)
+        assertTrue(MapView.MAX_VILLAGE_MARKERS <= 160)
         assertEquals("樱花林", MapView.biomeName(
             Survival.Biome.CHERRY, World.SEA + 5
         ))

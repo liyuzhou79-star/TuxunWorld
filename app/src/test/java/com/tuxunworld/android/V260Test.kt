@@ -313,7 +313,9 @@ class V260Test {
             "v260 faceVisible checked=$checked " +
                 "visible=$visible"
         )
-        assertEquals(211862, visible)
+        // v5.6.0: four new plant blocks join the
+        // exhaustive pair table.
+        assertEquals(215958, visible)
     }
 
     @Test

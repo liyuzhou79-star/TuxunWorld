@@ -229,8 +229,15 @@ class V174Test {
         // Finer detail cells, still bounded.
         assertEquals(2, MapView.cellBlocks(3.2f))
         assertTrue(MapView.cellBlocks(0.55f) <= 16)
+        // Reachable floor scales (v5.6.0): span is
+        // capped at MAX_SPAN_BLOCKS per width.
         assertTrue(
-            MapView.gridCells(2400, MapView.MIN_SCALE) <=
+            MapView.gridCells(
+                2400, 2400f / MapView.MAX_SPAN_BLOCKS
+            ) <= MapView.MAX_GRID + 2
+        )
+        assertTrue(
+            MapView.gridCells(1080, MapView.MIN_SCALE) <=
                 MapView.MAX_GRID + 2
         )
         // Shading bounded and monotone in height.
