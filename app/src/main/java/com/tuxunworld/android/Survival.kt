@@ -2404,6 +2404,90 @@ object Nature27 {
 }
 
 /**
+ * Natural harmony twelve (v5.8.0, generator v30,
+ * new saves only): snowfield wind-scour, alpine
+ * meadow stone and grassland soil, so the last
+ * flat single-colour surfaces breathe too. Pure
+ * probabilities; column and far forms share them.
+ */
+object Nature30 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Snowfield wind-scour probability: cold dry
+     * snow (temperature < 0.35, moisture < 0.65)
+     * where wind strips thin snow off gravel.
+     * Warm or wet snowpack is exactly 0.
+     */
+    fun snowWindScourChance(
+        temperature: Float, moisture: Float
+    ): Float {
+        if (temperature >= 0.35f ||
+            moisture >= 0.65f
+        ) {
+            return 0f
+        }
+        val cold = 1f - smoothstep(
+            0.05f, 0.35f, temperature.coerceIn(0f, 1f)
+        )
+        val dry = 1f - smoothstep(
+            0.20f, 0.65f, moisture.coerceIn(0f, 1f)
+        )
+        return (0.24f * (0.35f + 0.65f * cold) *
+            (0.5f + 0.5f * dry)).coerceIn(0f, 0.24f)
+    }
+
+    /**
+     * Alpine meadow stone probability: high cool
+     * meadow (above SEA+14, temperature < 0.55)
+     * where turf thins over mountain stone. Low
+     * or warm meadow is exactly 0.
+     */
+    fun meadowStoneChance(
+        height: Int, seaLevel: Int,
+        temperature: Float
+    ): Float {
+        if (height <= seaLevel + 14 ||
+            temperature >= 0.55f
+        ) {
+            return 0f
+        }
+        val high = smoothstep(
+            (seaLevel + 14).toFloat(),
+            (seaLevel + 30).toFloat(),
+            height.toFloat()
+        )
+        val cool = (0.55f - temperature) * 1.4f
+        return (0.22f * high * cool.coerceIn(0f, 1f))
+            .coerceIn(0f, 0.22f)
+    }
+
+    /**
+     * Grassland soil probability: flat moist
+     * shaded ground (slope <= 1) shows soil
+     * through the turf. Dry (moisture <= 0.25)
+     * or steep ground is exactly 0.
+     */
+    fun grasslandSoilChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1) return 0f
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.24f * smoothstep(
+            0.25f, 0.90f, moisture.coerceIn(0f, 1f)
+        ) * (0.6f + 0.4f * shade))
+            .coerceIn(0f, 0.24f)
+    }
+}
+
+/**
  * Natural harmony eleven (v5.7.0, generator v29,
  * new saves only): volcano ash, black-sand basalt
  * pebbles and plains loam, so the last flat

@@ -3756,9 +3756,14 @@ class World(
         // calls either DESERT), yet the biome decision ran
         // temperature/humidity/ecosystem noise first. Far
         // terrain asks this per cell at large view radii.
+        // Snow line once per far cell (v5.8.0
+        // audit): the early return, snow-cover
+        // grading and final decision each took it.
+        // Same value, one take.
+        val snowLineLocal = snowLine()
         if (generatorVersion < 15) {
             if (h <= SEA + 1) return Blocks.SAND
-            if (h >= snowLine()) return Blocks.SNOW
+            if (h >= snowLineLocal) return Blocks.SNOW
         }
         // Climate once per cell (v4.6.0 audit): the
         // biome decision and the v18 surface grading
@@ -3853,11 +3858,11 @@ class World(
             // far cells skip the hash entirely.
             if (grassy && h > SEA + 6 &&
                 (temp < 0.40f ||
-                    h > snowLine() - 13 +
+                    h > snowLineLocal - 13 +
                     (temp - 0.42f) * 36f) &&
                 hash2(x * 61 + 7, z * 61 + 13) <
                 Nature18.snowCover(
-                    temp, h, SEA, snowLine(), moist
+                    temp, h, SEA, snowLineLocal, moist
                 ) * Nature19.snowFactor(sunlit)
             ) {
                 return Blocks.SNOW
@@ -4173,6 +4178,36 @@ class World(
             ) {
                 return Blocks.DIRT
             }
+            // Snow wind-scour / meadow stone /
+            // grassland soil, far form (v5.8.0,
+            // v30): same hashes as chunk
+            // generation, cheap gates first.
+            if (generatorVersion >= 30 &&
+                temp < 0.35f && moist < 0.65f &&
+                biome == Survival.Biome.SNOW &&
+                hash2(x * 227 + 3, z * 227 + 11) <
+                Nature30.snowWindScourChance(temp, moist)
+            ) {
+                return Blocks.GRAVEL
+            }
+            if (generatorVersion >= 30 &&
+                h > SEA + 14 && temp < 0.55f &&
+                biome == Survival.Biome.MEADOW &&
+                hash2(x * 229 + 5, z * 229 + 13) <
+                Nature30.meadowStoneChance(h, SEA, temp)
+            ) {
+                return Blocks.GRAVEL
+            }
+            if (generatorVersion >= 30 &&
+                farSlope <= 1 &&
+                biome == Survival.Biome.GRASSLAND &&
+                hash2(x * 233 + 7, z * 233 + 17) <
+                Nature30.grasslandSoilChance(
+                    farSlope, moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
             if (h in SEA + 1..SEA + 3 &&
                 biome != Survival.Biome.JUNGLE &&
                 biome != Survival.Biome.RAINFOREST &&
@@ -4213,7 +4248,7 @@ class World(
             biome == Survival.Biome.SAVANNA -> Blocks.SANDSTONE
             h <= SEA + 1 -> Blocks.SAND
             biome == Survival.Biome.SNOW -> Blocks.SNOW
-            generatorVersion < 15 && h >= snowLine() ->
+            generatorVersion < 15 && h >= snowLineLocal ->
                 Blocks.SNOW
             h >= SEA + 26 &&
                 (generatorVersion < 15 ||
@@ -6854,6 +6889,43 @@ class World(
                                     x * 223 + 7, z * 223 + 17
                                 ) <
                                 Nature29.plainsLoamChance(
+                                    slope, natureMoist,
+                                    sunlit
+                                ) -> Blocks.DIRT
+                            // Snow wind-scour / meadow
+                            // stone / grassland soil
+                            // (v5.8.0, v30), gates
+                            // before hash.
+                            generatorVersion >= 30 &&
+                                colTemp < 0.35f &&
+                                natureMoist < 0.65f &&
+                                biome ==
+                                Survival.Biome.SNOW &&
+                                hash2(
+                                    x * 227 + 3, z * 227 + 11
+                                ) <
+                                Nature30.snowWindScourChance(
+                                    colTemp, natureMoist
+                                ) -> Blocks.GRAVEL
+                            generatorVersion >= 30 &&
+                                hi > SEA + 14 &&
+                                colTemp < 0.55f &&
+                                biome ==
+                                Survival.Biome.MEADOW &&
+                                hash2(
+                                    x * 229 + 5, z * 229 + 13
+                                ) <
+                                Nature30.meadowStoneChance(
+                                    hi, SEA, colTemp
+                                ) -> Blocks.GRAVEL
+                            generatorVersion >= 30 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.GRASSLAND &&
+                                hash2(
+                                    x * 233 + 7, z * 233 + 17
+                                ) <
+                                Nature30.grasslandSoilChance(
                                     slope, natureMoist,
                                     sunlit
                                 ) -> Blocks.DIRT
