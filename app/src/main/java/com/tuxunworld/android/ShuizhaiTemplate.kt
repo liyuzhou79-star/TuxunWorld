@@ -95,6 +95,130 @@ object ShuizhaiTemplate {
     fun isRoad(code: Int): Boolean =
         code == 2 || code == 10 || code == 12 || code == 13
 
+    // ---- v6.11.0 densify + facade facing + arcade ----
+    // Facing dirs: 0=+x 1=-x 2=+z 3=-z.
+    val DIR_DX = intArrayOf(1, -1, 0, 0)
+    val DIR_DZ = intArrayOf(0, 0, 1, -1)
+
+    /** Road rank for facade facing: main > motorway > minor > bridge. */
+    fun roadPriority(code: Int): Int = when (code) {
+        13 -> 4
+        12 -> 3
+        2 -> 2
+        10 -> 1
+        else -> 0
+    }
+
+    /**
+     * Facade facing from the four neighbour codes in
+     * +x/-x/+z/-z order: toward the best road, else
+     * toward the first open (non-building) side, else
+     * -1 (fully enclosed interior cell).
+     */
+    fun facingDir(e: Int, w: Int, s: Int, n: Int): Int {
+        val codes = intArrayOf(e, w, s, n)
+        var best = -1
+        var bestP = 0
+        for (d in 0..3) {
+            val p = roadPriority(codes[d])
+            if (p > bestP) { bestP = p; best = d }
+        }
+        if (best >= 0) return best
+        for (d in 0..3) if (!isBuilding(codes[d])) return d
+        return -1
+    }
+
+    /** Arcade columns every 4 cells along the facade. */
+    fun arcadeColumn(tangent: Int): Boolean =
+        Math.floorMod(tangent, 4) == 0
+
+    /** Sign board on alternate 4-cell facade segments. */
+    fun signSegment(tangent: Int): Boolean =
+        Math.floorMod(Math.floorDiv(tangent, 4), 2) == 0
+
+    const val LOT_W = 8
+    const val LOT_D = 10
+    const val INFILL_OCCUPANCY = 0.88f
+    const val INFILL_URBAN_MIN = 40
+
+    data class Infill(val code: Int, val height: Int)
+
+    /** Deterministic lot hash in [0,1). */
+    fun lotHash(lotX: Int, lotZ: Int): Float {
+        var v = lotX * 374761393 + lotZ * 668265263
+        v = (v xor (v ushr 13)) * 1274126177
+        v = v xor (v ushr 16)
+        return (v and 0xFFFF) / 65536f
+    }
+
+    /**
+     * Densify decision for one 8x10 lot (footprint
+     * 6x8, 2-cell alleys): only inside the built-up
+     * town (existing buildings nearby), only on clear
+     * grass, only near a road. Main-road lots become
+     * shops, minor-road lots half shops, alley lots
+     * self-built homes. Null = leave open.
+     */
+    fun infillForLot(
+        lotX: Int, lotZ: Int, codeAt: (Int, Int) -> Int
+    ): Infill? {
+        var grass = 0
+        for (z in lotZ + 1 until lotZ + LOT_D - 1) {
+            for (x in lotX + 1 until lotX + LOT_W - 1) {
+                val c = codeAt(x, z)
+                if (c == 0) grass++
+                else if (c != 3 && c != 4) return null
+                else return null
+            }
+        }
+        if (grass < 45) return null
+        var urban = 0
+        for (z in lotZ - 16 until lotZ + 26) {
+            for (x in lotX - 16 until lotX + 24) {
+                if (isBuilding(codeAt(x, z))) urban++
+            }
+        }
+        if (urban < INFILL_URBAN_MIN) return null
+        var roadNear = false
+        var mainNear = false
+        var minorNear = false
+        for (z in lotZ - 9 until lotZ + LOT_D + 9) {
+            for (x in lotX - 9 until lotX + LOT_W + 9) {
+                val c = codeAt(x, z)
+                if (isRoad(c)) roadNear = true
+                if (x in lotX - 3 until lotX + LOT_W + 3 &&
+                    z in lotZ - 3 until lotZ + LOT_D + 3
+                ) {
+                    if (c == 13) mainNear = true
+                    if (c == 2) minorNear = true
+                }
+            }
+        }
+        if (!roadNear) return null
+        val h1 = lotHash(lotX, lotZ)
+        if (h1 >= INFILL_OCCUPANCY) return null
+        val h2 = lotHash(lotX + 7919, lotZ - 104729)
+        val shop = mainNear || (minorNear && h2 < 0.5f)
+        val height = if (shop) {
+            9 + (h2 * 3).toInt().coerceIn(0, 2) * 3
+        } else {
+            6 + (h2 * 5).toInt().coerceIn(0, 4) * 3
+        }
+        return Infill(if (shop) 4 else 3, height)
+    }
+
+    /** Infill covering world cell (x,z), or null. */
+    fun infillAt(
+        x: Int, z: Int, codeAt: (Int, Int) -> Int
+    ): Infill? {
+        val lotX = Math.floorDiv(x, LOT_W) * LOT_W
+        val lotZ = Math.floorDiv(z, LOT_D) * LOT_D
+        if (x !in lotX + 1 until lotX + LOT_W - 1 ||
+            z !in lotZ + 1 until lotZ + LOT_D - 1
+        ) return null
+        return infillForLot(lotX, lotZ, codeAt)
+    }
+
     /** Nearest real place name for the HUD (template only). */
     fun placeNameAt(x: Int, z: Int, scale: Float): String {
         var best: Label? = null

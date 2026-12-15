@@ -233,7 +233,12 @@ object Blocks {
     const val FIELD_CROP = 355
     const val PLAZA_TILE = 356
     const val PARKING = 357
-    const val MODEL_LAST = 357
+    // Arcade + roof details (v6.11.0), tiles 186..189.
+    const val ARCADE_COLUMN = 358
+    const val ARCADE_BEAM = 359
+    const val ROOF_HOUSE = 360
+    const val WATER_TANK = 361
+    const val MODEL_LAST = 361
 
     inline fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -329,7 +334,9 @@ object Blocks {
         PARAPET to "女儿墙", LAMP_POST to "路灯",
         STREET_TREE to "行道树", EMBANKMENT to "河岸堤坝",
         FIELD_CROP to "田地", PLAZA_TILE to "广场砖",
-        PARKING to "停车位"
+        PARKING to "停车位",
+        ARCADE_COLUMN to "骑楼柱", ARCADE_BEAM to "骑楼梁",
+        ROOF_HOUSE to "屋顶楼梯间", WATER_TANK to "屋顶水箱"
     ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
         Rail.allIds().associateWith { Rail.nameOf(it) } +
         Building.allIds().associateWith { Building.nameOf(it) }
@@ -367,7 +374,8 @@ object Blocks {
         ZEBRA, CURB, SIDEWALK, GUARDRAIL, MEDIAN,
         BRIDGE_DECK, INTERSECTION, PARAPET, LAMP_POST,
         STREET_TREE, EMBANKMENT, FIELD_CROP, PLAZA_TILE,
-        PARKING
+        PARKING, ARCADE_COLUMN, ARCADE_BEAM,
+        ROOF_HOUSE, WATER_TANK
     ) + Piston.allIds().toSet() + Rail.allIds().toSet() +
         Building.allIds().toSet()
 
@@ -8582,13 +8590,15 @@ class World(
     }
 
     /**
-     * Shuizhai town stamp (v6.10.0): surface codes ->
-     * template-only model blocks with true 3D parts:
-     * facade bodies, balcony slabs, sign blocks, eaves,
-     * parapets, AC units, roller doors, glass walls;
-     * roads spliced from asphalt / yellow centre /
-     * white lane dashes / zebra / curb / sidewalk /
-     * guardrail / median / bridge deck pieces.
+     * Shuizhai town stamp (v6.10.0, densified v6.11.0):
+     * baked surface codes plus procedural lot infill
+     * inside the built-up town; facades face the best
+     * road (sign/roller/glass only on that side,
+     * balconies on the open side, AC on side/back);
+     * street shops get a recessed arcade walkway with
+     * columns every 4 cells and a beam + sign row;
+     * roofs get parapets, eaves, stair houses, tanks.
+     * Roads/water/fields/plaza as v6.10.
      */
     private fun stampShuizhai(
         data: ChunkColumn, baseX: Int, baseZ: Int
@@ -8603,62 +8613,223 @@ class World(
                 data.setLocal(lx, y, lz, b)
             }
         }
-        fun code(x: Int, z: Int): Int =
-            ShuizhaiTemplate.codeAt(x, z, earthScale)
+        // Extended code grid: neighbour + lot decisions
+        // read the array, not the asset, per cell.
+        val margin = 32
+        val gw = CHUNK + margin * 2
+        val grid = IntArray(gw * gw)
+        for (gz in 0 until gw) {
+            for (gx in 0 until gw) {
+                grid[gz * gw + gx] = ShuizhaiTemplate.codeAt(
+                    baseX - margin + gx, baseZ - margin + gz,
+                    earthScale
+                )
+            }
+        }
+        fun code(x: Int, z: Int): Int {
+            val gx = x - baseX + margin
+            val gz = z - baseZ + margin
+            return if (gx in 0 until gw && gz in 0 until gw) {
+                grid[gz * gw + gx]
+            } else {
+                ShuizhaiTemplate.codeAt(x, z, earthScale)
+            }
+        }
+        val lotCache = HashMap<Long, ShuizhaiTemplate.Infill?>()
+        fun infill(x: Int, z: Int): ShuizhaiTemplate.Infill? {
+            if (code(x, z) != 0) return null
+            val lotX = Math.floorDiv(x, ShuizhaiTemplate.LOT_W) *
+                ShuizhaiTemplate.LOT_W
+            val lotZ = Math.floorDiv(z, ShuizhaiTemplate.LOT_D) *
+                ShuizhaiTemplate.LOT_D
+            if (x !in lotX + 1 until lotX + ShuizhaiTemplate.LOT_W - 1 ||
+                z !in lotZ + 1 until lotZ + ShuizhaiTemplate.LOT_D - 1
+            ) return null
+            val key = (lotX.toLong() shl 32) or
+                (lotZ.toLong() and 0xFFFFFFFFL)
+            if (!lotCache.containsKey(key)) {
+                lotCache[key] = ShuizhaiTemplate.infillForLot(
+                    lotX, lotZ
+                ) { cx, cz -> code(cx, cz) }
+            }
+            return lotCache[key]
+        }
+        fun effCode(x: Int, z: Int): Int {
+            val c = code(x, z)
+            if (ShuizhaiTemplate.isBuilding(c)) return c
+            return infill(x, z)?.code ?: c
+        }
+        fun effBuilding(x: Int, z: Int): Boolean =
+            ShuizhaiTemplate.isBuilding(effCode(x, z))
+
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
                 val z = baseZ + lz
                 val c = code(x, z)
+                val fill = if (ShuizhaiTemplate.isBuilding(c)) {
+                    null
+                } else {
+                    infill(x, z)
+                }
+                val eff = fill?.code ?: c
                 when {
-                    ShuizhaiTemplate.isBuilding(c) -> {
-                        val h = ShuizhaiTemplate
+                    ShuizhaiTemplate.isBuilding(eff) -> {
+                        var h = fill?.height ?: ShuizhaiTemplate
                             .buildingHeightAt(x, z, earthScale)
                             .coerceIn(6, 60)
-                        val facade = when (c) {
+                        val facade = when (eff) {
                             4 -> Blocks.SHOP_FACADE
                             5 -> Blocks.SCHOOL_FACADE
                             6 -> Blocks.HOSPITAL_FACADE
                             7 -> Blocks.GOV_FACADE
                             else -> Blocks.HOME_FACADE
                         }
-                        val edge = !ShuizhaiTemplate.isBuilding(code(x + 1, z)) ||
-                            !ShuizhaiTemplate.isBuilding(code(x - 1, z)) ||
-                            !ShuizhaiTemplate.isBuilding(code(x, z + 1)) ||
-                            !ShuizhaiTemplate.isBuilding(code(x, z - 1))
-                        val roadSide = ShuizhaiTemplate.isRoad(code(x + 1, z)) ||
-                            ShuizhaiTemplate.isRoad(code(x - 1, z)) ||
-                            ShuizhaiTemplate.isRoad(code(x, z + 1)) ||
-                            ShuizhaiTemplate.isRoad(code(x, z - 1))
+                        val edge = !effBuilding(x + 1, z) ||
+                            !effBuilding(x - 1, z) ||
+                            !effBuilding(x, z + 1) ||
+                            !effBuilding(x, z - 1)
+                        val facing = ShuizhaiTemplate.facingDir(
+                            code(x + 1, z), code(x - 1, z),
+                            code(x, z + 1), code(x, z - 1)
+                        )
+                        val fdx = if (facing >= 0) {
+                            ShuizhaiTemplate.DIR_DX[facing]
+                        } else 0
+                        val fdz = if (facing >= 0) {
+                            ShuizhaiTemplate.DIR_DZ[facing]
+                        } else 0
+                        val frontCode = if (facing >= 0) {
+                            code(x + fdx, z + fdz)
+                        } else -1
+                        val frontRoad = ShuizhaiTemplate
+                            .roadPriority(frontCode) > 0
+                        val frontOpen = facing >= 0 &&
+                            !effBuilding(x + fdx, z + fdz)
+                        // Continuous street-front shops:
+                        // homes facing a real road trade
+                        // from the ground floor.
+                        val shop = eff == 4 ||
+                            (eff == 3 && frontRoad &&
+                                ShuizhaiTemplate
+                                    .roadPriority(frontCode) >= 2)
+                        if (shop && h < 9) h = 9
+                        val arcade = shop && frontRoad && h >= 9
+                        // Recessed shopfront one cell
+                        // behind an arcade front row.
+                        var behindArcade = false
+                        if (!frontRoad && (eff == 3 || eff == 4)) {
+                            for (d in 0..3) {
+                                val dx = ShuizhaiTemplate.DIR_DX[d]
+                                val dz = ShuizhaiTemplate.DIR_DZ[d]
+                                if (effBuilding(x + dx, z + dz) &&
+                                    ShuizhaiTemplate
+                                        .roadPriority(
+                                            code(
+                                                x + dx * 2,
+                                                z + dz * 2
+                                            )
+                                        ) >= 2
+                                ) {
+                                    behindArcade = true
+                                }
+                            }
+                        }
+                        val tangent = if (facing in 0..1) z else x
+                        if (arcade) {
+                            put(x, ground, z, Blocks.SIDEWALK)
+                        }
                         for (y in ground + 1..ground + h) {
+                            val rel = y - ground
                             val b = when {
-                                y == ground + h -> Blocks.ROOF_FLAT
-                                y == ground + h - 1 && edge ->
+                                rel == h -> if (eff == 3 &&
+                                    hash2(x / 8, z / 8) < 0.3f
+                                ) {
+                                    Blocks.ROOF_SLOPE
+                                } else {
+                                    Blocks.ROOF_FLAT
+                                }
+                                rel == h - 1 && edge ->
                                     Blocks.PARAPET
-                                y == ground + 1 && roadSide && c == 4 ->
-                                    Blocks.ROLLER_DOOR
-                                y == ground + 1 && roadSide ->
+                                arcade && rel <= 3 ->
+                                    if (ShuizhaiTemplate
+                                            .arcadeColumn(tangent)
+                                    ) {
+                                        Blocks.ARCADE_COLUMN
+                                    } else {
+                                        Blocks.AIR
+                                    }
+                                arcade && rel == 4 ->
+                                    Blocks.ARCADE_BEAM
+                                arcade && rel == 5 ->
+                                    if (ShuizhaiTemplate
+                                            .signSegment(tangent)
+                                    ) {
+                                        Blocks.SIGN_BLOCK
+                                    } else {
+                                        Blocks.SHOP_FACADE
+                                    }
+                                behindArcade && rel == 1 ->
+                                    if (ShuizhaiTemplate
+                                            .arcadeColumn(tangent)
+                                    ) {
+                                        Blocks.GLASS_WALL
+                                    } else {
+                                        Blocks.ROLLER_DOOR
+                                    }
+                                behindArcade && rel in 2..3 ->
                                     Blocks.GLASS_WALL
+                                shop && frontRoad && rel == 1 ->
+                                    Blocks.ROLLER_DOOR
+                                shop && frontRoad && rel == 2 ->
+                                    Blocks.GLASS_WALL
+                                shop && frontRoad && rel == 4 &&
+                                    ShuizhaiTemplate
+                                        .signSegment(tangent) ->
+                                    Blocks.SIGN_BLOCK
+                                frontOpen && rel == 1 ->
+                                    Blocks.GLASS_WALL
+                                frontOpen && rel >= 6 &&
+                                    rel % 3 == 0 && rel < h - 1 ->
+                                    Blocks.BALCONY
+                                edge && !frontOpen && rel == 5 &&
+                                    hash2(x * 3, z * 3) > 0.6f ->
+                                    Blocks.AC_UNIT
                                 else -> facade
                             }
                             put(x, y, z, b)
                         }
-                        if (edge && roadSide) {
-                            // 3D parts proud of the facade.
-                            if (c == 4) {
-                                put(x, ground + 4, z, Blocks.SIGN_BLOCK)
-                            }
-                            var fy = ground + 6
-                            while (fy < ground + h - 2) {
-                                put(x, fy, z, Blocks.BALCONY)
-                                fy += 3
-                            }
-                            if (hash2(x * 3, z * 3) > 0.6f) {
-                                put(x, ground + 5, z, Blocks.AC_UNIT)
-                            }
-                        }
                         if (edge) {
                             put(x, ground + h + 1, z, Blocks.EAVE)
+                        } else if (h >= 9) {
+                            // Roof stair house / water
+                            // tank clusters, inside the
+                            // parapet only.
+                            val cx = Math.floorDiv(x, 7)
+                            val cz = Math.floorDiv(z, 7)
+                            val inCluster =
+                                Math.floorMod(x, 7) in 2..3 &&
+                                    Math.floorMod(z, 7) in 2..3
+                            if (inCluster &&
+                                hash2(cx * 31, cz * 17) > 0.55f
+                            ) {
+                                put(
+                                    x, ground + h + 1, z,
+                                    Blocks.ROOF_HOUSE
+                                )
+                                put(
+                                    x, ground + h + 2, z,
+                                    Blocks.ROOF_HOUSE
+                                )
+                            } else if (Math.floorMod(x, 11) == 5 &&
+                                Math.floorMod(z, 11) == 5 &&
+                                hash2(x, z) > 0.4f
+                            ) {
+                                put(
+                                    x, ground + h + 1, z,
+                                    Blocks.WATER_TANK
+                                )
+                            }
                         }
                     }
                     ShuizhaiTemplate.isRoad(c) -> {
