@@ -139,23 +139,7 @@ class V480Test {
         assertFalse(m.contains("btn.height() / 2f"))
         // Filter table is exactly the three buildings,
         // solid dots share the marker colours.
-        assertEquals(3, MapMarkers.BUILDINGS.size)
-        assertEquals(
-            listOf("村庄", "林间大宅", "瞭望塔"),
-            MapMarkers.BUILDINGS.map { it.first }
-        )
-        assertEquals(
-            MapMarkers.VILLAGE_COLOR,
-            MapMarkers.BUILDINGS[0].second
-        )
-        assertEquals(
-            MapMarkers.MANSION_COLOR,
-            MapMarkers.BUILDINGS[1].second
-        )
-        assertEquals(
-            MapMarkers.WATCHTOWER_COLOR,
-            MapMarkers.BUILDINGS[2].second
-        )
+        assertFalse(m.contains("BUILDINGS"))
         // Span hide + explored/near pure gates.
         assertTrue(MapMarkers.buildingsVisible(4096f))
         assertFalse(MapMarkers.buildingsVisible(30001f))

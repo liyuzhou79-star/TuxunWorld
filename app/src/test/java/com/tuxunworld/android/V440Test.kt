@@ -135,13 +135,7 @@ class V440Test {
         )
         // Building table: village, mansion, watchtower
         // with distinct colours, watchtower red.
-        assertEquals(3, MapMarkers.BUILDINGS.size)
-        val colors = MapMarkers.BUILDINGS.map { it.second }
-        assertEquals(3, colors.toSet().size)
-        assertEquals(
-            MapMarkers.WATCHTOWER_COLOR,
-            MapMarkers.BUILDINGS[2].second
-        )
+        assertFalse(src("MapView.kt").contains("BUILDINGS"))
         val map = src("MapView.kt")
         assertFalse(map.contains("drawWatchtowerMarkers"))
         assertFalse(map.contains("buildingsVisible(width"))

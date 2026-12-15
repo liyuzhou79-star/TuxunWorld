@@ -59,12 +59,6 @@ object MapMarkers {
             .coerceIn(3.5f, if (big) 9f else 7f)
     }
 
-    /** Building filter table: new buildings join here. */
-    val BUILDINGS: List<Triple<String, Int, Int>> = listOf(
-        Triple("村庄", VILLAGE_COLOR, 0),
-        Triple("林间大宅", MANSION_COLOR, 1),
-        Triple("瞭望塔", WATCHTOWER_COLOR, 2)
-    )
 
     fun mansionVisible(
         filterOn: Boolean, generatorVersion: Int,
