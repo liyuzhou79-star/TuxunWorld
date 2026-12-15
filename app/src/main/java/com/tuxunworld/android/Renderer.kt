@@ -8102,7 +8102,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Height already known (v1.35.0): biomeAt recomputed it.
         val estimate = when {
             h < w.seaLevel -> Blocks.color(Blocks.WATER)
-            h <= w.seaLevel + 1 -> Blocks.color(Blocks.SAND)
+            h <= w.seaLevel + 1 &&
+                w.generatorVersion < 15 ->
+                Blocks.color(Blocks.SAND)
+            w.generatorVersion >= 15 ->
+                Ecology32.mapColor(w.biomeAtHeight(x, z, h))
             else -> when (w.biomeAtHeight(x, z, h)) {
                 Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
                 Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)

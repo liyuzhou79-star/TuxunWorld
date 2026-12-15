@@ -71,21 +71,32 @@ class WeatherSystem(seed: Long = 20261213L) {
     /** Precipitation form for a biome; desert never precipitates. */
     inline fun formFor(biome: Survival.Biome): Kind = when (biome) {
         Survival.Biome.DESERT, Survival.Biome.VOLCANO,
-        Survival.Biome.CANYON -> Kind.CLEAR
-        Survival.Biome.SNOW, Survival.Biome.GLACIER -> Kind.SNOW
+        Survival.Biome.CANYON, Survival.Biome.BADLANDS,
+        Survival.Biome.GOBI, Survival.Biome.SALT_FLAT,
+        Survival.Biome.SAVANNA -> Kind.CLEAR
+        Survival.Biome.SNOW, Survival.Biome.GLACIER,
+        Survival.Biome.TUNDRA,
+        Survival.Biome.CONIFER_FOREST -> Kind.SNOW
         else -> Kind.RAIN
     }
 
     /** Chance a rain episode turns into a thunderstorm (v1.32.0). */
     inline fun thunderChance(biome: Survival.Biome): Float = when (biome) {
         Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE,
-        Survival.Biome.MANGROVE, Survival.Biome.WETLAND -> 0.35f
+        Survival.Biome.MANGROVE, Survival.Biome.WETLAND,
+        Survival.Biome.SWAMP -> 0.35f
         Survival.Biome.PLAINS, Survival.Biome.MEADOW,
         Survival.Biome.CHERRY, Survival.Biome.MAPLE,
-        Survival.Biome.BAMBOO, Survival.Biome.MUSHROOM_ISLE -> 0.25f
+        Survival.Biome.BAMBOO, Survival.Biome.MUSHROOM_ISLE,
+        Survival.Biome.OAK_FOREST, Survival.Biome.GRASSLAND,
+        Survival.Biome.FLOWER_PLAINS,
+        Survival.Biome.SAVANNA -> 0.25f
         Survival.Biome.SNOW, Survival.Biome.GLACIER,
         Survival.Biome.DESERT, Survival.Biome.VOLCANO,
-        Survival.Biome.CANYON -> 0f
+        Survival.Biome.CANYON, Survival.Biome.BADLANDS,
+        Survival.Biome.GOBI, Survival.Biome.SALT_FLAT,
+        Survival.Biome.TUNDRA,
+        Survival.Biome.CONIFER_FOREST -> 0f
         else -> 0.15f
     }
 
@@ -93,10 +104,15 @@ class WeatherSystem(seed: Long = 20261213L) {
     inline fun fogChance(biome: Survival.Biome): Float = when (biome) {
         Survival.Biome.WETLAND, Survival.Biome.MANGROVE,
         Survival.Biome.REEF, Survival.Biome.MEADOW,
-        Survival.Biome.MUSHROOM_ISLE -> 0.35f
-        Survival.Biome.SNOW, Survival.Biome.GLACIER -> 0.20f
+        Survival.Biome.MUSHROOM_ISLE, Survival.Biome.SWAMP,
+        Survival.Biome.CONIFER_FOREST,
+        Survival.Biome.OAK_FOREST -> 0.35f
+        Survival.Biome.SNOW, Survival.Biome.GLACIER,
+        Survival.Biome.TUNDRA,
+        Survival.Biome.BLACK_SAND -> 0.20f
         Survival.Biome.DESERT, Survival.Biome.VOLCANO,
-        Survival.Biome.CANYON -> 0f
+        Survival.Biome.CANYON, Survival.Biome.BADLANDS,
+        Survival.Biome.GOBI, Survival.Biome.SALT_FLAT -> 0f
         else -> 0.12f
     }
 
@@ -458,7 +474,8 @@ object Animals {
      */
     inline fun canSpawnIn(biome: Survival.Biome): Boolean =
         biome != Survival.Biome.CAVE &&
-            biome != Survival.Biome.STALACTITE
+            biome != Survival.Biome.STALACTITE &&
+            biome != Survival.Biome.CRYSTAL_CAVE
 
     /** Reef fish and turtles live in water; the rest walk. */
     inline fun isSwimmer(kind: Int): Boolean =
@@ -611,6 +628,58 @@ object Animals {
             roll < 0.85f -> BIRD
             roll < 0.95f -> SHEEP
             else -> CHICKEN
+        }
+        // 32-ecosystem fauna (v3.4.0): each new biome
+        // reuses the closest existing kinds.
+        Survival.Biome.OAK_FOREST -> when {
+            roll < 0.35f -> MAPLE_DEER
+            roll < 0.65f -> MAPLE_SQUIRREL
+            roll < 0.85f -> BIRD
+            else -> CHICKEN
+        }
+        Survival.Biome.CONIFER_FOREST -> when {
+            roll < 0.35f -> FOX
+            roll < 0.65f -> SNOW_YAK
+            roll < 0.85f -> RABBIT
+            else -> BIRD
+        }
+        Survival.Biome.GRASSLAND,
+        Survival.Biome.FLOWER_PLAINS -> when {
+            roll < 0.35f -> PLAINS_GAZELLE
+            roll < 0.65f -> SHEEP
+            roll < 0.85f -> RABBIT
+            else -> BIRD
+        }
+        Survival.Biome.SAVANNA -> when {
+            roll < 0.35f -> PLAINS_GAZELLE
+            roll < 0.65f -> PLAINS_MEERKAT
+            roll < 0.85f -> LIZARD
+            else -> CHICKEN
+        }
+        Survival.Biome.BADLANDS,
+        Survival.Biome.GOBI -> when {
+            roll < 0.35f -> DUNE_FENNEC
+            roll < 0.65f -> LIZARD
+            roll < 0.85f -> RABBIT
+            else -> DESERT_CAMEL
+        }
+        Survival.Biome.TUNDRA -> when {
+            roll < 0.35f -> SNOW_REINDEER
+            roll < 0.65f -> FOX
+            roll < 0.85f -> RABBIT
+            else -> GOAT
+        }
+        Survival.Biome.SWAMP -> when {
+            roll < 0.35f -> FROG
+            roll < 0.65f -> WETLAND_BEAVER
+            roll < 0.85f -> REED_HERON
+            else -> CRAB
+        }
+        Survival.Biome.SALT_FLAT,
+        Survival.Biome.BLACK_SAND -> when {
+            roll < 0.40f -> CRAB
+            roll < 0.70f -> LIZARD
+            else -> BIRD
         }
         // Plains meerkat (v1.71.0) hops and digs on the
         // plains; plains gazelle keeps a share.

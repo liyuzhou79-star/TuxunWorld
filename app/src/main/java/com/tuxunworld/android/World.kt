@@ -2300,7 +2300,10 @@ class World(
      *  14 = forest mansions + giant ground pattern
      *  (v1.86.0; surface formula identical to v13, the
      *  pattern carves its band and mansions stamp like
-     *  villages, old saves never change).
+     *  villages, old saves never change);
+     *  15 = 32 ecosystems (v3.4.0; climate-centre
+     *  scoring, twelve new biomes, round volcano cone,
+     *  crystal cave; new saves only).
      *  Each version is only for saves created with it; older
      *  formulas never change. */
     val generatorVersion: Int = 1,
@@ -2316,7 +2319,16 @@ class World(
      *  v12 new saves: 128/160/208/256/312 by slider band).
      *  Older generators and the dimension ignore it and keep
      *  sea level 15 exactly. */
-    val undergroundDepth: Int = TerrainScale.LEGACY_DEPTH
+    val undergroundDepth: Int = TerrainScale.LEGACY_DEPTH,
+    /** Abstract stacking (v3.4.0, generator v15 +
+     *  exaggerated only): share of land stacked with a
+     *  contrasting biome layer, 0 = off. Area scales
+     *  district size, layers/layerHeight set the
+     *  height-band stacking. New saves only. */
+    val abstractProb: Float = 0f,
+    val abstractArea: Float = 1f,
+    val abstractLayers: Int = 3,
+    val abstractLayerHeight: Int = 18
 ) {
     val isDimension: Boolean get() = dimension == 1
 
@@ -2348,6 +2360,10 @@ class World(
      */
     @PublishedApi internal val exKCached: Float = when {
         !exaggerated -> 0f
+        // v15 (v3.4.0): exaggerated generator one notch
+        // stronger again, new saves only.
+        generatorVersion >= 15 ->
+            TerrainScale.factorV9(exaggeratedLevel) * 1.18f
         generatorVersion >= 9 ->
             TerrainScale.factorV9(exaggeratedLevel)
         generatorVersion >= 8 -> TerrainScale.factor(exaggeratedLevel)
@@ -2447,15 +2463,32 @@ class World(
     // frequency -- 1728 calls a chunk in the
     // sampling grid alone, plus far-surface and
     // eco-height fallbacks. Same literals, fields.
+    // v15 (v3.4.0): patch frequencies lower again so
+    // biome regions are bigger round blobs, not strips.
     @PublishedApi
-    internal val ecoFreq: Float =
-        if (generatorVersion >= 10) 0.0026f else 0.0045f
+    internal val ecoFreq: Float = when {
+        generatorVersion >= 15 -> 0.0017f
+        generatorVersion >= 10 -> 0.0026f
+        else -> 0.0045f
+    }
     @PublishedApi
-    internal val eco2Freq: Float =
-        if (generatorVersion >= 10) 0.006f else 0.011f
+    internal val eco2Freq: Float = when {
+        generatorVersion >= 15 -> 0.0040f
+        generatorVersion >= 10 -> 0.006f
+        else -> 0.011f
+    }
     @PublishedApi
-    internal val ecoRareFreq: Float =
-        if (generatorVersion >= 10) 0.0016f else 0.0024f
+    internal val ecoRareFreq: Float = when {
+        generatorVersion >= 15 -> 0.0011f
+        generatorVersion >= 10 -> 0.0016f
+        else -> 0.0024f
+    }
+    @PublishedApi
+    internal val tempFreq: Float =
+        if (generatorVersion >= 15) 0.0017f else 0.0028f
+    @PublishedApi
+    internal val humidityFreq: Float =
+        if (generatorVersion >= 15) 0.0019f else 0.0031f
 
     // Height-formula constants, third batch
     // (v2.2.0): the plateau branch recomputed
@@ -2535,14 +2568,16 @@ class World(
         if (generatorVersion >= 9) {
             biomeForGenSampled(
                 temperature, humidity, height,
-                ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z)
+                ecoNoise(x, z), ecoNoise2(x, z), ecoRare(x, z),
+                x, z
             )
         } else {
             // Ecosystem noises only feed v9+ decisions (v1.37.0):
             // older generators computed all three and the branch
             // below discarded them. Same decision, value for value.
             biomeForGenSampled(
-                temperature, humidity, height, 0f, 0f, 0f
+                temperature, humidity, height, 0f, 0f, 0f,
+                x, z
             )
         }
 
@@ -2556,13 +2591,21 @@ class World(
      */
     private fun biomeForGenSampled(
         temperature: Float, humidity: Float, height: Int,
-        eco: Float, eco2: Float, ecoRare: Float
+        eco: Float, eco2: Float, ecoRare: Float,
+        x: Int = 0, z: Int = 0
     ): Survival.Biome = when {
         // Field-direct constants (v2.2.0): this
         // decision runs about 512 times a chunk
         // (main column plus jitter) and paid two
         // getter calls per run for values that
         // never change after construction.
+        generatorVersion >= 15 -> abstractStack(
+            x, z, height,
+            Survival.biomeForV15(
+                temperature, humidity, height, SEA,
+                snowLineCached, eco, eco2, ecoRare, ecoEx
+            )
+        )
         generatorVersion >= 10 -> Survival.biomeForV10(
             temperature, humidity, height, SEA,
             snowLineCached, eco, eco2, ecoRare,
@@ -2586,6 +2629,89 @@ class World(
                 snowLineCached
             )
     }
+
+
+    /**
+     * Abstract stacking mask (v3.4.0): smooth district
+     * field; stacked where the field passes the
+     * probability edge. Value-noise distribution is
+     * bell-shaped, so the edge is calibrated to make
+     * the stacked land share track [abstractProb]
+     * (75% by default in the menu).
+     */
+    internal fun abstractMask(x: Int, z: Int): Float {
+        val area = abstractArea.coerceIn(0.4f, 3f)
+        return valueNoise(
+            x * 0.0011f / area + 41000f,
+            z * 0.0011f / area + 41000f
+        )
+    }
+
+    internal fun abstractStacked(x: Int, z: Int): Boolean {
+        if (abstractProb <= 0f || !exaggerated) return false
+        val p = abstractProb.coerceIn(0f, 1f)
+        // Calibrated edge for bell-shaped value noise.
+        val edge = 0.5f - (p - 0.5f) * 0.62f
+        return abstractMask(x, z) > edge
+    }
+
+    /**
+     * Abstract stacking transform (v3.4.0): inside a
+     * stacked district the surface biome is replaced by
+     * a contrasting biome chosen by district hash and
+     * height layer — desert on a snow plateau, bamboo
+     * over cherry forest — with a smaller nested
+     * district stacking a second biome inside (layer
+     * in layer). Layout only: models, colours and
+     * patterns are the stacked biome's own.
+     */
+    private fun abstractStack(
+        x: Int, z: Int, height: Int,
+        base: Survival.Biome
+    ): Survival.Biome {
+        if (height <= SEA + 1 || !abstractStacked(x, z)) {
+            return base
+        }
+        val area = abstractArea.coerceIn(0.4f, 3f)
+        val cell = (384f * area).toInt().coerceAtLeast(96)
+        val dx = Math.floorDiv(x, cell)
+        val dz = Math.floorDiv(z, cell)
+        val layers = abstractLayers.coerceIn(1, 6)
+        val layerH = abstractLayerHeight.coerceIn(6, 48)
+        val layer = ((height - SEA) / layerH)
+            .coerceIn(0, layers - 1)
+        val pool = abstractPool
+        var idx = ((hash2(dx * 131 + 17, dz * 131 + 29) *
+            pool.size).toInt() + layer * 5) % pool.size
+        // Nested district: inner cell stacks again.
+        val inner = (cell / 3).coerceAtLeast(48)
+        val ix = Math.floorDiv(x, inner)
+        val iz = Math.floorDiv(z, inner)
+        if (hash2(ix * 137 + 7, iz * 137 + 11) > 0.62f) {
+            idx = (idx + 3 +
+                (hash2(ix * 139 + 3, iz * 139 + 5) * 4f)
+                    .toInt()) % pool.size
+        }
+        val stacked = pool[idx]
+        return if (stacked == base) {
+            pool[(idx + 1) % pool.size]
+        } else {
+            stacked
+        }
+    }
+
+    /** Contrasting biomes for abstract stacking. */
+    private val abstractPool = listOf(
+            Survival.Biome.DESERT, Survival.Biome.SNOW,
+            Survival.Biome.CHERRY, Survival.Biome.BAMBOO,
+            Survival.Biome.BADLANDS,
+            Survival.Biome.FLOWER_PLAINS,
+            Survival.Biome.CONIFER_FOREST,
+            Survival.Biome.SAVANNA, Survival.Biome.SALT_FLAT,
+            Survival.Biome.MUSHROOM_ISLE,
+            Survival.Biome.GLACIER, Survival.Biome.JUNGLE,
+        Survival.Biome.MAPLE, Survival.Biome.GOBI
+    )
 
     /**
      * Pre-sampled noise fields for one column (v1.28.0): chunk
@@ -3387,14 +3513,28 @@ class World(
         // calls either DESERT), yet the biome decision ran
         // temperature/humidity/ecosystem noise first. Far
         // terrain asks this per cell at large view radii.
-        if (h <= SEA + 1) return Blocks.SAND
-        if (h >= snowLine()) return Blocks.SNOW
+        if (generatorVersion < 15) {
+            if (h <= SEA + 1) return Blocks.SAND
+            if (h >= snowLine()) return Blocks.SNOW
+        }
         val biome = biomeForGen(x, z, temperatureAt(x, z), humidityAt(x, z), h)
         return when {
             biome == Survival.Biome.DESERT -> Blocks.SAND
+            biome == Survival.Biome.BLACK_SAND -> Blocks.BASALT
+            biome == Survival.Biome.SALT_FLAT -> Blocks.SNOW
+            biome == Survival.Biome.GOBI -> Blocks.GRAVEL
+            biome == Survival.Biome.BADLANDS -> Blocks.BRICK
+            biome == Survival.Biome.SWAMP -> Blocks.DIRT
+            biome == Survival.Biome.TUNDRA -> Blocks.GRAVEL
+            biome == Survival.Biome.SAVANNA -> Blocks.SANDSTONE
             h <= SEA + 1 -> Blocks.SAND
-            biome == Survival.Biome.SNOW || h >= snowLine() -> Blocks.SNOW
-            h >= SEA + 26 -> Blocks.STONE
+            biome == Survival.Biome.SNOW -> Blocks.SNOW
+            generatorVersion < 15 && h >= snowLine() ->
+                Blocks.SNOW
+            h >= SEA + 26 &&
+                (generatorVersion < 15 ||
+                    biome != Survival.Biome.MEADOW) ->
+                Blocks.STONE
             biome == Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
             biome == Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
             biome == Survival.Biome.MUSHROOM_ISLE -> Blocks.MYCELIUM
@@ -4129,14 +4269,16 @@ class World(
     /** Low-frequency temperature 0..1 driving biome bands.
      *  Exaggerated worlds stretch it: deserts hotter, snow colder. */
     inline fun temperatureAt(x: Int, z: Int): Float {
-        val t = fbm(x * 0.0028f + 700f, z * 0.0028f + 700f)
+        val t = fbm(x * tempFreq + 700f, z * tempFreq + 700f)
         val stretched = 0.5f + (t - 0.5f) * tempStretch
         return stretched.coerceIn(0f, 1f)
     }
 
     /** Low-frequency humidity 0..1 (independent noise field). */
     inline fun humidityAt(x: Int, z: Int): Float {
-        val h = fbm(x * 0.0031f + 1400f, z * 0.0031f + 1400f)
+        val h = fbm(
+            x * humidityFreq + 1400f, z * humidityFreq + 1400f
+        )
         val stretched = 0.5f + (h - 0.5f) * humidityStretch
         return stretched.coerceIn(0f, 1f)
     }
@@ -4537,10 +4679,18 @@ class World(
         val rare = sample?.ecoRare ?: ecoRare(x, z)
         val temp = sample?.temperature ?: temperatureAt(x, z)
         val hum = sample?.humidity ?: humidityAt(x, z)
-        // Volcano cone.
+        // Volcano cone. v15: round cone — the rare-noise
+        // peak is a blob, squaring the smoothstep makes
+        // contours near-circular, high inside and
+        // falling evenly to the rim on every side.
         if (temp > 0.44f && hum < 0.72f) {
             val cone = smoothstep(ecoConeEdge, 0.985f, rare)
-            h += cone * cone * ecoConeHeight * fade
+            val coneH = if (generatorVersion >= 15) {
+                ecoConeHeight * 1.25f
+            } else {
+                ecoConeHeight
+            }
+            h += cone * cone * coneH * fade
         }
         // Canyon rift deepening along the eco band.
         if (temp > 0.40f && base > SEA + 5) {
@@ -4556,6 +4706,19 @@ class World(
         ) {
             val lift = smoothstep(0.935f, 0.985f, rare)
             h = max(h, SEA + 1f + lift * 3f)
+        }
+        // Abstract stacking terraces (v3.4.0): stacked
+        // districts step into flat layers, layer height
+        // from the menu, so the stack reads as strata.
+        if (generatorVersion >= 15 && abstractProb > 0f &&
+            exaggerated && h > SEA + 2 &&
+            abstractStacked(x, z)
+        ) {
+            val layerH = abstractLayerHeight
+                .coerceIn(6, 48).toFloat()
+            val rel = h - SEA
+            h = SEA + (rel / layerH).toInt() * layerH +
+                minOf(rel % layerH, layerH * 0.35f)
         }
         return h.toInt().coerceIn(2, HEIGHT - 16)
     }
@@ -5040,7 +5203,7 @@ class World(
                     scratch.heightGrid[cell],
                     scratch.ecoGrid[cell],
                     scratch.eco2Grid[cell],
-                    scratch.ecoRareGrid[cell]
+                    scratch.ecoRareGrid[cell], x, z
                 )
             } else {
                 val cell = cellOf(x, z)
@@ -5238,7 +5401,7 @@ class World(
                 biomeForGenSampled(
                     tempGrid[cell], humidityGrid[cell],
                     heightGrid[cell], ecoGrid[cell],
-                    eco2Grid[cell], ecoRareGrid[cell]
+                    eco2Grid[cell], ecoRareGrid[cell], x, z
                 )
             } else {
                 biomeForGen(
@@ -5306,7 +5469,7 @@ class World(
                     biomeForGenSampled(
                         colTemp, colHumidity, hi,
                         ecoGrid[cell], eco2Grid[cell],
-                        ecoRareGrid[cell]
+                        ecoRareGrid[cell], x, z
                     )
                 } else {
                     biomeForGen(
@@ -5325,7 +5488,8 @@ class World(
                 // biome decision per column for nothing.
                 val biome = if (
                     biomeRaw == Survival.Biome.DESERT ||
-                    generatorVersion < 2
+                    generatorVersion < 2 ||
+                    generatorVersion >= 15
                 ) {
                     biomeRaw
                 } else {
@@ -5345,7 +5509,7 @@ class World(
                             colTemp + jitter,
                             colHumidity - jitter, hi,
                             ecoGrid[cell], eco2Grid[cell],
-                            ecoRareGrid[cell]
+                            ecoRareGrid[cell], x, z
                         )
                     } else {
                         biomeForGen(
@@ -5471,6 +5635,8 @@ class World(
                                 !(generatorVersion >= 4 && slope >= 5) ->
                                 Blocks.SNOW
                             snowPeak && snowHere &&
+                                !(generatorVersion >= 15 &&
+                                    colTemp >= 0.46f) &&
                                 !(generatorVersion >= 4 && slope >= 4) ->
                                 Blocks.SNOW
                             valley && hi > SEA + 1 -> when (biome) {
@@ -5531,6 +5697,63 @@ class World(
                                     Blocks.STONE
                                 } else {
                                     Blocks.GRAVEL
+                                }
+                            // 32-ecosystem surfaces (v15):
+                            // material strictly follows biome.
+                            generatorVersion >= 15 &&
+                                biome == Survival.Biome.BADLANDS ->
+                                when ((hi / 3) % 4) {
+                                    0 -> Blocks.BRICK
+                                    1 -> Blocks.EMBER_ROCK
+                                    2 -> Blocks.SANDSTONE
+                                    else -> Blocks.GRAVEL
+                                }
+                            generatorVersion >= 15 &&
+                                biome == Survival.Biome.GOBI ->
+                                if (hash2(x * 47 + 13, z * 47 + 3) < 0.65f) {
+                                    Blocks.GRAVEL
+                                } else {
+                                    Blocks.SAND
+                                }
+                            generatorVersion >= 15 &&
+                                biome == Survival.Biome.SALT_FLAT ->
+                                Blocks.SNOW
+                            generatorVersion >= 15 &&
+                                biome == Survival.Biome.BLACK_SAND ->
+                                if (hash2(x * 47 + 17, z * 47 + 5) < 0.7f) {
+                                    Blocks.BASALT
+                                } else {
+                                    Blocks.GRAVEL
+                                }
+                            generatorVersion >= 15 &&
+                                biome == Survival.Biome.SWAMP ->
+                                if (hash2(x * 47 + 19, z * 47 + 7) < 0.4f) {
+                                    Blocks.MANGROVE_ROOT
+                                } else {
+                                    Blocks.DIRT
+                                }
+                            generatorVersion >= 15 &&
+                                biome == Survival.Biome.TUNDRA ->
+                                when {
+                                    hash2(x * 47 + 23, z * 47 + 11) < 0.35f ->
+                                        Blocks.GRAVEL
+                                    hash2(x * 47 + 29, z * 47 + 13) < 0.3f ->
+                                        Blocks.SNOW
+                                    else -> Blocks.GRASS
+                                }
+                            generatorVersion >= 15 &&
+                                biome == Survival.Biome.SAVANNA ->
+                                if (hash2(x * 47 + 31, z * 47 + 17) < 0.45f) {
+                                    Blocks.SANDSTONE
+                                } else {
+                                    Blocks.GRASS
+                                }
+                            generatorVersion >= 15 &&
+                                biome == Survival.Biome.CONIFER_FOREST ->
+                                if (hash2(x * 47 + 37, z * 47 + 19) < 0.25f) {
+                                    Blocks.SNOW
+                                } else {
+                                    Blocks.GRASS
                                 }
                             generatorVersion >= 9 &&
                                 biome == Survival.Biome.REEF ->
@@ -5892,7 +6115,26 @@ class World(
                 ) {
                     continue
                 }
-                if (hash3(x * 3 + 1, y, z * 3 + 7) > 0.72f) {
+                // Glowing crystal cave (v15): crystal
+                // clusters hang with the stalactites in
+                // deep caverns, lit by the crystal block.
+                if (generatorVersion >= 15 &&
+                    hash3(x * 5 + 2, y, z * 5 + 9) > 0.90f
+                ) {
+                    data.setLocal(
+                        lx, y, lz, Blocks.CRYSTAL
+                    )
+                    if (hash3(x, y * 5, z) > 0.55f &&
+                        data.getLocal(lx, y - 1, lz) ==
+                        Blocks.AIR
+                    ) {
+                        data.setLocal(
+                            lx, y - 1, lz, Blocks.CRYSTAL
+                        )
+                    }
+                } else if (
+                    hash3(x * 3 + 1, y, z * 3 + 7) > 0.72f
+                ) {
                     data.setLocal(
                         lx, y, lz, Blocks.STALACTITE
                     )
@@ -5953,7 +6195,11 @@ class World(
                     biome == Survival.Biome.GLACIER ||
                     biome == Survival.Biome.CANYON ||
                     biome == Survival.Biome.STONE_FOREST ||
-                    biome == Survival.Biome.REEF
+                    biome == Survival.Biome.REEF ||
+                    biome == Survival.Biome.BADLANDS ||
+                    biome == Survival.Biome.GOBI ||
+                    biome == Survival.Biome.SALT_FLAT ||
+                    biome == Survival.Biome.BLACK_SAND
                 ) {
                     continue
                 }
@@ -5990,6 +6236,13 @@ class World(
                         biome == Survival.Biome.OASIS -> 0.07f
                         biome == Survival.Biome.MUSHROOM_ISLE -> 0.03f
                         biome == Survival.Biome.WETLAND -> 0.03f
+                        biome == Survival.Biome.OAK_FOREST -> 0.06f
+                        biome == Survival.Biome.CONIFER_FOREST -> 0.055f
+                        biome == Survival.Biome.GRASSLAND -> 0.004f
+                        biome == Survival.Biome.SAVANNA -> 0.008f
+                        biome == Survival.Biome.FLOWER_PLAINS -> 0.006f
+                        biome == Survival.Biome.TUNDRA -> 0.006f
+                        biome == Survival.Biome.SWAMP -> 0.03f
                         else -> 0.02f
                     }
                 } else {
@@ -6023,9 +6276,19 @@ class World(
                     )
                     Survival.Biome.MUSHROOM_ISLE ->
                         plantMushroom(data, baseX, baseZ, gx, hi + 1, gz)
+                    Survival.Biome.OAK_FOREST -> plantTree(
+                        data, baseX, baseZ, gx, hi + 1, gz,
+                        leafOverride = Blocks.LEAVES_DARK
+                    )
+                    Survival.Biome.SAVANNA -> plantTree(
+                        data, baseX, baseZ, gx, hi + 1, gz,
+                        leafOverride = Blocks.LEAVES_LIGHT
+                    )
                     else -> plantTree(
                         data, baseX, baseZ, gx, hi + 1, gz,
-                        pine = biome == Survival.Biome.SNOW,
+                        pine = biome == Survival.Biome.SNOW ||
+                            biome == Survival.Biome.CONIFER_FOREST ||
+                            biome == Survival.Biome.TUNDRA,
                         jungle = biome == Survival.Biome.JUNGLE
                     )
                 }
@@ -6446,7 +6709,18 @@ class World(
             ) {
                 continue
             }
-            if (hash3(x * 3 + 1, y, z * 3 + 7) > 0.72f) {
+            if (generatorVersion >= 15 &&
+                hash3(x * 5 + 2, y, z * 5 + 9) > 0.90f
+            ) {
+                data.setLocal(lx, y, lz, Blocks.CRYSTAL)
+                if (hash3(x, y * 5, z) > 0.55f &&
+                    data.getLocal(lx, y - 1, lz) == Blocks.AIR
+                ) {
+                    data.setLocal(lx, y - 1, lz, Blocks.CRYSTAL)
+                }
+            } else if (
+                hash3(x * 3 + 1, y, z * 3 + 7) > 0.72f
+            ) {
                 data.setLocal(lx, y, lz, Blocks.STALACTITE)
                 if (hash3(x, y * 3, z) > 0.6f &&
                     data.getLocal(lx, y - 1, lz) ==
@@ -8446,6 +8720,105 @@ class World(
                             gx, hi + 1, gz,
                             if (roll > 0.95f) Blocks.MUSHROOM_RED
                             else Blocks.MUSHROOM_BROWN
+                        )
+                    }
+                    // 32-ecosystem ground cover (v15).
+                    Survival.Biome.FLOWER_PLAINS -> if (
+                        hi > SEA + 1 && roll > 0.80f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            when {
+                                roll > 0.95f -> Blocks.FLOWER
+                                roll > 0.90f -> Blocks.FLOWER_YELLOW
+                                roll > 0.86f -> Blocks.FLOWER_BLUE
+                                roll > 0.83f -> Blocks.RAIN_FLOWER
+                                else -> Blocks.GRASS_TUFT
+                            }
+                        )
+                    }
+                    Survival.Biome.GRASSLAND -> if (
+                        hi > SEA + 1 && roll > 0.82f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.97f) Blocks.FLOWER_YELLOW
+                            else Blocks.GRASS_TUFT
+                        )
+                    }
+                    Survival.Biome.SAVANNA -> if (
+                        hi > SEA + 1 && roll > 0.88f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.96f) Blocks.DEAD_BUSH
+                            else Blocks.GRASS_TUFT
+                        )
+                    }
+                    Survival.Biome.OAK_FOREST -> if (
+                        hi > SEA + 1 && roll > 0.90f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.97f) Blocks.BERRY_BUSH
+                            else Blocks.GRASS_TUFT
+                        )
+                    }
+                    Survival.Biome.CONIFER_FOREST -> if (
+                        hi > SEA + 1 && roll > 0.92f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.SNOW_LAYER)
+                    }
+                    Survival.Biome.TUNDRA -> if (
+                        hi > SEA + 1 && roll > 0.90f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.96f) Blocks.DEAD_BUSH
+                            else Blocks.SNOW_LAYER
+                        )
+                    }
+                    Survival.Biome.SWAMP -> if (
+                        hi >= SEA && hi <= SEA + 3 &&
+                        roll > reedAt
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.REED)
+                        if (roll > 0.95f) {
+                            put(gx, hi + 2, gz, Blocks.REED)
+                        }
+                    }
+                    Survival.Biome.GOBI,
+                    Survival.Biome.BADLANDS -> if (
+                        hi > SEA + 1 && roll > 0.96f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
+                    }
+                    Survival.Biome.SALT_FLAT -> if (
+                        hi > SEA && roll > 0.985f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.CRYSTAL)
+                    }
+                    Survival.Biome.BLACK_SAND -> if (
+                        hi > SEA && roll > 0.97f
+                    ) {
+                        val tall = 2 + (roll * 60f).toInt() % 3
+                        for (dy in 1..tall) {
+                            put(gx, hi + dy, gz, Blocks.BASALT)
+                        }
+                    }
+                    // Volcano lava scattered over the whole
+                    // cone (v15): flow traces and pools on
+                    // the flanks, not only the crater cap.
+                    Survival.Biome.VOLCANO -> if (
+                        generatorVersion >= 15 && hi > SEA + 3 &&
+                        roll > 0.965f
+                    ) {
+                        put(
+                            gx, hi, gz, Blocks.LAVA,
+                            onlyAir = false
+                        )
+                        put(
+                            gx, hi + 1, gz, Blocks.EMBER_ROCK
                         )
                     }
                     else -> Unit

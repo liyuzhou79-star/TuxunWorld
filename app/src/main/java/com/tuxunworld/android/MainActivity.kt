@@ -118,6 +118,12 @@ class MainActivity : Activity() {
     private var settingMsaaIndex = Perf.DEFAULT_MSAA_INDEX
     /** Exaggerated level default for new saves (v1.24.0). */
     private var settingExaggeratedLevel = TerrainScale.DEFAULT_LEVEL
+    /** Abstract stacking defaults (v3.4.0). */
+    private var settingAbstract = false
+    private var settingAbstractProb = 0.75f
+    private var settingAbstractArea = 1f
+    private var settingAbstractLayers = 3
+    private var settingAbstractLayerHeight = 18
     /**
      * Inventory selection (v1.73.0): single source for the
      * picked item and the info line; reset on every open so
@@ -3202,7 +3208,155 @@ class MainActivity : Activity() {
             }
         )
         layout.addView(sliderRow)
+        // Abstract stacking (v3.4.0): entry only while
+        // exaggerated is on; probability slider plus an
+        // expand-more secondary menu (area / layers /
+        // layer height). Touch rows are 52dp tall.
+        val abstractCheck = android.widget.CheckBox(this)
+        abstractCheck.text = "抽象的地形生成器（层叠生态）"
+        abstractCheck.textSize = fs(16f)
+        abstractCheck.isChecked = settingAbstract
+        abstractCheck.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(52))
+        layout.addView(abstractCheck)
+        var abstractProbValue = settingAbstractProb
+        val abstractProbLabel = TextView(this)
+        fun abstractProbText(): String =
+            "堆叠概率：" +
+                (abstractProbValue * 100).toInt() +
+                "% 面积层叠（默认 75%）"
+        abstractProbLabel.text = abstractProbText()
+        abstractProbLabel.textSize = fs(15f)
+        layout.addView(abstractProbLabel)
+        val abstractProbSeek = GuardedSeekBar(this)
+        abstractProbSeek.max = 100
+        abstractProbSeek.progress =
+            (abstractProbValue * 100).toInt()
+        abstractProbSeek.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(52))
+        abstractProbSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    bar: SeekBar?, value: Int,
+                    fromUser: Boolean
+                ) {
+                    abstractProbValue = value / 100f
+                    abstractProbLabel.text =
+                        abstractProbText()
+                }
+                override fun onStartTrackingTouch(
+                    bar: SeekBar?
+                ) {}
+                override fun onStopTrackingTouch(
+                    bar: SeekBar?
+                ) {}
+            }
+        )
+        layout.addView(abstractProbSeek)
+        val abstractMoreButton = Button(this)
+        abstractMoreButton.text = "展开更多（面积 / 层数 / 层高差）"
+        abstractMoreButton.isAllCaps = false
+        abstractMoreButton.textSize = fs(15f)
+        abstractMoreButton.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(52))
+        layout.addView(abstractMoreButton)
+        val abstractMore = LinearLayout(this)
+        abstractMore.orientation = LinearLayout.VERTICAL
+        abstractMore.visibility = View.GONE
+        var abstractAreaValue = settingAbstractArea
+        var abstractLayersValue = settingAbstractLayers
+        var abstractLayerHeightValue =
+            settingAbstractLayerHeight
+        fun abstractSlider(
+            label: () -> String, max: Int, progress: Int,
+            onChange: (Int) -> Unit
+        ) {
+            val tv = TextView(this)
+            tv.text = label()
+            tv.textSize = fs(15f)
+            abstractMore.addView(tv)
+            val seek = GuardedSeekBar(this)
+            seek.max = max
+            seek.progress = progress
+            seek.layoutParams =
+                LinearLayout.LayoutParams(-1, dp(52))
+            seek.setOnSeekBarChangeListener(
+                object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(
+                        bar: SeekBar?, value: Int,
+                        fromUser: Boolean
+                    ) {
+                        onChange(value)
+                        tv.text = label()
+                    }
+                    override fun onStartTrackingTouch(
+                        bar: SeekBar?
+                    ) {}
+                    override fun onStopTrackingTouch(
+                        bar: SeekBar?
+                    ) {}
+                }
+            )
+            abstractMore.addView(seek)
+        }
+        abstractSlider(
+            {
+                "堆叠面积倍率：" + String.format(
+                    java.util.Locale.US, "%.1f",
+                    abstractAreaValue
+                )
+            },
+            26,
+            ((abstractAreaValue - 0.4f) * 10).toInt()
+        ) { abstractAreaValue = 0.4f + it / 10f }
+        abstractSlider(
+            { "堆叠层数：" + abstractLayersValue + " 层" },
+            5, abstractLayersValue - 1
+        ) { abstractLayersValue = it + 1 }
+        abstractSlider(
+            {
+                "层高差：" + abstractLayerHeightValue + " 格"
+            },
+            42, abstractLayerHeightValue - 6
+        ) { abstractLayerHeightValue = it + 6 }
+        layout.addView(abstractMore)
+        abstractMoreButton.setOnClickListener {
+            val show = abstractMore.visibility != View.VISIBLE
+            abstractMore.visibility =
+                if (show) View.VISIBLE else View.GONE
+            abstractMoreButton.text = if (show) {
+                "收起（面积 / 层数 / 层高差）"
+            } else {
+                "展开更多（面积 / 层数 / 层高差）"
+            }
+        }
+        fun refreshAbstractVisibility() {
+            val vis = if (exaggeratedCheck.isChecked) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+            abstractCheck.visibility = vis
+            val sub = if (exaggeratedCheck.isChecked &&
+                abstractCheck.isChecked
+            ) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+            abstractProbLabel.visibility = sub
+            abstractProbSeek.visibility = sub
+            abstractMoreButton.visibility = sub
+            if (sub == View.GONE) {
+                abstractMore.visibility = View.GONE
+            }
+        }
+        abstractCheck.setOnCheckedChangeListener { _, _ ->
+            refreshAbstractVisibility()
+        }
+        refreshAbstractVisibility()
         exaggeratedCheck.setOnCheckedChangeListener { _, _ ->
+            refreshAbstractVisibility()
             levelLabel.text = levelText()
             guideText?.text = TerrainGuide.text(
                 exaggeratedCheck.isChecked, levelValue
@@ -3221,13 +3375,28 @@ class MainActivity : Activity() {
             .setPositiveButton("创建") { _, _ ->
                 settingExaggerated = exaggeratedCheck.isChecked
                 settingExaggeratedLevel = levelValue
+                settingAbstract = abstractCheck.isChecked
+                settingAbstractProb = abstractProbValue
+                settingAbstractArea = abstractAreaValue
+                settingAbstractLayers = abstractLayersValue
+                settingAbstractLayerHeight =
+                    abstractLayerHeightValue
                 persistSettings()
                 newGame(
                     nameInput.text.toString(),
                     seedInput.text.toString(),
                     exaggeratedCheck.isChecked,
                     creativeRadio.isChecked,
-                    levelValue
+                    levelValue,
+                    if (exaggeratedCheck.isChecked &&
+                        abstractCheck.isChecked
+                    ) {
+                        abstractProbValue
+                    } else {
+                        0f
+                    },
+                    abstractAreaValue, abstractLayersValue,
+                    abstractLayerHeightValue
                 )
             }
             .setNegativeButton("取消", null)
@@ -3334,7 +3503,18 @@ class MainActivity : Activity() {
         seedText: String = "",
         exaggerated: Boolean = settingExaggerated,
         creative: Boolean = false,
-        exaggeratedLevel: Float = settingExaggeratedLevel
+        exaggeratedLevel: Float = settingExaggeratedLevel,
+        abstractProb: Float = if (settingExaggerated &&
+            settingAbstract
+        ) {
+            settingAbstractProb
+        } else {
+            0f
+        },
+        abstractArea: Float = settingAbstractArea,
+        abstractLayers: Int = settingAbstractLayers,
+        abstractLayerHeight: Int =
+            settingAbstractLayerHeight
     ) {
         // Blank seed = truly fresh random (v1.27.0 root fix):
         // system entropy, never equal to an existing save seed
@@ -3345,11 +3525,15 @@ class MainActivity : Activity() {
         // Old saves keep their own version, depth and
         // terrain exactly.
         val world = World(
-            seed, generatorVersion = 14, exaggerated = exaggerated,
+            seed, generatorVersion = 15, exaggerated = exaggerated,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel),
             undergroundDepth = TerrainScale.depthFor(
                 exaggerated, exaggeratedLevel
-            )
+            ),
+            abstractProb = abstractProb,
+            abstractArea = abstractArea,
+            abstractLayers = abstractLayers,
+            abstractLayerHeight = abstractLayerHeight
         )
         mainWorld = world
         dimWorld = null
@@ -3443,6 +3627,10 @@ class MainActivity : Activity() {
                 exaggerated = main.exaggerated,
                 exaggeratedLevel = main.exaggeratedLevel,
                 undergroundDepth = main.undergroundDepth,
+                abstractProb = main.abstractProb,
+                abstractArea = main.abstractArea,
+                abstractLayers = main.abstractLayers,
+                abstractLayerHeight = main.abstractLayerHeight,
                 villagers = state.villagerBook.encode(),
                 experience = state.experience.encode(),
                 dimension = dimension,
@@ -3526,7 +3714,11 @@ class MainActivity : Activity() {
             val world = World(
                 seed, meta.generatorVersion, meta.exaggerated,
                 exaggeratedLevel = meta.exaggeratedLevel,
-                undergroundDepth = meta.undergroundDepth
+                undergroundDepth = meta.undergroundDepth,
+                abstractProb = meta.abstractProb,
+                abstractArea = meta.abstractArea,
+                abstractLayers = meta.abstractLayers,
+                abstractLayerHeight = meta.abstractLayerHeight
             )
             if (!world.applyEncoded(bytes)) return false
             mainWorld = world
@@ -4088,6 +4280,19 @@ class MainActivity : Activity() {
         settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
         settingMuted = prefs.getBoolean("muted", false)
         settingExaggerated = prefs.getBoolean("exaggeratedTerrain", false)
+        settingAbstract = prefs.getBoolean("abstractTerrain", false)
+        settingAbstractProb = prefs.getFloat(
+            "abstractProb", 0.75f
+        ).coerceIn(0f, 1f)
+        settingAbstractArea = prefs.getFloat(
+            "abstractArea", 1f
+        ).coerceIn(0.4f, 3f)
+        settingAbstractLayers = prefs.getInt(
+            "abstractLayers", 3
+        ).coerceIn(1, 6)
+        settingAbstractLayerHeight = prefs.getInt(
+            "abstractLayerHeight", 18
+        ).coerceIn(6, 48)
         settingStyle = prefs.getInt("artStyle", 0).coerceIn(0, 1)
         settingMsaaIndex = prefs.getInt(
             "msaaIndex", Perf.DEFAULT_MSAA_INDEX
@@ -4144,6 +4349,14 @@ class MainActivity : Activity() {
             .putFloat("volume", settingVolume)
             .putBoolean("muted", settingMuted)
             .putBoolean("exaggeratedTerrain", settingExaggerated)
+            .putBoolean("abstractTerrain", settingAbstract)
+            .putFloat("abstractProb", settingAbstractProb)
+            .putFloat("abstractArea", settingAbstractArea)
+            .putInt("abstractLayers", settingAbstractLayers)
+            .putInt(
+                "abstractLayerHeight",
+                settingAbstractLayerHeight
+            )
             .putInt("artStyle", settingStyle)
             .putInt("msaaIndex", settingMsaaIndex)
             .putInt("lightingIndex", state.lightingIndex)
