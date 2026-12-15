@@ -381,17 +381,17 @@ object ChestGrid {
     const val GAP_DP = 7f
     const val CHEST_COLS = 6
 
-    fun colsFor(widthDp: Float, minCellDp: Float = MIN_CELL_DP): Int {
+    inline fun colsFor(widthDp: Float, minCellDp: Float = MIN_CELL_DP): Int {
         if (widthDp <= 0f) return 1
         val cols = ((widthDp + GAP_DP) / (minCellDp + GAP_DP)).toInt()
         return cols.coerceIn(1, 12)
     }
 
-    fun cellSize(widthDp: Float, cols: Int): Float =
+    inline fun cellSize(widthDp: Float, cols: Int): Float =
         (widthDp - GAP_DP * (cols - 1)) / cols
 
     /** Rect (x, y, w, h) of cell [index]; square, aligned. */
-    fun cellRect(index: Int, widthDp: Float, cols: Int): FloatArray {
+    inline fun cellRect(index: Int, widthDp: Float, cols: Int): FloatArray {
         val cell = cellSize(widthDp, cols)
         val col = index % cols
         val row = index / cols
@@ -400,7 +400,7 @@ object ChestGrid {
         )
     }
 
-    fun contentHeight(count: Int, widthDp: Float, cols: Int): Float {
+    inline fun contentHeight(count: Int, widthDp: Float, cols: Int): Float {
         if (count <= 0) return 0f
         val rows = (count + cols - 1) / cols
         val cell = cellSize(widthDp, cols)
@@ -444,7 +444,7 @@ class IconCacheModel(private val cap: Int = 256) {
     var invalidations = 0
         private set
 
-    fun key(item: Int, style: Int): Long =
+    inline fun key(item: Int, style: Int): Long =
         (item.toLong() shl 8) or (style.toLong() and 0xFF)
 
     /** True when present (and marks it recently used). */
@@ -503,7 +503,7 @@ object SettingsLayout {
     const val TOGGLE_PILL_H = 42f
 
     /** Content height including bottom padding. */
-    fun contentHeight(rowHeights: List<Float>): Float {
+    inline fun contentHeight(rowHeights: List<Float>): Float {
         if (rowHeights.isEmpty()) return BOTTOM_PAD
         return rowHeights.sum() +
             ROW_GAP * rowHeights.size + BOTTOM_PAD
@@ -511,11 +511,11 @@ object SettingsLayout {
 
     /** Furthest scroll: last row bottom sits BOTTOM_PAD above
      *  the viewport bottom, never hidden by the footer. */
-    fun maxScroll(contentH: Float, viewportH: Float): Float =
+    inline fun maxScroll(contentH: Float, viewportH: Float): Float =
         maxOf(0f, contentH - viewportH)
 
     /** True when [rowBottom] is fully visible at [scroll]. */
-    fun rowFullyVisible(
+    inline fun rowFullyVisible(
         rowBottom: Float, scroll: Float, viewportH: Float
     ): Boolean = rowBottom - scroll <= viewportH
 }

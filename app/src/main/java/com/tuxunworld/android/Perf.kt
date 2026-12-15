@@ -414,21 +414,21 @@ object Perf {
  * be a stored colour.
  */
 class MinimapEstimateCache {
-    private val keys = LongArray(SLOTS)
-    private val occupied = BooleanArray(SLOTS)
-    private val colors = IntArray(SLOTS)
+    @PublishedApi internal val keys = LongArray(SLOTS)
+    @PublishedApi internal val occupied = BooleanArray(SLOTS)
+    @PublishedApi internal val colors = IntArray(SLOTS)
 
-    private fun slot(x: Int, z: Int): Int {
+    @PublishedApi internal inline fun slot(x: Int, z: Int): Int {
         var h = x * 73856093 xor (z * 83492791)
         h = h xor (h ushr 13)
         return h and (SLOTS - 1)
     }
 
-    private fun key(x: Int, z: Int): Long =
+    @PublishedApi internal inline fun key(x: Int, z: Int): Long =
         (x.toLong() shl 32) or (z.toLong() and 0xFFFFFFFFL)
 
     /** Cached colour for ([x], [z]), or [MISS]. */
-    fun get(x: Int, z: Int): Int {
+    inline fun get(x: Int, z: Int): Int {
         val slot = slot(x, z)
         return if (occupied[slot] && keys[slot] == key(x, z)) {
             colors[slot]
@@ -437,7 +437,7 @@ class MinimapEstimateCache {
         }
     }
 
-    fun put(x: Int, z: Int, color: Int) {
+    inline fun put(x: Int, z: Int, color: Int) {
         if (color == MISS) return
         val slot = slot(x, z)
         keys[slot] = key(x, z)
@@ -445,7 +445,7 @@ class MinimapEstimateCache {
         colors[slot] = color
     }
 
-    fun clear() {
+    inline fun clear() {
         occupied.fill(false)
     }
 

@@ -17,9 +17,9 @@ class Experience {
         private set
 
     /** Points needed to go from [level] to level+1. */
-    fun need(): Int = needFor(level)
+    inline fun need(): Int = needFor(level)
 
-    fun fraction(): Float =
+    inline fun fraction(): Float =
         (points.toFloat() / need()).coerceIn(0f, 1f)
 
     /** Add points; returns how many levels were gained. */
@@ -74,7 +74,7 @@ class Experience {
     }
 
     companion object {
-        fun needFor(level: Int): Int = 12 + 8 * level.coerceAtLeast(0)
+        inline fun needFor(level: Int): Int = 12 + 8 * level.coerceAtLeast(0)
 
         // Experience sources (survival only).
         const val XP_COAL = 3
@@ -91,7 +91,7 @@ class Experience {
         const val XP_TRADE = 3
         const val XP_CHEST = 6
 
-        fun xpForBlock(block: Int): Int = when (block) {
+        inline fun xpForBlock(block: Int): Int = when (block) {
             Blocks.COAL -> XP_COAL
             Blocks.IRON_ORE -> XP_IRON
             Blocks.GOLD -> XP_GOLD

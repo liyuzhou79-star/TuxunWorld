@@ -961,16 +961,16 @@ object Crafting {
  * breaks). Pure logic, unit tested. Old saves without the field load full.
  */
 class ToolDurability {
-    private val left = HashMap<Int, Int>()
+    @PublishedApi internal val left = HashMap<Int, Int>()
 
-    fun remaining(item: Int): Int {
+    inline fun remaining(item: Int): Int {
         val max = Items.maxDurability(item)
         if (max == 0) return 0
         return (left[item] ?: max).coerceIn(0, max)
     }
 
     /** 0..1 fraction for the durability bar; -1 when not a tool. */
-    fun fraction(item: Int): Float {
+    inline fun fraction(item: Int): Float {
         val max = Items.maxDurability(item)
         if (max == 0) return -1f
         return remaining(item).toFloat() / max

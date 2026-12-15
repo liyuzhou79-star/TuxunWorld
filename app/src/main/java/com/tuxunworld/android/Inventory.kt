@@ -30,7 +30,7 @@ class Inventory {
     }
 
     /** Creative mode affords everything: every item is infinite. */
-    fun canAfford(cost: Map<Int, Int>): Boolean =
+    inline fun canAfford(cost: Map<Int, Int>): Boolean =
         creative || cost.all { (item, amount) -> count(item) >= amount }
 
     /** Pay a crafting cost atomically: either everything is deducted or nothing is. */
@@ -45,7 +45,7 @@ class Inventory {
     inline fun canPlace(item: Int): Boolean = creative || count(item) > 0
 
     /** Consume one block for placing. Creative mode never consumes. */
-    fun consumeForPlace(item: Int): Boolean {
+    inline fun consumeForPlace(item: Int): Boolean {
         if (creative) return true
         return remove(item, 1)
     }
@@ -144,7 +144,7 @@ class Inventory {
 /** What a dug block drops into the world as a pickup. */
 object Drops {
     /** Item id dropped by [block], or null for no drop (bedrock, water, air). */
-    fun yieldFor(block: Int): Int? = when (block) {
+    inline fun yieldFor(block: Int): Int? = when (block) {
         Blocks.AIR, Blocks.WATER, Blocks.WATERFALL, Blocks.LAVA,
         Blocks.BEDROCK -> null
         Blocks.EMBER_ORE -> Items.EMBER_CRYSTAL

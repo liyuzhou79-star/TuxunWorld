@@ -23,24 +23,24 @@ object Villagers {
 
     val PROFESSION_NAMES = listOf("农夫", "樵夫", "渔夫", "石匠")
 
-    private val NAMES = listOf(
+    @PublishedApi internal val NAMES = listOf(
         "阿禾", "老松", "小渔", "青禾", "大山", "阿蓝",
         "麦子", "石头", "阿泉", "春芽", "老柏", "小满",
         "老岩", "青砖", "阿瓦", "大柱"
     )
 
     /** Deterministic name for villager [index] of a village. */
-    fun nameFor(centerX: Int, centerZ: Int, index: Int): String {
+    inline fun nameFor(centerX: Int, centerZ: Int, index: Int): String {
         val h = mix(centerX, centerZ, index * 7 + 1)
         return NAMES[(h % NAMES.size).toInt()]
     }
 
     /** Each village gets one of each profession, order by seed. */
-    fun professionFor(centerX: Int, centerZ: Int, index: Int): Int =
+    inline fun professionFor(centerX: Int, centerZ: Int, index: Int): Int =
         ((index + mix(centerX, centerZ, 3) % PER_VILLAGE) % PER_VILLAGE)
             .toInt()
 
-    private fun mix(x: Int, z: Int, salt: Int): Long {
+    @PublishedApi internal inline fun mix(x: Int, z: Int, salt: Int): Long {
         var h = x.toLong() * 374761393L + z.toLong() * 668265263L +
             salt.toLong() * 2246822519L
         h = (h xor (h shr 13)) * 1274126177L
@@ -55,7 +55,7 @@ object Villagers {
      * 0.5 sunset, 0.75 midnight): wander the village by day, head
      * home at dusk, stay by the house through the night.
      */
-    fun phaseAt(timeOfDay: Float): Phase = when {
+    inline fun phaseAt(timeOfDay: Float): Phase = when {
         timeOfDay in 0.02f..0.44f -> Phase.WANDER
         timeOfDay in 0.44f..0.56f -> Phase.HEAD_HOME
         timeOfDay >= 0.56f || timeOfDay < 0.02f -> Phase.AT_HOME
@@ -206,14 +206,14 @@ object Villagers {
         ][tier]
     }
 
-    fun tierUnlocked(tier: Int, affection: Int): Boolean = when {
+    inline fun tierUnlocked(tier: Int, affection: Int): Boolean = when {
         tier < 2 -> true
         tier == 2 -> affection >= AFFECTION_UNLOCK
         else -> affection >= AFFECTION_UNLOCK2
     }
 
     /** Affection still needed for the next locked tier, or 0. */
-    fun affectionToNextTier(affection: Int): Int = when {
+    inline fun affectionToNextTier(affection: Int): Int = when {
         affection < AFFECTION_UNLOCK -> AFFECTION_UNLOCK - affection
         affection < AFFECTION_UNLOCK2 -> AFFECTION_UNLOCK2 - affection
         else -> 0
@@ -288,7 +288,7 @@ object Villagers {
     enum class Route { WANDER, TO_DOOR_OUT, ENTER, INSIDE, TO_DOOR_IN, EXIT }
 
     /** Next route leg from the daily [phase] and leg completion. */
-    fun nextRoute(route: Route, phase: Phase, reached: Boolean): Route =
+    inline fun nextRoute(route: Route, phase: Phase, reached: Boolean): Route =
         when (phase) {
             Phase.WANDER -> when (route) {
                 Route.INSIDE -> Route.TO_DOOR_IN
@@ -408,7 +408,7 @@ object WaterfallFx {
     const val AUDIBLE_RADIUS = 48f
 
     /** 0..1 loop level at [dist] blocks from the plunge pool. */
-    fun levelForDistance(dist: Float): Float {
+    inline fun levelForDistance(dist: Float): Float {
         if (dist >= AUDIBLE_RADIUS) return 0f
         val t = 1f - dist.coerceAtLeast(0f) / AUDIBLE_RADIUS
         return t * t
