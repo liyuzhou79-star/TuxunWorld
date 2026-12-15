@@ -521,9 +521,15 @@ class HudView(
                     )
                 }
             } else if (w.isEarth) {
-                TemplateMap.surfaceName(
-                    EarthTemplate.codeAt(bx, bz, w.earthScale)
-                )
+                EarthTemplate.nameAt(
+                    bx, bz, w.earthScale
+                ).ifEmpty {
+                    TemplateMap.surfaceName(
+                        EarthTemplate.codeAt(
+                            bx, bz, w.earthScale
+                        )
+                    )
+                }
             } else if (inMansion) {
                 "林间大宅"
             } else if (inSite && site != null) {

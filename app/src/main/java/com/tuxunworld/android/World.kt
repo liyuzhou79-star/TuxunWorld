@@ -6641,6 +6641,10 @@ class World(
                         val edge = col.roadHalfU -
                             col.roadDistU
                         val b = when {
+                            BeijingTemplate.zebraAt(
+                                x, z, col.roadClass,
+                                col.roadDistU, col.roadHalfU
+                            ) -> Blocks.ZEBRA
                             col.roadDistU < 1f &&
                                 col.roadClass < 5 ->
                                 Blocks.CENTER_YELLOW
@@ -6681,6 +6685,13 @@ class World(
                                 Blocks.BRIDGE_DECK
                             }
                         )
+                        if (BeijingTemplate.pierAt(x, z)) {
+                            for (y in ground + 1 until deck) {
+                                data.setLocal(
+                                    lx, y, lz, Blocks.CURB
+                                )
+                            }
+                        }
                     }
                     BeijingTemplate.WATER -> {
                         data.setLocal(

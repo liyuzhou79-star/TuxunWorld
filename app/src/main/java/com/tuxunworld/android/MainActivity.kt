@@ -1443,6 +1443,8 @@ class MainActivity : Activity() {
         // place name first, teleport only on confirm.
         val placeName = if (w.isBeijing) {
             BeijingTemplate.nameAt(tx, tz, w.earthScale)
+        } else if (w.isEarth) {
+            EarthTemplate.nameAt(tx, tz, w.earthScale)
         } else {
             ""
         }

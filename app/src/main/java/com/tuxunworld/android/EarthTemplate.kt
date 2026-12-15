@@ -144,4 +144,47 @@ object EarthTemplate {
 
     fun biomeAt(x: Int, z: Int, scale: Float = 1f): Survival.Biome =
         biomeForCode(codeAt(x, z, scale))
+
+    /**
+     * Handmade place-name points (v6.17.0) for the pin
+     * preview and HUD; the map itself stays label-free.
+     * Coordinates are template cells relative to centre,
+     * from lon/lat over the -25..-11 / 62.9..67 bbox.
+     */
+    val PLACES = listOf(
+        Triple("雷克雅未克", -2251, 1082),
+        Triple("阿克雷里", -51, -987),
+        Triple("瓦特纳冰川", 686, 744),
+        Triple("黄金瀑布", -1211, 838),
+        Triple("黑沙滩", -594, 2096),
+        Triple("冰河湖", 1040, 1217),
+        Triple("米湖", 577, -879),
+        Triple("斯奈山半岛", -2857, 135),
+        Triple("西峡湾", -2571, -1284),
+        Triple("胡萨维克", 377, -1474),
+        Triple("埃伊尔斯塔济", 2063, -433),
+        Triple("维克镇", -577, 2068),
+        Triple("凯夫拉维克", -2606, 1298),
+        Triple("阿斯恰火山", 714, -108),
+        Triple("埃亚菲亚德拉冰盖", -926, 1785)
+    )
+
+    /** Nearest place name within radius cells, or "". */
+    fun nameAt(
+        x: Int, z: Int, scale: Float = 1f,
+        radiusCells: Float = 260f
+    ): String {
+        val cx = x / scale
+        val cz = z / scale
+        var best = ""
+        var bestD = radiusCells
+        for ((name, px, pz) in PLACES) {
+            val d = kotlin.math.hypot(cx - px, cz - pz)
+            if (d < bestD) {
+                bestD = d
+                best = name
+            }
+        }
+        return best
+    }
 }

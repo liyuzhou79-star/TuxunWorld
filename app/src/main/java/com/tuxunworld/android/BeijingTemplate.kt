@@ -445,6 +445,28 @@ object BeijingTemplate {
         return gx == 0 && gz == 20
     }
 
+    /**
+     * Crosswalk stripes (v6.17.0): on major roads near
+     * a hashed intersection grid, alternating bands
+     * across the carriageway.
+     */
+    fun zebraAt(
+        x: Int, z: Int, roadClass: Int,
+        distU: Float, halfU: Float
+    ): Boolean {
+        if (roadClass >= 5) return false
+        if (distU > halfU - 4f) return false
+        val nearGrid = Math.floorMod(x, 160) < 14 ||
+            Math.floorMod(z, 160) < 14
+        if (!nearGrid) return false
+        return ((x + z) / 3) % 2 == 0
+    }
+
+    /** Bridge pier spacing (v6.17.0), deterministic. */
+    fun pierAt(x: Int, z: Int): Boolean =
+        Math.floorMod(x, 48) == 0 &&
+            Math.floorMod(z, 48) == 0
+
     /** Surface word for the HUD when no real name is near. */
     fun surfaceName(kind: Int): String = when (kind) {
         ROAD, BRIDGE -> "道路"
