@@ -57,7 +57,7 @@ class V680Test {
             )
             assertTrue(EarthTemplate.heightAt(0, 0) > 150)
             assertEquals(
-                World.SEA - 2, EarthTemplate.heightAt(100, 100)
+                27, EarthTemplate.heightAt(100, 100)
             )
             // Outside the template: ocean forever.
             assertEquals(0, EarthTemplate.codeAt(99999, 99999))
@@ -101,7 +101,7 @@ class V680Test {
         assertTrue(heightAsset.length() > 1_000_000)
         assertTrue(biomeAsset.length() > 100_000)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 169"))
-        assertTrue(gradle.contains("versionName = \"6.18.0\""))
+        assertTrue(gradle.contains("versionCode = 170"))
+        assertTrue(gradle.contains("versionName = \"6.19.0\""))
     }
 }

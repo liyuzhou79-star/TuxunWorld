@@ -115,17 +115,49 @@ object EarthTemplate {
      * exaggeration (m/2000)^0.8 * 220; seabed shelves
      * down to -40; lakes and rivers sit below water.
      */
+    /** Exaggerated land height for an elevation. */
+    fun landHeight(m: Float): Int {
+        val land = (m / 2000f).toDouble().pow(0.8) * 220.0
+        return World.SEA + 2 + land.toInt()
+    }
+
+    /**
+     * River bed (v6.19.0): carved 3 below the land
+     * formula so highland rivers run on the terrain
+     * instead of in a sea-level trench; the mouth
+     * still meets the sea.
+     */
+    fun riverBedHeight(m: Float): Int =
+        if (m <= 2f) World.SEA - 2
+        else maxOf(World.SEA - 2, landHeight(m) - 3)
+
+    /** Lake bed: 2 deeper than a river at same height. */
+    fun lakeBedHeight(m: Float): Int =
+        maxOf(World.SEA - 2, riverBedHeight(m) - 2)
+
+    /**
+     * Waterfall curtain top (v6.19.0): when an
+     * upstream river neighbour's bed is at least 8
+     * above this column, water sheets down the cliff
+     * to here; otherwise no curtain (returns [hi]).
+     */
+    fun waterfallTop(hi: Int, neighbourBeds: IntArray): Int {
+        var top = hi
+        for (n in neighbourBeds) if (n > top) top = n
+        return if (top - hi >= 8) top else hi
+    }
+
     fun heightAt(x: Int, z: Int, scale: Float = 1f): Int {
         val code = codeAt(x, z, scale)
-        if (code == 9 || code == 10) return World.SEA - 2
         val m = metersAt(x, z, scale)
+        if (code == 10) return riverBedHeight(m)
+        if (code == 9) return lakeBedHeight(m)
         if (code == 0 || m <= 0f) {
             val depth = (-m / 50f).toInt().coerceIn(2, 40)
             return World.SEA - depth
         }
-        val land = (m / 2000f).toDouble().pow(0.8) * 220.0
         val glacierBonus = if (code == 5) 6 else 0
-        return World.SEA + 2 + land.toInt() + glacierBonus
+        return landHeight(m) + glacierBonus
     }
 
     /** Game biome for a template biome code. */

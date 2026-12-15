@@ -6862,6 +6862,44 @@ class World(
                         data.setLocal(lx, y, lz, Blocks.WATER)
                     }
                 }
+                // Highland rivers/lakes carry their own
+                // water surface (v6.19.0), and a steep
+                // upstream drop sheets a waterfall
+                // curtain down the cliff.
+                if ((code == 9 || code == 10) &&
+                    hi >= seaLevel
+                ) {
+                    data.setLocal(
+                        lx, hi + 1, lz, Blocks.WATER
+                    )
+                    if (code == 10) {
+                        val beds = IntArray(4)
+                        val dxs = intArrayOf(1, -1, 0, 0)
+                        val dzs = intArrayOf(0, 0, 1, -1)
+                        for (i in 0 until 4) {
+                            val nx = x + dxs[i]
+                            val nz = z + dzs[i]
+                            beds[i] = if (
+                                EarthTemplate.codeAt(
+                                    nx, nz, earthScale
+                                ) == 10
+                            ) {
+                                EarthTemplate.heightAt(
+                                    nx, nz, earthScale
+                                ) + yOffset
+                            } else {
+                                hi
+                            }
+                        }
+                        val top = EarthTemplate
+                            .waterfallTop(hi, beds)
+                        for (y in hi + 2..top) {
+                            data.setLocal(
+                                lx, y, lz, Blocks.WATER
+                            )
+                        }
+                    }
+                }
             }
         }
         return data
