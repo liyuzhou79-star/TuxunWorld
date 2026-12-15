@@ -3845,6 +3845,27 @@ class World(
             } else {
                 0f
             }
+            // Plains / grassland / meadow dry
+            // soil, far form (v6.2.0,
+            // v34): same hashes, gates first.
+            if (generatorVersion >= 34 &&
+                farSlope <= 2 && moist < 0.55f &&
+                biome == Survival.Biome.PLAINS &&
+                hash2(x * 283 + 3, z * 283 + 11) <
+                Nature34.plainsDrySoilChance(farSlope, moist, sunlit)
+            ) { return Blocks.DIRT }
+            if (generatorVersion >= 34 &&
+                farSlope <= 3 && moist < 0.60f &&
+                biome == Survival.Biome.GRASSLAND &&
+                hash2(x * 293 + 5, z * 293 + 13) <
+                Nature34.grasslandDrySoilChance(farSlope, moist, sunlit)
+            ) { return Blocks.DIRT }
+            if (generatorVersion >= 34 &&
+                farSlope <= 2 && moist < 0.50f &&
+                biome == Survival.Biome.MEADOW &&
+                hash2(x * 307 + 7, z * 307 + 17) <
+                Nature34.meadowDrySoilChance(farSlope, moist, sunlit)
+            ) { return Blocks.DIRT }
             // Scree apron, far form (v4.7.0, v20): the
             // south drop already sampled for aspect is
             // the slope proxy, no extra sampling.
@@ -4337,27 +4358,6 @@ class World(
             ) {
                 return Blocks.DIRT
             }
-            // Plains / grassland / meadow dry
-            // soil, far form (v6.2.0,
-            // v34): same hashes, gates first.
-            if (generatorVersion >= 34 &&
-                farSlope <= 2 && moist < 0.45f &&
-                biome == Survival.Biome.PLAINS &&
-                hash2(x * 283 + 3, z * 283 + 11) <
-                Nature34.plainsDrySoilChance(farSlope, moist, sunlit)
-            ) { return Blocks.DIRT }
-            if (generatorVersion >= 34 &&
-                farSlope <= 3 && moist < 0.50f &&
-                biome == Survival.Biome.GRASSLAND &&
-                hash2(x * 293 + 5, z * 293 + 13) <
-                Nature34.grasslandDrySoilChance(farSlope, moist, sunlit)
-            ) { return Blocks.DIRT }
-            if (generatorVersion >= 34 &&
-                farSlope <= 2 && moist < 0.40f &&
-                biome == Survival.Biome.MEADOW &&
-                hash2(x * 307 + 7, z * 307 + 17) <
-                Nature34.meadowDrySoilChance(farSlope, moist, sunlit)
-            ) { return Blocks.DIRT }
             if (h in SEA + 1..SEA + 3 &&
                 !when (biome) {
                     Survival.Biome.JUNGLE,
@@ -7217,7 +7217,7 @@ class World(
                             // (v6.2.0, v34).
                             generatorVersion >= 34 &&
                                 slope <= 2 &&
-                                natureMoist < 0.45f &&
+                                natureMoist < 0.55f &&
                                 biome ==
                                 Survival.Biome.PLAINS &&
                                 hash2(x * 283 + 3, z * 283 + 11) <
@@ -7226,7 +7226,7 @@ class World(
                                 ) -> Blocks.DIRT
                             generatorVersion >= 34 &&
                                 slope <= 3 &&
-                                natureMoist < 0.50f &&
+                                natureMoist < 0.60f &&
                                 biome ==
                                 Survival.Biome.GRASSLAND &&
                                 hash2(x * 293 + 5, z * 293 + 13) <
@@ -7235,7 +7235,7 @@ class World(
                                 ) -> Blocks.DIRT
                             generatorVersion >= 34 &&
                                 slope <= 2 &&
-                                natureMoist < 0.40f &&
+                                natureMoist < 0.50f &&
                                 biome ==
                                 Survival.Biome.MEADOW &&
                                 hash2(x * 307 + 7, z * 307 + 17) <

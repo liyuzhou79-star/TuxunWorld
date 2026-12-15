@@ -2416,23 +2416,23 @@ object Nature34 {
         val t=((v-e0)/(e1-e0)).coerceIn(0f,1f)
         return t*t*(3f-2f*t)
     }
-    /** Plains dry soil: gentle dry sunlit (slope<=2, moisture<0.45). */
+    /** Plains dry soil: gentle dry sunlit (slope<=2, moisture<0.55). */
     fun plainsDrySoilChance(slope:Int,moisture:Float,sunlit:Float):Float{
-        if(slope>2||moisture>=0.45f)return 0f
-        val dry=1f-smoothstep(0.05f,0.45f,moisture.coerceIn(0f,1f))
+        if(slope>2||moisture>=0.55f)return 0f
+        val dry=1f-smoothstep(0.05f,0.55f,moisture.coerceIn(0f,1f))
         return (0.26f*dry*(0.55f+0.45f*sunlit.coerceIn(0f,1f))).coerceIn(0f,0.26f)
     }
-    /** Grassland dry soil: gentle dry sunlit (slope<=3, moisture<0.50). */
+    /** Grassland dry soil: gentle dry sunlit (slope<=3, moisture<0.60). */
     fun grasslandDrySoilChance(slope:Int,moisture:Float,sunlit:Float):Float{
-        if(slope>3||moisture>=0.50f)return 0f
-        val dry=1f-smoothstep(0.10f,0.50f,moisture.coerceIn(0f,1f))
+        if(slope>3||moisture>=0.60f)return 0f
+        val dry=1f-smoothstep(0.10f,0.60f,moisture.coerceIn(0f,1f))
         val drift=0.7f+0.1f*slope.coerceIn(0,3)
         return (0.26f*dry*drift*(0.55f+0.45f*sunlit.coerceIn(0f,1f))).coerceIn(0f,0.26f)
     }
-    /** Meadow dry soil: gentle dry sunlit (slope<=2, moisture<0.40). */
+    /** Meadow dry soil: gentle dry sunlit (slope<=2, moisture<0.50). */
     fun meadowDrySoilChance(slope:Int,moisture:Float,sunlit:Float):Float{
-        if(slope>2||moisture>=0.40f)return 0f
-        val dry=1f-smoothstep(0.05f,0.40f,moisture.coerceIn(0f,1f))
+        if(slope>2||moisture>=0.50f)return 0f
+        val dry=1f-smoothstep(0.05f,0.50f,moisture.coerceIn(0f,1f))
         return (0.24f*dry*(0.55f+0.45f*sunlit.coerceIn(0f,1f))).coerceIn(0f,0.24f)
     }
 }
