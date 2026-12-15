@@ -25,6 +25,19 @@ object ChunkMesher {
         Perf.DEFAULT_LIGHTING_INDEX
     )
 
+    /**
+     * Lighting tier (v4.0.0): 0 off / 1 basic / 2 fine,
+     * set from settings alongside [aoStrength]. Starts
+     * off until settings load applies the saved tier, so
+     * a mesh built before that keeps the old look rather
+     * than guessing. When on, the dual-channel light
+     * field (see Lighting) is applied to the finished
+     * mesh and the meshers no longer bake the old torch
+     * distance boost (the field replaces it; baking both
+     * would double-count torch light).
+     */
+    @Volatile var lightingIndex: Int = Lighting.TIER_OFF
+
     // aoFactor/faceShade/faceGlow inlined
     // (v2.4.0): called per face/corner on the
     // mesher worker; same expressions expanded
@@ -1294,9 +1307,14 @@ object ChunkMesher {
         torchesIn: FloatArray,
         useNative: Boolean
     ): MeshData {
-        val torches = nearTorches(
-            snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
-        )
+        val tier = lightingIndex
+        val torches = if (tier > Lighting.TIER_OFF) {
+            EMPTY_TORCHES
+        } else {
+            nearTorches(
+                snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
+            )
+        }
         if (useNative && !nativeFailed && NativeMesher.loaded) {
             val tables = nativeTables
             val result = NativeMesher.build(
@@ -1310,15 +1328,49 @@ object ChunkMesher {
                 result[1].size % FACE_FLOATS == 0
             ) {
                 lastUsedNative = true
-                return MeshData(result[0], result[1])
+                val mesh = MeshData(result[0], result[1])
+                applyLighting(
+                    mesh, tier,
+                    { x, y, z -> snapshot.get(x, y, z) },
+                    snapshot.cx, snapshot.cz, snapshot.topY,
+                    torchesIn
+                )
+                return mesh
             }
             nativeFailed = true
         }
         lastUsedNative = false
-        return build(
+        val mesh = build(
             snapshot.cx, snapshot.cz, snapshot.topY,
             { x, y, z -> snapshot.get(x, y, z) }, torches
         )
+        applyLighting(
+            mesh, tier,
+            { x, y, z -> snapshot.get(x, y, z) },
+            snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
+        )
+        return mesh
+    }
+
+    /**
+     * Dual-channel light field over the snapshot region,
+     * applied to the finished mesh (v4.0.0). Shared by
+     * the native and Kotlin mesh paths so both produce
+     * the same lit result; off tier is a no-op and the
+     * old torch-boost look stays byte-identical.
+     */
+    private fun applyLighting(
+        mesh: MeshData, tier: Int,
+        get: (Int, Int, Int) -> Int,
+        cx: Int, cz: Int, topY: Int,
+        external: FloatArray
+    ) {
+        if (tier <= Lighting.TIER_OFF || mesh.isEmpty) return
+        val field = Lighting.compute(
+            get, cx * World.CHUNK, cz * World.CHUNK,
+            topY, external
+        )
+        Lighting.apply(mesh, field, tier)
     }
 
     /**
@@ -1332,9 +1384,14 @@ object ChunkMesher {
         torchesIn: FloatArray,
         useNative: Boolean
     ): MeshData {
-        val torches = nearTorches(
-            snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
-        )
+        val tier = lightingIndex
+        val torches = if (tier > Lighting.TIER_OFF) {
+            EMPTY_TORCHES
+        } else {
+            nearTorches(
+                snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
+            )
+        }
         if (useNative && !nativeFailed && NativeMesher.loaded) {
             val tables = nativeTables
             val result = NativeMesher.build(
@@ -1347,18 +1404,35 @@ object ChunkMesher {
                 result[1].size % FACE_FLOATS == 0
             ) {
                 lastUsedNative = true
-                return MeshData(result[0], result[1])
+                val mesh = MeshData(result[0], result[1])
+                val x0 = snapshot.cx * World.CHUNK
+                val z0 = snapshot.cz * World.CHUNK
+                applyLighting(
+                    mesh, tier,
+                    { x, y, z ->
+                        snapshot.getLocal(x - x0, y, z - z0)
+                    },
+                    snapshot.cx, snapshot.cz, snapshot.topY,
+                    torchesIn
+                )
+                return mesh
             }
             nativeFailed = true
         }
         lastUsedNative = false
         val x0 = snapshot.cx * World.CHUNK
         val z0 = snapshot.cz * World.CHUNK
-        return build(
+        val mesh = build(
             snapshot.cx, snapshot.cz, snapshot.topY,
             { x, y, z -> snapshot.getLocal(x - x0, y, z - z0) },
             torches
         )
+        applyLighting(
+            mesh, tier,
+            { x, y, z -> snapshot.getLocal(x - x0, y, z - z0) },
+            snapshot.cx, snapshot.cz, snapshot.topY, torchesIn
+        )
+        return mesh
     }
 
     inline fun faceVisible(block: Int, neighbor: Int): Boolean =

@@ -77,11 +77,12 @@ object Perf {
     inline fun msaaSamples(index: Int): Int =
         MSAA_SAMPLES[index.coerceIn(0, MSAA_SAMPLES.size - 1)]
 
-    // ---- lighting quality (v1.24.0): off / basic / fine --------
-    // Basic (default) = face shading + corner ambient occlusion +
-    // gentle water glint. Fine deepens AO, warms the sun tint and
-    // strengthens glint/torch glow. Off drops AO and shader extras
-    // for the highest frame rate.
+    // ---- lighting quality (v4.0.0): off / basic / fine --------
+    // Basic (default) = dual-channel light propagation + smooth
+    // lighting + AO + day/night colour, baked at mesh time.
+    // Fine adds sun shadow map (PCF), water reflection/caustics
+    // and atmosphere fog in the shader, at real GPU cost. Off
+    // keeps the old face shading for the highest frame rate.
     val LIGHTING_LABELS = arrayOf(
         "关（帧率最高）", "基础（推荐）", "精美（吃性能）"
     )

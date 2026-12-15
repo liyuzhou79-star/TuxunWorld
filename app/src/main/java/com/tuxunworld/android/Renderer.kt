@@ -422,16 +422,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // ids arrive as themselves.
             val remoteBlock = LanProtocol.normalizedBlock(edit.block)
             state.world.set(edit.x, edit.y, edit.z, remoteBlock)
-            if (remoteBlock == Blocks.TORCH ||
-                Building.isLantern(remoteBlock) ||
-                remoteBlock == Blocks.EMBER_BLOCK ||
-                remoteBlock == Blocks.SIGNAL_LAMP_ON ||
-                remoteBlock == Blocks.SIGNAL_LAMP
-            ) {
-                markDirtyAround(edit.x, edit.z)
-            } else {
-                markDirtyAt(edit.x, edit.z)
-            }
+            markDirtyForLight(edit.x, edit.z, remoteBlock)
             // A remote lever/plate/wire change re-evaluates the
             // local circuit too (idempotent, v1.23.0).
             if (Signal.isSignalBlock(remoteBlock)) {
@@ -1090,6 +1081,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var chunkProgram = 0
     private var packedProgram = 0
     private var packedProgramLink = 0
+    // Sun shadow map (v4.0.0 fine tier): depth-only
+    // programs for the float/packed vertex formats, a
+    // lazily created depth FBO, and a failure latch so a
+    // driver that cannot do it just loses shadows.
+    private var depthProgram = 0
+    private var depthPackedProgram = 0
+    private var depthProgramLink = 0
+    private var depthPackedProgramLink = 0
+    private var shadowFbo = 0
+    private var shadowTex = 0
+    private var shadowFailed = false
+    private val lightMvp = FloatArray(16)
+    private val lightView = FloatArray(16)
+    private val lightProj = FloatArray(16)
+    private var shadowDrawCalls = 0
     private var lineProgram = 0
     private var textureId = 0
     private var uploadedStyleVersion = -1
@@ -1443,6 +1449,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var puOpaqueFallback = -1
     private var puOrigin = -1
     private var puBandBaseY = -1
+    // Shadow/atmosphere locations (v4.0.0), chunk+packed.
+    private var cuShadowMap = -1
+    private var cuLightMvp = -1
+    private var cuShadowStrength = -1
+    private var cuSunDir = -1
+    private var cuSkyColor = -1
+    private var puShadowMap = -1
+    private var puLightMvp = -1
+    private var puShadowStrength = -1
+    private var puSunDir = -1
+    private var puSkyColor = -1
+    private var duMvp = -1
+    private var duOrigin = -1
+    private var dpuMvp = -1
+    private var dpuOrigin = -1
+    private var dpuBandBaseY = -1
     private var lineUMvp = -1
     private var uOrigin = -1
     private var cuOrigin = -1
@@ -2116,6 +2138,26 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
 
     /**
+     * Remesh scope for one block edit under true
+     * lighting (v4.0.0): emissive blocks light the whole
+     * 3x3 ring, opaque edits near a border reshape the
+     * neighbour's sky/block falloff, everything else
+     * keeps the cheap single-chunk scope.
+     */
+    private fun markDirtyForLight(x: Int, z: Int, block: Int) {
+        val nearBorder = (x and 15) < 4 || (x and 15) > 11 ||
+            (z and 15) < 4 || (z and 15) > 11
+        if (Lighting.emission(block) > 0 ||
+            (state.lightingIndex > 0 && nearBorder &&
+                Lighting.isOpaque(block))
+        ) {
+            markDirtyAround(x, z)
+        } else {
+            markDirtyAt(x, z)
+        }
+    }
+
+    /**
      * Neighbour masks for the first-mesh wait
      * (v3.9.0): packed loadedMask | inCircleMask<<4,
      * bit per side W/E/N/S. In-circle judges the
@@ -2368,6 +2410,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
             packedProgramLink = linkStatus(packedProgram)
         }
+        depthProgram = buildProgram(VERT_DEPTH, FRAG_DEPTH, "depth")
+        depthProgramLink = linkStatus(depthProgram)
+        depthPackedProgram = buildProgram(
+            VERT_DEPTH_PACKED, FRAG_DEPTH, "depth-packed"
+        )
+        depthPackedProgramLink = linkStatus(depthPackedProgram)
+        // Shadow FBO/texture belong to the old context
+        // generation; drop the ids without deleting and
+        // recreate lazily on the next fine-tier frame.
+        shadowFbo = 0
+        shadowTex = 0
+        shadowFailed = false
         lineProgram = buildProgram(LINE_VERT, LINE_FRAG, "line")
         uTex = GLES30.glGetUniformLocation(program, "uTex")
         uMvp = GLES30.glGetUniformLocation(program, "uMvp")
@@ -2460,6 +2514,49 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         )
         puBandBaseY = GLES30.glGetUniformLocation(
             packedProgram, "uBandBaseY"
+        )
+        cuShadowMap = GLES30.glGetUniformLocation(
+            chunkProgram, "uShadowMap"
+        )
+        cuLightMvp = GLES30.glGetUniformLocation(
+            chunkProgram, "uLightMvp"
+        )
+        cuShadowStrength = GLES30.glGetUniformLocation(
+            chunkProgram, "uShadowStrength"
+        )
+        cuSunDir = GLES30.glGetUniformLocation(
+            chunkProgram, "uSunDir"
+        )
+        cuSkyColor = GLES30.glGetUniformLocation(
+            chunkProgram, "uSkyColor"
+        )
+        puShadowMap = GLES30.glGetUniformLocation(
+            packedProgram, "uShadowMap"
+        )
+        puLightMvp = GLES30.glGetUniformLocation(
+            packedProgram, "uLightMvp"
+        )
+        puShadowStrength = GLES30.glGetUniformLocation(
+            packedProgram, "uShadowStrength"
+        )
+        puSunDir = GLES30.glGetUniformLocation(
+            packedProgram, "uSunDir"
+        )
+        puSkyColor = GLES30.glGetUniformLocation(
+            packedProgram, "uSkyColor"
+        )
+        duMvp = GLES30.glGetUniformLocation(depthProgram, "uMvp")
+        duOrigin = GLES30.glGetUniformLocation(
+            depthProgram, "uOrigin"
+        )
+        dpuMvp = GLES30.glGetUniformLocation(
+            depthPackedProgram, "uMvp"
+        )
+        dpuOrigin = GLES30.glGetUniformLocation(
+            depthPackedProgram, "uOrigin"
+        )
+        dpuBandBaseY = GLES30.glGetUniformLocation(
+            depthPackedProgram, "uBandBaseY"
         )
         lineUOrigin = GLES30.glGetUniformLocation(lineProgram, "uOrigin")
         lineUAlpha = GLES30.glGetUniformLocation(lineProgram, "uAlpha")
@@ -2836,6 +2933,31 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             sunB = 1f - noon * 0.02f - dawn * 0.13f * k +
                 night * 0.10f * k
         }
+        // Fine-tier sun shadow (v4.0.0): strength follows
+        // sun height and weather; direction matches the
+        // sun billboard. Zero strength skips the depth
+        // pass entirely (night, dimension, overcast).
+        var shadowStrength = 0f
+        var sunDirX = 0f
+        var sunDirY = 1f
+        var sunDirZ = 0f
+        if (state.lightingIndex >= 2 &&
+            !state.world.isDimension && !eyeInWater &&
+            !eyeInLava
+        ) {
+            shadowStrength = Lighting.shadowStrength(
+                sunSin(), weather.skyDim()
+            )
+            val sx = sunCos() * 0.55f
+            val sy = sunSin()
+            val sz = -0.62f
+            val inv = 1f / kotlin.math.sqrt(
+                sx * sx + sy * sy + sz * sz
+            )
+            sunDirX = sx * inv
+            sunDirY = sy * inv
+            sunDirZ = sz * inv
+        }
         // Texture binds once, after the horizon disc (v1.31.0);
         // no textured draw happens before that point.
         // True frustum culling (v1.16.0): MVP planes against each
@@ -3066,6 +3188,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // buckets over chunk distance, stable within
         // a ring, scratch reused.
         sortVisibleBands()
+        // Sun shadow depth pass (v4.0.0 fine tier): near
+        // opaque bands into the shadow FBO. Failure or
+        // zero strength leaves strength 0 for this frame
+        // and the main pass shades without shadows.
+        if (shadowStrength > 0.001f) {
+            if (!renderShadowMap(eye, sunDirX, sunDirY, sunDirZ)) {
+                shadowStrength = 0f
+            }
+        }
         // Draw order (v1.75.0): horizon disc first, then the
         // atlas bind + parameter re-assert, then each textured
         // program's uniforms immediately before its own draws.
@@ -3209,6 +3340,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         )
         GLES30.glUniform1f(cuQuality, quality)
         GLES30.glUniform3f(cuSunTint, sunR, sunG, sunB)
+        GLES30.glUniform1i(cuShadowMap, 1)
+        GLES30.glUniformMatrix4fv(cuLightMvp, 1, false, lightMvp, 0)
+        GLES30.glUniform1f(cuShadowStrength, shadowStrength)
+        GLES30.glUniform3f(cuSunDir, sunDirX, sunDirY, sunDirZ)
+        GLES30.glUniform3f(cuSkyColor, sky[0], sky[1], sky[2])
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTex)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glUniform2f(
             cuAtlas, Textures.COLS.toFloat(), Textures.ROWS.toFloat()
         )
@@ -3250,6 +3389,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
             GLES30.glUniform1f(puQuality, quality)
             GLES30.glUniform3f(puSunTint, sunR, sunG, sunB)
+            GLES30.glUniform1i(puShadowMap, 1)
+            GLES30.glUniformMatrix4fv(
+                puLightMvp, 1, false, lightMvp, 0
+            )
+            GLES30.glUniform1f(puShadowStrength, shadowStrength)
+            GLES30.glUniform3f(puSunDir, sunDirX, sunDirY, sunDirZ)
+            GLES30.glUniform3f(puSkyColor, sky[0], sky[1], sky[2])
             GLES30.glUniform2f(
                 puAtlas, Textures.COLS.toFloat(),
                 Textures.ROWS.toFloat()
@@ -3992,6 +4138,211 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             visibleTransList = sortTransList
             sortTransList = tmpTransList
         }
+    }
+
+    /**
+     * Create the shadow depth FBO once (v4.0.0 fine
+     * tier). Any failure latches shadows off for the
+     * surface generation instead of risking the frame.
+     */
+    private fun ensureShadowFbo(): Boolean {
+        if (shadowFbo != 0 && shadowTex != 0) return true
+        if (shadowFailed) return false
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        shadowTex = ids[0]
+        if (shadowTex == 0) {
+            shadowFailed = true
+            return false
+        }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowTex)
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE
+        )
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0,
+            GLES30.GL_DEPTH_COMPONENT24,
+            Lighting.SHADOW_MAP_SIZE, Lighting.SHADOW_MAP_SIZE,
+            0, GLES30.GL_DEPTH_COMPONENT,
+            GLES30.GL_UNSIGNED_INT, null
+        )
+        GLES30.glGenFramebuffers(1, ids, 0)
+        shadowFbo = ids[0]
+        GLES30.glBindFramebuffer(
+            GLES30.GL_FRAMEBUFFER, shadowFbo
+        )
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER,
+            GLES30.GL_DEPTH_ATTACHMENT,
+            GLES30.GL_TEXTURE_2D, shadowTex, 0
+        )
+        val complete = GLES30.glCheckFramebufferStatus(
+            GLES30.GL_FRAMEBUFFER
+        ) == GLES30.GL_FRAMEBUFFER_COMPLETE
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        if (!complete || shadowFbo == 0) {
+            DiagLog.add(
+                "texevent shadow FBO incomplete, shadows off"
+            )
+            shadowFailed = true
+            shadowFbo = 0
+            return false
+        }
+        DiagLog.add("texevent shadow FBO ready")
+        return true
+    }
+
+    /**
+     * Sun shadow depth pass (v4.0.0 fine tier): resident
+     * opaque bands within five chunks of the stream
+     * centre drawn from the sun into the depth FBO.
+     * Casters come from the resident snapshot, not the
+     * camera-visible list, so shadows do not pop when
+     * turning. Restores viewport/FBO/blend state for the
+     * main pass. Returns false when shadows are unusable
+     * this frame (caller zeroes the strength).
+     */
+    private fun renderShadowMap(
+        eye: FloatArray,
+        sunDirX: Float, sunDirY: Float, sunDirZ: Float
+    ): Boolean {
+        if (depthProgramLink != 1 &&
+            depthPackedProgramLink != 1
+        ) {
+            return false
+        }
+        if (!ensureShadowFbo()) return false
+        val cx = eye[0] - originX.toFloat()
+        val cy = eye[1]
+        val cz = eye[2] - originZ.toFloat()
+        val dist = 190f
+        Matrix.setLookAtM(
+            lightView, 0,
+            cx + sunDirX * dist, cy + sunDirY * dist,
+            cz + sunDirZ * dist,
+            cx, cy, cz,
+            0f, 1f, 0f
+        )
+        val r = Lighting.SHADOW_RADIUS
+        Matrix.orthoM(
+            lightProj, 0, -r, r, -r, r, 20f, 380f
+        )
+        Matrix.multiplyMM(lightMvp, 0, lightProj, 0, lightView, 0)
+        GLES30.glBindFramebuffer(
+            GLES30.GL_FRAMEBUFFER, shadowFbo
+        )
+        GLES30.glViewport(
+            0, 0,
+            Lighting.SHADOW_MAP_SIZE, Lighting.SHADOW_MAP_SIZE
+        )
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthFunc(GLES30.GL_LEQUAL)
+        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glPolygonOffset(2f, 4f)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        shadowDrawCalls = 0
+        var currentPacked: Boolean? = null
+        var originMesh: ChunkMesh? = null
+        var bandBaseYCache = Float.NaN
+        var boundVao = -1
+        for (mi in 0 until chunkSnapshotCount) {
+            val mesh = chunkSnapshot[mi] ?: continue
+            if (mesh.opaqueCount == 0 || !mesh.drawable) continue
+            if (ChunkPipeline.distance(
+                    mesh.cx, mesh.cz,
+                    streamCenterX, streamCenterZ
+                ) > 5
+            ) {
+                continue
+            }
+            val packed = mesh.packed
+            if (packed && depthPackedProgramLink != 1) continue
+            if (!packed && depthProgramLink != 1) continue
+            if (currentPacked != packed) {
+                currentPacked = packed
+                GLES30.glUseProgram(
+                    if (packed) depthPackedProgram else depthProgram
+                )
+                GLES30.glUniformMatrix4fv(
+                    if (packed) dpuMvp else duMvp,
+                    1, false, lightMvp, 0
+                )
+                originMesh = null
+                bandBaseYCache = Float.NaN
+            }
+            if (mesh !== originMesh) {
+                originMesh = mesh
+                GLES30.glUniform3f(
+                    if (packed) dpuOrigin else duOrigin,
+                    ChunkPipeline.chunkOriginUniform(
+                        originX, mesh.cx
+                    ),
+                    0f,
+                    ChunkPipeline.chunkOriginUniform(
+                        originZ, mesh.cz
+                    )
+                )
+            }
+            for (bi in mesh.bands.indices) {
+                val band = mesh.bands[bi]
+                if (band.opaqueCount == 0 || band.deep) continue
+                val vao: Int
+                val indexOffset: Int
+                if (packed) {
+                    if (band.group >= mesh.groups.size) continue
+                    vao = mesh.groups[band.group].vao
+                    indexOffset = band.opaqueIndexOffset
+                    if (band.minY != bandBaseYCache) {
+                        bandBaseYCache = band.minY
+                        GLES30.glUniform1f(
+                            dpuBandBaseY, band.minY
+                        )
+                    }
+                } else {
+                    vao = band.opaqueVao
+                    indexOffset = 0
+                }
+                if (vao == 0) continue
+                if (vao != boundVao) {
+                    boundVao = vao
+                    GLES30.glBindVertexArray(vao)
+                }
+                GLES30.glDrawElements(
+                    GLES30.GL_TRIANGLES, band.opaqueCount,
+                    if (packed) {
+                        GLES30.GL_UNSIGNED_SHORT
+                    } else {
+                        GLES30.GL_UNSIGNED_INT
+                    },
+                    indexOffset
+                )
+                shadowDrawCalls++
+            }
+        }
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glBindVertexArray(0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        if (surfaceWidth > 0 && surfaceHeight > 0) {
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        }
+        return true
     }
 
     /** One visible-band pass: bind + indexed draw per band. */
@@ -8811,13 +9162,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     markDirtyAt(px, pz)
                 }
             }
-            if (hit.block == Blocks.TORCH ||
-                Building.isLantern(hit.block)
-            ) {
-                markDirtyAround(hit.x, hit.z)
-            } else {
-                markDirtyAt(hit.x, hit.z)
-            }
+            markDirtyForLight(hit.x, hit.z, hit.block)
             // Rails (v1.27.0): digging the support pops the rail
             // above off as a drop; neighbours re-orient either way.
             val aboveBlock = state.world.get(hit.x, hit.y + 1, hit.z)
@@ -9495,11 +9840,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             editBlock(x, y + 1, z, Blocks.STAR_GATE_TOP)
             onToast?.invoke("星门已开启，走进去试试")
         }
-        if (block == Blocks.TORCH || Building.isLantern(block)) {
-            markDirtyAround(x, z)
-        } else {
-            markDirtyAt(x, z)
-        }
+        markDirtyForLight(x, z, block)
         if (Piston.isPiston(block)) {
             onToast?.invoke(
                 Piston.nameOf(block) + "朝" +
@@ -13340,11 +13681,13 @@ out highp vec2 vLocal;
 out highp float vTile;
 out float vShade;
 out float vDist;
+out highp vec3 vWorld;
 void main() {
     vLocal = aUv;
     vTile = aTile;
     vShade = aShade;
     vec3 rel = aPos - uOrigin;
+    vWorld = rel;
     vDist = distance(rel, uCam);
     gl_Position = uMvp * vec4(rel, 1.0);
 }
@@ -13363,6 +13706,7 @@ out highp vec2 vLocal;
 out highp float vTile;
 out float vShade;
 out float vDist;
+out highp vec3 vWorld;
 void main() {
     uint w0 = aPacked.x;
     uint w1 = aPacked.y;
@@ -13378,6 +13722,7 @@ void main() {
     vTile = float(w1 >> 24);
     vShade = float(w0 >> 24) / 64.0;
     vec3 rel = pos - uOrigin;
+    vWorld = rel;
     vDist = distance(rel, uCam);
     gl_Position = uMvp * vec4(rel, 1.0);
 }
@@ -13397,10 +13742,17 @@ uniform vec3 uSunTint;
 uniform vec2 uAtlas;
 uniform vec2 uTileInset;
 uniform float uOpaqueFallback;
+uniform sampler2D uShadowMap;
+uniform mat4 uLightMvp;
+uniform float uShadowStrength;
+uniform vec3 uSunDir;
+uniform vec3 uSkyColor;
+uniform vec3 uCam;
 in highp vec2 vLocal;
 in highp float vTile;
 in float vShade;
 in float vDist;
+in highp vec3 vWorld;
 out vec4 fragColor;
 void main() {
     vec2 tileSize = 1.0 / uAtlas;
@@ -13413,7 +13765,9 @@ void main() {
     vec2 gradX = dFdx(vLocal) * gradScale;
     vec2 gradY = dFdy(vLocal) * gradScale;
     float alphaMul = 1.0;
+    float isWater = 0.0;
     if (int(vTile + 0.5) == 11) {
+        isWater = 1.0;
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
         uv = clamp(uv, vec2(0.378, 0.0586), vec2(0.497, 0.1081));
@@ -13445,10 +13799,73 @@ void main() {
         col += vec3(1.0, 0.97, 0.88) * glint *
                clamp(1.0 - vDist / 90.0, 0.0, 1.0);
     }
+
+    // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
+    // reflection/caustics, height fog + sun inscatter.
+    // Basic/off tiers skip the whole block; the baked
+    // dual-channel light already carries those tiers.
+    if (uQuality >= 2.0) {
+        vec3 nrm = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+        if (dot(nrm, vWorld - uCam) > 0.0) nrm = -nrm;
+        if (uShadowStrength > 0.001) {
+            vec4 lp = uLightMvp * vec4(vWorld, 1.0);
+            vec3 sc = lp.xyz / lp.w * 0.5 + 0.5;
+            if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 &&
+                sc.y < 1.0 && sc.z > 0.0 && sc.z < 1.0) {
+                float bias = max(
+                    0.0016 * (1.0 - dot(nrm, uSunDir)), 0.0004);
+                float texel = 1.0 / 1024.0;
+                float shadow = 0.0;
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        float d = texture(
+                            uShadowMap,
+                            sc.xy + vec2(float(dx), float(dy)) *
+                                texel).r;
+                        shadow += sc.z - bias > d ? 1.0 : 0.0;
+                    }
+                }
+                shadow /= 9.0;
+                float edge = smoothstep(0.0, 0.06, sc.x) *
+                    smoothstep(1.0, 0.94, sc.x) *
+                    smoothstep(0.0, 0.06, sc.y) *
+                    smoothstep(1.0, 0.94, sc.y);
+                col *= 1.0 - uShadowStrength * shadow * edge;
+            }
+        }
+        if (isWater > 0.5) {
+            vec3 viewDir = normalize(uCam - vWorld);
+            float fres = pow(
+                1.0 - clamp(viewDir.y, 0.0, 1.0), 2.0);
+            float refl = (0.16 + 0.38 * fres) *
+                clamp(1.0 - vDist / 160.0, 0.0, 1.0);
+            col = mix(col, uSkyColor * 1.15, refl);
+            float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
+                sin(vWorld.z * 1.7 - uTime * 1.6) +
+                sin((vWorld.x + vWorld.z) * 1.3 + uTime * 1.2);
+            float caustic = pow(clamp(ca * 0.34 + 0.5, 0.0, 1.0),
+                6.0);
+            col += vec3(0.75, 0.9, 1.0) * caustic * 0.20 *
+                clamp(1.0 - vDist / 90.0, 0.0, 1.0);
+        }
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
-    col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
+    float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
+    if (uQuality >= 2.0) {
+        // Height fog hugs the ground plane; sun inscatter
+        // warms the haze toward the sun (fine tier).
+        float hf = (1.0 - exp(-vDist * 0.0016)) *
+            exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.30;
+        fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
+    }
+    col = mix(col, uFogColor, fogAmt);
+    if (uQuality >= 2.0) {
+        float sunAmt = pow(max(dot(
+            normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
+        col += uSunTint * sunAmt * fogAmt * 0.10;
+    }
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
@@ -13472,10 +13889,17 @@ uniform vec3 uSunTint;
 uniform vec2 uAtlas;
 uniform vec2 uTileInset;
 uniform float uOpaqueFallback;
+uniform sampler2D uShadowMap;
+uniform mat4 uLightMvp;
+uniform float uShadowStrength;
+uniform vec3 uSunDir;
+uniform vec3 uSkyColor;
+uniform vec3 uCam;
 in highp vec2 vLocal;
 in highp float vTile;
 in float vShade;
 in float vDist;
+in highp vec3 vWorld;
 out vec4 fragColor;
 void main() {
     vec2 tileSize = 1.0 / uAtlas;
@@ -13485,7 +13909,9 @@ void main() {
     vec2 uv = origin +
         (uTileInset + f * (1.0 - 2.0 * uTileInset)) * tileSize;
     float alphaMul = 1.0;
+    float isWater = 0.0;
     if (int(vTile + 0.5) == 11) {
+        isWater = 1.0;
         alphaMul = 0.62;
     }
     if (int(vTile + 0.5) == 48) {
@@ -13500,12 +13926,108 @@ void main() {
         discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
+
+    // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
+    // reflection/caustics, height fog + sun inscatter.
+    // Basic/off tiers skip the whole block; the baked
+    // dual-channel light already carries those tiers.
+    if (uQuality >= 2.0) {
+        // Plain variant: no derivatives on this driver,
+        // up-normal approximation for bias/reflection.
+        vec3 nrm = vec3(0.0, 1.0, 0.0);
+        if (uShadowStrength > 0.001) {
+            vec4 lp = uLightMvp * vec4(vWorld, 1.0);
+            vec3 sc = lp.xyz / lp.w * 0.5 + 0.5;
+            if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 &&
+                sc.y < 1.0 && sc.z > 0.0 && sc.z < 1.0) {
+                float bias = max(
+                    0.0016 * (1.0 - dot(nrm, uSunDir)), 0.0004);
+                float texel = 1.0 / 1024.0;
+                float shadow = 0.0;
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        float d = texture(
+                            uShadowMap,
+                            sc.xy + vec2(float(dx), float(dy)) *
+                                texel).r;
+                        shadow += sc.z - bias > d ? 1.0 : 0.0;
+                    }
+                }
+                shadow /= 9.0;
+                float edge = smoothstep(0.0, 0.06, sc.x) *
+                    smoothstep(1.0, 0.94, sc.x) *
+                    smoothstep(0.0, 0.06, sc.y) *
+                    smoothstep(1.0, 0.94, sc.y);
+                col *= 1.0 - uShadowStrength * shadow * edge;
+            }
+        }
+        if (isWater > 0.5) {
+            vec3 viewDir = normalize(uCam - vWorld);
+            float fres = pow(
+                1.0 - clamp(viewDir.y, 0.0, 1.0), 2.0);
+            float refl = (0.16 + 0.38 * fres) *
+                clamp(1.0 - vDist / 160.0, 0.0, 1.0);
+            col = mix(col, uSkyColor * 1.15, refl);
+            float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
+                sin(vWorld.z * 1.7 - uTime * 1.6) +
+                sin((vWorld.x + vWorld.z) * 1.3 + uTime * 1.2);
+            float caustic = pow(clamp(ca * 0.34 + 0.5, 0.0, 1.0),
+                6.0);
+            col += vec3(0.75, 0.9, 1.0) * caustic * 0.20 *
+                clamp(1.0 - vDist / 90.0, 0.0, 1.0);
+        }
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
-    col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
+    float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
+    if (uQuality >= 2.0) {
+        float hf = (1.0 - exp(-vDist * 0.0016)) *
+            exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.30;
+        fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
+    }
+    col = mix(col, uFogColor, fogAmt);
+    if (uQuality >= 2.0) {
+        float sunAmt = pow(max(dot(
+            normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
+        col += uSunTint * sunAmt * fogAmt * 0.10;
+    }
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
+}
+"""
+        // Depth-only programs for the sun shadow map
+        // (v4.0.0 fine tier): same vertex formats and
+        // attribute locations as the chunk programs, so
+        // the resident VAOs draw unchanged.
+        private const val VERT_DEPTH = """#version 300 es
+layout(location = 0) in vec3 aPos;
+uniform mat4 uMvp;
+uniform vec3 uOrigin;
+void main() {
+    gl_Position = uMvp * vec4(aPos - uOrigin, 1.0);
+}
+"""
+        private const val VERT_DEPTH_PACKED = """#version 300 es
+layout(location = 0) in uvec2 aPacked;
+uniform mat4 uMvp;
+uniform vec3 uOrigin;
+uniform float uBandBaseY;
+void main() {
+    uint w0 = aPacked.x;
+    uint w1 = aPacked.y;
+    vec3 pos = vec3(
+        float(w0 & 0x7FFu) / 64.0,
+        uBandBaseY + float((w0 >> 11) & 0x1FFFu) / 32.0,
+        float(w1 & 0x7FFu) / 64.0);
+    gl_Position = uMvp * vec4(pos - uOrigin, 1.0);
+}
+"""
+        private const val FRAG_DEPTH = """#version 300 es
+precision mediump float;
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(1.0);
 }
 """
         private const val LINE_VERT = """#version 300 es

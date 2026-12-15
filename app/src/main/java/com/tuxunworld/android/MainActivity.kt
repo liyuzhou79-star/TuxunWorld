@@ -806,7 +806,7 @@ class MainActivity : Activity() {
             下水游泳：按住「降」潜下去、按住「跳」浮上来，不按会慢慢漂浮；水是半透明的，水下有蓝色雾。水会真的流动：挖开堤坝水往低处扩散、堵住后水面慢慢退回去，瀑布水帘挖断源头也会塌下来。
             背包：上方分类页签、中间格子阵列滑动查看、下面固定显示选中物品说明和快捷栏；单击物品选中（说明立刻跟随该格子），再点下方快捷栏格子就换进去；长按物品直接丢出一组。箱子能存东西：准星对准箱子点「放」打开，左边是背包、右边是箱子，点格子拿起、再点放下，同类自动堆叠，长按或双击整组转移，两边都能点「整理」；村庄和大宅的宝箱第一次打开奖励就在格子里，拿走后就是普通存取箱，挖掉箱子里面的东西会全掉在地上。创造模式在全屏地图点任意处还能确认传送过去，生存模式不能传送。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
             新建世界能调夸张程度（0.1 到 10，默认 0.3 就是以前的程度）：程度越高山越高、谷越深、地下越深（128/160/208/256/312 格五档），滑杆右边的圆形问号能看每一档的概率和数值；热带雨林也来了，高大乔木、多层树冠、垂着藤蔓，雨下得勤，还有鹦鹉和林蛙。
-            设置里多了边缘平滑（关/2x/4x，重启生效）和光影效果（关/基础/精美）：基础档有角落阴影、水面反光和昼夜光色，精美档更浓郁但吃性能。
+            光影效果（关/基础/精美）：基础档有真光照传播——洞穴和屋里会变暗、火把照亮一圈且隔墙不透光、树下屋檐下有阴影梯度；精美档再加太阳影子、水面反射和雾色，吃性能。关档帧率最高。
             新建世界多了十五种生态：红树林沼泽、樱花林、竹林、蘑菇岛、冰川、火山、峡谷、地下溶洞、珊瑚礁、沙漠绿洲遗迹、枫叶林、高山草甸、湿地芦苇荡、石林和钟乳石洞（多在山林与峡谷之间）。夸张程度越高，火山、峡谷、石林越大越多，瀑布也更宽更多；山崖破面有碎石岩层过渡，不再光滑直切。
             下雪时地面和树冠会慢慢积雪、越积越厚，雪停后保留，天晴慢慢融化。花草蘑菇都做了立体造型，不再是贴图方块。白天画面提亮了，设置里还有亮度（标准/明亮/更亮）。
             生物变多了：羊群、山羊、兔子、螃蟹按生态出没，夜里怪物也更密。
@@ -4353,6 +4353,7 @@ class MainActivity : Activity() {
             "lightingIndex", Perf.DEFAULT_LIGHTING_INDEX
         ).coerceIn(0, Perf.LIGHTING_LABELS.size - 1)
         ChunkMesher.aoStrength = Perf.lightingAo(state.lightingIndex)
+        ChunkMesher.lightingIndex = state.lightingIndex
         state.brightnessIndex = prefs.getInt(
             "brightnessIndex", Perf.DEFAULT_BRIGHTNESS_INDEX
         ).coerceIn(0, Perf.BRIGHTNESS_LABELS.size - 1)
@@ -4432,9 +4433,10 @@ class MainActivity : Activity() {
             .apply()
     }
 
-    /** Lighting quality change: AO strength + full remesh. */
+    /** Lighting tier change: AO + light field + remesh. */
     private fun applyLighting() {
         ChunkMesher.aoStrength = Perf.lightingAo(state.lightingIndex)
+        ChunkMesher.lightingIndex = state.lightingIndex
         if (::renderer.isInitialized) renderer.markAllDirty()
     }
 
