@@ -427,7 +427,7 @@ class V280Test {
             "v280 items checked=$checked tools=$tools " +
                 "foods=$foods"
         )
-        assertEquals(10, tools)
+        assertEquals(11, tools) // v6.3.0 yao pick
         assertEquals(5, foods)
     }
 

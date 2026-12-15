@@ -76,10 +76,10 @@ class V146Test {
                 else Drops.yieldFor(id) ?: -1).toLong()
             )
         }
-        println("GOLDEN rules=" + rules)
-        println("GOLDEN shapes=" + shapes)
-        println("GOLDEN tiles=" + tiles)
-        println("GOLDEN misc=" + misc)
+        assertEquals(-1467878944853893420L, rules) // v6.3.0 leaf tiles
+        assertEquals(-3331079422957644328L, shapes) // v6.3.0 leaf tiles
+        assertEquals(-307720495979674917L, tiles) // v6.3.0 leaf tiles
+        assertEquals(6188982141477687770L, misc) // v6.3.0 leaf tiles
         // Native mesher tables (tiles + flags) likewise.
         val t = ChunkMesher.buildNativeTables()
         var nt = 1469598103934665603L
@@ -88,7 +88,7 @@ class V146Test {
             nt = mix(nt, t.flags[i].toLong())
             for (d in 0..5) nt = mix(nt, t.tiles[i * 6 + d].toLong())
         }
-        println("GOLDEN nt=" + nt)
+        assertEquals(8273093711723455617L, nt) // v6.3.0 leaf tiles
     }
 
     @Test
@@ -189,7 +189,7 @@ class V146Test {
         assertEquals(71, enc.size)
         var eh = 1469598103934665603L
         for (x in enc) eh = mix(eh, x.toLong() and 0xFF)
-        println("GOLDEN eh=" + eh)
+        assertEquals(-3553412411637518687L, eh) // v6.3.0 leaf tiles
         // The new block rides the same one-byte edit slot.
         w.set(3, 22, 3, 250)
         val enc2 = w.encodeEdits()
