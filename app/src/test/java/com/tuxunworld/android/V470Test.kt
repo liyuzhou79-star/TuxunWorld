@@ -36,14 +36,14 @@ class V470Test {
         val sea = 15
         // Flat and low ground never grow scree.
         assertEquals(
-            0f, Nature20.screeChance(1, sea + 40, sea, 0f), 0f
+            0f, Nature20.screeChance(0, sea + 40, sea, 0f), 0f
         )
         assertEquals(
             0f, Nature20.screeChance(4, sea + 10, sea, 0f), 0f
         )
         // Steeper, higher, drier: more scree. Monotone.
         var prev = -1f
-        for (slope in 2..4) {
+        for (slope in 1..4) {
             val c = Nature20.screeChance(
                 slope, sea + 30, sea, 0.4f
             )
