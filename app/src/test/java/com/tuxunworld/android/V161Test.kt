@@ -95,7 +95,7 @@ class V161Test {
         assertEquals(
             mapOf(Items.MOSSY_STONE_BRICK to 6), recipe.cost
         )
-        assertEquals(90, Crafting.RECIPES.size)
+        assertEquals(93, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Items.MOSSY_STONE_BRICK, 6)
         assertTrue(Crafting.craft(inv, recipe))

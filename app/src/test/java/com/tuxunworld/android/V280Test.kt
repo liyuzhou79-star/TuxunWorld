@@ -214,7 +214,7 @@ class V280Test {
             Items.WOOD_AXE, Items.STONE_AXE,
             Items.WOOD_HOE, Items.STONE_HOE,
             Items.FISHING_ROD, Items.IRON_PICK,
-            Items.IRON_AXE, Items.IRON_HOE
+            Items.IRON_AXE, Items.IRON_HOE, Items.YAO_PICK
         )
         var checked = 0
         var variants = 0
@@ -336,7 +336,7 @@ class V280Test {
             Items.WOOD_AXE, Items.STONE_AXE,
             Items.WOOD_HOE, Items.STONE_HOE,
             Items.FISHING_ROD, Items.IRON_PICK,
-            Items.IRON_AXE, Items.IRON_HOE
+            Items.IRON_AXE, Items.IRON_HOE, Items.YAO_PICK
         )
         var checked = 0
         var tools = 0

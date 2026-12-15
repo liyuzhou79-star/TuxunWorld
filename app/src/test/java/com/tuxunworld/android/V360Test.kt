@@ -444,7 +444,7 @@ class V360Test {
         // Water/waterfall shader UVs match the 8x18 atlas
         // (water tile 11 row 1, waterfall tile 48 row 6).
         val renderer = source("Renderer.kt")
-        assertTrue(renderer.contains("uv.y > 0.0556"))
+        assertTrue(renderer.contains("uv.y > 0.0526"))
         assertTrue(renderer.contains("int(vTile + 0.5) == 11"))
         assertTrue(renderer.contains("int(vTile + 0.5) == 48"))
         val saveStart = main.indexOf("private fun saveGame(")

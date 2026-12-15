@@ -321,8 +321,8 @@ class V195Test {
         assertTrue(world.contains("hashRawCutoffBelow("))
         assertTrue(world.contains("hashRawCutoffAbove("))
         // v2.2.0: coal bound is the segment local.
-        assertTrue(world.contains("val cut4 = rawCut[cutAt + 4]"))
-        assertTrue(world.contains("if (r <= cut4) {"))
+        assertTrue(world.contains("val cut9 = rawCut[cutAt + 9]"))
+        assertTrue(world.contains("if (r <= cut9) {"))
         // The deep ore loop must not divide per cell.
         assertTrue(
             !world.contains("r < cum[at]")

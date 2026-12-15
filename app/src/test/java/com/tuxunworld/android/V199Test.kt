@@ -393,11 +393,11 @@ class V199Test {
         assertTrue(world.contains("if (r <= oreCut3) when {"))
         // v2.2.0: coal bound is the segment local.
         assertTrue(
-            world.contains("if (r <= cut4) {")
+            world.contains("if (r <= cut9) {")
         )
         assertTrue(world.contains("var termAt = 8"))
         assertTrue(world.contains("termAt += 4"))
-        assertTrue(world.contains("val cutAt = segStart * 7"))
+        assertTrue(world.contains("val cutAt = segStart * 12"))
         assertTrue(world.contains("segStart = segEnd + 1"))
         assertTrue(
             !world.contains("caveTerms[y * 4]")

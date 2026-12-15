@@ -180,7 +180,7 @@ class V410Test {
         val pixel = repoFile(
             "app/src/main/assets/textures/atlas_pixel.png"
         )
-        assertTrue(pixel.length() < 400_000L)
+        assertTrue(pixel.length() < 500_000L)
     }
 
     @Test

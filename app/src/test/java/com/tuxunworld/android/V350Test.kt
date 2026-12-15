@@ -63,7 +63,7 @@ class V350Test {
         // Water/waterfall UVs match 8x18 atlas; packed
         // shaders compare tile ids directly.
         val renderer = source("Renderer.kt")
-        assertTrue(renderer.contains("uv.y > 0.0556"))
+        assertTrue(renderer.contains("uv.y > 0.0526"))
         assertTrue(renderer.contains("uv.y > 0.3158"))
         assertTrue(renderer.contains("int(vTile + 0.5) == 11"))
         assertTrue(renderer.contains("int(vTile + 0.5) == 48"))
