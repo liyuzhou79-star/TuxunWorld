@@ -384,25 +384,25 @@ class V300Test {
         for (block in 0..Blocks.MAX_ID) {
             for (dir in 0..5) {
                 val tile = Textures.tileFor(block, dir)
-                assertTrue(tile in 0 until 8 * 19)
+                assertTrue(tile in 0 until 8 * 20)
                 tiles++
             }
         }
         val scratch = FloatArray(4)
-        for (tile in 0 until 8 * 19) {
+        for (tile in 0 until 8 * 20) {
             Textures.uvInto(tile, scratch)
             val col = tile % 8
             val row = tile / 8
             val inset = 0.5f / (8 * 128)
             assertEquals(col.toFloat() / 8 + inset, scratch[0], 0f)
             assertEquals(
-                row.toFloat() / 19 + inset * 2, scratch[1], 0f
+                row.toFloat() / 20 + inset * 2, scratch[1], 0f
             )
             assertEquals(
                 (col + 1).toFloat() / 8 - inset, scratch[2], 0f
             )
             assertEquals(
-                (row + 1).toFloat() / 19 - inset * 2,
+                (row + 1).toFloat() / 20 - inset * 2,
                 scratch[3], 0f
             )
             val uv = Textures.uv(tile)

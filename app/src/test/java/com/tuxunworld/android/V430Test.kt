@@ -378,10 +378,10 @@ class V430Test {
             "TW1 WORLD 99 99 1 0 1.0 40.0 2.0 - - 1.0 128 " +
                 "0 0 9.0 99.0 99 9999"
         ) as LanProtocol.Msg.WorldMsg
-        assertEquals(36, hostile.generatorVersion)
+        assertEquals(37, hostile.generatorVersion)
         // Save clamp raised to v17, old saves keep theirs.
         assertEquals(
-            36,
+            37,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
