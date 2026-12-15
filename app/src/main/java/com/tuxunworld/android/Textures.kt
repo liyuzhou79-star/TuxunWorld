@@ -253,19 +253,21 @@ object Textures {
      * mesher, per cell by far terrain and per drop. Built
      * once from the same decision below, value for value.
      */
-    private val TILE_TABLE = IntArray((Blocks.MAX_ID + 1) * 6) {
+    @PublishedApi
+    internal val TILE_TABLE = IntArray((Blocks.MAX_ID + 1) * 6) {
         computeTileFor((it / 6), it % 6)
     }
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
-    fun tileFor(block: Int, dir: Int): Int =
+    inline fun tileFor(block: Int, dir: Int): Int =
         if (dir in 0..5) {
             TILE_TABLE[block * 6 + dir]
         } else {
             computeTileFor(block, dir)
         }
 
-    private fun computeTileFor(block: Int, dir: Int): Int {
+    @PublishedApi
+    internal fun computeTileFor(block: Int, dir: Int): Int {
         if (Building.isAny(block)) {
             return when (Building.kindOf(block)) {
                 Building.WOOL_RED -> T_WOOL_RED
@@ -510,7 +512,7 @@ object Textures {
 
     /** [uv] into a caller scratch (v1.31.0): far terrain and
      *  drops asked per cell/per drop and threw the array away. */
-    fun uvInto(tile: Int, out: FloatArray) {
+    inline fun uvInto(tile: Int, out: FloatArray) {
         val col = tile % COLS
         val row = tile / COLS
         val inset = 0.5f / (COLS * TILE)

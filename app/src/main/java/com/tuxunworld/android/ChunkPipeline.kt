@@ -124,7 +124,7 @@ object ChunkPipeline {
      * resident chunks; submission pauses at the cap
      * (canSubmitMesh) instead of piling up.
      */
-    fun worstPendingFloats(
+    inline fun worstPendingFloats(
         detailRadius: Int, avgFloatsPerMesh: Int
     ): Long = (pendingMeshCap(detailRadius) + MAX_MESHING)
         .toLong() * avgFloatsPerMesh
@@ -170,11 +170,11 @@ object ChunkPipeline {
     const val DEEP_NEAR_RADIUS = 6
 
     /** Is a band wholly below the chunk surface? */
-    fun isDeepBand(bandMaxY: Float, surfaceMinY: Int): Boolean =
+    inline fun isDeepBand(bandMaxY: Float, surfaceMinY: Int): Boolean =
         bandMaxY <= surfaceMinY - 2f
 
     /** May this deep band be skipped this frame? */
-    fun deepBandCulled(
+    inline fun deepBandCulled(
         deep: Boolean, distance: Int, heightAbove: Float
     ): Boolean = deep && distance > DEEP_NEAR_RADIUS &&
         heightAbove > 0.5f
@@ -200,11 +200,11 @@ object ChunkPipeline {
      * radius 32 defers 2276/3365 (942->451MB, back
      * under the guard).
      */
-    fun deepDeferRadius(detailRadius: Int): Int =
+    inline fun deepDeferRadius(detailRadius: Int): Int =
         maxOf(10, detailRadius / 2)
 
     /** Strip deep bands from this mesh build? */
-    fun deepDeferred(
+    inline fun deepDeferred(
         distance: Int, detailRadius: Int,
         urgent: Boolean, heightAbove: Float
     ): Boolean = !urgent &&
@@ -229,7 +229,7 @@ object ChunkPipeline {
      */
     const val DEEP_RESTORE_UNDERGROUND_EXTRA = 4
 
-    fun deepRestoreDue(
+    inline fun deepRestoreDue(
         distance: Int, detailRadius: Int,
         heightAbove: Float
     ): Boolean {
@@ -257,7 +257,7 @@ object ChunkPipeline {
      * then. Horizon chunks (beyond detail) and
      * chunks with no mesh building keep theirs.
      */
-    fun farPlaceholderWorthwhile(
+    inline fun farPlaceholderWorthwhile(
         distance: Int, detailRadius: Int,
         meshInFlight: Boolean
     ): Boolean = distance > detailRadius ||
@@ -275,7 +275,7 @@ object ChunkPipeline {
      */
     const val SCAN_DEADLINE_EVERY = 64
 
-    fun scanDeadlineDue(scannedThisFrame: Int): Boolean =
+    inline fun scanDeadlineDue(scannedThisFrame: Int): Boolean =
         scannedThisFrame > 0 &&
             scannedThisFrame % SCAN_DEADLINE_EVERY == 0
 
@@ -380,7 +380,7 @@ object ChunkPipeline {
      * full-load scanned/sec falls another ~4x
      * past the time-based cooldown.
      */
-    fun nextScanCooldownMs(current: Long): Long =
+    inline fun nextScanCooldownMs(current: Long): Long =
         minOf(SCAN_COOLDOWN_MAX_MS, maxOf(
             SCAN_COOLDOWN_MS, current * 2
         ))
@@ -625,7 +625,7 @@ object ChunkPipeline {
      * The first upload always goes through (even a huge mountain mesh)
      * so progress never deadlocks; later ones respect both budgets.
      */
-    fun canUpload(
+    inline fun canUpload(
         uploadsThisFrame: Int,
         floatsThisFrame: Int,
         nextFloats: Int
@@ -673,17 +673,91 @@ object ChunkPipeline {
      * <= 0) means full budget. [capFps] <= 0 = unlimited, judged
      * against 144 so the high-refresh target never regresses.
      */
-    fun budgetFor(fps: Float, capFps: Int): Budget {
-        if (fps <= 0f) return BUDGET_FULL
+    // v3.0.0: four base budgets x three radius
+    // tiers precomputed once. budgetForRadius used
+    // to base.copy(...) a fresh Budget every frame
+    // at detail >= 12 (144 short-lived objects a
+    // second at 144fps feeding GC); every field is
+    // a val, so sharing the table entries is safe
+    // and each entry equals the old copy formula
+    // field for field.
+    @PublishedApi
+    internal val BUDGET_TABLE: Array<Budget> = arrayOf(
+        BUDGET_FULL, BUDGET_MEDIUM, BUDGET_LOW,
+        BUDGET_MIN,
+        BUDGET_FULL.copy(
+            installs = BUDGET_FULL.installs + 2,
+            uploads = BUDGET_FULL.uploads + 2,
+            uploadFloats =
+                BUDGET_FULL.uploadFloats * 3 / 2,
+            submits = BUDGET_FULL.submits + 6
+        ),
+        BUDGET_MEDIUM.copy(
+            installs = BUDGET_MEDIUM.installs + 2,
+            uploads = BUDGET_MEDIUM.uploads + 2,
+            uploadFloats =
+                BUDGET_MEDIUM.uploadFloats * 3 / 2,
+            submits = BUDGET_MEDIUM.submits + 6
+        ),
+        BUDGET_LOW.copy(
+            installs = BUDGET_LOW.installs + 2,
+            uploads = BUDGET_LOW.uploads + 2,
+            uploadFloats =
+                BUDGET_LOW.uploadFloats * 3 / 2,
+            submits = BUDGET_LOW.submits + 6
+        ),
+        BUDGET_MIN.copy(
+            installs = BUDGET_MIN.installs + 2,
+            uploads = BUDGET_MIN.uploads + 2,
+            uploadFloats =
+                BUDGET_MIN.uploadFloats * 3 / 2,
+            submits = BUDGET_MIN.submits + 6
+        ),
+        BUDGET_FULL.copy(
+            installs = BUDGET_FULL.installs + 4,
+            uploads = BUDGET_FULL.uploads + 4,
+            uploadFloats = BUDGET_FULL.uploadFloats * 2,
+            submits = BUDGET_FULL.submits * 2
+        ),
+        BUDGET_MEDIUM.copy(
+            installs = BUDGET_MEDIUM.installs + 4,
+            uploads = BUDGET_MEDIUM.uploads + 4,
+            uploadFloats =
+                BUDGET_MEDIUM.uploadFloats * 2,
+            submits = BUDGET_MEDIUM.submits * 2
+        ),
+        BUDGET_LOW.copy(
+            installs = BUDGET_LOW.installs + 4,
+            uploads = BUDGET_LOW.uploads + 4,
+            uploadFloats = BUDGET_LOW.uploadFloats * 2,
+            submits = BUDGET_LOW.submits * 2
+        ),
+        BUDGET_MIN.copy(
+            installs = BUDGET_MIN.installs + 4,
+            uploads = BUDGET_MIN.uploads + 4,
+            uploadFloats = BUDGET_MIN.uploadFloats * 2,
+            submits = BUDGET_MIN.submits * 2
+        )
+    )
+
+    /** Base budget tier 0..3 for [budgetFor]. */
+    @PublishedApi
+    internal inline fun budgetTier(
+        fps: Float, capFps: Int
+    ): Int {
+        if (fps <= 0f) return 0
         val target = if (capFps > 0) capFps.toFloat() else 144f
         val ratio = fps / target
         return when {
-            ratio >= 0.85f -> BUDGET_FULL
-            ratio >= 0.60f -> BUDGET_MEDIUM
-            ratio >= 0.40f -> BUDGET_LOW
-            else -> BUDGET_MIN
+            ratio >= 0.85f -> 0
+            ratio >= 0.60f -> 1
+            ratio >= 0.40f -> 2
+            else -> 3
         }
     }
+
+    inline fun budgetFor(fps: Float, capFps: Int): Budget =
+        BUDGET_TABLE[budgetTier(fps, capFps)]
 
     /**
      * Radius-aware budget (v1.80.0): filling a 16/32
@@ -695,29 +769,18 @@ object ChunkPipeline {
      * protected and incomplete loading simply takes
      * longer (progress is shown, target never shrinks).
      */
-    fun budgetForRadius(
+    inline fun budgetForRadius(
         fps: Float, capFps: Int, detailRadius: Int
-    ): Budget {
-        val base = budgetFor(fps, capFps)
-        return when {
-            detailRadius >= 24 -> base.copy(
-                installs = base.installs + 4,
-                uploads = base.uploads + 4,
-                uploadFloats = base.uploadFloats * 2,
-                submits = base.submits * 2
-            )
-            detailRadius >= 12 -> base.copy(
-                installs = base.installs + 2,
-                uploads = base.uploads + 2,
-                uploadFloats = base.uploadFloats * 3 / 2,
-                submits = base.submits + 6
-            )
-            else -> base
+    ): Budget = BUDGET_TABLE[
+        budgetTier(fps, capFps) + when {
+            detailRadius >= 24 -> 8
+            detailRadius >= 12 -> 4
+            else -> 0
         }
-    }
+    ]
 
     /** Budget-aware upload gate; first upload always goes through. */
-    fun canUpload(
+    inline fun canUpload(
         budget: Budget,
         uploadsThisFrame: Int,
         floatsThisFrame: Int,
@@ -1049,14 +1112,14 @@ object ChunkPipeline {
      */
     const val ORIGIN_STEP = 512.0
 
-    fun renderOrigin(coord: Double): Double =
+    inline fun renderOrigin(coord: Double): Double =
         kotlin.math.floor(coord / ORIGIN_STEP) * ORIGIN_STEP
 
     /** Eye position relative to its render origin. */
-    fun relativeCoord(coord: Double): Float =
+    inline fun relativeCoord(coord: Double): Float =
         (coord - renderOrigin(coord)).toFloat()
 
-    fun farPerFrame(detail: Int): Int = when {
+    inline fun farPerFrame(detail: Int): Int = when {
         detail >= 24 -> 12
         detail >= 12 -> 8
         else -> FAR_PER_FRAME
@@ -1075,7 +1138,7 @@ object ChunkPipeline {
      * priorities are unchanged, so detail loading
      * is never starved by the faster horizon.
      */
-    fun farPerFrame(detail: Int, view: Int): Int {
+    inline fun farPerFrame(detail: Int, view: Int): Int {
         val gap = view - detail
         val byGap = when {
             gap >= 16 -> 12
@@ -1094,7 +1157,7 @@ object ChunkPipeline {
      * [farPresent] means a usable far mesh ([farUsable]),
      * not merely a table entry.
      */
-    fun keepFullUntilFar(
+    inline fun keepFullUntilFar(
         distance: Int, viewRadius: Int, farPresent: Boolean
     ): Boolean = distance <= viewRadius + 1 && !farPresent
 }
@@ -1114,11 +1177,11 @@ object RenderDistance {
 
     /** Default for players who never touched the setting: the
      *  exact pre-v1.27 behaviour, so nothing regresses. */
-    fun defaultFor(viewRadius: Int): Int =
+    inline fun defaultFor(viewRadius: Int): Int =
         ChunkPipeline.fullDetailRadius(viewRadius)
 
     /** Clamp a requested render distance to the view distance. */
-    fun clampRender(requested: Int, viewRadius: Int): Int =
+    inline fun clampRender(requested: Int, viewRadius: Int): Int =
         requested.coerceIn(
             MIN_RENDER_CHUNKS,
             viewRadius.coerceIn(
@@ -1129,14 +1192,14 @@ object RenderDistance {
 
     /** True when the player tried to go past the view distance
      *  (the grey zone) and the hint should show. */
-    fun isBlocked(requested: Int, viewRadius: Int): Boolean =
+    inline fun isBlocked(requested: Int, viewRadius: Int): Boolean =
         requested > viewRadius.coerceIn(
             ChunkPipeline.MIN_VIEW_CHUNKS,
             ChunkPipeline.MAX_VIEW_CHUNKS
         )
 
     /** Grey zone start as a slider fraction 0..1 (1 = no grey). */
-    fun capFraction(viewRadius: Int): Float {
+    inline fun capFraction(viewRadius: Int): Float {
         val view = viewRadius.coerceIn(
             ChunkPipeline.MIN_VIEW_CHUNKS,
             ChunkPipeline.MAX_VIEW_CHUNKS
@@ -1146,7 +1209,7 @@ object RenderDistance {
     }
 
     /** Full-detail base radius before altitude/fps protection. */
-    fun effectiveBase(viewRadius: Int, renderRadius: Int): Int =
+    inline fun effectiveBase(viewRadius: Int, renderRadius: Int): Int =
         clampRender(renderRadius, viewRadius)
 }
 
@@ -1245,14 +1308,14 @@ object Movement {
     const val JUMP_VELOCITY = 8.05f
 
     /** Apex height in blocks for a take-off speed under [GRAVITY]. */
-    fun jumpHeight(velocity: Float = JUMP_VELOCITY): Float =
+    inline fun jumpHeight(velocity: Float = JUMP_VELOCITY): Float =
         velocity * velocity / (2f * GRAVITY)
 
     /**
      * Ledge step-up assist may only lift the player onto a ledge about
      * one block above where the jump (or swim) started — never two.
      */
-    fun canStepUp(targetTopY: Float, startY: Float): Boolean =
+    inline fun canStepUp(targetTopY: Float, startY: Float): Boolean =
         targetTopY <= startY + 1.05f
 }
 
@@ -1289,7 +1352,7 @@ object DetailScale {
      * may take time at radius 16/32; progress is
      * shown honestly instead of shrinking the target.
      */
-    fun targetRadius(
+    inline fun targetRadius(
         viewRadius: Int,
         heightAbove: Float,
         fps: Float,
@@ -1299,7 +1362,7 @@ object DetailScale {
         heightAbove, fps, autoSimplify
     )
 
-    fun targetRadius(
+    inline fun targetRadius(
         viewRadius: Int,
         renderRadius: Int,
         heightAbove: Float,
@@ -1318,7 +1381,7 @@ object DetailScale {
      * legacy saved `true` cannot override the
      * player's render distance.
      */
-    fun farSimplified(
+    inline fun farSimplified(
         autoSimplify: Boolean,
         heightAbove: Float,
         fps: Float
@@ -1326,7 +1389,7 @@ object DetailScale {
         (heightAbove > MID_HEIGHT || fps in 1f..<45f)
 
     /** Far heightfield quad edge for a detail mode. */
-    fun farStep(simplified: Boolean): Int = if (simplified) 4 else 2
+    inline fun farStep(simplified: Boolean): Int = if (simplified) 4 else 2
 }
 
 /** Radius state: applies the setting immediately (v1.80.0). */
@@ -1392,18 +1455,26 @@ object GlWorldState {
     const val FRAMEBUFFER = 0
     const val TEXTURE_UNIT = 0
 
+    // v3.0.0: yaw wrap constants precomputed once;
+    // bit-identical to (Math.PI * 2).toFloat() and
+    // Math.PI.toFloat() evaluated per call.
+    @PublishedApi
+    internal val TWO_PI_F: Float = (Math.PI * 2).toFloat()
+
+    @PublishedApi
+    internal val PI_F: Float = Math.PI.toFloat()
+
     /** Finite yaw wrapped to [-pi, pi]; bad input -> 0.6. */
-    fun sanitizeYaw(yaw: Float): Float {
+    inline fun sanitizeYaw(yaw: Float): Float {
         if (!yaw.isFinite()) return 0.6f
-        val twoPi = (Math.PI * 2).toFloat()
-        var y = yaw % twoPi
-        if (y > Math.PI.toFloat()) y -= twoPi
-        if (y < -Math.PI.toFloat()) y += twoPi
+        var y = yaw % TWO_PI_F
+        if (y > PI_F) y -= TWO_PI_F
+        if (y < -PI_F) y += TWO_PI_F
         return y
     }
 
     /** Finite pitch clamped like touch look; bad -> -0.08. */
-    fun sanitizePitch(pitch: Float): Float =
+    inline fun sanitizePitch(pitch: Float): Float =
         if (pitch.isFinite()) {
             World.clampPitch(pitch)
         } else {
@@ -1411,7 +1482,7 @@ object GlWorldState {
         }
 
     /** Aspect from surface size; degenerate -> 16:9-ish. */
-    fun sanitizeAspect(width: Int, height: Int): Float =
+    inline fun sanitizeAspect(width: Int, height: Int): Float =
         if (width > 0 && height > 0) {
             (width.toFloat() / height.toFloat())
                 .coerceIn(0.25f, 4f)
@@ -1428,17 +1499,17 @@ object GlWorldState {
      * fallback cannot fire, while the menu preview
      * (spawn-orbit camera) stays visible.
      */
-    fun sanitizeCoord(v: Float, fallback: Float): Float =
+    inline fun sanitizeCoord(v: Float, fallback: Float): Float =
         if (v.isFinite()) v else fallback
 
     /** True when every matrix element is finite. */
-    fun matrixFinite(m: FloatArray): Boolean {
+    inline fun matrixFinite(m: FloatArray): Boolean {
         for (v in m) if (!v.isFinite()) return false
         return true
     }
 
     /** FOV: cart speed widening, always finite and sane. */
-    fun sanitizeFov(riding: Boolean, cartSpeed: Float): Float {
+    inline fun sanitizeFov(riding: Boolean, cartSpeed: Float): Float {
         val fov = if (riding && cartSpeed.isFinite()) {
             72f + minOf(12f, cartSpeed * 0.9f)
         } else {
@@ -1462,7 +1533,7 @@ object GlWorldState {
 object AtlasTextureState {
     /** Re-upload when the surface, style or handle changed,
      *  or when a world entry explicitly requests it. */
-    fun needsUpload(
+    inline fun needsUpload(
         surfaceGen: Int, uploadedGen: Int,
         styleVersion: Int, uploadedStyleVersion: Int,
         textureId: Int, worldEntryPending: Boolean
@@ -1476,20 +1547,20 @@ object AtlasTextureState {
      *  reused: in a fresh context the same id can name the
      *  world atlas, and uploading labels into it turns every
      *  block transparent. */
-    fun dropStaleHandles(
+    inline fun dropStaleHandles(
         handleGen: Int, surfaceGen: Int
     ): Boolean = handleGen != surfaceGen
 
     /** Fog window always ordered, so smoothstep can never
      *  wash the whole world to fog colour. */
-    fun fogEnd(start: Float, end: Float): Float =
+    inline fun fogEnd(start: Float, end: Float): Float =
         if (end.isFinite() && start.isFinite()) {
             maxOf(end, start + 1f)
         } else {
             96f
         }
 
-    fun fogStart(start: Float): Float =
+    inline fun fogStart(start: Float): Float =
         if (start.isFinite()) start.coerceAtLeast(1f) else 48f
 
     /**
@@ -1500,7 +1571,7 @@ object AtlasTextureState {
      * size keeps the texture complete if the atlas
      * ever changes height again.
      */
-    fun maxMipLevel(w: Int, h: Int): Int {
+    inline fun maxMipLevel(w: Int, h: Int): Int {
         var m = maxOf(w, h)
         var level = 0
         while (m > 1) {

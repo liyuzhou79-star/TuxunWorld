@@ -19,7 +19,7 @@ object Fishing {
     enum class Reel { CAUGHT, TOO_EARLY, NONE }
 
     /** Wait seconds for a cast; [roll] is a 0..1 random value. */
-    fun waitSeconds(roll: Float, raining: Boolean): Float {
+    inline fun waitSeconds(roll: Float, raining: Boolean): Float {
         val base = MIN_WAIT + (MAX_WAIT - MIN_WAIT) * roll.coerceIn(0f, 1f)
         return if (raining) base * RAIN_WAIT_FACTOR else base
     }
@@ -80,7 +80,7 @@ object Fishing {
         }
 
         /** True once the bite window expired without a reel. */
-        fun expired(): Boolean = phase == Phase.IDLE && age > 0f
+        inline fun expired(): Boolean = phase == Phase.IDLE && age > 0f
 
         /** Reel in now. */
         fun reel(): Reel {
@@ -94,7 +94,7 @@ object Fishing {
         }
 
         /** Bobber dip depth for rendering (biting pulls it under). */
-        fun dip(): Float = when (phase) {
+        inline fun dip(): Float = when (phase) {
             Phase.BITING -> 0.16f
             Phase.WAITING -> 0.03f
             Phase.IDLE -> 0f

@@ -16,7 +16,7 @@ object GestureLogic {
     /** Horizontal must beat vertical by this factor to own the touch. */
     const val HORIZONTAL_RATIO = 1.4f
 
-    fun decide(dx: Float, dy: Float, slopPx: Float): Intent {
+    inline fun decide(dx: Float, dy: Float, slopPx: Float): Intent {
         val ax = abs(dx)
         val ay = abs(dy)
         if (ax <= slopPx && ay <= slopPx) return Intent.UNDECIDED
@@ -38,7 +38,8 @@ object DigCracks {
     // each entry is (x1, y1, x2, y2); later entries appear later.
     // v1.24.0: 24 segments in 10 stages so the crack web visibly
     // grows across the whole face in step with dig progress.
-    private val SEGMENTS = arrayOf(
+    @PublishedApi
+    internal val SEGMENTS = arrayOf(
         floatArrayOf(0.50f, 0.50f, 0.40f, 0.36f),
         floatArrayOf(0.50f, 0.50f, 0.62f, 0.38f),
         floatArrayOf(0.50f, 0.50f, 0.43f, 0.64f),
@@ -68,20 +69,20 @@ object DigCracks {
     const val STAGES = 10
 
     /** Crack stage 0..9 for [progress] 0..1 (strictly monotonic). */
-    fun stage(progress: Float): Int {
+    inline fun stage(progress: Float): Int {
         if (progress <= 0f) return 0
         return (progress * STAGES).toInt().coerceIn(0, STAGES - 1)
     }
 
     /** How many crack segments show at [progress] 0..1. */
-    fun segmentCount(progress: Float): Int {
+    inline fun segmentCount(progress: Float): Int {
         if (progress <= 0.02f) return 0
         val n = ((stage(progress) + 1) * SEGMENTS.size + STAGES - 1) / STAGES
         return n.coerceIn(1, SEGMENTS.size)
     }
 
-    fun segmentTotal(): Int = SEGMENTS.size
+    inline fun segmentTotal(): Int = SEGMENTS.size
 
     /** Segment [index] as (x1, y1, x2, y2) in face-local space. */
-    fun segment(index: Int): FloatArray = SEGMENTS[index]
+    inline fun segment(index: Int): FloatArray = SEGMENTS[index]
 }
