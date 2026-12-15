@@ -351,6 +351,6 @@ iceland_biome.gz、iceland_preview.png，2026-12-16 构建。
 数据来自 OpenStreetMap（https://www.openstreetmap.org，
 © OpenStreetMap contributors，ODbL 1.0 许可，衍生数据库
 同许可分享）。建筑体量由居住区多边形与街区程序化填充
-生成，为近似还原。模板文件 assets/earth/shuizhai_surface.gz、
-shuizhai_height.gz、shuizhai_labels.json、shuizhai_preview.png，
+生成，为近似还原。模板文件 assets/earth/shuizhai_surface、
+shuizhai_height、shuizhai_labels.json、shuizhai_preview.png，
 2026-12-16 构建。建筑/道路模型方块贴图为原创程序绘制。

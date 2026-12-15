@@ -3669,8 +3669,8 @@ class MainActivity : Activity() {
             val labels = assets.open(
                 "earth/shuizhai_labels.json"
             ).bufferedReader().readText()
-            assets.open("earth/shuizhai_surface.gz").use { s ->
-                assets.open("earth/shuizhai_height.gz").use { h ->
+            assets.open("earth/shuizhai_surface").use { s ->
+                assets.open("earth/shuizhai_height").use { h ->
                     ShuizhaiTemplate.load(s, h, labels)
                 }
             }
