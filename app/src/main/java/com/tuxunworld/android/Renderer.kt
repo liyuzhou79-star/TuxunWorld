@@ -368,6 +368,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onSleep: (() -> Unit)? = null
     var onEat: ((Int) -> Unit)? = null
     var onRainLevel: ((Float) -> Unit)? = null
+    /** Ambience/music context (v4.1.0), ~1.4x per second:
+     * biome, night, underground, inWater, dimension,
+     * weatherKind, playing. */
+    var onAmbience: ((
+        Survival.Biome, Boolean, Boolean, Boolean,
+        Boolean, Int, Boolean
+    ) -> Unit)? = null
     var onThunder: (() -> Unit)? = null
     var onWaterfallLevel: ((Float) -> Unit)? = null
     var onOpenEnchant: (() -> Unit)? = null
@@ -5114,9 +5121,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             tickAnimals(dt)
             tickVillagers(dt)
             tickWaterfall(dt)
-        } else if (state.weatherKind != 0) {
-            state.weatherKind = 0
-            onRainLevel?.invoke(0f)
+        } else {
+            if (state.weatherKind != 0) {
+                state.weatherKind = 0
+                onRainLevel?.invoke(0f)
+            }
+            // Dimension still reports ambience context
+            // (v4.1.0): cave loop + ducked music there.
+            rainReportTimer -= dt
+            if (rainReportTimer <= 0f) {
+                rainReportTimer = 0.7f
+                onAmbience?.invoke(
+                    lastBiome,
+                    Survival.isNight(state.timeOfDay),
+                    false, false, true, 0, state.playing
+                )
+            }
         }
         tickWaterFlow(dt)
         tickFarming(dt)
@@ -5747,6 +5767,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (rainReportTimer <= 0f) {
             rainReportTimer = 0.7f
             onRainLevel?.invoke(weather.rainLevel())
+            val eyeBlock = w.get(
+                bx, floor(state.eyeY()).toInt(), bz
+            )
+            onAmbience?.invoke(
+                biome,
+                Survival.isNight(state.timeOfDay),
+                state.eyeY() < w.terrainHeight(bx, bz) - 8,
+                WaterFlow.isWater(eyeBlock),
+                w.isDimension,
+                state.weatherKind,
+                state.playing
+            )
         }
     }
 
@@ -13791,6 +13823,33 @@ void main() {
         discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
+    // Per-cell variation (v4.1.0): natural tiles get a
+    // subtle per-block tint from a cell hash (period 64,
+    // a divisor of the 512 origin step, so rebasing the
+    // floating origin never shifts the pattern). Breaks
+    // up large flat tiling; fades out with distance.
+    {
+        int tileId = int(vTile + 0.5);
+        bool natural = tileId == 0 || tileId == 1 ||
+            tileId == 2 || tileId == 3 || tileId == 4 ||
+            tileId == 5 || tileId == 7 || tileId == 8 ||
+            tileId == 15 || tileId == 16 || tileId == 17 ||
+            tileId == 21 || tileId == 22 || tileId == 25 ||
+            tileId == 26;
+        if (natural) {
+            vec3 cell = mod(floor(vWorld + 0.001), 64.0);
+            float h1 = fract(sin(dot(cell,
+                vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            float h2 = fract(sin(dot(cell,
+                vec3(26.651, 14.237, 53.913))) * 28001.8384);
+            float fade = clamp(1.0 - vDist / 120.0, 0.0, 1.0);
+            float tint = mix(1.0, 0.955 + 0.09 * h1, fade);
+            float warm = (h2 - 0.5) * 0.035 * fade;
+            col *= tint;
+            col.r *= 1.0 + warm;
+            col.b *= 1.0 - warm;
+        }
+    }
     if (uQuality >= 1.0 && alphaMul < 1.0) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
@@ -13926,6 +13985,33 @@ void main() {
         discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
+    // Per-cell variation (v4.1.0): natural tiles get a
+    // subtle per-block tint from a cell hash (period 64,
+    // a divisor of the 512 origin step, so rebasing the
+    // floating origin never shifts the pattern). Breaks
+    // up large flat tiling; fades out with distance.
+    {
+        int tileId = int(vTile + 0.5);
+        bool natural = tileId == 0 || tileId == 1 ||
+            tileId == 2 || tileId == 3 || tileId == 4 ||
+            tileId == 5 || tileId == 7 || tileId == 8 ||
+            tileId == 15 || tileId == 16 || tileId == 17 ||
+            tileId == 21 || tileId == 22 || tileId == 25 ||
+            tileId == 26;
+        if (natural) {
+            vec3 cell = mod(floor(vWorld + 0.001), 64.0);
+            float h1 = fract(sin(dot(cell,
+                vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            float h2 = fract(sin(dot(cell,
+                vec3(26.651, 14.237, 53.913))) * 28001.8384);
+            float fade = clamp(1.0 - vDist / 120.0, 0.0, 1.0);
+            float tint = mix(1.0, 0.955 + 0.09 * h1, fade);
+            float warm = (h2 - 0.5) * 0.035 * fade;
+            col *= tint;
+            col.r *= 1.0 + warm;
+            col.b *= 1.0 - warm;
+        }
+    }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
     // reflection/caustics, height fog + sun inscatter.

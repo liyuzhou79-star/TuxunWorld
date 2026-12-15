@@ -110,6 +110,9 @@ class MainActivity : Activity() {
     // Settings values (persisted).
     private var settingVolume = 0.9f
     private var settingMuted = false
+    /** Background music / ambience toggles (v4.1.0). */
+    private var settingMusic = true
+    private var settingAmbience = true
     /** 夸张的地形生成器 default for new saves (v1.3.0). */
     private var settingExaggerated = false
     /** Art style: 0 pixel (default), 1 realistic (v1.13.0). */
@@ -271,6 +274,20 @@ class MainActivity : Activity() {
         }
         renderer.onSleep = { SoundFx.playSleep() }
         renderer.onRainLevel = { level -> SoundFx.setRain(level) }
+        renderer.onAmbience = { biome, night, underground,
+            inWater, dimension, weatherKind, playing ->
+            SoundFx.setAmbience(
+                Ambience.choose(
+                    biome, night, underground, inWater,
+                    dimension, weatherKind
+                )
+            )
+            SoundFx.setMusic(
+                Ambience.musicFor(
+                    playing, night, underground, dimension
+                )
+            )
+        }
         renderer.onThunder = { SoundFx.playThunder() }
         renderer.onWaterfallLevel = { level ->
             SoundFx.setWaterfall(level)
@@ -402,6 +419,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        SoundFx.resumeLoops()
         glView.onResume()
         applyDisplayMode()
     }
@@ -510,8 +528,8 @@ class MainActivity : Activity() {
         // Backgrounding can end in a kill: the save must be on
         // disk before we return (v1.50.0).
         saveWriter.flush()
-        // Rain loop must not keep playing in the background.
-        SoundFx.pauseWaterLoop()
+        // Loops must not keep playing in the background.
+        SoundFx.pauseLoops()
         glView.onPause()
     }
 
@@ -520,7 +538,7 @@ class MainActivity : Activity() {
         // Stop the info ticker and pending saves with the activity
         // (v1.22.0 audit: callbacks outlived the destroyed screen).
         handler.removeCallbacksAndMessages(null)
-        SoundFx.pauseWaterLoop()
+        SoundFx.pauseLoops()
         lanSession.stop(silent = true)
         super.onDestroy()
     }
@@ -657,6 +675,16 @@ class MainActivity : Activity() {
 
     /** Show the main menu: C++ drawn when native UI is ready, else Kotlin. */
     private fun showMenu() {
+        // Menu music + soft forest ambience (v4.1.0).
+        SoundFx.setMusic(
+            Ambience.musicFor(
+                playing = false, night = false,
+                underground = false, dimension = false
+            )
+        )
+        SoundFx.setAmbience(
+            Ambience.Choice(Ambience.FOREST_DAY, 0.45f)
+        )
         if (NativeUi.ready) {
             menuOverlay.visibility = View.GONE
             menuTouchView.visibility = View.VISIBLE
@@ -4331,6 +4359,8 @@ class MainActivity : Activity() {
         state.sensitivity = prefs.getFloat("sensitivity", 1f).coerceIn(0.4f, 2.2f)
         settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
         settingMuted = prefs.getBoolean("muted", false)
+        settingMusic = prefs.getBoolean("musicOn", true)
+        settingAmbience = prefs.getBoolean("ambienceOn", true)
         settingExaggerated = prefs.getBoolean("exaggeratedTerrain", false)
         settingAbstract = prefs.getBoolean("abstractTerrain", false)
         settingAbstractProb = prefs.getFloat(
@@ -4401,6 +4431,8 @@ class MainActivity : Activity() {
             .putFloat("sensitivity", state.sensitivity)
             .putFloat("volume", settingVolume)
             .putBoolean("muted", settingMuted)
+            .putBoolean("musicOn", settingMusic)
+            .putBoolean("ambienceOn", settingAmbience)
             .putBoolean("exaggeratedTerrain", settingExaggerated)
             .putBoolean("abstractTerrain", settingAbstract)
             .putFloat("abstractProb", settingAbstractProb)
@@ -4442,6 +4474,9 @@ class MainActivity : Activity() {
 
     private fun applyVolume() {
         SoundFx.volume = if (settingMuted) 0f else settingVolume
+        SoundFx.musicOn = settingMusic
+        SoundFx.ambienceOn = settingAmbience
+        SoundFx.refreshLoops()
     }
 
     private fun settingRow(
@@ -4720,6 +4755,32 @@ class MainActivity : Activity() {
         muteLp.topMargin = dp(10)
         muteSwitch.layoutParams = muteLp
         content.addView(muteSwitch)
+        val musicSwitch = Switch(this)
+        musicSwitch.text = "背景音乐"
+        musicSwitch.textSize = fs(17f)
+        musicSwitch.setTextColor(Color.WHITE)
+        musicSwitch.isChecked = settingMusic
+        musicSwitch.setOnCheckedChangeListener { _, checked ->
+            settingMusic = checked
+            applyVolume()
+            persistSettings()
+        }
+        musicSwitch.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(musicSwitch)
+        val ambienceSwitch = Switch(this)
+        ambienceSwitch.text = "环境声（鸟鸣虫鸣风声浪声）"
+        ambienceSwitch.textSize = fs(17f)
+        ambienceSwitch.setTextColor(Color.WHITE)
+        ambienceSwitch.isChecked = settingAmbience
+        ambienceSwitch.setOnCheckedChangeListener { _, checked ->
+            settingAmbience = checked
+            applyVolume()
+            persistSettings()
+        }
+        ambienceSwitch.layoutParams =
+            LinearLayout.LayoutParams(-1, dp(52))
+        content.addView(ambienceSwitch)
         val fpsSwitch = Switch(this)
         fpsSwitch.text = "显示帧率"
         fpsSwitch.textSize = fs(17f)
@@ -5478,6 +5539,8 @@ class MainActivity : Activity() {
                     3 -> {
                         slider("音量", 0f, 100f, settingVolume * 100f, 8)
                         toggle("静音", settingMuted)
+                        toggle("背景音乐", settingMusic)
+                        toggle("环境声（鸟鸣虫鸣风声浪声）", settingAmbience)
                     }
                     4 -> {
                         toggle("天气（雨雪雷雾）", state.weatherEnabled)
@@ -5521,7 +5584,7 @@ class MainActivity : Activity() {
                     else -> {
                         button("画面", "看多远 · 帧率 · 边缘平滑 · 光影 · 亮度")
                         button("操作", "灵敏度 · 摇杆 · 按钮 · 挖掘速度")
-                        button("声音", "音量 · 静音")
+                        button("声音", "音量 · 音乐 · 环境声")
                         button("游戏", "天气 · 字体")
                         button("日志", "诊断 · 崩溃 · 捕捉 · 详细")
                     }
@@ -6122,9 +6185,19 @@ class MainActivity : Activity() {
                         }
                         5 -> openLayoutEditor()
                     }
-                    3 -> if (row == 1) {
-                        settingMuted = !settingMuted
-                        applyVolume(); persistSettings(); refresh()
+                    3 -> when (row) {
+                        1 -> {
+                            settingMuted = !settingMuted
+                            applyVolume(); persistSettings(); refresh()
+                        }
+                        2 -> {
+                            settingMusic = !settingMusic
+                            applyVolume(); persistSettings(); refresh()
+                        }
+                        3 -> {
+                            settingAmbience = !settingAmbience
+                            applyVolume(); persistSettings(); refresh()
+                        }
                     }
                     4 -> when (row) {
                         0 -> {

@@ -407,4 +407,239 @@ object SoundFx {
             }
         }
     }
+
+    // ---- ambience + music (v4.1.0) -------------------------
+    // Original loops/tracks in assets/sounds (see
+    // Ambience.kt and CREDITS.md), streamed by MediaPlayer
+    // so decoding stays in native code and out of the Java
+    // heap. One ambience player (two briefly while
+    // crossfading) plus one music player, on a dedicated
+    // serial executor so fades never block sound effects.
+
+    @Volatile var musicOn: Boolean = true
+    @Volatile var ambienceOn: Boolean = true
+
+    private val loopExecutor = ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(8)
+    ) { r -> Thread(r, "sound-loops").apply { isDaemon = true } }
+    private val loopQueued = AtomicBoolean(false)
+    @Volatile private var foreground = true
+    @Volatile private var ambChoice: Ambience.Choice? = null
+    @Volatile private var musicChoice: Ambience.Choice? = null
+    private var ambPlayer: MediaPlayer? = null
+    private var ambName: String? = null
+    private var musicPlayer: MediaPlayer? = null
+    private var musicName: String? = null
+    @Volatile private var musicGapUntilMs = 0L
+    @Volatile private var musicToken = 0
+
+    /** Latest ambience context from the renderer. */
+    fun setAmbience(choice: Ambience.Choice) {
+        ambChoice = choice
+        queueLoopApply()
+    }
+
+    /** Latest music context (menu / day / night). */
+    fun setMusic(choice: Ambience.Choice) {
+        musicChoice = choice
+        queueLoopApply()
+    }
+
+    /** Master volume/mute or toggles changed. */
+    fun refreshLoops() {
+        queueLoopApply()
+    }
+
+    /** Pause every loop (app backgrounded). */
+    fun pauseLoops() {
+        foreground = false
+        pauseWaterLoop()
+        queueLoopApply()
+    }
+
+    /** Resume loops after returning to the foreground. */
+    fun resumeLoops() {
+        foreground = true
+        queueLoopApply()
+    }
+
+    private fun queueLoopApply() {
+        if (!loopQueued.compareAndSet(false, true)) return
+        try {
+            loopExecutor.execute {
+                loopQueued.set(false)
+                applyLoopsNow()
+            }
+        } catch (e: Exception) {
+            loopQueued.set(false)
+        }
+    }
+
+    private fun newLoopPlayer(
+        name: String, looping: Boolean, music: Boolean
+    ): MediaPlayer? {
+        val ctx = appContext ?: return null
+        return try {
+            val player = MediaPlayer()
+            ctx.assets.openFd("sounds/$name.ogg").use { fd ->
+                player.setDataSource(
+                    fd.fileDescriptor, fd.startOffset, fd.length
+                )
+            }
+            player.isLooping = looping
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(
+                        if (music) {
+                            AudioAttributes.CONTENT_TYPE_MUSIC
+                        } else {
+                            AudioAttributes.CONTENT_TYPE_SONIFICATION
+                        }
+                    )
+                    .build()
+            )
+            player.prepare()
+            player
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun applyLoopsNow() {
+        try {
+            applyAmbienceNow()
+            applyMusicNow()
+        } catch (e: Exception) {
+            // Loops must never crash the game.
+        }
+    }
+
+    private fun applyAmbienceNow() {
+        val choice = ambChoice
+        val target = if (!foreground || !ambienceOn ||
+            volume <= 0.01f || choice == null
+        ) {
+            0f
+        } else {
+            (volume * choice.gain * 0.9f).coerceIn(0f, 1f)
+        }
+        val player = ambPlayer
+        if (choice == null || target <= 0.01f) {
+            try {
+                player?.pause()
+            } catch (e: Exception) {
+                // Best-effort.
+            }
+            return
+        }
+        if (player != null && ambName == choice.loop) {
+            player.setVolume(target, target)
+            if (!player.isPlaying) player.start()
+            return
+        }
+        // Crossfade to the new loop over ~2 seconds.
+        val next = newLoopPlayer(choice.loop, true, false)
+            ?: return
+        next.setVolume(0f, 0f)
+        next.start()
+        val old = ambPlayer
+        ambPlayer = next
+        ambName = choice.loop
+        if (old != null) {
+            var step = 0
+            while (step < 20) {
+                step++
+                val f = step / 20f
+                try {
+                    old.setVolume(target * (1f - f),
+                        target * (1f - f))
+                    next.setVolume(target * f, target * f)
+                } catch (e: Exception) {
+                    break
+                }
+                Thread.sleep(100)
+            }
+            try {
+                old.stop()
+                old.release()
+            } catch (e: Exception) {
+                // Best-effort.
+            }
+        } else {
+            next.setVolume(target, target)
+        }
+    }
+
+    private fun applyMusicNow() {
+        val choice = musicChoice
+        val target = if (!foreground || !musicOn ||
+            volume <= 0.01f || choice == null
+        ) {
+            0f
+        } else {
+            (volume * choice.gain * 0.85f).coerceIn(0f, 1f)
+        }
+        val player = musicPlayer
+        if (choice == null || target <= 0.01f) {
+            try {
+                player?.pause()
+            } catch (e: Exception) {
+                // Best-effort.
+            }
+            return
+        }
+        if (player != null && musicName == choice.loop) {
+            player.setVolume(target, target)
+            if (!player.isPlaying) player.start()
+            return
+        }
+        if (System.currentTimeMillis() < musicGapUntilMs &&
+            player == null
+        ) {
+            return // silence between tracks
+        }
+        // Fade the old track out, start the wanted one.
+        if (player != null) {
+            try {
+                player.pause()
+                player.release()
+            } catch (e: Exception) {
+                // Best-effort.
+            }
+            musicPlayer = null
+            musicName = null
+        }
+        val next = newLoopPlayer(choice.loop, false, true)
+            ?: return
+        val token = ++musicToken
+        next.setOnCompletionListener {
+            musicGapUntilMs = System.currentTimeMillis() +
+                Ambience.MUSIC_GAP_SECONDS * 1000L
+            try {
+                loopExecutor.execute {
+                    try {
+                        if (musicPlayer === next) {
+                            musicPlayer = null
+                            musicName = null
+                        }
+                        next.release()
+                    } catch (e: Exception) {
+                        // Best-effort.
+                    }
+                    Thread.sleep(
+                        Ambience.MUSIC_GAP_SECONDS * 1000L
+                    )
+                    if (token == musicToken) applyLoopsNow()
+                }
+            } catch (e: Exception) {
+                // Queue full: next context update restarts.
+            }
+        }
+        next.setVolume(target, target)
+        next.start()
+        musicPlayer = next
+        musicName = choice.loop
+    }
 }

@@ -310,3 +310,30 @@ Ylmir 的 CC0 雨声循环录音，按距离衰减播放。
 阴影使用通用 shadow map + PCF 3x3 软边（Reeves、Salesin、
 Cook 1987 年公开技术），水面反射/焦散/高度雾为原创着色器
 实现。本版未引入任何第三方代码、贴图或音效。
+
+## v4.1.0 质量素材批（真彩色图集 + 环境声 + 音乐）
+
+写实图集（assets/textures/atlas.png）用上文同一批
+ambientCG CC0 材质重新生成：Grass004、Ground103、
+Ground048、Ground054、Rock030、Bark014、Planks037A、
+Bricks097、Bricks083、Gravel043、Snow013、Ice003、
+Fabric019、ScatteredLeaves009（素材页为
+https://ambientcg.com/a/<编号>，全站 CC0 1.0 见
+https://docs.ambientcg.com/license/，2026-12-15 复核）。
+本版去掉色阶化与 256 色调色板量化、改为真彩色，
+自然瓦片做边缘环绕混合减平铺接缝；生成脚本见
+`tools/build_atlas_v410.py`。40 号以后原创瓦片原样保留，
+像素风图集不变。
+
+环境声与音乐为本项目原创程序合成，无采样、无第三方
+旋律，生成脚本见 `tools/build_audio_v410.py`：
+
+- 环境声（48 秒立体声无缝循环）：amb_forest_day
+  （林间白日鸟鸣）、amb_forest_night（虫鸣与猫头鹰）、
+  amb_jungle（雨林）、amb_desert（沙漠风）、amb_snow
+  （雪原风）、amb_ocean（海岸浪）、amb_cave（洞穴滴水）、
+  amb_swamp（沼泽蛙鸣）。
+- 音乐（原创生成式器乐，约 100 秒）：music_day（白日）、
+  music_night（夜晚）、music_menu（主菜单）。
+
+逐格微变体为着色器内哈希染色，无新增素材。
