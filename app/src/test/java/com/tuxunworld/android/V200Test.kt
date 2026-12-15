@@ -305,9 +305,9 @@ class V200Test {
     @Test
     fun wiringGuards() {
         val world = source("World.kt")
-        assertTrue(world.contains("private val ecoFreq"))
-        assertTrue(world.contains("private val eco2Freq"))
-        assertTrue(world.contains("private val ecoRareFreq"))
+        assertTrue(world.contains("internal val ecoFreq"))
+        assertTrue(world.contains("internal val eco2Freq"))
+        assertTrue(world.contains("internal val ecoRareFreq"))
         assertTrue(
             world.contains("valueNoise(x * ecoFreq + 21000f")
         )

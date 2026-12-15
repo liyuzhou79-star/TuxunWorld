@@ -1367,7 +1367,7 @@ object ChunkMesher {
     // precomputed (v1.62.0): the scan judged it once per
     // block instead of once per face. C++ mirrors this
     // through its flags byte.
-    private fun faceVisibleClass(
+    private inline fun faceVisibleClass(
         blockWater: Boolean, blockGlass: Boolean, neighbor: Int
     ): Boolean {
         if (neighbor == Blocks.AIR) return true

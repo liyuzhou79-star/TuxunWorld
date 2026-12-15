@@ -477,16 +477,20 @@ object Blocks {
      * gameplay, meshing and the native rule tables are
      * unchanged.
      */
-    private val SOLID_TABLE =
+    @PublishedApi
+    internal val SOLID_TABLE =
         BooleanArray(MAX_ID + 1) { computeIsSolid(it) }
-    private val TRANSPARENT_TABLE =
+    @PublishedApi
+    internal val TRANSPARENT_TABLE =
         BooleanArray(MAX_ID + 1) { computeIsTransparent(it) }
-    private val SHAPE_TABLE =
+    @PublishedApi
+    internal val SHAPE_TABLE =
         BooleanArray(MAX_ID + 1) { computeIsShape(it) }
-    private val COLLISION_HEIGHT_TABLE =
+    @PublishedApi
+    internal val COLLISION_HEIGHT_TABLE =
         FloatArray(MAX_ID + 1) { computeCollisionHeight(it) }
 
-    fun isSolid(b: Int): Boolean = SOLID_TABLE[b]
+    inline fun isSolid(b: Int): Boolean = SOLID_TABLE[b]
 
     private fun computeIsSolid(b: Int): Boolean =
         b != AIR && b != WATER && b != WATERFALL &&
@@ -499,7 +503,7 @@ object Blocks {
             // Rails are stepped over too (v1.27.0).
             !Rail.isRail(b)
 
-    fun isTransparent(b: Int): Boolean =
+    inline fun isTransparent(b: Int): Boolean =
         TRANSPARENT_TABLE[b]
 
     private fun computeIsTransparent(b: Int): Boolean =
@@ -515,7 +519,7 @@ object Blocks {
             Rail.isRail(b) || Building.isShape(b)
 
     /** True for non-cube building blocks rendered from shape boxes. */
-    fun isShape(b: Int): Boolean = SHAPE_TABLE[b]
+    inline fun isShape(b: Int): Boolean = SHAPE_TABLE[b]
 
     private fun computeIsShape(b: Int): Boolean =
         isStairs(b) || b == SLAB || b == STONE_SLAB || b == FENCE ||
@@ -732,7 +736,7 @@ object Blocks {
     }
 
     /** Collision top height of a block (fence blocks jumps at 1.5). */
-    fun collisionHeight(b: Int): Float =
+    inline fun collisionHeight(b: Int): Float =
         COLLISION_HEIGHT_TABLE[b]
 
     /**
@@ -2442,11 +2446,14 @@ class World(
     // frequency -- 1728 calls a chunk in the
     // sampling grid alone, plus far-surface and
     // eco-height fallbacks. Same literals, fields.
-    private val ecoFreq: Float =
+    @PublishedApi
+    internal val ecoFreq: Float =
         if (generatorVersion >= 10) 0.0026f else 0.0045f
-    private val eco2Freq: Float =
+    @PublishedApi
+    internal val eco2Freq: Float =
         if (generatorVersion >= 10) 0.006f else 0.011f
-    private val ecoRareFreq: Float =
+    @PublishedApi
+    internal val ecoRareFreq: Float =
         if (generatorVersion >= 10) 0.0016f else 0.0024f
 
     // Height-formula constants, third batch
@@ -2509,13 +2516,13 @@ class World(
      * roughly twice as wide (cherry forests, not slivers);
      * v9 worlds keep the exact old scales.
      */
-    fun ecoNoise(x: Int, z: Int): Float =
+    internal inline fun ecoNoise(x: Int, z: Int): Float =
         valueNoise(x * ecoFreq + 21000f, z * ecoFreq + 21000f)
 
-    fun ecoNoise2(x: Int, z: Int): Float =
+    internal inline fun ecoNoise2(x: Int, z: Int): Float =
         valueNoise(x * eco2Freq + 23000f, z * eco2Freq + 23000f)
 
-    fun ecoRare(x: Int, z: Int): Float =
+    internal inline fun ecoRare(x: Int, z: Int): Float =
         valueNoise(
             x * ecoRareFreq + 25000f, z * ecoRareFreq + 25000f
         )
@@ -3706,7 +3713,7 @@ class World(
      *  convert back with [hashRawToFloat], the
      *  exact quotient [hash2] returned. */
     @PublishedApi
-    internal fun hash2RawFromTerms(
+    internal inline fun hash2RawFromTerms(
         xTerm: Long, zTerm: Long
     ): Int {
         if (strongNoise) {
@@ -3731,14 +3738,14 @@ class World(
     internal inline fun hashRawToFloat(raw: Int): Float =
         raw.toFloat() / 0xFFFFFFL.toFloat()
 
-    private fun hash2(x: Int, z: Int): Float =
+    private inline fun hash2(x: Int, z: Int): Float =
         hash2FromTerms(hash2XTerm(x), hash2ZTerm(z))
 
     /** Raw [hash2] for integer early-rejects. */
-    internal fun hash2Raw(x: Int, z: Int): Int =
+    internal inline fun hash2Raw(x: Int, z: Int): Int =
         hash2RawFromTerms(hash2XTerm(x), hash2ZTerm(z))
 
-    private fun hash3(x: Int, y: Int, z: Int): Float =
+    private inline fun hash3(x: Int, y: Int, z: Int): Float =
         hash3FromBase(hash3ColumnBase(x, z), y)
 
     /**
@@ -3785,7 +3792,7 @@ class World(
     }
 
     /** [hash3] with the column base precomputed (v1.56.0). */
-    internal fun hash3FromBase(base: Long, y: Int): Float =
+    internal inline fun hash3FromBase(base: Long, y: Int): Float =
         hash3RawFromBase(base, y).toFloat() / 0xFFFFFFL.toFloat()
 
     // Inline prologue helpers (v2.3.0): valueNoise /
@@ -4092,7 +4099,7 @@ class World(
     // from 2.1f*2.1f / *2.1f by one ulp (checked), and
     // the sum accumulates in the same order from 0f, so
     // the result is bit-identical (V170Test pins it).
-    internal fun fbm(x: Float, z: Float): Float {
+    internal inline fun fbm(x: Float, z: Float): Float {
         var sum = 0f
         // First octave unit multiply dropped
         // (v1.98.0): x * 1f is x for every finite
@@ -4167,7 +4174,7 @@ class World(
     /** Spawn-country suppression (v4): plateau/mountain/valley masks
      *  fade in away from the origin so a new world never spawns on a
      *  snow-plateau disc with a circular rim. */
-    private fun spawnFade(x: Int, z: Int): Float {
+    private inline fun spawnFade(x: Int, z: Int): Float {
         if (generatorVersion < 4) return 1f
         if (generatorVersion >= 10) {
             // Wide, slow feather around the seed spawn centre
