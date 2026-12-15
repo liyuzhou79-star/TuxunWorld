@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** v6.6.0 plant overhaul batch one. */
+/** v6.7.0 plant overhaul batch one. */
 class V660Test {
 
     private fun repoFile(path: String): File {
@@ -72,9 +72,9 @@ class V660Test {
         assertTrue(renderer.contains("Plants.shedsLeaves"))
         assertTrue(renderer.contains("Plants.SHED_SWAY"))
         val textures = src("Textures.kt")
-        assertTrue(textures.contains("Leaf clusters (v6.6.0)"))
+        assertTrue(textures.contains("Leaf clusters (v6.7.0)"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 157"))
-        assertTrue(gradle.contains("versionName = \"6.6.0\""))
+        assertTrue(gradle.contains("versionCode = 158"))
+        assertTrue(gradle.contains("versionName = \"6.7.0\""))
     }
 }

@@ -64,6 +64,7 @@ class MainActivity : Activity() {
     private lateinit var modeButton: Button
     private lateinit var pauseModeButton: Button
     private var inventoryCategory = Items.CAT_ALL
+    private var inventoryQuery = ""
     private lateinit var pickupToast: TextView
     private lateinit var hudView: HudView
     private lateinit var settingsOverlay: FrameLayout
@@ -928,6 +929,8 @@ class MainActivity : Activity() {
         targetText.setTextColor(Color.WHITE)
         targetText.gravity = Gravity.CENTER
         targetText.setShadowLayer(3f, 0f, 0f, Color.BLACK)
+        targetText.background = rounded(0xAA16262E.toInt(), 10, 0x44FFFFFF, 1)
+        targetText.setPadding(dp(12), dp(5), dp(12), dp(5))
         targetBox.addView(targetText)
         digBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         digBar.max = 100
@@ -979,8 +982,13 @@ class MainActivity : Activity() {
         val variants = state.inventory.snapshot()
             .filter { it.value > 0 && Enchants.isVariant(it.key) }
             .keys.sorted()
-        return (Blocks.PLACEABLE + Items.ALL + variants)
+        val all = (Blocks.PLACEABLE + Items.ALL + variants)
             .filter { Items.inCategory(it, inventoryCategory) }
+        return UiLogic.filterItems(
+            all, inventoryQuery,
+            { itemName(it) }, { Items.describe(it) },
+            { Items.CATEGORY_NAMES[Items.categoryOf(it)] }
+        )
     }
 
     private fun rebuildHotbar() {
@@ -1016,7 +1024,9 @@ class MainActivity : Activity() {
         } else {
             "背包里有 " + state.inventory.count(item) + " 个"
         }
+        val food = UiLogic.foodLabel(Items.foodValue(item))
         return itemName(item) + " · " + Items.describe(item) +
+            (if (food.isEmpty()) "" else " · " + food) +
             " · " + count
     }
 
@@ -1140,6 +1150,35 @@ class MainActivity : Activity() {
         modeLp.topMargin = dp(6)
         modeButton.layoutParams = modeLp
         panel.addView(modeButton)
+
+        // Catalog search (v6.7.0): name / description /
+        // category, stacked with the category tabs.
+        val search = EditText(this)
+        search.hint = "搜索物品（名称、说明、分类）"
+        search.textSize = fs(16f)
+        search.setTextColor(Color.WHITE)
+        search.setHintTextColor(0x99FFFFFF.toInt())
+        search.background = rounded(0xCC16262E.toInt(), 10, 0x44FFFFFF, 1)
+        search.setPadding(dp(14), dp(8), dp(14), dp(8))
+        search.isSingleLine = true
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(
+                c: CharSequence?, a: Int, b: Int, d: Int
+            ) = Unit
+            override fun onTextChanged(
+                c: CharSequence?, a: Int, b: Int, d: Int
+            ) {
+                inventoryQuery = c?.toString() ?: ""
+                refreshInventory()
+            }
+            override fun afterTextChanged(e: Editable?) = Unit
+        })
+        panel.addView(
+            search,
+            LinearLayout.LayoutParams(-1, dp(48)).apply {
+                topMargin = dp(6)
+            }
+        )
 
         inventoryTabs = LinearLayout(this)
         inventoryTabs.orientation = LinearLayout.HORIZONTAL
@@ -1301,6 +1340,15 @@ class MainActivity : Activity() {
         // Array: square cells, aligned rows/columns (v1.73.0).
         inventoryGrid.removeAllViews()
         val items = bagItems()
+        if (items.isEmpty()) {
+            val empty = TextView(this)
+            empty.text = "没有找到符合的物品，换个关键词试试"
+            empty.textSize = fs(16f)
+            empty.setTextColor(0xFFBFE3F2.toInt())
+            empty.gravity = Gravity.CENTER
+            empty.setPadding(dp(16), dp(32), dp(16), dp(32))
+            inventoryGrid.addView(empty)
+        }
         val cols = BagLayout.cols(contentWDp)
         val cellDp = (BagLayout.cellPitch(contentWDp) - BagLayout.GAP)
             .toInt().coerceAtLeast(36)
@@ -2798,7 +2846,15 @@ class MainActivity : Activity() {
                 )
                 if (!NativeUi.ready) hudView.invalidate()
                 val hit = state.hit
-                targetText.text = if (hit != null) Blocks.NAMES[hit.block] ?: "" else ""
+                targetText.text = if (hit != null) {
+                    UiLogic.crosshairCard(
+                        Blocks.NAMES[hit.block] ?: "",
+                        hit.block, Blocks.hardness(hit.block)
+                    )
+                } else ""
+                targetText.visibility =
+                    if (targetText.text.isEmpty()) View.INVISIBLE
+                    else View.VISIBLE
                 if (state.digProgress > 0f) {
                     digBar.visibility = View.VISIBLE
                     digBar.progress = (state.digProgress * 100).toInt()
@@ -4645,6 +4701,7 @@ class MainActivity : Activity() {
             header.textSize = fs(19f)
             header.setTextColor(0xFF9FE8B0.toInt())
             header.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            header.tag = "settingGroup:" + text
             header.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = dp(16)
             }
@@ -4990,6 +5047,66 @@ class MainActivity : Activity() {
         }
         logButton.setOnClickListener { showLogSettingsDialog() }
         content.addView(logButton)
+
+        // Settings search (v6.7.0): filter rows by title
+        // or group; clearing restores everything.
+        val settingSearch = EditText(this)
+        settingSearch.hint = "搜索设置（画面、音量、帧率…）"
+        settingSearch.textSize = fs(16f)
+        settingSearch.setTextColor(Color.WHITE)
+        settingSearch.setHintTextColor(0x99FFFFFF.toInt())
+        settingSearch.background =
+            rounded(0xCC16262E.toInt(), 10, 0x44FFFFFF, 1)
+        settingSearch.setPadding(dp(14), dp(8), dp(14), dp(8))
+        settingSearch.isSingleLine = true
+        settingSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(
+                c: CharSequence?, a: Int, b: Int, d: Int
+            ) = Unit
+            override fun onTextChanged(
+                c: CharSequence?, a: Int, b: Int, d: Int
+            ) {
+                val q = c?.toString() ?: ""
+                var group = ""
+                var lastVisible = true
+                for (i in 0 until content.childCount) {
+                    val child = content.getChildAt(i)
+                    val tag = child.tag as? String
+                    if (tag != null &&
+                        tag.startsWith("settingGroup:")
+                    ) {
+                        group = tag.removePrefix("settingGroup:")
+                        // Header shows when the group itself
+                        // matches or any row below does; the
+                        // simple rule: show on empty query or
+                        // group match, rows decide the rest.
+                        child.visibility = if (
+                            UiLogic.settingVisible(q, group, group)
+                        ) View.VISIBLE else View.GONE
+                        lastVisible = child.visibility == View.VISIBLE
+                    } else if (child is TextView) {
+                        val vis = UiLogic.settingVisible(
+                            q, group, child.text.toString()
+                        )
+                        child.visibility =
+                            if (vis) View.VISIBLE else View.GONE
+                        lastVisible = vis
+                    } else {
+                        child.visibility =
+                            if (lastVisible) View.VISIBLE
+                            else View.GONE
+                    }
+                }
+            }
+            override fun afterTextChanged(e: Editable?) = Unit
+        })
+        panel.addView(
+            settingSearch,
+            LinearLayout.LayoutParams(-1, dp(48)).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(4)
+            }
+        )
 
         val scrollContent = ScrollView(this)
         scrollContent.isFillViewport = false
