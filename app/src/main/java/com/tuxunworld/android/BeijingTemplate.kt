@@ -596,6 +596,29 @@ object BeijingTemplate {
         Math.floorMod(x, 48) == 0 &&
             Math.floorMod(z, 48) == 0
 
+    // Nanpu Bridge twin pylons (v6.29.0), asset
+    // units on the main-span line verified in the
+    // shanghai_inner pack: span segment
+    // (2298,3583)-(3778,4212), pylons near 22% / 78%.
+    val NANPU_PYLONS = arrayOf(
+        floatArrayOf(2624f, 3721f),
+        floatArrayOf(3452f, 4074f)
+    )
+
+    /** True on a Nanpu pylon footprint column. */
+    fun nanpuPylonAt(
+        x: Int, z: Int, scale: Float
+    ): Boolean {
+        if (loadedId != EarthTemplate.SHANGHAI) {
+            return false
+        }
+        val ux = x / scale
+        val uz = z / scale
+        return NANPU_PYLONS.any {
+            hypot(ux - it[0], uz - it[1]) <= 10f
+        }
+    }
+
     // ---- Handmade landmark recipes (v6.18.0) ----
     // Named landmarks are not plain extrusions: the
     // Bird's Nest is a steel-lattice bowl, CCTV is two

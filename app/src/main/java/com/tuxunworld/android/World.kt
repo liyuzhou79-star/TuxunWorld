@@ -6997,18 +6997,47 @@ class World(
                         val deck = ground +
                             (12 * earthScale).toInt()
                                 .coerceAtLeast(6)
+                        val nanpu =
+                            col.name == "南浦大桥"
                         data.setLocal(
                             lx, deck, lz,
-                            if (col.roadDistU < 1f) {
-                                Blocks.CENTER_YELLOW
-                            } else {
-                                Blocks.BRIDGE_DECK
+                            when {
+                                col.roadDistU < 1f ->
+                                    Blocks.CENTER_YELLOW
+                                // Nanpu deck edge
+                                // lights (v6.29.0).
+                                nanpu &&
+                                    col.roadHalfU -
+                                    col.roadDistU < 3f &&
+                                    (x + z) % 16 == 0 ->
+                                    Blocks.SIGN_BLOCK
+                                else -> Blocks.BRIDGE_DECK
                             }
                         )
                         if (BeijingTemplate.pierAt(x, z)) {
                             for (y in ground + 1 until deck) {
                                 data.setLocal(
                                     lx, y, lz, Blocks.CURB
+                                )
+                            }
+                        }
+                        // Nanpu twin pylons (v6.29.0):
+                        // tower columns through the
+                        // deck, lit cap on top.
+                        if (nanpu &&
+                            BeijingTemplate.nanpuPylonAt(
+                                x, z, earthScale
+                            )
+                        ) {
+                            val top = deck + 120
+                            for (y in ground + 1..top) {
+                                data.setLocal(
+                                    lx, y, lz,
+                                    if (y == top) {
+                                        Blocks.SIGN_BLOCK
+                                    } else {
+                                        Blocks.PARAPET
+                                    }
                                 )
                             }
                         }
