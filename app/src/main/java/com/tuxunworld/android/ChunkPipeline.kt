@@ -26,7 +26,7 @@ object ChunkPipeline {
      * ceiling about double), never above 4 (thermal /
      * snapshot memory). Frame budget is unchanged.
      */
-    fun workerCount(cores: Int): Int =
+    inline fun workerCount(cores: Int): Int =
         (cores - 3).coerceIn(2, 4)
 
     /**
@@ -43,14 +43,14 @@ object ChunkPipeline {
      * remeshes always bypass. Cap is about four frames
      * of uploads at the matching radius.
      */
-    fun pendingMeshCap(detailRadius: Int): Int = when {
+    inline fun pendingMeshCap(detailRadius: Int): Int = when {
         detailRadius >= 24 -> 32
         detailRadius >= 12 -> 24
         else -> 16
     }
 
     /** May one more non-urgent mesh build be submitted? */
-    fun canSubmitMesh(
+    inline fun canSubmitMesh(
         pendingUploads: Int,
         meshInFlight: Int,
         urgent: Boolean,
@@ -70,7 +70,7 @@ object ChunkPipeline {
      * magnitude stays within a few hundred blocks, so
      * the Float is precise at +/-10M and beyond).
      */
-    fun chunkOriginUniform(
+    inline fun chunkOriginUniform(
         renderOrigin: Double, chunkCoord: Int
     ): Float = (renderOrigin -
         chunkCoord.toDouble() * World.CHUNK).toFloat()
@@ -91,7 +91,7 @@ object ChunkPipeline {
     const val NEIGHBOUR_REMESH_DELAY_MS = 600L
 
     /** Due time for a neighbour remesh; 0 = immediate. */
-    fun neighbourRemeshDue(nowMs: Long, distance: Int): Long =
+    inline fun neighbourRemeshDue(nowMs: Long, distance: Int): Long =
         if (distance <= 2) 0L else nowMs + NEIGHBOUR_REMESH_DELAY_MS
 
     /**
@@ -104,11 +104,11 @@ object ChunkPipeline {
      * never dropped, and the target radius is
      * unchanged (loaded progress just takes longer).
      */
-    fun uploadSlice(remainingFloats: Int, budgetLeft: Int): Int =
+    inline fun uploadSlice(remainingFloats: Int, budgetLeft: Int): Int =
         minOf(remainingFloats, budgetLeft).coerceAtLeast(0)
 
     /** Frames an upload of [totalFloats] needs at cap. */
-    fun uploadFramesNeeded(totalFloats: Int, perFrame: Int): Int =
+    inline fun uploadFramesNeeded(totalFloats: Int, perFrame: Int): Int =
         if (totalFloats <= 0 || perFrame <= 0) {
             0
         } else {
@@ -423,11 +423,11 @@ object ChunkPipeline {
      * keep arrival order exactly as the stable
      * comparator sort did.
      */
-    fun pendingOrderKey(urgent: Boolean, distance: Int): Int =
+    inline fun pendingOrderKey(urgent: Boolean, distance: Int): Int =
         (if (urgent) 0 else 64) + distance.coerceIn(0, 63)
 
     /** Entries of a rotating slice [start, start+cap). */
-    fun sliceCount(total: Int, cap: Int): Int =
+    inline fun sliceCount(total: Int, cap: Int): Int =
         minOf(total, cap).coerceAtLeast(0)
 
     /**
@@ -438,7 +438,7 @@ object ChunkPipeline {
      * non-urgent cap halves (floor 8); urgent edit
      * remeshes always bypass via [canSubmitMesh].
      */
-    fun pendingMeshCap(
+    inline fun pendingMeshCap(
         detailRadius: Int, heapUsedRatio: Float
     ): Int {
         val base = pendingMeshCap(detailRadius)
@@ -449,7 +449,7 @@ object ChunkPipeline {
         }
     }
 
-    fun canSubmitMesh(
+    inline fun canSubmitMesh(
         pendingUploads: Int,
         meshInFlight: Int,
         urgent: Boolean,
@@ -481,7 +481,7 @@ object ChunkPipeline {
     const val HEAP_GUARD_RATIO = 0.92f
     const val GPU_MESH_CAP_BYTES = 768L * 1048576L
 
-    fun heapGuardBlocks(heapUsedRatio: Float): Boolean =
+    inline fun heapGuardBlocks(heapUsedRatio: Float): Boolean =
         heapUsedRatio > HEAP_GUARD_RATIO
 
     /**
@@ -505,7 +505,7 @@ object ChunkPipeline {
      */
     const val HEAP_GUARD_GEN_PER_FRAME = 1
 
-    fun heapGuardBlocks(
+    inline fun heapGuardBlocks(
         heapUsedRatio: Float,
         distance: Int,
         guardGenThisFrame: Int
@@ -513,7 +513,7 @@ object ChunkPipeline {
         distance > 1 &&
         guardGenThisFrame >= HEAP_GUARD_GEN_PER_FRAME
 
-    fun gpuGuardBlocks(
+    inline fun gpuGuardBlocks(
         residentBytes: Long, urgent: Boolean
     ): Boolean = !urgent &&
         residentBytes > GPU_MESH_CAP_BYTES
@@ -549,14 +549,14 @@ object ChunkPipeline {
     const val RETRY_DELAY_MS = 350L
 
     /** Chebyshev chunk distance (square radius, matches streaming). */
-    fun distance(cx: Int, cz: Int, centerX: Int, centerZ: Int): Int =
+    inline fun distance(cx: Int, cz: Int, centerX: Int, centerZ: Int): Int =
         max(abs(cx - centerX), abs(cz - centerZ))
 
     /**
      * Priority for background work: edited/near chunks first. Lower is
      * sooner. [urgent] is for player edits and self-healing rebuilds.
      */
-    fun priority(distance: Int, urgent: Boolean): Int =
+    inline fun priority(distance: Int, urgent: Boolean): Int =
         if (urgent) distance else 100 + distance
 
     /**
@@ -570,7 +570,7 @@ object ChunkPipeline {
      * is the cosine between the chunk offset and the
      * heading, -1..1.
      */
-    fun priority(
+    inline fun priority(
         distance: Int, urgent: Boolean, aheadDot: Float
     ): Int {
         val bonus = if (!urgent && aheadDot > 0.5f) {
@@ -589,7 +589,7 @@ object ChunkPipeline {
      * drawable yet. A loaded full-detail chunk is
      * never covered by its far placeholder.
      */
-    fun farDrawn(
+    inline fun farDrawn(
         distance: Int, detail: Int, fullDrawable: Boolean
     ): Boolean = distance > detail || !fullDrawable
 
@@ -605,7 +605,7 @@ object ChunkPipeline {
     }
 
     /** Load progress percent, honest when incomplete. */
-    fun loadPercent(loaded: Int, total: Int): Int =
+    inline fun loadPercent(loaded: Int, total: Int): Int =
         if (total <= 0) {
             100
         } else {
@@ -613,11 +613,11 @@ object ChunkPipeline {
         }
 
     /** A chunk is only unloaded well beyond the view radius. */
-    fun shouldUnload(distance: Int, viewRadius: Int): Boolean =
+    inline fun shouldUnload(distance: Int, viewRadius: Int): Boolean =
         distance > viewRadius + 2
 
     /** Near chunks must never be unloaded by a streaming race. */
-    fun isNear(distance: Int, viewRadius: Int): Boolean =
+    inline fun isNear(distance: Int, viewRadius: Int): Boolean =
         distance <= viewRadius + 1
 
     /**
@@ -733,24 +733,24 @@ object ChunkPipeline {
      * most of the view, closing just inside the loaded edge so the
      * ungenerated ring never shows as open void, at 3 chunks or 32.
      */
-    fun fogStart(viewRadius: Int): Float {
+    inline fun fogStart(viewRadius: Int): Float {
         val view = viewRadius.coerceIn(MIN_VIEW_CHUNKS, MAX_VIEW_CHUNKS)
         return max(24f, view * World.CHUNK * 0.62f)
     }
 
-    fun fogEnd(viewRadius: Int): Float {
+    inline fun fogEnd(viewRadius: Int): Float {
         val view = viewRadius.coerceIn(MIN_VIEW_CHUNKS, MAX_VIEW_CHUNKS)
         return view * World.CHUNK * 0.98f
     }
 
     /** Far plane that always covers the chosen view distance. */
-    fun farPlane(viewRadius: Int): Float {
+    inline fun farPlane(viewRadius: Int): Float {
         val view = viewRadius.coerceIn(MIN_VIEW_CHUNKS, MAX_VIEW_CHUNKS)
         return max(220f, view * World.CHUNK + 96f)
     }
 
     /** Full-detail streaming radius for a view distance. */
-    fun fullDetailRadius(viewRadius: Int): Int =
+    inline fun fullDetailRadius(viewRadius: Int): Int =
         viewRadius.coerceIn(MIN_VIEW_CHUNKS, FULL_DETAIL_RADIUS)
 
     /**
@@ -763,7 +763,7 @@ object ChunkPipeline {
      * radius + 0.75 chunks: edge chunks (r, 0) and (r, 1) stay,
      * corners go. Radius 32 drops 4225 candidates to 3365.
      */
-    fun inStreamCircle(dx: Int, dz: Int, radius: Int): Boolean {
+    inline fun inStreamCircle(dx: Int, dz: Int, radius: Int): Boolean {
         val limit = radius + 0.75f
         return dx * dx + dz * dz <= limit * limit
     }
@@ -779,7 +779,7 @@ object ChunkPipeline {
      * streamed); +1.75 still leaves a full ring of
      * hysteresis and cuts residency ~10% at detail 16.
      */
-    fun shouldUnloadCircle(dx: Int, dz: Int, radius: Int): Boolean {
+    inline fun shouldUnloadCircle(dx: Int, dz: Int, radius: Int): Boolean {
         val limit = radius + 1.75f
         return dx * dx + dz * dz > limit * limit
     }
@@ -796,7 +796,7 @@ object ChunkPipeline {
      * missing or unusable keeps the full mesh, so no void
      * ring can open.
      */
-    fun fullDrawSkipped(
+    inline fun fullDrawSkipped(
         distance: Int, detail: Int, farUsable: Boolean
     ): Boolean = distance > detail && farUsable
 
@@ -805,13 +805,13 @@ object ChunkPipeline {
      *  filled both workers with heightfields already left
      *  behind while near generation queued. Same distance
      *  skip generation/meshing already had. */
-    fun staleFarTask(distance: Int, viewRadius: Int): Boolean =
+    inline fun staleFarTask(distance: Int, viewRadius: Int): Boolean =
         distance > viewRadius + 2
 
     /** Explored-set cap (v1.76.0): trim oldest tenth
      *  instead of clearing all 40000 (map blanking). */
     const val EXPLORED_CAP = 40000
-    fun exploredTrimCount(size: Int): Int =
+    inline fun exploredTrimCount(size: Int): Int =
         if (size > EXPLORED_CAP) EXPLORED_CAP / 10 else 0
 
     /** Bounded-cache trim (v1.76.0): 512-entry caches used
@@ -819,7 +819,7 @@ object ChunkPipeline {
      *  recomputed everything; trimming half keeps ~50%
      *  of hits. Returns entries to drop. */
     const val CACHE_CAP = 512
-    fun cacheTrimCount(size: Int): Int =
+    inline fun cacheTrimCount(size: Int): Int =
         if (size > CACHE_CAP) size / 2 else 0
 
     /**
@@ -830,7 +830,7 @@ object ChunkPipeline {
      * squared XZ distance from the eye to that nearest point;
      * 3D distance is never smaller, so the test is exact.
      */
-    fun fogCulled(nearestDistSq: Float, fogEnd: Float): Boolean =
+    inline fun fogCulled(nearestDistSq: Float, fogEnd: Float): Boolean =
         fogEnd > 0f && nearestDistSq > fogEnd * fogEnd
 
     /**
@@ -841,7 +841,7 @@ object ChunkPipeline {
      * 0 when fogEnd <= 0, so the verdict matches
      * [fogCulled] value for value.
      */
-    fun fogCulledSq(
+    inline fun fogCulledSq(
         nearestDistSq: Float, fogEndSq: Float
     ): Boolean =
         fogEndSq > 0f && nearestDistSq > fogEndSq
@@ -906,12 +906,12 @@ object ChunkPipeline {
     }
 
     /** Pack one candidate offset; sort key is distance squared. */
-    fun packCandidate(dx: Int, dz: Int): Int =
+    inline fun packCandidate(dx: Int, dz: Int): Int =
         ((dx * dx + dz * dz) shl 14) or ((dx + 64) shl 7) or (dz + 64)
 
-    fun candidateDx(packed: Int): Int = ((packed shr 7) and 0x7F) - 64
+    inline fun candidateDx(packed: Int): Int = ((packed shr 7) and 0x7F) - 64
 
-    fun candidateDz(packed: Int): Int = (packed and 0x7F) - 64
+    inline fun candidateDz(packed: Int): Int = (packed and 0x7F) - 64
 
     /**
      * Far-terrain candidates scanned per frame at most
@@ -928,7 +928,7 @@ object ChunkPipeline {
     const val FAR_SCAN_PER_FRAME = 640
 
     /** End index (exclusive) of this frame's far scan slice. */
-    fun farScanEnd(total: Int, cursor: Int): Int =
+    inline fun farScanEnd(total: Int, cursor: Int): Int =
         minOf(total, cursor + FAR_SCAN_PER_FRAME)
 
     /**
@@ -944,7 +944,7 @@ object ChunkPipeline {
     const val MISSING_SCAN_PER_FRAME = 640
 
     /** End index (exclusive) of this frame's missing scan. */
-    fun missingScanEnd(total: Int, cursor: Int): Int =
+    inline fun missingScanEnd(total: Int, cursor: Int): Int =
         minOf(total, cursor + MISSING_SCAN_PER_FRAME)
 
     /**
@@ -959,7 +959,7 @@ object ChunkPipeline {
      * mesh is missing or empty; a present full mesh always
      * wins, so there is no seam z-fighting.
      */
-    fun farDrawn(fullPresent: Boolean, fullEmpty: Boolean): Boolean =
+    inline fun farDrawn(fullPresent: Boolean, fullEmpty: Boolean): Boolean =
         !fullPresent || fullEmpty
 
     /**
@@ -976,7 +976,7 @@ object ChunkPipeline {
      * mesh draws unless a full mesh is present AND actually
      * drawable right now.
      */
-    fun farDrawnLive(
+    inline fun farDrawnLive(
         fullPresent: Boolean, fullDrawable: Boolean
     ): Boolean = !(fullPresent && fullDrawable)
 
@@ -987,7 +987,7 @@ object ChunkPipeline {
      * guard nor satisfy the far scan, or the surrendered
      * ring stays void forever.
      */
-    fun farUsable(count: Int, vao: Int): Boolean =
+    inline fun farUsable(count: Int, vao: Int): Boolean =
         count > 0 && vao != 0
 
     /**
@@ -1004,7 +1004,7 @@ object ChunkPipeline {
     const val FAR_PER_FRAME = 4
 
     /** Far task priority: behind near gen/mesh, not last. */
-    fun farPriority(distance: Int): Int = 160 + distance
+    inline fun farPriority(distance: Int): Int = 160 + distance
 
     /**
      * Far priority with placeholder urgency (v1.80.0):
@@ -1016,7 +1016,7 @@ object ChunkPipeline {
      * at 140+dist/4 — still behind near full-detail
      * work, ahead of the horizon ring.
      */
-    fun farPriority(distance: Int, detail: Int): Int =
+    inline fun farPriority(distance: Int, detail: Int): Int =
         if (distance <= detail) {
             118 + distance / 4
         } else {

@@ -136,7 +136,7 @@ object Enchants {
      * Item id of [base] tool carrying only [type] at [level]
      * (v1.19.0 encoding, unchanged so old saves keep their tools).
      */
-    fun variantOf(base: Int, type: Int, level: Int): Int =
+    inline fun variantOf(base: Int, type: Int, level: Int): Int =
         1000 + (base - 100) * 100 + type * 10 + level
 
     /**
@@ -146,7 +146,7 @@ object Enchants {
      * matter which was applied first, and never collides with the
      * single-enchantment range below 10000.
      */
-    fun dualVariantOf(
+    inline fun dualVariantOf(
         base: Int, type1: Int, level1: Int, type2: Int, level2: Int
     ): Int {
         return if (type1 < type2) {
@@ -161,10 +161,10 @@ object Enchants {
     // Scalar type check (v1.35.0): TYPES is exactly 1..6, and
     // `t in TYPES` boxed the Int and scanned the list on every
     // call — breath drain and hotbar diamonds ask per frame.
-    private fun isType(type: Int): Boolean =
+    @PublishedApi internal inline fun isType(type: Int): Boolean =
         type in SWIFT..BREATH
 
-    fun isDual(item: Int): Boolean {
+    inline fun isDual(item: Int): Boolean {
         if (item < 10000) return false
         val rest = (item - 10000) % 10000
         val t1 = rest / 1000
@@ -178,7 +178,7 @@ object Enchants {
             dualVariantOf(base, t1, l1, t2, l2) == item
     }
 
-    fun isVariant(item: Int): Boolean {
+    inline fun isVariant(item: Int): Boolean {
         if (item >= 10000) return isDual(item)
         if (item < 1000) return false
         val base = baseItem(item)
@@ -190,21 +190,21 @@ object Enchants {
     }
 
     /** Plain tool id behind a variant (identity for plain items). */
-    fun baseItem(item: Int): Int = when {
+    inline fun baseItem(item: Int): Int = when {
         item >= 10000 -> 100 + (item - 10000) / 10000
         item >= 1000 -> 100 + (item - 1000) / 100
         else -> item
     }
 
     /** First (lowest-numbered) enchantment type, 0 = none. */
-    fun typeOf(item: Int): Int = when {
+    inline fun typeOf(item: Int): Int = when {
         item >= 10000 -> (item - 10000) % 10000 / 1000
         item >= 1000 -> (item - 1000) % 100 / 10
         else -> 0
     }
 
     /** Level of the first enchantment, 0 = none. */
-    fun levelOf(item: Int): Int = when {
+    inline fun levelOf(item: Int): Int = when {
         item >= 10000 -> (item - 10000) % 1000 / 100
         item >= 1000 -> (item - 1000) % 10
         else -> 0
@@ -214,7 +214,7 @@ object Enchants {
      * Level of [type] on [item], 0 when absent. Pure digit parsing,
      * no allocation: effect checks run per dig/hit/frame.
      */
-    fun levelOfType(item: Int, type: Int): Int {
+    inline fun levelOfType(item: Int, type: Int): Int {
         if (item >= 10000) {
             val rest = (item - 10000) % 10000
             if (rest / 1000 == type) return rest % 1000 / 100
@@ -251,14 +251,14 @@ object Enchants {
     }
 
     /** Level cost to reach [targetLevel] (1..3). */
-    fun costLevels(targetLevel: Int): Int = when (targetLevel) {
+    inline fun costLevels(targetLevel: Int): Int = when (targetLevel) {
         1 -> 2
         2 -> 3
         else -> 5
     }
 
     /** Crystal ore cost to reach [targetLevel] (1..3). */
-    fun costCrystal(targetLevel: Int): Int =
+    inline fun costCrystal(targetLevel: Int): Int =
         if (targetLevel >= 3) 2 else 1
 
     /**
@@ -347,7 +347,7 @@ object Enchants {
     }
 
     /** Dig-speed factor of 疾掘 (1f for other/no enchantment). */
-    fun digFactor(item: Int, correctTool: Boolean): Float {
+    inline fun digFactor(item: Int, correctTool: Boolean): Float {
         if (!isVariant(item)) return 1f
         val level = levelOfType(item, SWIFT)
         if (level == 0) return 1f
@@ -359,18 +359,18 @@ object Enchants {
     }
 
     /** Uses per durability point for 坚韧 (1 = normal wear). */
-    fun wearInterval(item: Int): Int {
+    inline fun wearInterval(item: Int): Int {
         if (!isVariant(item)) return 1
         val level = levelOfType(item, TOUGH)
         return if (level > 0) level + 1 else 1
     }
 
     /** Extra monster damage from 锋芒. */
-    fun damageBonus(item: Int): Int =
+    inline fun damageBonus(item: Int): Int =
         if (isVariant(item)) 2 * levelOfType(item, EDGE) else 0
 
     /** Every Nth qualifying dig drops one extra (0 = no 聚宝). */
-    fun fortuneInterval(item: Int): Int {
+    inline fun fortuneInterval(item: Int): Int {
         if (!isVariant(item)) return 0
         val level = levelOfType(item, FORTUNE)
         return if (level > 0) 5 - level else 0
@@ -381,7 +381,7 @@ object Enchants {
      * normal drop: iron ore -> iron ingot from I, sand -> glass
      * from II. Blocks with no smelted form are untouched.
      */
-    fun smeltDrop(block: Int, item: Int): Int? {
+    inline fun smeltDrop(block: Int, item: Int): Int? {
         if (!isVariant(item)) return null
         val level = levelOfType(item, SMELT)
         if (level == 0) return null
@@ -393,18 +393,18 @@ object Enchants {
     }
 
     /** Every Nth smelted drop yields one extra (0 = below III). */
-    fun smeltBonusInterval(item: Int): Int =
+    inline fun smeltBonusInterval(item: Int): Int =
         if (isVariant(item) && levelOfType(item, SMELT) >= 3) 3 else 0
 
     /** Underwater air seconds at 潜息 [level] (12 = unenchanted). */
-    fun breathSeconds(level: Int): Int = 12 + 8 * level.coerceAtLeast(0)
+    inline fun breathSeconds(level: Int): Int = 12 + 8 * level.coerceAtLeast(0)
 
     /**
      * Air drain factor while holding [item]: 1f normally, slower
      * with 潜息 so total air matches [breathSeconds]. Refill above
      * water is unchanged.
      */
-    fun breathDrainFactor(item: Int): Float {
+    inline fun breathDrainFactor(item: Int): Float {
         if (!isVariant(item)) return 1f
         val level = levelOfType(item, BREATH)
         if (level == 0) return 1f

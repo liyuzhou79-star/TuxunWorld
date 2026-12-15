@@ -7,12 +7,12 @@ package com.tuxunworld.android
  * be unit tested on the JVM.
  */
 class Inventory {
-    private val counts = HashMap<Int, Int>()
+    @PublishedApi internal val counts = HashMap<Int, Int>()
 
     /** Creative mode: placing never consumes, counts display as infinite. */
     var creative: Boolean = false
 
-    fun count(item: Int): Int = counts[item] ?: 0
+    inline fun count(item: Int): Int = counts[item] ?: 0
 
     fun add(item: Int, amount: Int = 1) {
         if (amount <= 0) return
@@ -42,7 +42,7 @@ class Inventory {
     }
 
     /** True when the player may place this block right now. */
-    fun canPlace(item: Int): Boolean = creative || count(item) > 0
+    inline fun canPlace(item: Int): Boolean = creative || count(item) > 0
 
     /** Consume one block for placing. Creative mode never consumes. */
     fun consumeForPlace(item: Int): Boolean {
@@ -56,7 +56,7 @@ class Inventory {
     }
 
     /** Long-press drop size: one stack of 64 (creative: not consumed). */
-    fun dropAmount(item: Int): Int =
+    inline fun dropAmount(item: Int): Int =
         if (creative) MAX_STACK else minOf(MAX_STACK, count(item))
 
     fun clear() {
@@ -117,11 +117,11 @@ class Inventory {
         const val MAX_STACK = 64
 
         /** How many stacks [count] items make (0 when empty). */
-        fun stacksFor(count: Int): Int =
+        inline fun stacksFor(count: Int): Int =
             if (count <= 0) 0 else (count + MAX_STACK - 1) / MAX_STACK
 
         /** Count label: "×12", "×192（3组）", creative "∞". */
-        fun countLabel(count: Int, creative: Boolean): String = when {
+        inline fun countLabel(count: Int, creative: Boolean): String = when {
             creative -> "∞"
             count <= 0 -> "×0"
             count <= MAX_STACK -> "×$count"

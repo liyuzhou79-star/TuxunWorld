@@ -307,7 +307,7 @@ object Items {
     const val CAT_FOOD = 3
     val CATEGORY_NAMES = listOf("全部", "方块", "工具", "食物材料")
 
-    fun categoryOf(item: Int): Int = when {
+    inline fun categoryOf(item: Int): Int = when {
         Enchants.isVariant(item) -> CAT_TOOLS
         item <= 100 || item in Blocks.PLACEABLE ||
             item == PISTON || item == STICKY_PISTON ||
@@ -318,10 +318,10 @@ object Items {
         else -> CAT_FOOD
     }
 
-    fun inCategory(item: Int, category: Int): Boolean =
+    inline fun inCategory(item: Int, category: Int): Boolean =
         category == CAT_ALL || categoryOf(item) == category
 
-    fun isTool(item: Int): Boolean {
+    inline fun isTool(item: Int): Boolean {
         val base = Enchants.baseItem(item)
         return base == WOOD_PICK || base == STONE_PICK || base == WOOD_AXE ||
             base == STONE_AXE || base == WOOD_HOE || base == STONE_HOE ||
@@ -329,13 +329,13 @@ object Items {
             base == IRON_HOE
     }
 
-    fun isHoe(item: Int): Boolean {
+    inline fun isHoe(item: Int): Boolean {
         val base = Enchants.baseItem(item)
         return base == WOOD_HOE || base == STONE_HOE || base == IRON_HOE
     }
 
     /** Hunger restored by eating this item (0 = not food). */
-    fun foodValue(item: Int): Float = when (item) {
+    inline fun foodValue(item: Int): Float = when (item) {
         BERRY -> 4f
         BERRY_BREAD -> 10f
         BREAD -> 12f
@@ -344,10 +344,10 @@ object Items {
         else -> 0f
     }
 
-    fun isFood(item: Int): Boolean = foodValue(item) > 0f
+    inline fun isFood(item: Int): Boolean = foodValue(item) > 0f
 
     /** Max durability of a tool kind (0 = not a tool). */
-    fun maxDurability(item: Int): Int = when (Enchants.baseItem(item)) {
+    inline fun maxDurability(item: Int): Int = when (Enchants.baseItem(item)) {
         WOOD_PICK, WOOD_AXE, WOOD_HOE -> 60
         STONE_PICK, STONE_AXE, STONE_HOE -> 140
         FISHING_ROD -> 80
@@ -355,7 +355,7 @@ object Items {
         else -> 0
     }
 
-    private fun isStoneLike(block: Int): Boolean = when (block) {
+    @PublishedApi internal inline fun isStoneLike(block: Int): Boolean = when (block) {
         Blocks.STONE, Blocks.BRICK, Blocks.STONE_BRICK,
         Blocks.STONE_STAIRS, Blocks.STONE_STAIRS_E, Blocks.STONE_STAIRS_N,
         Blocks.STONE_STAIRS_W, Blocks.STONE_SLAB, Blocks.STONE_WALL,
@@ -365,7 +365,7 @@ object Items {
         else -> Piston.isAny(block) || Building.isStoneLike(block)
     }
 
-    private fun isWoodLike(block: Int): Boolean = when (block) {
+    @PublishedApi internal inline fun isWoodLike(block: Int): Boolean = when (block) {
         Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES,
         Blocks.SLAB, Blocks.FENCE -> true
         else -> ((Blocks.isStairs(block) &&
@@ -373,7 +373,7 @@ object Items {
             Blocks.isDoor(block) || Building.isWoodLike(block))
     }
 
-    private fun isSoilLike(block: Int): Boolean = when (block) {
+    @PublishedApi internal inline fun isSoilLike(block: Int): Boolean = when (block) {
         Blocks.GRASS, Blocks.JUNGLE_GRASS, Blocks.DIRT, Blocks.SAND,
         Blocks.GRAVEL, Blocks.SNOW, Blocks.FARMLAND_DRY,
         Blocks.FARMLAND_WET -> true
@@ -384,7 +384,7 @@ object Items {
      * Dig speed multiplier when the selected hotbar item is [item] and the
      * target is [block]. 1f = bare hands / wrong tool.
      */
-    fun digMultiplier(item: Int, block: Int): Float {
+    inline fun digMultiplier(item: Int, block: Int): Float {
         val base = Enchants.baseItem(item)
         val plain = when {
             // v1.24.0: right tool clearly faster, wrong tool stays

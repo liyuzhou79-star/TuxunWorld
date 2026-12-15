@@ -39,14 +39,14 @@ object Survival {
      * Gentle landings (jumping, small hops) are free; damage grows
      * roughly one point per extra block of fall height.
      */
-    fun fallDamage(landSpeed: Float): Int {
+    inline fun fallDamage(landSpeed: Float): Int {
         val speed = -landSpeed // vy is negative while falling
         if (speed <= 13f) return 0
         return max(1, ((speed - 13f) * 0.55f).toInt())
     }
 
     /** Player attack damage by held item (tools hit harder). */
-    fun attackDamage(item: Int): Int {
+    inline fun attackDamage(item: Int): Int {
         val base = when (Enchants.baseItem(item)) {
             Items.IRON_PICK, Items.IRON_AXE -> 8
             Items.STONE_PICK, Items.STONE_AXE -> 6
@@ -60,15 +60,15 @@ object Survival {
     }
 
     /** True during the night window when monsters may spawn. */
-    fun isNight(timeOfDay: Float): Boolean =
+    inline fun isNight(timeOfDay: Float): Boolean =
         timeOfDay >= 0.55f && timeOfDay < 0.95f
 
     /** True when daylight is strong enough for monsters to burn away. */
-    fun isDaytime(timeOfDay: Float): Boolean =
+    inline fun isDaytime(timeOfDay: Float): Boolean =
         timeOfDay in 0.02f..0.48f
 
     /** Sleeping is allowed in the monster night window. */
-    fun canSleep(timeOfDay: Float): Boolean = isNight(timeOfDay)
+    inline fun canSleep(timeOfDay: Float): Boolean = isNight(timeOfDay)
 
     /** Morning time the player wakes up at after sleeping. */
     const val WAKE_TIME = 0.03f
@@ -457,38 +457,38 @@ object Minimap {
     const val STEP = 3
     const val WORLD_RADIUS = RADIUS * STEP
 
-    fun cellForOffset(offsetBlocks: Int): Int =
+    inline fun cellForOffset(offsetBlocks: Int): Int =
         RADIUS + offsetBlocks / STEP
 
     /** Map cell column for a world x relative to the player block. */
-    fun cellX(worldX: Int, playerBlockX: Int): Int =
+    inline fun cellX(worldX: Int, playerBlockX: Int): Int =
         cellForOffset(worldX - playerBlockX)
 
     /** Map cell row for a world z relative to the player block. */
-    fun cellZ(worldZ: Int, playerBlockZ: Int): Int =
+    inline fun cellZ(worldZ: Int, playerBlockZ: Int): Int =
         cellForOffset(worldZ - playerBlockZ)
 
-    fun inside(cell: Int): Boolean = cell in 0 until SIZE
+    inline fun inside(cell: Int): Boolean = cell in 0 until SIZE
 
     /**
      * Marker cell for a target (spawn / bed), clamped to the map edge so
      * a far-away home still shows as a flag on the border.
      */
-    fun markerCell(target: Int, playerBlock: Int): Int =
+    inline fun markerCell(target: Int, playerBlock: Int): Int =
         cellForOffset(target - playerBlock).coerceIn(0, SIZE - 1)
 
     /** True when the target is actually inside the sampled square. */
-    fun markerInside(targetX: Int, targetZ: Int, px: Int, pz: Int): Boolean =
+    inline fun markerInside(targetX: Int, targetZ: Int, px: Int, pz: Int): Boolean =
         inside(cellX(targetX, px)) && inside(cellZ(targetZ, pz))
 
     /**
      * Player arrow angle on the map (radians, 0 = pointing up/north,
      * clockwise). Game yaw 0 faces -Z (north), yaw grows toward +X.
      */
-    fun arrowAngle(yaw: Float): Float = yaw
+    inline fun arrowAngle(yaw: Float): Float = yaw
 
     /** Next minimap size mode on tap: 1 small <-> 2 large (0 = off). */
-    fun nextMode(mode: Int): Int = if (mode == 2) 1 else 2
+    inline fun nextMode(mode: Int): Int = if (mode == 2) 1 else 2
 }
 
 /**
@@ -507,21 +507,21 @@ object Hunger {
     const val PASSIVE_COST_PER_SECOND = 1f / 240f
     const val STARVE_TICK_SECONDS = 4f
 
-    fun canSprint(hunger: Float, creative: Boolean): Boolean =
+    inline fun canSprint(hunger: Float, creative: Boolean): Boolean =
         creative || hunger > SPRINT_MIN
 
-    fun canRegen(hunger: Float, creative: Boolean): Boolean =
+    inline fun canRegen(hunger: Float, creative: Boolean): Boolean =
         creative || hunger >= REGEN_MIN
 
     /** Health after one starvation tick (never below the floor). */
-    fun starveHealth(health: Int): Int =
+    inline fun starveHealth(health: Int): Int =
         maxOf(STARVE_FLOOR_HEALTH, health - 1)
 
-    fun displayPoints(hunger: Float): Int =
+    inline fun displayPoints(hunger: Float): Int =
         kotlin.math.ceil(hunger.coerceIn(0f, MAX)).toInt()
 
     /** Eating result: new hunger, or null when already full. */
-    fun eat(hunger: Float, restore: Float): Float? {
+    inline fun eat(hunger: Float, restore: Float): Float? {
         if (hunger >= MAX - 0.01f) return null
         return (hunger + restore).coerceAtMost(MAX)
     }
@@ -539,7 +539,7 @@ object Swim {
     const val DRIFT_UP_SPEED = 2.2f
     const val FLOAT_SPEED = 0.35f
 
-    fun targetVy(downHeld: Boolean, jumpHeld: Boolean, headInWater: Boolean): Float =
+    inline fun targetVy(downHeld: Boolean, jumpHeld: Boolean, headInWater: Boolean): Float =
         when {
             downHeld && !jumpHeld -> DIVE_SPEED
             jumpHeld && !downHeld -> RISE_SPEED
