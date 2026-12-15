@@ -187,7 +187,7 @@ class V500Test {
         assertTrue(checked > 50)
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 30")
+                .contains("generatorVersion = 31")
         )
         assertTrue(
             src("SaveStore.kt").contains("coerceIn(1, 31)")

@@ -370,7 +370,7 @@ class V420Test {
             "TW1 WORLD 99 99 1 0 1.0 40.0 2.0 - - 1.0 128 " +
                 "0 0 9.0 99.0 99 9999"
         ) as LanProtocol.Msg.WorldMsg
-        assertEquals(30, hostile.generatorVersion)
+        assertEquals(31, hostile.generatorVersion)
         assertEquals(1f, hostile.abstractProb)
         assertEquals(4f, hostile.abstractArea)
         assertEquals(8, hostile.abstractLayers)
@@ -385,7 +385,7 @@ class V420Test {
         assertTrue(renderer.contains("separationInto"))
         assertTrue(renderer.contains("WATCHER_DAMAGE"))
         val main = src("MainActivity.kt")
-        assertTrue(main.contains("generatorVersion = 30"))
+        assertTrue(main.contains("generatorVersion = 31"))
         assertTrue(main.contains("abstractProb = main.abstractProb"))
         assertTrue(
             main.contains("abstractProb = world.abstractProb")

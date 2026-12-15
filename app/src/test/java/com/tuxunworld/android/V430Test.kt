@@ -378,7 +378,7 @@ class V430Test {
             "TW1 WORLD 99 99 1 0 1.0 40.0 2.0 - - 1.0 128 " +
                 "0 0 9.0 99.0 99 9999"
         ) as LanProtocol.Msg.WorldMsg
-        assertEquals(30, hostile.generatorVersion)
+        assertEquals(31, hostile.generatorVersion)
         // Save clamp raised to v17, old saves keep theirs.
         assertEquals(
             31,
@@ -399,7 +399,7 @@ class V430Test {
         assertTrue(world.contains("generatorVersion >= 17"))
         assertTrue(world.contains("siteChestKind"))
         val main = src("MainActivity.kt")
-        assertTrue(main.contains("generatorVersion = 30"))
+        assertTrue(main.contains("generatorVersion = 31"))
         val save = src("SaveStore.kt")
         assertTrue(save.contains("coerceIn(1, 31)"))
         val renderer = src("Renderer.kt")
