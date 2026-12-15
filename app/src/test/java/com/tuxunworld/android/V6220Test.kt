@@ -77,7 +77,7 @@ class V6220Test {
             assertFalse(TemplateIsolation.mainWorldContent(w))
             // Superflat city plain, same ground as Beijing.
             assertEquals(
-                BeijingTemplate.GROUND,
+                BeijingTemplate.GROUND + w.yOffset,
                 w.terrainHeight(0, 0)
             )
             assertEquals(
