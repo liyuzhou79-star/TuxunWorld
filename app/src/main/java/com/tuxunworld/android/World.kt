@@ -5350,8 +5350,18 @@ class World(
      * fused onto. Independent canyon keeps its own
      * identity. Sampling and rendering share this.
      */
-    fun parentBiomeAt(x: Int, z: Int): Survival.Biome {
-        val display = displayBiomeAt(x, z)
+    fun parentBiomeAt(x: Int, z: Int): Survival.Biome =
+        parentBiomeOf(displayBiomeAt(x, z), x, z)
+
+    /**
+     * Parent biome from an already-known display biome
+     * (v6.4.0 map engine): the unified sampler has the
+     * display identity in hand and must not pay for a
+     * second biome decision per cell.
+     */
+    fun parentBiomeOf(
+        display: Survival.Biome, x: Int, z: Int
+    ): Survival.Biome {
         if (isDimension) return display
         if (generatorVersion >= 15 && abstractStacked(x, z)) {
             val base = plateauOverride(

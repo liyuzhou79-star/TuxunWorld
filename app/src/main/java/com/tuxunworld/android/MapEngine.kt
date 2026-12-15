@@ -1,0 +1,369 @@
+package com.tuxunworld.android
+
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+
+/**
+ * Unified map engine (v6.4.0 map redo). One sampler feeds
+ * the fullscreen map, the minimap, the distribution
+ * legend and the highlight layer, so colour, shares and
+ * highlight can never disagree with each other.
+ *
+ * Old architecture convicted in DESIGN.md v6.4.0: two
+ * colour paths (big map vs minimap), legend re-sampling
+ * on its own thread, highlight baked into the base
+ * bitmap (full re-render per tap), single-thread render,
+ * a name+info chip on every building dot, no scale bar,
+ * unexplored land dimmed to grey mud.
+ */
+object MapEngine {
+
+    /** Sea cell marker in [Grid.biomeIds]. */
+    const val SEA_ID: Byte = 0
+
+    /**
+     * One sampled map rectangle: colour plus the display
+     * and parent biome identity of every cell, so legend
+     * shares and highlight masks are pure array counts
+     * over exactly what is on screen.
+     */
+    class Grid(
+        val x0: Int,
+        val z0: Int,
+        val cell: Int,
+        val cols: Int,
+        val rows: Int,
+        val colors: IntArray,
+        /** ordinal+1, [SEA_ID] for open water. */
+        val biomeIds: ByteArray,
+        /** ordinal+1 of the fused parent biome. */
+        val parentIds: ByteArray
+    ) {
+        fun worldX(col: Int): Int = x0 + col * cell + cell / 2
+        fun worldZ(row: Int): Int = z0 + row * cell + cell / 2
+    }
+
+    /** Packed single-cell sample for the minimap path. */
+    class Cell(
+        val color: Int,
+        val display: Survival.Biome?,
+        val parent: Survival.Biome?
+    )
+
+    /**
+     * Directional hillshade (v6.4.0): light from the
+     * north-west, so NW slopes brighten and SE slopes
+     * darken -- relief reads at every zoom. The old
+     * slope-magnitude shade brightened every steep cell
+     * the same way and flattened ridges.
+     */
+    fun hillshade(
+        height: Int, heightEast: Int, heightSouth: Int,
+        sea: Int, step: Int
+    ): Float {
+        val dx = (heightEast - height).toFloat() /
+            maxOf(1, step)
+        val dz = (heightSouth - height).toFloat() /
+            maxOf(1, step)
+        // NW light: rising toward SE faces the light.
+        val facing = (-dx - dz) * 0.045f
+        val byHeight = (height - sea).coerceIn(-24, 90) *
+            0.0016f
+        return (1f + facing + byHeight).coerceIn(0.68f, 1.34f)
+    }
+
+    /** Depth-graded water: bright shallows, deep blue. */
+    fun waterColor(height: Int, sea: Int): Int {
+        val depth = (sea - height).coerceIn(0, 40)
+        val t = depth / 40f
+        // 0xFF4FA8C8 shallow -> 0xFF173F66 deep.
+        val r = (0x4F + (0x17 - 0x4F) * t).toInt()
+        val g = (0xA8 + (0x3F - 0xA8) * t).toInt()
+        val b = (0xC8 + (0x66 - 0xC8) * t).toInt()
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /**
+     * One contrast/saturation step (v6.4.0): push each
+     * channel away from the cell's grey by [sat], then
+     * stretch around mid-grey by [contrast]. Bounded,
+     * hue-preserving, pure.
+     */
+    fun vivid(color: Int, sat: Float = 1.22f,
+              contrast: Float = 1.10f): Int {
+        val r = (color shr 16) and 0xFF
+        val g = (color shr 8) and 0xFF
+        val b = color and 0xFF
+        val grey = (r * 0.30f + g * 0.59f + b * 0.11f)
+        fun ch(v: Int): Int {
+            val s = grey + (v - grey) * sat
+            val c = 128f + (s - 128f) * contrast
+            return c.toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (ch(r) shl 16) or
+            (ch(g) shl 8) or ch(b)
+    }
+
+    fun shade(color: Int, factor: Float): Int {
+        val r = (((color shr 16) and 0xFF) * factor)
+            .toInt().coerceIn(0, 255)
+        val g = (((color shr 8) and 0xFF) * factor)
+            .toInt().coerceIn(0, 255)
+        val b = ((color and 0xFF) * factor)
+            .toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /**
+     * Unexplored dimming that keeps the hue (v6.4.0):
+     * 0.62 factor toward a cool tint instead of the old
+     * 0.45 grey mud, so unexplored country still reads
+     * as desert/snow/forest, just darker.
+     */
+    fun unexplored(color: Int): Int {
+        val r = (((color shr 16) and 0xFF) * 0.60f).toInt()
+        val g = (((color shr 8) and 0xFF) * 0.62f).toInt()
+        val b = (((color and 0xFF) * 0.72f) + 10f)
+            .toInt().coerceAtMost(255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /**
+     * Sample one cell: colour + identity in a single
+     * pass. [patternScratch] is caller-owned (one per
+     * thread) so parallel rows never share it.
+     */
+    fun sample(
+        w: World, x: Int, z: Int, cell: Int,
+        patternScratch: IntArray
+    ): Cell {
+        if (w.generatorVersion >= 14 && !w.isDimension) {
+            val pc = w.patternCenterInto(
+                Math.floorDiv(x, GiantPattern.REGION),
+                Math.floorDiv(z, GiantPattern.REGION),
+                patternScratch
+            )
+            if (GiantPattern.mapCoverage(
+                    x, z, cell, pc[0], pc[2]
+                )
+            ) {
+                val display = w.displayBiomeAt(x, z)
+                return Cell(
+                    vivid(Blocks.color(Blocks.OBSIDIAN)),
+                    display, w.parentBiomeOf(display, x, z)
+                )
+            }
+        }
+        val h = w.terrainHeight(x, z)
+        val step = maxOf(2, cell)
+        val shadeF = hillshade(
+            h, w.terrainHeight(x + step, z),
+            w.terrainHeight(x, z + step), w.seaLevel, step
+        )
+        if (h < w.seaLevel && !w.isDimension) {
+            val display = w.displayBiomeAt(x, z)
+            val parent = w.parentBiomeOf(display, x, z)
+            // Reef / mangrove keep their identity in the
+            // legend and highlight (v4.4.0 behaviour).
+            val identity = if (
+                parent == Survival.Biome.REEF ||
+                parent == Survival.Biome.MANGROVE
+            ) parent else null
+            return Cell(
+                vivid(shade(waterColor(h, w.seaLevel),
+                    0.92f + (shadeF - 1f) * 0.4f)),
+                identity, identity
+            )
+        }
+        if (w.generatorVersion >= 15 && !w.isDimension) {
+            val display = w.displayBiomeAt(x, z)
+            val base = w.mapSurfaceColor(x, z, h, display)
+            val mild = 0.92f + (shadeF - 1f) * 0.55f
+            return Cell(
+                vivid(shade(base, mild)),
+                display, w.parentBiomeOf(display, x, z)
+            )
+        }
+        // Legacy worlds / dimension: loaded top block,
+        // else biome colour, same shading pipeline.
+        val display = w.displayBiomeAt(x, z)
+        val parent = w.parentBiomeOf(display, x, z)
+        if (h < w.seaLevel) {
+            return Cell(
+                vivid(waterColor(h, w.seaLevel)), null, null
+            )
+        }
+        if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
+            val b = w.topBlockAt(x, z)
+            if (b != Blocks.AIR) {
+                return Cell(
+                    vivid(shade(Blocks.color(b), shadeF)),
+                    display, parent
+                )
+            }
+            return Cell(
+                vivid(waterColor(h, w.seaLevel)), null, null
+            )
+        }
+        if (h <= w.seaLevel + 1) {
+            return Cell(
+                vivid(shade(Blocks.color(Blocks.SAND), shadeF)),
+                display, parent
+            )
+        }
+        val base = when (w.biomeAt(x, z)) {
+            Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
+            Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
+            Survival.Biome.RAINFOREST ->
+                Blocks.color(Blocks.RAIN_GRASS)
+            Survival.Biome.MUSHROOM_ISLE ->
+                Blocks.color(Blocks.MYCELIUM)
+            Survival.Biome.VOLCANO -> Blocks.color(Blocks.BASALT)
+            Survival.Biome.GLACIER -> Blocks.color(Blocks.ICE)
+            Survival.Biome.CHERRY ->
+                Blocks.color(Blocks.CHERRY_LEAVES)
+            Survival.Biome.MAPLE ->
+                Blocks.color(Blocks.MAPLE_LEAVES)
+            Survival.Biome.CANYON ->
+                Blocks.color(Blocks.SANDSTONE)
+            else -> Blocks.color(Blocks.GRASS)
+        }
+        return Cell(vivid(shade(base, shadeF)), display, parent)
+    }
+
+    /** Colour only (minimap): same pipeline as big map. */
+    fun colorAt(
+        w: World, x: Int, z: Int, cell: Int,
+        patternScratch: IntArray
+    ): Int = sample(w, x, z, cell, patternScratch).color
+
+    /**
+     * Highlight mask over a sampled grid (v6.4.0):
+     * translucent solid fill where display OR parent
+     * matches (derived biomes light with their parent),
+     * transparent elsewhere. Pure array work -- tapping
+     * a legend row never re-renders the base map.
+     */
+    fun highlightMask(
+        grid: Grid, highlight: Survival.Biome
+    ): IntArray {
+        val hc = Ecology32.mapColor(highlight)
+        val fill = (0xB4 shl 24) or (hc and 0x00FFFFFF)
+        val want = (highlight.ordinal + 1).toByte()
+        val out = IntArray(grid.cols * grid.rows)
+        for (i in out.indices) {
+            if (grid.biomeIds[i] == want ||
+                grid.parentIds[i] == want
+            ) {
+                out[i] = fill
+            }
+        }
+        return out
+    }
+
+    /**
+     * Legend shares counted from the grid's visible
+     * crop (v6.4.0): percentages of exactly the cells
+     * on screen, parent identity so fused plateau
+     * country counts as its parent like the highlight.
+     * Returns counts keyed by biome plus sea count.
+     */
+    fun distribution(
+        grid: Grid,
+        viewX0: Double, viewZ0: Double,
+        viewX1: Double, viewZ1: Double
+    ): Pair<Map<Survival.Biome, Int>, Int> {
+        val counts = HashMap<Survival.Biome, Int>()
+        var sea = 0
+        val values = Survival.Biome.values()
+        for (r in 0 until grid.rows) {
+            val wz = grid.worldZ(r)
+            if (wz < viewZ0 || wz > viewZ1) continue
+            for (c in 0 until grid.cols) {
+                val wx = grid.worldX(c)
+                if (wx < viewX0 || wx > viewX1) continue
+                val id = grid.parentIds[r * grid.cols + c]
+                if (id == SEA_ID) {
+                    sea++
+                } else {
+                    val b = values[id.toInt() - 1]
+                    counts[b] = (counts[b] ?: 0) + 1
+                }
+            }
+        }
+        return counts to sea
+    }
+
+    /**
+     * Nice scale-bar length (v6.4.0): largest
+     * 1/2/5 x 10^n block count whose on-screen width
+     * fits [targetPx] at [scale] px per block.
+     * Returns (blocks, widthPx).
+     */
+    fun scaleBar(scale: Float, targetPx: Float): Pair<Int, Float> {
+        if (scale <= 0f || targetPx <= 0f) return 0 to 0f
+        val maxBlocks = targetPx / scale
+        val exp = floor(log10(maxBlocks.toDouble())).toInt()
+        var best = 1
+        for (e in exp - 1..exp + 1) {
+            for (m in intArrayOf(1, 2, 5)) {
+                val v = (m * 10.0.pow(e.toDouble())).toInt()
+                if (v in 1..maxBlocks.toInt() && v > best) {
+                    best = v
+                }
+            }
+        }
+        return best to best * scale
+    }
+
+    /**
+     * Marker label budget (v6.4.0 declutter): dots all
+     * show, names only for the nearest few and only
+     * when zoomed in enough to read them; info chips
+     * fewer still. Pure, unit tested.
+     */
+    fun nameBudget(scale: Float): Int = when {
+        scale >= 0.55f -> 16
+        scale >= 0.25f -> 12
+        scale >= 0.10f -> 6
+        else -> 0
+    }
+
+    fun infoBudget(scale: Float): Int = when {
+        scale >= 0.55f -> 8
+        scale >= 0.25f -> 6
+        else -> 0
+    }
+
+    /** Cell size for a scale with the grid budget cap. */
+    fun cellFor(
+        scale: Float, widthPx: Int, heightPx: Int,
+        margin: Float, maxCells: Int
+    ): Int {
+        var cell = 1
+        while (cell * scale < 4f && cell < 512) cell *= 2
+        while ((widthPx / scale * margin / cell) *
+            (heightPx / scale * margin / cell) > maxCells &&
+            cell < 1024
+        ) {
+            cell *= 2
+        }
+        return cell
+    }
+
+    /** Contrast span of a colour set (test guard). */
+    fun luminanceSpan(colors: IntArray): Float {
+        var lo = 1f
+        var hi = 0f
+        for (c in colors) {
+            val l = (0.30f * ((c shr 16) and 0xFF) +
+                0.59f * ((c shr 8) and 0xFF) +
+                0.11f * (c and 0xFF)) / 255f
+            if (l < lo) lo = l
+            if (l > hi) hi = l
+        }
+        return if (colors.isEmpty()) 0f else abs(hi - lo)
+    }
+}

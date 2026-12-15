@@ -684,34 +684,19 @@ class HudView(
         val bx = kotlin.math.floor(state.px).toInt()
         val bz = kotlin.math.floor(state.pz).toInt()
         val cell = rect.width() / Minimap.SIZE
+        // Unified sampler (v6.4.0): minimap colours come
+        // from the same pipeline as the fullscreen map
+        // (hillshade, water depth, contrast, actual
+        // surface), so the same place is the same colour
+        // on both maps.
+        val scratch = IntArray(3)
         for (dz in -Minimap.RADIUS..Minimap.RADIUS) {
             for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
                 val x = bx + dx * Minimap.STEP
                 val z = bz + dz * Minimap.STEP
-                // Same decision as the big map (v4.3.0),
-                // loaded or not.
-                var color = if (
-                    w.terrainHeight(x, z) < w.seaLevel
-                ) {
-                    Blocks.color(Blocks.WATER)
-                } else if (w.generatorVersion >= 15 &&
-                    !w.isDimension
-                ) {
-                    w.mapSurfaceColor(
-                        x, z, w.terrainHeight(x, z),
-                        w.displayBiomeAt(x, z)
-                    )
-                } else if (w.isChunkLoaded(
-                        w.chunkXOf(x), w.chunkZOf(z)
-                    )
-                ) {
-                    val b = w.topBlockAt(x, z)
-                    if (b != Blocks.AIR) Blocks.color(b)
-                    else Blocks.color(Blocks.WATER)
-                } else {
-                    Blocks.color(Blocks.GRASS)
-                }
-                paint.color = color
+                paint.color = MapEngine.colorAt(
+                    w, x, z, Minimap.STEP, scratch
+                )
                 val left = rect.left + (dx + Minimap.RADIUS) * cell
                 val top = rect.top + (dz + Minimap.RADIUS) * cell
                 canvas.drawRect(left, top, left + cell + 0.6f, top + cell + 0.6f, paint)

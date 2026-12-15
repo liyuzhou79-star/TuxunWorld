@@ -98,7 +98,6 @@ class MapView(context: Context, private val state: GameState) :
      */
     var onTeleportRequest: ((Int, Int) -> Unit)? = null
 
-    private val patternScratch = IntArray(3)
     private val paint = Paint().apply { style = Paint.Style.FILL }
     private val bitmapPaint = Paint().apply { isFilterBitmap = true }
     private val textPaint = Paint().apply {
@@ -132,7 +131,8 @@ class MapView(context: Context, private val state: GameState) :
     @Volatile private var cacheZ0 = 0
     @Volatile private var cacheCell = 1
     @Volatile private var cacheScale = 0f
-    @Volatile private var cacheHighlight: Survival.Biome? = null
+    @Volatile private var cacheGrid: MapEngine.Grid? = null
+    @Volatile private var highlightBitmap: Bitmap? = null
     private var renderGeneration = 0
     // Building markers (v5.6.0): scanned on a
     // background thread for the current viewport
@@ -152,9 +152,13 @@ class MapView(context: Context, private val state: GameState) :
         Executors.newSingleThreadExecutor { r ->
             Thread(r, "map-markers").apply { isDaemon = true }
         }
-    private val renderExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "map-render").apply { isDaemon = true }
-    }
+    // Parallel row sampling (v6.4.0): terrain decisions
+    // are pure functions, so four row bands sample at
+    // once and the refill lands roughly 4x sooner.
+    private val renderExecutor =
+        Executors.newFixedThreadPool(4) { r ->
+            Thread(r, "map-render").apply { isDaemon = true }
+        }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingRender: Runnable? = null
 
@@ -227,7 +231,6 @@ class MapView(context: Context, private val state: GameState) :
     override fun onDetachedFromWindow() {
         pendingRender?.let { mainHandler.removeCallbacks(it) }
         renderExecutor.shutdownNow()
-        legendExecutor.shutdownNow()
         markerExecutor.shutdownNow()
         super.onDetachedFromWindow()
     }
@@ -334,25 +337,14 @@ class MapView(context: Context, private val state: GameState) :
                                 biome
                             }
                         highlightTapMs = event.eventTime
-                        // Force re-render with highlight.
-                        // Bumping the generation voids any
-                        // in-flight render (v4.8.0): it
-                        // used to land after the tap, cover
-                        // the view, and startRender then
-                        // judged a cache hit and skipped --
-                        // the highlight never reached the
-                        // bitmap until the player panned.
-                        renderGeneration++
-                        cacheBitmap = null
-                        cacheHighlight = highlightBiome
-                        // Immediate, not debounced
-                        // (v5.6.0): the tap must light
-                        // or clear on this gesture, and
-                        // tap-again cancels the same way.
-                        pendingRender?.let {
-                            mainHandler.removeCallbacks(it)
-                        }
-                        startRender()
+                        // Overlay-only highlight (v6.4.0):
+                        // the mask is pure array work over
+                        // the sampled grid, the base map is
+                        // never re-rendered for a tap, so
+                        // it lights/clears on this gesture
+                        // and no in-flight render can cover
+                        // it (the v4.8.0 failure mode).
+                        rebuildHighlightMask()
                         invalidate()
                     }
                 }
@@ -457,28 +449,22 @@ class MapView(context: Context, private val state: GameState) :
 
     private fun startRender() {
         if (width == 0 || height == 0) return
-        var cell = cellBlocks(scale)
-        // Graded cell caps (v4.4.0): buffered grid at
-        // most ~50k cells, visible about 20k, so drag
-        // and zoom stay on the existing bitmap while
-        // the background refills without heap spikes.
-        while ((width / scale * CACHE_MARGIN / cell) *
-            (height / scale * CACHE_MARGIN / cell) > 50000f &&
-            cell < 1024
-        ) {
-            cell *= 2
-        }
-        // Skip if the cache already covers the view at this cell.
+        val cell = MapEngine.cellFor(
+            scale, width, height, CACHE_MARGIN, 50000
+        )
+        // Skip if the cache already covers the view at
+        // this cell size (highlight is an overlay now,
+        // it never invalidates the base grid).
         val bmp = cacheBitmap
-        if (bmp != null && cacheCell == cell &&
-            cacheHighlight == highlightBiome
-        ) {
+        if (bmp != null && cacheCell == cell) {
             val halfW = width / 2f / scale
             val halfH = height / 2f / scale
             val coverX1 = cacheX0 + bmp.width * cell
             val coverZ1 = cacheZ0 + bmp.height * cell
-            if (centerX - halfW >= cacheX0 && centerX + halfW <= coverX1 &&
-                centerZ - halfH >= cacheZ0 && centerZ + halfH <= coverZ1
+            if (centerX - halfW >= cacheX0 &&
+                centerX + halfW <= coverX1 &&
+                centerZ - halfH >= cacheZ0 &&
+                centerZ + halfH <= coverZ1
             ) {
                 bufferHits++
                 return
@@ -496,177 +482,90 @@ class MapView(context: Context, private val state: GameState) :
         val explored = synchronized(state.exploredChunks) {
             HashSet(state.exploredChunks)
         }
-        renderExecutor.execute {
-            val pixels = IntArray(cols * rows)
-            for (r in 0 until rows) {
-                if (gen != renderGeneration) return@execute
-                val z = z0 + r * cell + cell / 2
-                for (c in 0 until cols) {
-                    val x = x0 + c * cell + cell / 2
-                    var color = colorAt(w, x, z, cell)
-                    val key = (w.chunkXOf(x).toLong() shl 32) or
-                        (w.chunkZOf(z).toLong() and 0xFFFFFFFFL)
-                    if (key !in explored) {
-                        color = dim(color)
+        val colors = IntArray(cols * rows)
+        val biomeIds = ByteArray(cols * rows)
+        val parentIds = ByteArray(cols * rows)
+        val bands = 4
+        val latch = java.util.concurrent.CountDownLatch(bands)
+        for (band in 0 until bands) {
+            renderExecutor.execute {
+                // One pattern scratch per band thread:
+                // shared scratch across threads was the
+                // aliasing class of bug this project has
+                // already paid for once.
+                val scratch = IntArray(3)
+                val rFrom = rows * band / bands
+                val rTo = rows * (band + 1) / bands
+                for (r in rFrom until rTo) {
+                    if (gen != renderGeneration) break
+                    val z = z0 + r * cell + cell / 2
+                    for (c in 0 until cols) {
+                        val x = x0 + c * cell + cell / 2
+                        val sampled = MapEngine.sample(
+                            w, x, z, cell, scratch
+                        )
+                        var color = sampled.color
+                        val key =
+                            (w.chunkXOf(x).toLong() shl 32) or
+                                (w.chunkZOf(z).toLong() and
+                                    0xFFFFFFFFL)
+                        if (key !in explored) {
+                            color = MapEngine.unexplored(color)
+                        }
+                        val i = r * cols + c
+                        colors[i] = color
+                        biomeIds[i] = sampled.display?.let {
+                            (it.ordinal + 1).toByte()
+                        } ?: MapEngine.SEA_ID
+                        parentIds[i] = sampled.parent?.let {
+                            (it.ordinal + 1).toByte()
+                        } ?: MapEngine.SEA_ID
                     }
-                    pixels[r * cols + c] = color
                 }
+                latch.countDown()
             }
+        }
+        renderExecutor.execute {
+            latch.await()
             if (gen != renderGeneration) return@execute
+            val grid = MapEngine.Grid(
+                x0, z0, cell, cols, rows,
+                colors, biomeIds, parentIds
+            )
             val bitmap = Bitmap.createBitmap(
-                pixels, cols, rows, Bitmap.Config.ARGB_8888
+                colors, cols, rows, Bitmap.Config.ARGB_8888
             )
             mainHandler.post {
                 if (gen == renderGeneration) {
                     cacheBitmap = bitmap
+                    cacheGrid = grid
                     cacheX0 = x0; cacheZ0 = z0
                     cacheCell = cell; cacheScale = scale
-                    cacheHighlight = highlightBiome
+                    rebuildHighlightMask()
+                    legendLastMs = 0L
                     invalidate()
                 }
             }
         }
     }
 
-    private inline fun dim(color: Int): Int {
-        val r = (Color.red(color) * 0.45f).toInt()
-        val g = (Color.green(color) * 0.45f).toInt()
-        val b = (Color.blue(color) * 0.5f).toInt() + 8
-        return Color.rgb(r, g, b.coerceAtMost(255))
-    }
-
-    private inline fun shadeColor(color: Int, factor: Float): Int {
-        val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
-        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
-        val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
-        return Color.rgb(r, g, b)
-    }
-
-    private fun colorAt(
-        w: World, x: Int, z: Int, cell: Int = 1
-    ): Int {
-        // Giant ground pattern (v1.86.0): coloured from the
-        // pure geometry function, so the ring and bars read
-        // at minimum zoom even before chunks generate;
-        // unexplored cells are still dimmed by the caller.
-        if (w.generatorVersion >= 14 && !w.isDimension) {
-            // Scratch centre (v3.4.0 heap): no
-            // IntArray allocation per sampled cell.
-            val pc = w.patternCenterInto(
-                Math.floorDiv(x, GiantPattern.REGION),
-                Math.floorDiv(z, GiantPattern.REGION),
-                patternScratch
-            )
-            if (GiantPattern.mapCoverage(
-                    x, z, cell, pc[0], pc[2]
-                )
-            ) {
-                return Blocks.color(Blocks.OBSIDIAN)
-            }
-        }
-        // Height/slope shading (v1.73.0) makes ridges and
-        // valleys read clearly at every zoom.
-        val h = w.terrainHeight(x, z)
-        val slope = maxOf(
-            abs(h - w.terrainHeight(x + 2, z)),
-            abs(h - w.terrainHeight(x, z + 2))
-        )
-        val shade = MapZoom.shade(h, slope, w.seaLevel)
-        if (h < w.seaLevel) {
-            return highlightOverlay(
-                w, x, z, Blocks.color(Blocks.WATER)
-            )
-        }
-        // 32-ecosystem map (v3.4.0): vivid biome colour
-        // blocks like the approved preview, height shade
-        // kept mild so colours stay distinct. One
-        // decision for loaded and unloaded cells
-        // (v4.3.0): the old loaded-top-block colour made
-        // the same place change colour once its chunk
-        // loaded (green, then white).
-        if (w.generatorVersion >= 15 && !w.isDimension) {
-            val mild = 0.90f + (shade - 1f) * 0.35f
-            val display = w.displayBiomeAt(x, z)
-            val base = shadeColor(
-                w.mapSurfaceColor(x, z, h, display), mild
-            )
-            return highlightOverlay(w, x, z, base, display)
-        }
-        if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
-            val b = w.topBlockAt(x, z)
-            if (b != Blocks.AIR) {
-                return highlightOverlay(
-                    w, x, z,
-                    shadeColor(Blocks.color(b), shade)
-                )
-            }
-            return highlightOverlay(
-                w, x, z, Blocks.color(Blocks.WATER)
-            )
-        }
-        if (h <= w.seaLevel + 1) {
-            return highlightOverlay(
-                w, x, z,
-                shadeColor(Blocks.color(Blocks.SAND), shade)
-            )
-        }
-        return highlightOverlay(w, x, z, shadeColor(when (w.biomeAt(x, z)) {
-            Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
-            Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
-            Survival.Biome.RAINFOREST -> Blocks.color(Blocks.RAIN_GRASS)
-            Survival.Biome.MUSHROOM_ISLE -> Blocks.color(Blocks.MYCELIUM)
-            Survival.Biome.VOLCANO -> Blocks.color(Blocks.BASALT)
-            Survival.Biome.GLACIER -> Blocks.color(Blocks.ICE)
-            Survival.Biome.CHERRY -> Blocks.color(Blocks.CHERRY_LEAVES)
-            Survival.Biome.MAPLE -> Blocks.color(Blocks.MAPLE_LEAVES)
-            Survival.Biome.CANYON -> Blocks.color(Blocks.SANDSTONE)
-            else -> Blocks.color(Blocks.GRASS)
-        }, shade))
-    }
-
     /**
-     * Distribution highlight (v4.4.0, fixed v4.8.0):
-     * solid translucent fill over the parent biome's
-     * whole fused region, never an outline. Applies
-     * to every generator and to sea rows (reef /
-     * mangrove) -- the old shape only ran inside the
-     * generator>=15 land branch, so older worlds and
-     * ocean rows tapped to nothing.
+     * Highlight overlay from the sampled grid
+     * (v6.4.0): translucent solid fill, tap-again
+     * clears, base bitmap untouched.
      */
-    private fun highlightOverlay(
-        w: World, x: Int, z: Int, base: Int,
-        display: Survival.Biome? = null
-    ): Int {
-        val hl = highlightBiome ?: return base
-        if (w.isDimension) return base
-        // Hit test (v5.6.0 re-convicted): the old
-        // parent-only test left fused plateau cells
-        // unlit -- display biome and parent biome
-        // disagree exactly where the player taps.
-        // Either identity matching lights the cell.
-        val shown = display ?: w.displayBiomeAt(x, z)
-        if (!MapHighlight.matches(
-                shown, w.parentBiomeAt(x, z), hl
+    private fun rebuildHighlightMask() {
+        val grid = cacheGrid
+        val hl = highlightBiome
+        highlightBitmap = if (grid == null || hl == null) {
+            null
+        } else {
+            Bitmap.createBitmap(
+                MapEngine.highlightMask(grid, hl),
+                grid.cols, grid.rows,
+                Bitmap.Config.ARGB_8888
             )
-        ) {
-            return base
         }
-        // Strong translucent solid fill: mostly the
-        // highlight colour, no white wash (the old
-        // +90 lift washed pink/white biomes out to
-        // invisibility against snow).
-        val hc = Ecology32.mapColor(hl)
-        return Color.rgb(
-            (Color.red(base) * 0.30f +
-                Color.red(hc) * 0.70f)
-                .toInt().coerceIn(0, 255),
-            (Color.green(base) * 0.30f +
-                Color.green(hc) * 0.70f)
-                .toInt().coerceIn(0, 255),
-            (Color.blue(base) * 0.30f +
-                Color.blue(hc) * 0.70f)
-                .toInt().coerceIn(0, 255)
-        )
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -692,6 +591,12 @@ class MapView(context: Context, private val state: GameState) :
             canvas.drawBitmap(
                 bmp, Rect(0, 0, bmp.width, bmp.height), dst, bitmapPaint
             )
+            highlightBitmap?.let { mask ->
+                canvas.drawBitmap(
+                    mask, Rect(0, 0, mask.width, mask.height),
+                    dst, bitmapPaint
+                )
+            }
             // Pan/zoom beyond the cache triggers a debounced refill.
             if (dst.left > 0 || dst.top > 0 || dst.right < width ||
                 dst.bottom < height || cacheCell != cellBlocks(scale)
@@ -749,6 +654,44 @@ class MapView(context: Context, private val state: GameState) :
         textPaint.textSize = 13f * d *
             Perf.fontScale(state.fontScaleIndex)
         chip(hint, height - 42f * d)
+        // Scale bar + centre readout (v6.4.0): how big
+        // a screenful is, and where its middle sits.
+        val (barBlocks, barPx) = MapEngine.scaleBar(
+            scale, 120f * d
+        )
+        if (barBlocks > 0) {
+            val barLeft = width - barPx - 16f * d
+            val barY = height - 58f * d
+            paint.style = Paint.Style.FILL
+            paint.color = 0xE6FFFFFF.toInt()
+            canvas.drawRect(
+                barLeft, barY, barLeft + barPx / 2f,
+                barY + 4f * d, paint
+            )
+            paint.color = 0xE6182028.toInt()
+            canvas.drawRect(
+                barLeft + barPx / 2f, barY,
+                barLeft + barPx, barY + 4f * d, paint
+            )
+            textPaint.textSize = 12f * d
+            textPaint.color = Color.WHITE
+            val barLabel = barBlocks.toString() + " 格"
+            canvas.drawText(
+                barLabel,
+                barLeft + barPx -
+                    textPaint.measureText(barLabel),
+                barY - 5f * d, textPaint
+            )
+            val centreLabel = "中心 " +
+                floor(centerX).toInt() + ", " +
+                floor(centerZ).toInt()
+            canvas.drawText(
+                centreLabel,
+                width - 16f * d -
+                    textPaint.measureText(centreLabel),
+                barY - 22f * d, textPaint
+            )
+        }
         drawTapPopup(canvas, w)
         drawLegend(canvas)
     }
@@ -848,9 +791,14 @@ class MapView(context: Context, private val state: GameState) :
         for ((i, c) in villageMarkers.withIndex()) {
             drawMarker(
                 canvas, c[0].toFloat(), c[2].toFloat(),
-                MapMarkers.VILLAGE_COLOR, "村庄"
+                MapMarkers.VILLAGE_COLOR,
+                if (i < MapEngine.nameBudget(scale)) {
+                    "村庄"
+                } else {
+                    ""
+                }
             )
-            if (scale >= 0.25f && i < 24) {
+            if (i < MapEngine.infoBudget(scale)) {
                 drawMarkerInfo(
                     canvas, w, c[0].toFloat(),
                     c[2].toFloat(), "村庄"
@@ -875,7 +823,7 @@ class MapView(context: Context, private val state: GameState) :
             drawMansionMarker(
                 canvas, c[0].toFloat(), c[2].toFloat()
             )
-            if (scale >= 0.25f && i < 24) {
+            if (i < MapEngine.infoBudget(scale)) {
                 drawMarkerInfo(
                     canvas, w, c[0].toFloat(),
                     c[2].toFloat(), "林间大宅"
@@ -1098,9 +1046,14 @@ class MapView(context: Context, private val state: GameState) :
         for ((i, c) in towerMarkers.withIndex()) {
             drawMarker(
                 canvas, c[0].toFloat(), c[2].toFloat(),
-                MapMarkers.WATCHTOWER_COLOR, "瞭望塔"
+                MapMarkers.WATCHTOWER_COLOR,
+                if (i < MapEngine.nameBudget(scale)) {
+                    "瞭望塔"
+                } else {
+                    ""
+                }
             )
-            if (scale >= 0.25f && i < 24) {
+            if (i < MapEngine.infoBudget(scale)) {
                 drawMarkerInfo(
                     canvas, w, c[0].toFloat(),
                     c[2].toFloat(), "瞭望塔"
@@ -1138,11 +1091,6 @@ class MapView(context: Context, private val state: GameState) :
     private var legendLastX = 0.0
     private var legendLastZ = 0.0
     private var legendLastScale = 0f
-    @Volatile private var legendSampling = false
-    private val legendExecutor =
-        Executors.newSingleThreadExecutor { r ->
-            Thread(r, "map-legend").apply { isDaemon = true }
-        }
 
     private fun legendPanelWidth(): Float = 196f * density()
 
@@ -1168,6 +1116,7 @@ class MapView(context: Context, private val state: GameState) :
 
     private fun maybeSampleLegend() {
         if (width == 0 || height == 0) return
+        val grid = cacheGrid ?: return
         val now = System.currentTimeMillis()
         val span = width / scale
         if (!MapLegend.shouldResample(
@@ -1175,61 +1124,26 @@ class MapView(context: Context, private val state: GameState) :
                 centerX, centerZ, scale,
                 legendLastX, legendLastZ, legendLastScale,
                 span
-            ) || legendSampling
+            )
         ) {
             return
         }
-        legendSampling = true
+        // Zero re-sampling (v6.4.0): shares counted from
+        // the sampled grid's visible crop, so the menu
+        // always matches the picture cell for cell.
         legendLastMs = now
         legendLastX = centerX
         legendLastZ = centerZ
         legendLastScale = scale
-        val cx = centerX
-        val cz = centerZ
-        val sc = scale
-        val vw = width
-        val vh = height
-        val w = state.world
-        legendExecutor.execute {
-            val counts = HashMap<Survival.Biome, Int>()
-            var sea = 0
-            val halfW = vw / 2f / sc
-            val halfH = vh / 2f / sc
-            for (r in 0 until MapLegend.SAMPLE_ROWS) {
-                val z = floor(
-                    cz - halfH + (r + 0.5) * 2.0 * halfH /
-                        MapLegend.SAMPLE_ROWS
-                ).toInt()
-                for (c in 0 until MapLegend.SAMPLE_COLS) {
-                    val x = floor(
-                        cx - halfW + (c + 0.5) * 2.0 * halfW /
-                            MapLegend.SAMPLE_COLS
-                    ).toInt()
-                    val h = w.terrainHeight(x, z)
-                    if (h < w.seaLevel && !w.isDimension) {
-                        val b = w.parentBiomeAtHeight(
-                            x, z, h
-                        )
-                        if (b == Survival.Biome.REEF ||
-                            b == Survival.Biome.MANGROVE
-                        ) {
-                            counts[b] = (counts[b] ?: 0) + 1
-                        } else {
-                            sea++
-                        }
-                    } else {
-                        val b = w.parentBiomeAtHeight(
-                            x, z, h
-                        )
-                        counts[b] = (counts[b] ?: 0) + 1
-                    }
-                }
-            }
-            legendRows = MapLegend.rows(counts, sea)
-            legendSpan = (vw / sc).toInt()
-            legendSampling = false
-            mainHandler.post { invalidate() }
-        }
+        val halfW = width / 2f / scale
+        val halfH = height / 2f / scale
+        val (counts, sea) = MapEngine.distribution(
+            grid,
+            centerX - halfW, centerZ - halfH,
+            centerX + halfW, centerZ + halfH
+        )
+        legendRows = MapLegend.rows(counts, sea)
+        legendSpan = span.toInt()
     }
 
     private fun drawLegend(canvas: Canvas) {
