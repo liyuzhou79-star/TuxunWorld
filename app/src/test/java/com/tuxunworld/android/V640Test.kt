@@ -1,6 +1,7 @@
 package com.tuxunworld.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -175,8 +176,8 @@ class V640Test {
         // legend from grid, no legend thread, no baked
         // highlight, parallel bands.
         assertTrue(map.contains("MapEngine.sample("))
-        assertTrue(map.contains("rebuildHighlightMask()"))
-        assertTrue(map.contains("MapEngine.distribution("))
+        assertFalse(map.contains("rebuildHighlightMask()"))
+        assertFalse(map.contains("MapEngine.distribution("))
         assertTrue(map.contains("newFixedThreadPool(4)"))
         assertTrue(!map.contains("legendExecutor"))
         assertTrue(!map.contains("cacheHighlight"))

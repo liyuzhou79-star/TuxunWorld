@@ -320,11 +320,11 @@ class V560Test {
             )
         )
         val map = src("MapView.kt")
-        assertTrue(map.contains("maybeScanMarkers"))
+        assertFalse(map.contains("maybeScanMarkers"))
         // v6.4.0: overlay mask replaces baked
         // highlight; display-or-parent rule lives in
         // MapEngine.highlightMask (V640Test guards it).
-        assertTrue(map.contains("highlightBitmap"))
+        assertFalse(map.contains("highlightBitmap"))
         assertTrue(
             src("MapEngine.kt").contains("fun highlightMask(")
         )

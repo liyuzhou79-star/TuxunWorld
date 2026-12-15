@@ -1,6 +1,7 @@
 package com.tuxunworld.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -142,9 +143,9 @@ class V440Test {
             MapMarkers.BUILDINGS[2].second
         )
         val map = src("MapView.kt")
-        assertTrue(map.contains("drawWatchtowerMarkers"))
-        assertTrue(map.contains("buildingsVisible"))
-        assertTrue(map.contains("highlightBiome"))
+        assertFalse(map.contains("drawWatchtowerMarkers"))
+        assertFalse(map.contains("buildingsVisible(width"))
+        assertFalse(map.contains("highlightBiome"))
         assertTrue(src("MapEngine.kt").contains("parentBiomeOf"))
     }
 

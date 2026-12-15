@@ -676,7 +676,7 @@ class V430Test {
         // Wiring: every display surface uses the one
         // decision, none reads raw biomeAt for colour
         // or naming.
-        assertTrue(src("MapView.kt").contains("displayBiomeAt"))
+        assertTrue(src("MapEngine.kt").contains("displayBiomeAt"))
         assertTrue(src("HudView.kt").contains("displayBiomeAt"))
         assertTrue(
             src("Renderer.kt").contains("displayBiomeAtHeight")

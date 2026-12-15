@@ -1,6 +1,7 @@
 package com.tuxunworld.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -428,11 +429,11 @@ class V360Test {
         assertTrue(world.contains("Biome.BLACK_SAND"))
         val map = source("MapView.kt")
         assertTrue(source("MapEngine.kt").contains("Ecology32.mapColor"))
-        assertTrue(map.contains("drawLegend"))
-        assertTrue(map.contains("legendButtonRect"))
-        assertTrue(map.contains("MapLegend.shouldResample"))
-        assertTrue(map.contains("showVillages"))
-        assertTrue(map.contains("showMansions"))
+        assertFalse(map.contains("drawLegend"))
+        assertFalse(map.contains("legendButtonRect"))
+        assertFalse(map.contains("MapLegend.shouldResample"))
+        assertFalse(map.contains("showVillages"))
+        assertFalse(map.contains("showMansions"))
         val panel = source("PanelLogic.kt")
         assertTrue(panel.contains("object MapLegend"))
         val main = source("MainActivity.kt")

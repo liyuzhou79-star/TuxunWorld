@@ -527,9 +527,9 @@ class V186Test {
         }
         val map = src("MapView.kt")
         if (map.isNotEmpty()) {
-            assertTrue(map.contains("drawMansionMarkers"))
+            assertFalse(map.contains("drawMansionMarkers"))
             assertTrue(src("MapEngine.kt").contains("mapCoverage"))
-            assertTrue(map.contains("林间大宅"))
+            assertFalse(map.contains("林间大宅"))
         }
         val hud = src("HudView.kt")
         if (hud.isNotEmpty()) {

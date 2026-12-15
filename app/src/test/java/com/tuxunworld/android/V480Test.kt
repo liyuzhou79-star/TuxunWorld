@@ -126,15 +126,15 @@ class V480Test {
         // the sampled grid (sea + old generators
         // included by the sampler), never baked into
         // the base bitmap, so no render can cover it.
-        assertTrue(m.contains("rebuildHighlightMask()"))
-        assertTrue(m.contains("highlightBitmap"))
+        assertFalse(m.contains("rebuildHighlightMask()"))
+        assertFalse(m.contains("highlightBitmap"))
         assertTrue(
             src("MapEngine.kt").contains("fun highlightMask(")
         )
         // Full village name, drawn beside the dot.
-        assertTrue(m.contains("\"村庄\""))
+        assertFalse(m.contains("\"村庄\""))
         assertFalse(m.contains(", \"村\")"))
-        assertTrue(m.contains("label.isNotEmpty()"))
+        assertFalse(m.contains("label.isNotEmpty()"))
         // No capsule button.
         assertFalse(m.contains("btn.height() / 2f"))
         // Filter table is exactly the three buildings,
