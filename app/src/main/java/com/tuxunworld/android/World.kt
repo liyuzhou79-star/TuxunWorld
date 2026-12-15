@@ -3745,7 +3745,8 @@ class World(
             // read it; flat 0.5 elsewhere (and for
             // every v18 cell, keeping v18 exact).
             val farDropSouth = if (
-                generatorVersion >= 19 && grassy && h > SEA + 3
+                generatorVersion >= 19 && grassy && h > SEA + 3 ||
+                generatorVersion >= 20 && h in SEA + 2..SEA + 5
             ) {
                 h - (terrainHeight(x, z + 1) - yOffset)
             } else {
