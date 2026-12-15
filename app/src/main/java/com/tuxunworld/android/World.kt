@@ -6970,6 +6970,21 @@ class World(
                                         else ->
                                             Blocks.GOV_FACADE
                                     }
+                                // Arena dome (v6.40.0).
+                                recipe != null &&
+                                    recipe.shell == 22 ->
+                                    when {
+                                        rel >= hBlocks - 2 ->
+                                            if (rel % 10 < 3) {
+                                                Blocks.PARAPET
+                                            } else {
+                                                Blocks.GLASS_WALL
+                                            }
+                                        rel <= 3 && edge ->
+                                            Blocks.SHOP_FACADE
+                                        else ->
+                                            Blocks.HOME_FACADE
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {

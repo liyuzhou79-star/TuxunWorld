@@ -728,6 +728,8 @@ object BeijingTemplate {
     const val LM_HUTONG = 23
     // Railway station vault roofs (v6.38.0).
     const val LM_STATION = 24
+    // Arena domes (v6.40.0).
+    const val LM_ARENA = 25
     const val OLDTOWN_RADIUS_U = 1100f
 
     // Yuyuan garden centre (Huxinting), asset units,
@@ -778,6 +780,8 @@ object BeijingTemplate {
         name == "正阳门" -> LM_GATE
         name == "上海站" || name == "北京南站" ||
             name == "北京北站" -> LM_STATION
+        name == "国家体育馆" || name == "首都体育馆" ||
+            name == "上海科技馆" -> LM_ARENA
         else -> LM_NONE
     }
 
@@ -1079,6 +1083,13 @@ object BeijingTemplate {
                 val t = (v - 0.5f) * 2f
                 val s = sqrt(maxOf(0f, 1f - t * t))
                 Recipe(0.60f + 0.40f * s, 0f, 21)
+            }
+            LM_ARENA -> {
+                val s = sqrt(
+                    maxOf(0f, 1f - minOf(r, 1f) *
+                        minOf(r, 1f))
+                )
+                Recipe(0.55f + 0.45f * s, 0f, 22)
             }
             else -> null
         }
