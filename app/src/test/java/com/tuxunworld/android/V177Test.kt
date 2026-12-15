@@ -255,7 +255,7 @@ class V177Test {
         }
         val main = src("MainActivity.kt")
         if (main.isNotEmpty()) {
-            assertTrue(main.contains("generatorVersion = 26"))
+            assertTrue(main.contains("generatorVersion = 27"))
         }
     }
 

@@ -2209,3 +2209,77 @@ object Nature26 {
             .coerceIn(0f, 0.24f)
     }
 }
+
+/**
+ * Gobi stone pavement, salt-flat damp mud and
+ * mushroom-isle humus (v5.5.0, generator v27,
+ * new saves only): wind-polished stone patches
+ * on flat dry gobi gravel, damp mud at the low
+ * wet salt-flat edge, and humus dirt on flat
+ * moist shaded mycelium. Biome identity, shares
+ * and patches stay the v17-v26 field; pure
+ * functions only.
+ */
+object Nature27 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Gobi stone-pavement probability: flat dry
+     * ground only (slope <= 1, moisture < 0.50).
+     * Wet or steep ground is exactly 0.
+     */
+    fun gobiStoneChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 1 || moisture >= 0.50f) return 0f
+        val dry = 1f - smoothstep(
+            0.10f, 0.50f, moisture.coerceIn(0f, 1f)
+        )
+        return (0.24f * (0.4f + 0.6f * dry))
+            .coerceIn(0f, 0.24f)
+    }
+
+    /**
+     * Salt-flat damp-mud probability: low flat
+     * ground (SEA..SEA+3) that holds water. Dry
+     * (moisture <= 0.30), high or steep ground
+     * is exactly 0.
+     */
+    fun saltMudChance(
+        height: Int, seaLevel: Int,
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 1 || height < seaLevel ||
+            height > seaLevel + 3
+        ) {
+            return 0f
+        }
+        val low = 1f - (height - seaLevel) * 0.15f
+        return (0.30f * low * smoothstep(
+            0.30f, 0.90f, moisture.coerceIn(0f, 1f)
+        )).coerceIn(0f, 0.30f)
+    }
+
+    /**
+     * Mushroom humus probability: flat moist
+     * shaded ground (slope <= 1). Dry
+     * (moisture <= 0.25) or steep ground is 0.
+     */
+    fun mushroomHumusChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1) return 0f
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.28f * smoothstep(
+            0.25f, 0.90f, moisture.coerceIn(0f, 1f)
+        ) * (0.6f + 0.4f * shade))
+            .coerceIn(0f, 0.28f)
+    }
+}

@@ -4059,6 +4059,44 @@ class World(
             ) {
                 return Blocks.SANDSTONE
             }
+            // Gobi stone / salt mud / mushroom
+            // humus, far form (v5.5.0, v27):
+            // same hashes as chunk generation,
+            // cheap gates first.
+            if (generatorVersion >= 27 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                moist < 0.50f &&
+                biome == Survival.Biome.GOBI &&
+                hash2(x * 191 + 3, z * 191 + 11) <
+                Nature27.gobiStoneChance(
+                    kotlin.math.abs(farDropSouth), moist
+                )
+            ) {
+                return Blocks.STONE
+            }
+            if (generatorVersion >= 27 &&
+                h in SEA..SEA + 3 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                biome == Survival.Biome.SALT_FLAT &&
+                hash2(x * 193 + 5, z * 193 + 13) <
+                Nature27.saltMudChance(
+                    h, SEA,
+                    kotlin.math.abs(farDropSouth), moist
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 27 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                biome == Survival.Biome.MUSHROOM_ISLE &&
+                hash2(x * 197 + 7, z * 197 + 17) <
+                Nature27.mushroomHumusChance(
+                    kotlin.math.abs(farDropSouth),
+                    moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
             if (h in SEA + 1..SEA + 3 &&
                 biome != Survival.Biome.JUNGLE &&
                 biome != Survival.Biome.RAINFOREST &&
@@ -6221,7 +6259,16 @@ class World(
                 // Snow cover fraction for the v4 transition band:
                 // patchy snow near the snow line / cold edge instead
                 // of a hard white boundary.
-                val snowCover = if (generatorVersion >= 4) {
+                // Snow-cover gate (v5.5.0 audit):
+                // only the snow-plateau, snow-peak
+                // and snow-biome branches read
+                // snowHere, so other columns skip
+                // the smoothsteps and hash entirely.
+                // Values unchanged (all versions).
+                val snowCover = if (generatorVersion >= 4 &&
+                    (snowPlateau || hi >= snowLineLocal ||
+                        biome == Survival.Biome.SNOW)
+                ) {
                     val hiF = hi.toFloat()
                     val byHeight = smoothstep(
                         snowCoverLo, snowCoverHi, hiF
@@ -6230,8 +6277,10 @@ class World(
                     max(byHeight, byTemp * smoothstep(
                         snowCoverSea, snowCoverMid, hiF
                     ))
-                } else {
+                } else if (generatorVersion < 4) {
                     1f
+                } else {
+                    0f
                 }
                 // Zero cover can never pass hash < 0 (v1.60.0
                 // exact short-circuit, warm columns skip it).
@@ -6615,6 +6664,43 @@ class World(
                                     slope, colTemp,
                                     natureMoist
                                 ) -> Blocks.SANDSTONE
+                            // Gobi stone / salt mud /
+                            // mushroom humus (v5.5.0,
+                            // v27), gates before hash.
+                            generatorVersion >= 27 &&
+                                slope <= 1 &&
+                                natureMoist < 0.50f &&
+                                biome ==
+                                Survival.Biome.GOBI &&
+                                hash2(
+                                    x * 191 + 3, z * 191 + 11
+                                ) <
+                                Nature27.gobiStoneChance(
+                                    slope, natureMoist
+                                ) -> Blocks.STONE
+                            generatorVersion >= 27 &&
+                                hi in SEA..SEA + 3 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.SALT_FLAT &&
+                                hash2(
+                                    x * 193 + 5, z * 193 + 13
+                                ) <
+                                Nature27.saltMudChance(
+                                    hi, SEA, slope,
+                                    natureMoist
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 27 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.MUSHROOM_ISLE &&
+                                hash2(
+                                    x * 197 + 7, z * 197 + 17
+                                ) <
+                                Nature27.mushroomHumusChance(
+                                    slope, natureMoist,
+                                    sunlit
+                                ) -> Blocks.DIRT
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
