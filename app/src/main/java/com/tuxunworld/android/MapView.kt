@@ -460,22 +460,26 @@ class MapView(context: Context, private val state: GameState) :
             abs(h - w.terrainHeight(x, z + 2))
         )
         val shade = MapZoom.shade(h, slope, w.seaLevel)
+        if (h < w.seaLevel) return Blocks.color(Blocks.WATER)
+        // 32-ecosystem map (v3.4.0): vivid biome colour
+        // blocks like the approved preview, height shade
+        // kept mild so colours stay distinct. One
+        // decision for loaded and unloaded cells
+        // (v4.3.0): the old loaded-top-block colour made
+        // the same place change colour once its chunk
+        // loaded (green, then white).
+        if (w.generatorVersion >= 15 && !w.isDimension) {
+            val mild = 0.90f + (shade - 1f) * 0.35f
+            return shadeColor(
+                Ecology32.mapColor(w.displayBiomeAt(x, z)), mild
+            )
+        }
         if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
             val b = w.topBlockAt(x, z)
             if (b != Blocks.AIR) {
                 return shadeColor(Blocks.color(b), shade)
             }
             return Blocks.color(Blocks.WATER)
-        }
-        if (h < w.seaLevel) return Blocks.color(Blocks.WATER)
-        // 32-ecosystem map (v3.4.0): vivid biome colour
-        // blocks like the approved preview, height shade
-        // kept mild so colours stay distinct.
-        if (w.generatorVersion >= 15 && !w.isDimension) {
-            val mild = 0.90f + (shade - 1f) * 0.35f
-            return shadeColor(
-                Ecology32.mapColor(w.biomeAt(x, z)), mild
-            )
         }
         if (h <= w.seaLevel + 1) {
             return shadeColor(Blocks.color(Blocks.SAND), shade)
@@ -726,7 +730,7 @@ class MapView(context: Context, private val state: GameState) :
         val sampleX = Math.floorDiv(tx, cell) * cell + cell / 2
         val sampleZ = Math.floorDiv(tz, cell) * cell + cell / 2
         val biome = biomeName(
-            w.biomeAt(sampleX, sampleZ),
+            w.displayBiomeAt(sampleX, sampleZ),
             w.terrainHeight(sampleX, sampleZ),
             w.seaLevel
         )
@@ -809,7 +813,7 @@ class MapView(context: Context, private val state: GameState) :
         val bx = floor(worldX).toInt()
         val bz = floor(worldZ).toInt()
         val terrain = RegionLabel.name(
-            w.biomeAt(bx, bz), w.terrainHeight(bx, bz), w.seaLevel,
+            w.displayBiomeAt(bx, bz), w.terrainHeight(bx, bz), w.seaLevel,
             inDimension = w.isDimension
         )
         val dist = hypot(worldX - state.px, worldZ - state.pz).toInt()
@@ -974,7 +978,7 @@ class MapView(context: Context, private val state: GameState) :
                     ).toInt()
                     val h = w.terrainHeight(x, z)
                     if (h < w.seaLevel && !w.isDimension) {
-                        val b = w.biomeAtHeight(
+                        val b = w.displayBiomeAtHeight(
                             x, z, h
                         )
                         if (b == Survival.Biome.REEF ||
@@ -985,7 +989,7 @@ class MapView(context: Context, private val state: GameState) :
                             sea++
                         }
                     } else {
-                        val b = w.biomeAtHeight(
+                        val b = w.displayBiomeAtHeight(
                             x, z, h
                         )
                         counts[b] = (counts[b] ?: 0) + 1

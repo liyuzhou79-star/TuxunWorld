@@ -516,7 +516,7 @@ class HudView(
                 ExpeditionSites.name(site[4])
             } else {
                 RegionLabel.nameAt(
-                w.biomeAt(bx, bz), height, w.seaLevel,
+                w.displayBiomeAt(bx, bz), height, w.seaLevel,
                 playerY = state.py,
                 inWater = inWater,
                 nearStalactite = nearStalactite,
@@ -688,12 +688,25 @@ class HudView(
             for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
                 val x = bx + dx * Minimap.STEP
                 val z = bz + dz * Minimap.STEP
-                var color = Blocks.color(Blocks.GRASS)
-                if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
+                // Same decision as the big map (v4.3.0),
+                // loaded or not.
+                var color = if (
+                    w.terrainHeight(x, z) < w.seaLevel
+                ) {
+                    Blocks.color(Blocks.WATER)
+                } else if (w.generatorVersion >= 15 &&
+                    !w.isDimension
+                ) {
+                    Ecology32.mapColor(w.displayBiomeAt(x, z))
+                } else if (w.isChunkLoaded(
+                        w.chunkXOf(x), w.chunkZOf(z)
+                    )
+                ) {
                     val b = w.topBlockAt(x, z)
-                    if (b != Blocks.AIR) color = Blocks.color(b)
-                } else if (w.terrainHeight(x, z) < w.seaLevel) {
-                    color = Blocks.color(Blocks.WATER)
+                    if (b != Blocks.AIR) Blocks.color(b)
+                    else Blocks.color(Blocks.WATER)
+                } else {
+                    Blocks.color(Blocks.GRASS)
                 }
                 paint.color = color
                 val left = rect.left + (dx + Minimap.RADIUS) * cell

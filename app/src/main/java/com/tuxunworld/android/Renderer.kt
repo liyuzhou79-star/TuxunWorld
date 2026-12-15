@@ -9114,7 +9114,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun minimapColorAt(w: World, x: Int, z: Int): Int {
         // One column lookup (v1.43.0): was isChunkLoaded +
         // topBlockAt, two map lookups per sampled cell.
-        val top = w.loadedTopBlock(x, z)
+        // One decision loaded or not (v4.3.0): 32-ecology
+        // worlds colour by display biome, never by the
+        // loaded top block, so cells do not flip colour
+        // as chunks stream in.
+        val top = if (w.generatorVersion >= 15 &&
+            !w.isDimension
+        ) {
+            -1
+        } else {
+            w.loadedTopBlock(x, z)
+        }
         if (top >= 0) {
             val b = top
             return if (b == Blocks.AIR) {
@@ -9137,7 +9147,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 w.generatorVersion < 15 ->
                 Blocks.color(Blocks.SAND)
             w.generatorVersion >= 15 ->
-                Ecology32.mapColor(w.biomeAtHeight(x, z, h))
+                Ecology32.mapColor(w.displayBiomeAtHeight(x, z, h))
             else -> when (w.biomeAtHeight(x, z, h)) {
                 Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
                 Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)

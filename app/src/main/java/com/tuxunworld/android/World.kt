@@ -2538,28 +2538,37 @@ class World(
     // (sampling medDiam 252 -> 315, shares on target).
     @PublishedApi
     internal val ecoFreq: Float = when {
+        generatorVersion >= 17 -> 0.00018f
         generatorVersion >= 15 -> 0.00032f
         generatorVersion >= 10 -> 0.0026f
         else -> 0.0045f
     }
     @PublishedApi
     internal val eco2Freq: Float = when {
+        generatorVersion >= 17 -> 0.00018f
         generatorVersion >= 15 -> 0.00032f
         generatorVersion >= 10 -> 0.006f
         else -> 0.011f
     }
     @PublishedApi
     internal val ecoRareFreq: Float = when {
+        generatorVersion >= 17 -> 0.00030f
         generatorVersion >= 15 -> 0.00054f
         generatorVersion >= 10 -> 0.0016f
         else -> 0.0024f
     }
     @PublishedApi
-    internal val tempFreq: Float =
-        if (generatorVersion >= 15) 0.000405f else 0.0028f
+    internal val tempFreq: Float = when {
+        generatorVersion >= 17 -> 0.00023f
+        generatorVersion >= 15 -> 0.000405f
+        else -> 0.0028f
+    }
     @PublishedApi
-    internal val humidityFreq: Float =
-        if (generatorVersion >= 15) 0.00045f else 0.0031f
+    internal val humidityFreq: Float = when {
+        generatorVersion >= 17 -> 0.00025f
+        generatorVersion >= 15 -> 0.00045f
+        else -> 0.0031f
+    }
 
     // Height-formula constants, third batch
     // (v2.2.0): the plateau branch recomputed
@@ -2670,14 +2679,16 @@ class World(
         // (main column plus jitter) and paid two
         // getter calls per run for values that
         // never change after construction.
-        generatorVersion >= 15 -> abstractStack(
+        generatorVersion >= 15 -> plateauBiome(
+            x, z, height, temperature,
+            abstractStack(
             x, z, height,
             Survival.biomeForV15(
                 temperature, humidity, height, SEA,
                 snowLineCached, eco, eco2, ecoRare, ecoEx,
                 anchorEntryFor(x, z, eco, eco2),
-                rainforestPenalty =
-                    if (generatorVersion >= 17) 0.35f else 0f
+                v17ShareAdjust = generatorVersion >= 17
+            )
             )
         )
         generatorVersion >= 10 -> Survival.biomeForV10(
@@ -2730,10 +2741,12 @@ class World(
     internal fun anchorEntryFor(
         x: Int, z: Int, eco: Float, eco2: Float
     ): Int {
-        val wx = x + ((eco - 0.5f) * 192f).toInt()
-        val wz = z + ((eco2 - 0.5f) * 192f).toInt()
-        val cx = Math.floorDiv(wx, 384) * 384 + 192
-        val cz = Math.floorDiv(wz, 384) * 384 + 192
+        val cell = if (generatorVersion >= 17) 768 else 384
+        val warp = cell / 2f
+        val wx = x + ((eco - 0.5f) * warp).toInt()
+        val wz = z + ((eco2 - 0.5f) * warp).toInt()
+        val cx = Math.floorDiv(wx, cell) * cell + cell / 2
+        val cz = Math.floorDiv(wz, cell) * cell + cell / 2
         val key = (cx.toLong() shl 32) or
             (cz.toLong() and 0xFFFFFFFFL) xor
             (seed * 31L + generatorVersion)
@@ -2747,8 +2760,7 @@ class World(
             terrainHeightRaw(cx, cz), SEA,
             snowLineCached, ecoNoise(cx, cz),
             ecoNoise2(cx, cz), ecoRare(cx, cz), ecoEx,
-            rainforestPenalty =
-                if (generatorVersion >= 17) 0.35f else 0f
+            v17ShareAdjust = generatorVersion >= 17
         )
         cache.keys[slot] = key
         cache.vals[slot] = entry
@@ -4485,6 +4497,71 @@ class World(
             // (v1.75.0).
             height - yOffset
         )
+
+    /**
+     * Plateau-aware biome (v4.3.0): wet lowland biomes
+     * do not claim plateau country. The old decision
+     * said rainforest on a plateau while generation
+     * surfaced grass/snow there, so the map and the
+     * region label disagreed with the ground. Generator
+     * v17 applies this in the decision itself; older
+     * worlds apply it only for display (see
+     * [displayBiomeAt]), generation untouched.
+     */
+    internal fun plateauBiome(
+        x: Int, z: Int, heightRaw: Int, temperature: Float,
+        biome: Survival.Biome
+    ): Survival.Biome {
+        if (generatorVersion < 17) return biome
+        return plateauOverride(x, z, heightRaw, temperature, biome)
+    }
+
+    private fun plateauOverride(
+        x: Int, z: Int, heightRaw: Int, temperature: Float,
+        biome: Survival.Biome
+    ): Survival.Biome {
+        val wet = biome == Survival.Biome.RAINFOREST ||
+            biome == Survival.Biome.JUNGLE ||
+            biome == Survival.Biome.MANGROVE ||
+            biome == Survival.Biome.SWAMP ||
+            biome == Survival.Biome.WETLAND
+        if (!wet || heightRaw < plateauMinHeight) return biome
+        if (plateauMask(x, z) <= 0.55f) return biome
+        return if (temperature < 0.34f ||
+            heightRaw >= snowLineCached - 2
+        ) {
+            Survival.Biome.SNOW
+        } else {
+            Survival.Biome.MEADOW
+        }
+    }
+
+    /**
+     * Single display decision (v4.3.0) for the map,
+     * minimap, region label, legend and tap/teleport
+     * naming: ecology + altitude + plateau + abstract
+     * stacking, exactly what generation used. Loaded
+     * and unloaded cells answer identically.
+     */
+    fun displayBiomeAt(x: Int, z: Int): Survival.Biome {
+        val biome = biomeAt(x, z)
+        if (isDimension || generatorVersion >= 17) return biome
+        return plateauOverride(
+            x, z, terrainHeightRaw(x, z), temperatureAt(x, z),
+            biome
+        )
+    }
+
+    fun displayBiomeAtHeight(
+        x: Int, z: Int, heightWorld: Int
+    ): Survival.Biome {
+        val biome = biomeAtHeight(x, z, heightWorld)
+        if (isDimension || generatorVersion >= 17) return biome
+        return plateauOverride(
+            x, z, heightWorld - yOffset, temperatureAt(x, z),
+            biome
+        )
+    }
 
     /** Plateau mask 0..1: flat-topped highland regions. Generator v3
      *  uses a lower frequency so plateaus are whole districts, and the
@@ -9178,6 +9255,7 @@ class World(
                 loot.add(
                     Blocks.SIGNAL_WIRE.toInt() to 4 + (r3 * 6).toInt()
                 )
+                loot.add(Blocks.TORCH.toInt() to 4)
                 if (r2 < 0.45f) loot.add(Items.EMBER_CRYSTAL to 1)
             }
             ExpeditionSites.RIVER -> {

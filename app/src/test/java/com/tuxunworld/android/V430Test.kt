@@ -607,6 +607,118 @@ class V430Test {
         println("V430 rainforest share v16=$v16 v17=$v17")
         assertTrue("v16=$v16 v17=$v17", v17 < v16)
         assertTrue("v17=$v17", v17 < 9f)
+        // Actual vs target for every ecology (v17).
+        val w = World(430431L, generatorVersion = 17)
+        val counts = HashMap<Survival.Biome, Int>()
+        var land = 0
+        var x = -4000
+        while (x <= 4000) {
+            var z = -4000
+            while (z <= 4000) {
+                val h = w.terrainHeight(x, z)
+                if (h >= World.SEA) {
+                    land++
+                    val b = w.displayBiomeAtHeight(x, z, h)
+                    counts[b] = (counts[b] ?: 0) + 1
+                }
+                z += 40
+            }
+            x += 40
+        }
+        for ((biome, target) in Ecology32.TARGETS) {
+            val actual = (counts[biome] ?: 0) * 100f /
+                maxOf(land, 1)
+            println(
+                "V430 share $biome actual=" +
+                    String.format("%.2f", actual) +
+                    " target=$target"
+            )
+        }
+        val rainActual = (counts[Survival.Biome.RAINFOREST]
+            ?: 0) * 100f / maxOf(land, 1)
+        assertTrue("rain actual=$rainActual", rainActual < 9f)
+    }
+
+    @Test
+    fun biomeDecisionSingleSource() {
+        // Map, minimap, region label, legend and
+        // generation all read displayBiomeAt: the two
+        // entry points agree at random points, and
+        // plateau country never displays as rainforest.
+        for (gen in listOf(15, 16, 17)) {
+            val w = World(430432L, generatorVersion = gen)
+            var plateauRain = 0
+            var checked = 0
+            var x = -2600
+            while (x <= 2600) {
+                var z = -2600
+                while (z <= 2600) {
+                    val h = w.terrainHeight(x, z)
+                    assertEquals(
+                        w.displayBiomeAt(x, z),
+                        w.displayBiomeAtHeight(x, z, h)
+                    )
+                    if (w.isPlateau(x, z) &&
+                        w.displayBiomeAt(x, z) ==
+                        Survival.Biome.RAINFOREST
+                    ) {
+                        plateauRain++
+                    }
+                    checked++
+                    z += 53
+                }
+                x += 53
+            }
+            assertTrue(checked > 5000)
+            assertEquals("gen=$gen plateauRain", 0, plateauRain)
+        }
+        // Wiring: every display surface uses the one
+        // decision, none reads raw biomeAt for colour
+        // or naming.
+        assertTrue(src("MapView.kt").contains("displayBiomeAt"))
+        assertTrue(src("HudView.kt").contains("displayBiomeAt"))
+        assertTrue(
+            src("Renderer.kt").contains("displayBiomeAtHeight")
+        )
+    }
+
+    @Test
+    fun patchRunsAreWideInV17() {
+        // Transect run lengths of land biomes: v17
+        // patches should run far wider than v16.
+        fun medianRun(gen: Int): Int {
+            val w = World(430433L, generatorVersion = gen)
+            val runs = ArrayList<Int>()
+            for (z in -3000..3000 step 500) {
+                var prev: Survival.Biome? = null
+                var run = 0
+                var x = -4000
+                while (x <= 4000) {
+                    val h = w.terrainHeight(x, z)
+                    val b = if (h >= World.SEA) {
+                        w.displayBiomeAtHeight(x, z, h)
+                    } else {
+                        null
+                    }
+                    if (b == prev && b != null) {
+                        run += 20
+                    } else {
+                        if (prev != null && run > 0) runs.add(run)
+                        prev = b
+                        run = 20
+                    }
+                    x += 20
+                }
+                if (prev != null && run > 0) runs.add(run)
+            }
+            runs.sort()
+            return if (runs.isEmpty()) 0 else runs[runs.size / 2]
+        }
+        val v16 = medianRun(16)
+        val v17 = medianRun(17)
+        println("V430 patch median run v16=$v16 v17=$v17")
+        assertTrue("v16=$v16 v17=$v17", v17 > v16)
+        assertTrue("v17=$v17", v17 >= 240)
     }
 
     @Test

@@ -418,7 +418,7 @@ object Survival {
         temperature: Float, humidity: Float, height: Int,
         seaLevel: Int, snowLine: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
-        anchorEntry: Int = -1, rainforestPenalty: Float = 0f
+        anchorEntry: Int = -1, v17ShareAdjust: Boolean = false
     ): Biome {
         val ex = exK.coerceIn(0f, 3.5f)
         // Sea floor / shallow coast.
@@ -493,12 +493,8 @@ object Survival {
             // gates still keep incompatible borders at
             // zero.
             if (entryIndex == anchorEntry) score -= 0.2f
-            // Rainforest share trim (v4.3.0, generator
-            // v17): shape/blob/canyon mixing untouched,
-            // only the winning share moves toward the
-            // 4.5% target.
-            if (e.biome == Biome.RAINFOREST) {
-                score += rainforestPenalty
+            if (v17ShareAdjust) {
+                score += Ecology32.v17Adjust(e.biome)
             }
             if (score < bestScore) {
                 bestScore = score
@@ -695,6 +691,30 @@ object Ecology32 {
     )
 
     /**
+     * Generator v17 share rebalance (v4.3.0): rainforest
+     * was always the widest biome, well over its 4.5%
+     * target; its score is penalised and the freed share
+     * boosts below-target biomes. Shape/blob/canyon
+     * mixing untouched; old saves frozen.
+     */
+    fun v17Adjust(biome: Survival.Biome): Float = when (biome) {
+        Survival.Biome.RAINFOREST -> 0.38f
+        Survival.Biome.JUNGLE -> 0.14f
+        Survival.Biome.FLOWER_PLAINS -> -0.14f
+        Survival.Biome.CHERRY -> -0.11f
+        Survival.Biome.MAPLE -> -0.11f
+        Survival.Biome.SALT_FLAT -> -0.16f
+        Survival.Biome.OASIS -> -0.16f
+        Survival.Biome.BAMBOO -> -0.09f
+        Survival.Biome.WETLAND -> -0.09f
+        Survival.Biome.SWAMP -> -0.09f
+        Survival.Biome.MANGROVE -> -0.09f
+        Survival.Biome.BADLANDS -> -0.07f
+        Survival.Biome.GOBI -> -0.07f
+        else -> 0f
+    }
+
+    /**
      * Hard climate gates. Incompatible pairs have
      * disjoint temperature/humidity gates with a wide
      * transition band, and climate fields are smooth,
@@ -762,7 +782,7 @@ object Ecology32 {
         temperature: Float, humidity: Float, height: Int,
         seaLevel: Int, snowLine: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
-        rainforestPenalty: Float = 0f
+        v17ShareAdjust: Boolean = false
     ): Int {
         val ex = exK.coerceIn(0f, 3.5f)
         val elev = (0.42f + (height - seaLevel) * 0.006f)
@@ -797,8 +817,8 @@ object Ecology32 {
             ) {
                 score -= 0.05f * ex
             }
-            if (e.biome == Survival.Biome.RAINFOREST) {
-                score += rainforestPenalty
+            if (v17ShareAdjust) {
+                score += v17Adjust(e.biome)
             }
             if (score < bestScore) {
                 bestScore = score
