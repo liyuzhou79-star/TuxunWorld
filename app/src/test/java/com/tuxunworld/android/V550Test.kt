@@ -222,6 +222,15 @@ class V550Test {
         )
         assertTrue(src("Lan.kt").contains("coerceIn(1, 27)"))
         assertTrue(src("World.kt").contains("Nature27."))
+        // Chest hotfix wiring: detach-first attach
+        // and in-place overlay rebuild on open.
+        assertTrue(
+            src("MainActivity.kt").contains("attachView(")
+        )
+        assertTrue(
+            src("MainActivity.kt")
+                .contains("箱子界面重建失败已兜底")
+        )
         assertTrue(
             src("Survival.kt").contains("object Nature27")
         )

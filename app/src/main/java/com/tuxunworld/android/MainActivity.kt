@@ -354,6 +354,7 @@ class MainActivity : Activity() {
         glView.setRenderer(renderer)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         val root = FrameLayout(this)
+        rootLayout = root
         root.addView(glView, FrameLayout.LayoutParams(-1, -1))
         hudOverlay = buildHud()
         root.addView(hudOverlay, FrameLayout.LayoutParams(-1, -1))
@@ -365,13 +366,13 @@ class MainActivity : Activity() {
         pauseOverlay = buildOverlayGuarded("buildPause") { buildPause() }
         root.addView(pauseOverlay, FrameLayout.LayoutParams(-1, -1))
         inventoryOverlay = buildOverlayGuarded("buildInventory") { buildInventory() }
-        root.addView(inventoryOverlay, FrameLayout.LayoutParams(-1, -1))
+        attachView(root, inventoryOverlay, FrameLayout.LayoutParams(-1, -1))
         craftOverlay = buildOverlayGuarded("buildCraft") { buildCraft() }
         root.addView(craftOverlay, FrameLayout.LayoutParams(-1, -1))
         enchantOverlay = buildOverlayGuarded("buildEnchant") { buildEnchant() }
         root.addView(enchantOverlay, FrameLayout.LayoutParams(-1, -1))
         chestOverlay = buildOverlayGuarded("buildChest") { buildChest() }
-        root.addView(chestOverlay, FrameLayout.LayoutParams(-1, -1))
+        attachView(root, chestOverlay, FrameLayout.LayoutParams(-1, -1))
         settingsOverlay = buildOverlayGuarded("buildSettings") { buildSettings() }
         root.addView(settingsOverlay, FrameLayout.LayoutParams(-1, -1))
         savesOverlay = buildOverlayGuarded("buildSaves") { buildSaves() }
@@ -1146,8 +1147,8 @@ class MainActivity : Activity() {
         inventoryGrid.orientation = LinearLayout.VERTICAL
         val gridScroll = ScrollView(this)
         gridScroll.isFillViewport = false
-        gridScroll.addView(
-            inventoryGrid,
+        attachView(
+            gridScroll, inventoryGrid,
             FrameLayout.LayoutParams(-1, -2)
         )
         inventoryGridScroll = gridScroll
@@ -1488,6 +1489,37 @@ class MainActivity : Activity() {
         state.digHeld = false
         state.placeHeld = false
         if (openNativePanel(NativeUi.PANEL_INVENTORY)) return
+        if (!::inventoryGrid.isInitialized ||
+            inventoryOverlay.childCount == 0
+        ) {
+            try {
+                val rebuilt = buildInventory()
+                val idx =
+                    rootLayout.indexOfChild(inventoryOverlay)
+                (inventoryOverlay.parent as?
+                    android.view.ViewGroup)
+                    ?.removeView(inventoryOverlay)
+                inventoryOverlay = rebuilt
+                if (idx >= 0) {
+                    rootLayout.addView(
+                        inventoryOverlay, idx,
+                        FrameLayout.LayoutParams(-1, -1)
+                    )
+                } else {
+                    attachView(
+                        rootLayout, inventoryOverlay,
+                        FrameLayout.LayoutParams(-1, -1)
+                    )
+                }
+                inventoryOverlay.visibility = View.GONE
+            } catch (e: Throwable) {
+                Breadcrumbs.add("背包界面重建失败已兜底")
+                writeCrashEntry(Thread.currentThread(), e)
+                state.frozen = false
+                showPickupToast("背包界面打开失败")
+                return
+            }
+        }
         refreshInventory()
         inventoryOverlay.visibility = View.VISIBLE
         inventoryOverlay.alpha = 0f
@@ -1755,8 +1787,8 @@ class MainActivity : Activity() {
         }
         val bagScroll = ScrollView(this)
         bagScroll.isFillViewport = false
-        bagScroll.addView(
-            chestBagGrid,
+        attachView(
+            bagScroll, chestBagGrid,
             FrameLayout.LayoutParams(-1, -2)
         )
         chestBagGridScroll = bagScroll
@@ -1793,8 +1825,8 @@ class MainActivity : Activity() {
         chestGrid.orientation = LinearLayout.VERTICAL
         val chestScroll = ScrollView(this)
         chestScroll.isFillViewport = false
-        chestScroll.addView(
-            chestGrid,
+        attachView(
+            chestScroll, chestGrid,
             FrameLayout.LayoutParams(-1, -2)
         )
         right.addView(
@@ -2094,7 +2126,7 @@ class MainActivity : Activity() {
                                 topMargin = dp(3)
                                 bottomMargin = dp(3)
                             }
-                        row.addView(cell.root)
+                        attachView(row, cell.root)
                     }
                 }
                 chestBagGrid.addView(row)
@@ -2135,7 +2167,7 @@ class MainActivity : Activity() {
                 }
                 val cell = makeChestCell(cellDp)
                 chestCells.add(cell)
-                row?.addView(cell.root)
+                row?.let { attachView(it, cell.root) }
             }
         }
         val chestSlots = synchronized(state.chestLock) {
@@ -2159,7 +2191,7 @@ class MainActivity : Activity() {
             for (slot in state.hotbar.indices) {
                 val cell = makeChestCell(52)
                 chestHotbarCells.add(cell)
-                chestHotbarRow.addView(cell.root)
+                attachView(chestHotbarRow, cell.root)
             }
         }
         val hotbarCellDp = ((screenWDp - 60f) / 12f).toInt()
@@ -2251,6 +2283,43 @@ class MainActivity : Activity() {
 
     private fun openChest(x: Int, y: Int, z: Int, loot: Boolean) {
         if (!state.playing) return
+        // Chest hotfix (v5.5.0): if the startup build
+        // failed and left an empty fallback overlay,
+        // rebuild it in place instead of crashing on
+        // uninitialised grids or a parented child.
+        if (!::chestGrid.isInitialized ||
+            chestOverlay.childCount == 0
+        ) {
+            try {
+                val rebuilt = buildChest()
+                val idx = rootLayout.indexOfChild(chestOverlay)
+                (chestOverlay.parent as?
+                    android.view.ViewGroup)
+                    ?.removeView(chestOverlay)
+                chestOverlay = rebuilt
+                chestBagCells.clear()
+                chestCells.clear()
+                chestHotbarCells.clear()
+                chestBagRowsBuilt = -1
+                if (idx >= 0) {
+                    rootLayout.addView(
+                        chestOverlay, idx,
+                        FrameLayout.LayoutParams(-1, -1)
+                    )
+                } else {
+                    attachView(
+                        rootLayout, chestOverlay,
+                        FrameLayout.LayoutParams(-1, -1)
+                    )
+                }
+                chestOverlay.visibility = View.GONE
+            } catch (e: Throwable) {
+                Breadcrumbs.add("箱子界面重建失败已兜底")
+                writeCrashEntry(Thread.currentThread(), e)
+                showPickupToast("箱子界面打开失败，东西还在箱子里")
+                return
+            }
+        }
         state.frozen = true
         state.digHeld = false
         state.placeHeld = false
@@ -3930,6 +3999,26 @@ class MainActivity : Activity() {
      * stack trace instead of a guess. The previous handler still runs.
      */
     private fun crashLogFile(): File = File(filesDir, "crash.log")
+
+    private lateinit var rootLayout: FrameLayout
+
+    /**
+     * Attach a child that may already have a parent
+     * (v5.5.0 chest hotfix): pooled chest/inventory
+     * cells and rebuilt overlays are detached from
+     * their old parent first, so addView can never
+     * throw "child already has a parent".
+     */
+    private fun attachView(
+        parent: android.view.ViewGroup,
+        child: View,
+        lp: android.view.ViewGroup.LayoutParams? = null
+    ) {
+        (child.parent as? android.view.ViewGroup)
+            ?.removeView(child)
+        if (lp != null) parent.addView(child, lp)
+        else parent.addView(child)
+    }
 
     /** One overlay failing to build must not block startup. */
     private fun buildOverlayGuarded(
