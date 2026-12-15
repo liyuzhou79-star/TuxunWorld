@@ -418,7 +418,8 @@ object Survival {
         temperature: Float, humidity: Float, height: Int,
         seaLevel: Int, snowLine: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
-        anchorEntry: Int = -1, v17ShareAdjust: Boolean = false
+        anchorEntry: Int = -1, v17ShareAdjust: Boolean = false,
+        v28SnowAdjust: Boolean = false
     ): Biome {
         val ex = exK.coerceIn(0f, 3.5f)
         // Sea floor / shallow coast.
@@ -506,6 +507,10 @@ object Survival {
             }
             if (v17ShareAdjust) {
                 score += Ecology32.v17Adjust(e.biome)
+            }
+            if (v28SnowAdjust) {
+                score += Ecology32.v28Adjust(e.biome) +
+                    Ecology32.v28ElevAdjust(e, elev)
             }
             if (score < bestScore) {
                 bestScore = score
@@ -726,6 +731,83 @@ object Ecology32 {
     }
 
     /**
+     * Generator v28 snow rebalance (v5.6.0): snow
+     * country still read too wide on the map, so
+     * SNOW entries take a score penalty and GLACIER
+     * a smaller one; the freed share goes to the
+     * compatible neighbours (conifer, tundra,
+     * meadow) by score order. Gates untouched, so
+     * incompatible adjacency stays zero. New saves
+     * only; older generators never pass the flag.
+     */
+    fun v28Adjust(biome: Survival.Biome): Float = when (biome) {
+        Survival.Biome.SNOW -> 0.20f
+        Survival.Biome.GLACIER -> 0.10f
+        else -> 0f
+    }
+
+    /** Lowland biomes that must yield on a plateau. */
+    fun isLowland(biome: Survival.Biome): Boolean =
+        biome == Survival.Biome.FLOWER_PLAINS ||
+            biome == Survival.Biome.RAINFOREST ||
+            biome == Survival.Biome.JUNGLE ||
+            biome == Survival.Biome.CHERRY ||
+            biome == Survival.Biome.BAMBOO ||
+            biome == Survival.Biome.MANGROVE ||
+            biome == Survival.Biome.WETLAND ||
+            biome == Survival.Biome.SWAMP ||
+            biome == Survival.Biome.OASIS ||
+            biome == Survival.Biome.SALT_FLAT ||
+            biome == Survival.Biome.PLAINS ||
+            biome == Survival.Biome.OAK_FOREST ||
+            biome == Survival.Biome.GRASSLAND ||
+            biome == Survival.Biome.SAVANNA ||
+            biome == Survival.Biome.MAPLE
+
+    /** Highland biomes that own the plateau. */
+    fun isHighland(biome: Survival.Biome): Boolean =
+        biome == Survival.Biome.MEADOW ||
+            biome == Survival.Biome.SNOW ||
+            biome == Survival.Biome.CONIFER_FOREST ||
+            biome == Survival.Biome.TUNDRA ||
+            biome == Survival.Biome.GLACIER ||
+            biome == Survival.Biome.CANYON ||
+            biome == Survival.Biome.STONE_FOREST ||
+            biome == Survival.Biome.BADLANDS
+
+    /**
+     * Elevation discipline (v5.6.0, generator v28):
+     * the v17 elevation damping let lowland biomes
+     * (flower plains, rainforest) win on high
+     * plateaus, where the surface then snow-covered
+     * over them -- pink on the minimap, snow on the
+     * ground. Lowland entries now take a rising
+     * penalty with elevation and highland entries
+     * a falling one, so the plateau belongs to
+     * meadow/conifer/tundra/snow country. Pure
+     * score term; gates and patch shapes untouched.
+     */
+    fun v28ElevAdjust(entry: Entry, elev: Float): Float {
+        val e = elev.coerceIn(0f, 1f)
+        fun smooth(a: Float, b: Float, v: Float): Float {
+            val t = ((v - a) / (b - a)).coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+        return when {
+            // Strong enough to beat the district
+            // anchor bonus plus patch weight: at
+            // 1.15 a hot wet anchor district still
+            // won rainforest on a snow plateau and
+            // bordered snow country (sampling).
+            isLowland(entry.biome) ->
+                2.6f * smooth(0.60f, 0.82f, e)
+            isHighland(entry.biome) ->
+                0.55f * (1f - smooth(0.42f, 0.62f, e))
+            else -> 0f
+        }
+    }
+
+    /**
      * Hard climate gates. Incompatible pairs have
      * disjoint temperature/humidity gates with a wide
      * transition band, and climate fields are smooth,
@@ -793,7 +875,8 @@ object Ecology32 {
         temperature: Float, humidity: Float, height: Int,
         seaLevel: Int, snowLine: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
-        v17ShareAdjust: Boolean = false
+        v17ShareAdjust: Boolean = false,
+        v28SnowAdjust: Boolean = false
     ): Int {
         val ex = exK.coerceIn(0f, 3.5f)
         val elev = (0.42f + (height - seaLevel) * 0.006f)
@@ -831,6 +914,10 @@ object Ecology32 {
             if (v17ShareAdjust) {
                 score += v17Adjust(e.biome)
             }
+            if (v28SnowAdjust) {
+                score += v28Adjust(e.biome) +
+                    v28ElevAdjust(e, elev)
+            }
             if (score < bestScore) {
                 bestScore = score
                 best = entryIndex
@@ -863,8 +950,31 @@ object Ecology32 {
             Survival.Biome.GLACIER to Survival.Biome.SAVANNA
         )
 
+    /**
+     * First-order contrast (v5.6.0): push each
+     * channel away from the colour's mean so
+     * neighbouring biomes separate at a glance on
+     * the big map, minimap and legend chips alike
+     * (one colour source, three surfaces).
+     */
+    fun contrast(color: Int): Int {
+        val r = (color shr 16) and 0xFF
+        val g = (color shr 8) and 0xFF
+        val b = color and 0xFF
+        val mean = (r + g + b) / 3f
+        fun push(v: Int): Int =
+            (mean + (v - mean) * 1.32f).toInt()
+                .coerceIn(0, 255)
+        return (0xFF shl 24) or (push(r) shl 16) or
+            (push(g) shl 8) or push(b)
+    }
+
     /** Vivid map colour per biome (preview palette). */
-    fun mapColor(biome: Survival.Biome): Int = when (biome) {
+    fun mapColor(biome: Survival.Biome): Int =
+        contrast(mapColorRaw(biome))
+
+    private fun mapColorRaw(biome: Survival.Biome): Int =
+        when (biome) {
         Survival.Biome.PLAINS -> 0xFF7CBD56.toInt()
         Survival.Biome.OAK_FOREST -> 0xFF3E8C3E.toInt()
         Survival.Biome.GRASSLAND -> 0xFFB2CD5C.toInt()
@@ -915,7 +1025,8 @@ object Ecology32 {
         temperature: Float, humidity: Float, height: Int,
         seaLevel: Int, snowLine: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
-        anchorEntry: Int = -1, v17ShareAdjust: Boolean = false
+        anchorEntry: Int = -1, v17ShareAdjust: Boolean = false,
+        v28SnowAdjust: Boolean = false
     ): TopTwo {
         val ex = exK.coerceIn(0f, 3.5f)
         val elev = (0.42f + (height - seaLevel) * 0.006f)
@@ -962,6 +1073,10 @@ object Ecology32 {
             }
             if (v17ShareAdjust) {
                 score += v17Adjust(e.biome)
+            }
+            if (v28SnowAdjust) {
+                score += v28Adjust(e.biome) +
+                    v28ElevAdjust(e, elev)
             }
             if (score < bestScore) {
                 secondScore = bestScore
@@ -1755,8 +1870,12 @@ object RegionLabel {
             return "雪峰"
         }
         if (height >= seaLevel + 55 &&
-            biome == Survival.Biome.PLAINS
+            Ecology32.isLowland(biome)
         ) {
+            // Same source as map/minimap (v5.6.0):
+            // a lowland biome label on a high
+            // snow-covered plateau read as flower
+            // plains over snow; name the plateau.
             return "高原"
         }
         return when (biome) {
@@ -2281,5 +2400,228 @@ object Nature27 {
             0.25f, 0.90f, moisture.coerceIn(0f, 1f)
         ) * (0.6f + 0.4f * shade))
             .coerceIn(0f, 0.28f)
+    }
+}
+
+/**
+ * Ecology big version (v5.6.0, generator v28, new
+ * saves only): 28 surface biomes each own a tree
+ * family -- shape, trunk, canopy, accent and
+ * understory plant -- so a forest reads by its
+ * trees, not only by ground colour. Underground
+ * cave/stalactite/crystal and the reef keep their
+ * own flora. Morphology is caused, not just
+ * hashed: age class, moisture, slope aspect and
+ * slope grade trunk height and canopy radius, and
+ * ecotone mixing (v18) now plants the neighbour
+ * family's full shape instead of only its leaf
+ * colour. Pure table + pure functions; planting
+ * lives in World.plantFamilyTree.
+ */
+object Nature28 {
+
+    // Canopy/trunk shapes.
+    const val ROUND = 0
+    const val CONE = 1
+    const val UMBRELLA = 2
+    const val COLUMN = 3
+    const val WEEPING = 4
+    const val FLAT_TOP = 5
+    const val MULTI = 6
+    const val SNAG = 7
+    const val PALM = 8
+    const val MUSHROOM = 9
+    const val BAMBOO_CLUSTER = 10
+    const val CRYSTAL_CLUSTER = 11
+
+    class Family(
+        val biome: Survival.Biome,
+        val shape: Int,
+        val trunkMin: Int,
+        val trunkSpan: Int,
+        val radius: Int,
+        val leaf: Int,
+        val accent: Int,
+        val understory: Int,
+        val glow: Float,
+        val vine: Boolean = false,
+        val snowCap: Boolean = false
+    )
+
+    private fun f(
+        biome: Survival.Biome, shape: Int,
+        trunkMin: Int, trunkSpan: Int, radius: Int,
+        leaf: Int, accent: Int, understory: Int,
+        glow: Float, vine: Boolean = false,
+        snowCap: Boolean = false
+    ) = Family(
+        biome, shape, trunkMin, trunkSpan, radius,
+        leaf, accent, understory, glow, vine, snowCap
+    )
+
+    /** The 28 surface tree families, one per biome. */
+    val FAMILIES: List<Family> = listOf(
+        f(Survival.Biome.PLAINS, ROUND, 4, 2, 2,
+            Blocks.LEAVES, Blocks.LEAVES_LIGHT,
+            Blocks.FLOWER, 0f),
+        f(Survival.Biome.DESERT, SNAG, 2, 2, 1,
+            Blocks.AIR, Blocks.DEAD_BUSH,
+            Blocks.DEAD_BUSH, 0f),
+        f(Survival.Biome.SNOW, CONE, 5, 3, 2,
+            Blocks.LEAVES_DARK, Blocks.SNOW,
+            Blocks.SNOW_LAYER, 0f, snowCap = true),
+        f(Survival.Biome.JUNGLE, COLUMN, 7, 3, 2,
+            Blocks.LEAVES, Blocks.LEAVES_DARK,
+            Blocks.BIG_LEAF, 0.01f, vine = true),
+        f(Survival.Biome.RAINFOREST, UMBRELLA, 10, 4, 3,
+            Blocks.LEAVES_DARK, Blocks.LEAVES,
+            Blocks.RAIN_FLOWER, 0.02f, vine = true),
+        f(Survival.Biome.MANGROVE, MULTI, 4, 2, 2,
+            Blocks.LEAVES_DARK, Blocks.MANGROVE_ROOT,
+            Blocks.REED, 0.01f),
+        f(Survival.Biome.CHERRY, WEEPING, 4, 2, 3,
+            Blocks.CHERRY_LEAVES, Blocks.FLOWER,
+            Blocks.FLOWER, 0.02f),
+        f(Survival.Biome.BAMBOO, BAMBOO_CLUSTER, 5, 4, 1,
+            Blocks.BAMBOO, Blocks.LEAVES_LIGHT,
+            Blocks.GRASS_TUFT, 0f),
+        f(Survival.Biome.MUSHROOM_ISLE, MUSHROOM, 3, 2, 2,
+            Blocks.MUSHROOM_CAP, Blocks.MUSHROOM_RED,
+            Blocks.GLOW_MUSHROOM, 0.10f),
+        f(Survival.Biome.GLACIER, CONE, 3, 2, 1,
+            Blocks.ICE, Blocks.SNOW,
+            Blocks.SNOW_LAYER, 0.01f, snowCap = true),
+        f(Survival.Biome.VOLCANO, SNAG, 3, 2, 1,
+            Blocks.BASALT, Blocks.EMBER_ORE,
+            Blocks.DEAD_BUSH, 0.06f),
+        f(Survival.Biome.CANYON, UMBRELLA, 3, 2, 2,
+            Blocks.LEAVES_LIGHT, Blocks.DEAD_BUSH,
+            Blocks.DEAD_BUSH, 0f),
+        f(Survival.Biome.OASIS, PALM, 5, 2, 2,
+            Blocks.LEAVES_LIGHT, Blocks.LEAVES,
+            Blocks.REED, 0f),
+        f(Survival.Biome.MAPLE, ROUND, 5, 2, 2,
+            Blocks.MAPLE_LEAVES, Blocks.LEAVES,
+            Blocks.MUSHROOM_BROWN, 0.01f),
+        f(Survival.Biome.MEADOW, FLAT_TOP, 3, 2, 2,
+            Blocks.LEAVES_LIGHT, Blocks.FLOWER_YELLOW,
+            Blocks.FLOWER_YELLOW, 0.01f),
+        f(Survival.Biome.WETLAND, WEEPING, 4, 2, 2,
+            Blocks.LEAVES_DARK, Blocks.VINE,
+            Blocks.REED, 0.03f, vine = true),
+        f(Survival.Biome.STONE_FOREST, COLUMN, 4, 3, 1,
+            Blocks.LEAVES_DARK, Blocks.GRAVEL,
+            Blocks.DEAD_BUSH, 0f),
+        f(Survival.Biome.OAK_FOREST, ROUND, 5, 3, 3,
+            Blocks.LEAVES_DARK, Blocks.LEAVES,
+            Blocks.BERRY_BUSH, 0.01f),
+        f(Survival.Biome.CONIFER_FOREST, CONE, 6, 3, 2,
+            Blocks.LEAVES_DARK, Blocks.LEAVES,
+            Blocks.SNOW_LAYER, 0f, snowCap = true),
+        f(Survival.Biome.GRASSLAND, FLAT_TOP, 3, 2, 2,
+            Blocks.LEAVES_LIGHT, Blocks.LEAVES,
+            Blocks.GRASS_TUFT, 0f),
+        f(Survival.Biome.SAVANNA, UMBRELLA, 4, 2, 3,
+            Blocks.LEAVES_LIGHT, Blocks.DEAD_BUSH,
+            Blocks.GRASS_TUFT, 0f),
+        f(Survival.Biome.BADLANDS, SNAG, 2, 2, 1,
+            Blocks.AIR, Blocks.DEAD_BUSH,
+            Blocks.DEAD_BUSH, 0f),
+        f(Survival.Biome.TUNDRA, CONE, 3, 2, 1,
+            Blocks.LEAVES_DARK, Blocks.SNOW,
+            Blocks.DEAD_BUSH, 0f, snowCap = true),
+        f(Survival.Biome.SWAMP, WEEPING, 4, 3, 2,
+            Blocks.LEAVES_DARK, Blocks.VINE,
+            Blocks.GLOW_MUSHROOM, 0.05f, vine = true),
+        f(Survival.Biome.GOBI, MULTI, 2, 2, 1,
+            Blocks.LEAVES_LIGHT, Blocks.DEAD_BUSH,
+            Blocks.DEAD_BUSH, 0f),
+        f(Survival.Biome.SALT_FLAT, CRYSTAL_CLUSTER, 2, 2, 1,
+            Blocks.CRYSTAL, Blocks.GLOW_BLOOM,
+            Blocks.GLOW_BLOOM, 0.12f),
+        f(Survival.Biome.FLOWER_PLAINS, FLAT_TOP, 3, 2, 2,
+            Blocks.LEAVES_LIGHT, Blocks.FLOWER,
+            Blocks.RAIN_FLOWER, 0.03f),
+        f(Survival.Biome.BLACK_SAND, CONE, 3, 2, 1,
+            Blocks.BASALT, Blocks.LEAVES_DARK,
+            Blocks.DEAD_BUSH, 0.01f)
+    )
+
+    private val byBiome: Map<Survival.Biome, Family> =
+        FAMILIES.associateBy { it.biome }
+
+    /** Family of a biome; plains round oak as fallback. */
+    fun familyOf(biome: Survival.Biome): Family =
+        byBiome[biome] ?: FAMILIES[0]
+
+    /** Age class: 0 sapling, 1 mature, 2 ancient. */
+    fun ageClass(roll: Float): Int = when {
+        roll < 0.12f -> 0
+        roll > 0.85f -> 2
+        else -> 1
+    }
+
+    /**
+     * Trunk height caused by age, moisture, aspect
+     * and slope: wet sunny flat ground grows tall,
+     * dry shaded steep ground stays stunted, saplings
+     * are 1-2, ancients run a quarter taller.
+     */
+    fun trunkHeight(
+        family: Family, age: Int, moisture: Float,
+        sunlit: Float, slope: Int, hash: Float
+    ): Int {
+        if (age == 0) return 1 + (hash * 2f).toInt().coerceIn(0, 1)
+        val base = family.trunkMin +
+            (hash.coerceIn(0f, 0.999f) * family.trunkSpan).toInt()
+        val cause = (0.82f + 0.36f * moisture.coerceIn(0f, 1f)) *
+            (0.92f + 0.16f * sunlit.coerceIn(0f, 1f)) *
+            (1f - 0.05f * slope.coerceIn(0, 4))
+        val aged = if (age == 2) cause * 1.25f else cause
+        return (base * aged).toInt().coerceIn(2, 16)
+    }
+
+    /** Canopy radius by age and moisture, 1..4. */
+    fun canopyRadius(
+        family: Family, age: Int, moisture: Float
+    ): Int {
+        val r = family.radius + when {
+            age == 0 -> -1
+            age == 2 && moisture > 0.55f -> 1
+            else -> 0
+        }
+        return r.coerceIn(1, 4)
+    }
+
+    /**
+     * Fallen-log probability in forest floor cells:
+     * wet shaded gentle ground rots old trunks down;
+     * dry sunny steep ground keeps them standing.
+     * Bounded, monotone in moisture, anti in sunlit.
+     */
+    fun fallenChance(
+        moisture: Float, sunlit: Float, slope: Int
+    ): Float {
+        if (slope > 2) return 0f
+        val m = moisture.coerceIn(0f, 1f)
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.002f + 0.006f * m * (0.5f + 0.5f * shade))
+            .coerceIn(0f, 0.008f)
+    }
+
+    /** Stump probability: old forest, moist floor. */
+    fun stumpChance(moisture: Float, sunlit: Float): Float {
+        val m = moisture.coerceIn(0f, 1f)
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.0015f + 0.0045f * m * shade)
+            .coerceIn(0f, 0.006f)
+    }
+
+    /** Sapling ring probability around a mature tree. */
+    fun saplingChance(moisture: Float, age: Int): Float {
+        if (age == 0) return 0f
+        val m = moisture.coerceIn(0f, 1f)
+        val base = if (age == 2) 0.30f else 0.16f
+        return (base * (0.4f + 0.6f * m)).coerceIn(0f, 0.30f)
     }
 }

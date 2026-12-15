@@ -1865,6 +1865,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val newGroups = ArrayList<ChunkMesh.Group>()
     }
     private val genResults = ConcurrentLinkedQueue<GenResult>()
+    // Finished generations awaiting install (v5.6.0):
+    // polled into this scratch and installed hot/
+    // nearest first, so a far chunk that finished
+    // first no longer installs ahead of the blurry
+    // ring in front of the player. GL thread only.
+    private val genScratch = ArrayList<GenResult>()
     private val meshResults = ConcurrentLinkedQueue<MeshResult>()
     // Edit remesh fast lane (v4.8.0): a broken block
     // used to wait behind generation/mesh work on the
@@ -1925,6 +1931,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // (v1.81.0); plain ints, reset in diagTick.
     private var cntGenInstall = 0
     private var cntMeshUpload = 0
+    // Hot-chunk throughput (v5.6.0): submits and
+    // uploads that took the bounded hot exemptions,
+    // per perf window, beside genInstall/meshUpload.
+    private var cntHotSub = 0
+    private var cntHotUp = 0
     private var cntUploadFloats = 0
     private var cntDupSkip = 0
     private var cntCoalesced = 0
@@ -2023,8 +2034,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // thread only, grown on demand, verdicts are
     // rewritten for the whole list every call.
     private var structureKeptScratch = BooleanArray(128)
-    private val genGate = ChunkTaskGate(ChunkPipeline.MAX_GENERATING)
-    private val meshGate = ChunkTaskGate(ChunkPipeline.MAX_MESHING)
+    private val genGate = ChunkTaskGate(
+        ChunkPipeline.MAX_GENERATING,
+        ChunkPipeline.HOT_GATE_RESERVE
+    )
+    private val meshGate = ChunkTaskGate(
+        ChunkPipeline.MAX_MESHING,
+        ChunkPipeline.HOT_GATE_RESERVE
+    )
     /** Chunks edited again while a mesh build was already running. */
     private val meshDirtyAgain = HashSet<Long>()
     /** Bumped on world switch; stale background results are discarded. */
@@ -2033,6 +2050,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Missing-scan cursor + pass flag (v1.52.0). */
     private var missingScanCursor = 0
     private var missingCycleSubmitted = false
+    // Heading at the last missing-scan reset
+    // (v5.6.0): a swing against it rescans.
+    private var scanHeadingX = 0f
+    private var scanHeadingZ = 0f
+    private var scanHeadingValid = false
     private var missingCenterX = Int.MIN_VALUE
     private var missingCenterZ = Int.MIN_VALUE
     private var missingRadius = -1
@@ -2078,6 +2100,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         state.weatherKind = 0
         onRainLevel?.invoke(0f)
         genResults.clear()
+        genScratch.clear()
         meshResults.clear()
         urgentMeshResults.clear()
         // Far terrain + structure lights are per-world: clearing them
@@ -2278,7 +2301,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     dist, urgent = false,
                     loadedMask = masks and 0xF,
                     inCircleMask = (masks shr 4) and 0xF,
-                    waitedMs = 0L
+                    waitedMs = 0L,
+                    hot = ChunkPipeline.isHot(
+                        dist,
+                        aheadDot(
+                            nx - streamCenterX,
+                            nz - streamCenterZ
+                        )
+                    )
                 )
             ) {
                 meshWaitDue[k] = nowMs
@@ -2381,7 +2411,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     nx, nz, streamCenterX, streamCenterZ
                 )
                 val due = ChunkPipeline.neighbourRemeshDue(
-                    nowMs, dist
+                    nowMs, dist,
+                    hot = ChunkPipeline.isHot(
+                        dist,
+                        aheadDot(
+                            nx - streamCenterX,
+                            nz - streamCenterZ
+                        )
+                    )
                 )
                 if (due == 0L) {
                     synchronized(dirty) { dirty.add(k) }
@@ -2703,6 +2740,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         farUnloadQueueCount = 0
         farUnloadQueueAt = 0
         genResults.clear()
+        genScratch.clear()
         meshResults.clear()
         urgentMeshResults.clear()
         farResults.clear()
@@ -3957,11 +3995,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         else -> 0
                     } +
                     " waitDue=" + meshWaitDue.size +
+                    " hotSub=" + cntHotSub +
+                    " hotUp=" + cntHotUp +
+                    " pend=" + pendingMeshUploads.size +
                     " editLagMs=" + editLagMaxMs
             )
         }
         cntGenInstall = 0
         cntMeshUpload = 0
+        cntHotSub = 0
+        cntHotUp = 0
         cntUploadFloats = 0
         cntDupSkip = 0
         cntCoalesced = 0
@@ -4148,6 +4191,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         meshGate.clear()
         farGate.clear()
         genResults.clear()
+        genScratch.clear()
         meshResults.clear()
         urgentMeshResults.clear()
         farResults.clear()
@@ -9329,7 +9373,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 w.generatorVersion < 15 ->
                 Blocks.color(Blocks.SAND)
             w.generatorVersion >= 15 ->
-                Ecology32.mapColor(w.displayBiomeAtHeight(x, z, h))
+                w.mapSurfaceColor(
+                    x, z, h,
+                    w.displayBiomeAtHeight(x, z, h)
+                )
             else -> when (w.biomeAtHeight(x, z, h)) {
                 Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
                 Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
@@ -11680,6 +11727,48 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // object passed into streamFarTerrain.
         val sliceDeadlineNs = System.nanoTime() +
             (budget.sliceMs * 1_000_000f).toLong()
+        // Hot chunks (v5.6.0): ahead-and-near work
+        // takes the edit path's bounded exemptions
+        // (see ChunkPipeline.isHot). The submit gate
+        // opens HOT_EXTRA_SUBMITS past the shared
+        // budget for hot/urgent work only.
+        fun hotAt(cx: Int, cz: Int, dist: Int): Boolean =
+            ChunkPipeline.isHot(
+                dist, aheadDot(cx - ccx, cz - ccz)
+            )
+        fun submitGateOpen(hot: Boolean): Boolean =
+            submits < budget.submits +
+                (if (hot) {
+                    ChunkPipeline.HOT_EXTRA_SUBMITS
+                } else {
+                    0
+                })
+        // Heading swing (v5.6.0): turning in place
+        // rescans the newly faced ring instead of
+        // waiting out the missing-scan cooldown.
+        var headX = state.vx
+        var headZ = state.vz
+        if (headX * headX + headZ * headZ < 0.25f) {
+            headX = kotlin.math.sin(state.yaw)
+            headZ = -kotlin.math.cos(state.yaw)
+        }
+        val headLen = kotlin.math.sqrt(
+            headX * headX + headZ * headZ
+        )
+        if (headLen > 0f) {
+            headX /= headLen
+            headZ /= headLen
+        }
+        val headingSwungNow = scanHeadingValid &&
+            ChunkPipeline.headingSwung(
+                headX * scanHeadingX +
+                    headZ * scanHeadingZ
+            )
+        if (!scanHeadingValid || headingSwungNow) {
+            scanHeadingX = headX
+            scanHeadingZ = headZ
+            scanHeadingValid = true
+        }
         streamCenterX = ccx
         streamCenterZ = ccz
         streamRadius = radius
@@ -11772,24 +11861,67 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // installed even if an empty mesh record already exists — the
         // old code discarded the data in that case and left a void.
         var installed = 0
+        var hotInstalled = 0
         // Intake cap (v1.84.0): stale results used to
         // continue uncounted, so a burst of them
         // drained unbounded in one frame.
+        // Hot-first install (v5.6.0): results poll
+        // into a scratch and install hot/nearest
+        // first with a bounded extra allowance, so
+        // completion order no longer lets far chunks
+        // install ahead of the faced blurry ring.
         var genPolled = 0
-        while (installed < budget.installs &&
-            genPolled <
+        while (genPolled <
             ChunkPipeline.MAX_GEN_RESULTS_PER_FRAME &&
-            (installed == 0 || System.nanoTime() < sliceDeadlineNs)
+            genScratch.size <
+            ChunkPipeline.MAX_GEN_RESULTS_PER_FRAME * 2
         ) {
-            val result = genResults.poll() ?: break
+            val polled = genResults.poll() ?: break
+            genScratch.add(polled)
             genPolled++
+        }
+        while (genScratch.isNotEmpty()) {
+            var bestIdx = 0
+            var bestDist = Int.MAX_VALUE
+            var bestHot = false
+            for (gi in genScratch.indices) {
+                val cand = genScratch[gi]
+                val candDist = ChunkPipeline.distance(
+                    cand.cx, cand.cz, ccx, ccz
+                )
+                val candHot = hotAt(
+                    cand.cx, cand.cz, candDist
+                )
+                if ((candHot && !bestHot) ||
+                    (candHot == bestHot &&
+                        candDist < bestDist)
+                ) {
+                    bestIdx = gi
+                    bestDist = candDist
+                    bestHot = candHot
+                }
+            }
+            val dist = bestDist
+            val hot = bestHot
+            if (installed >= budget.installs &&
+                !(hot && hotInstalled <
+                    ChunkPipeline.HOT_EXTRA_INSTALLS)
+            ) {
+                break
+            }
+            if (installed > 0 && !hot &&
+                System.nanoTime() >= sliceDeadlineNs
+            ) {
+                break
+            }
+            val result = genScratch.removeAt(bestIdx)
             genGate.release(key(result.cx, result.cz))
             if (result.world !== w || result.token != worldToken) continue
-            val dist = ChunkPipeline.distance(result.cx, result.cz, ccx, ccz)
             if (!ChunkPipeline.isNear(dist, radius)) continue
             val wasLoaded = w.isChunkLoaded(result.cx, result.cz)
             w.installChunk(result.cx, result.cz, result.data)
             installed++
+            if (hot) hotInstalled++
             cntGenInstall++
             if (DiagLog.detailOn) {
                 DiagLog.detail(
@@ -11821,7 +11953,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     dist, urgent = false,
                     loadedMask = waitMasks and 0xF,
                     inCircleMask = (waitMasks shr 4) and 0xF,
-                    waitedMs = -1L
+                    waitedMs = -1L,
+                    hot = hot
                 )
             ) {
                 deferMeshWait(
@@ -11852,8 +11985,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 markMeshedNeighboursDirty(result.cx, result.cz)
             }
         }
-        if (genPolled >=
-            ChunkPipeline.MAX_GEN_RESULTS_PER_FRAME &&
+        if (genScratch.size >=
+            ChunkPipeline.MAX_GEN_RESULTS_PER_FRAME * 2 &&
             genResults.peek() != null
         ) {
             cntDrainCap++
@@ -11946,7 +12079,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (pendingMeshUploads.isNotEmpty()) {
             // Sort only when something arrived or the centre moved
             // (v1.16.0): sorting a backlog every frame wasted GL time.
-            if (pendingSortDirty || ccx != missingCenterX ||
+            if (pendingSortDirty || headingSwungNow ||
+                ccx != missingCenterX ||
                 ccz != missingCenterZ
             ) {
                 pendingSortDirty = false
@@ -11969,11 +12103,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 for (pi in 0 until pendingCount) {
                     val item = pendingMeshUploads[pi]
+                    val itemDist = ChunkPipeline.distance(
+                        item.cx, item.cz, ccx, ccz
+                    )
                     pendingKeyScratch[pi] =
                         ChunkPipeline.pendingOrderKey(
-                            item.urgent,
-                            ChunkPipeline.distance(
-                                item.cx, item.cz, ccx, ccz
+                            item.urgent, itemDist,
+                            hot = hotAt(
+                                item.cx, item.cz, itemDist
                             )
                         )
                 }
@@ -12010,13 +12147,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ChunkPipeline.MAX_UPLOAD_TIME_US * 1000L
             val iterator = pendingMeshUploads.iterator()
             while (iterator.hasNext()) {
-                if (floats >= budget.uploadFloats &&
+                if (floats >= budget.uploadFloats +
+                    ChunkPipeline.HOT_UPLOAD_EXTRA_FLOATS &&
                     pendingMeshUploads.none { it.urgent }
-                ) {
-                    break
-                }
-                if (floats > 0 &&
-                    System.nanoTime() >= sliceDeadlineNs
                 ) {
                     break
                 }
@@ -12024,6 +12157,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val dist = ChunkPipeline.distance(
                     result.cx, result.cz, ccx, ccz
                 )
+                val hot = !result.urgent &&
+                    hotAt(result.cx, result.cz, dist)
+                // Bounded hot exemption (v5.6.0): a
+                // faced blurry chunk uploads past the
+                // float budget and the time slice, up
+                // to HOT_UPLOAD_EXTRA_FLOATS and still
+                // under the upload time cap inside
+                // uploadMeshSlice; normal work waits.
+                if (!result.urgent && !hot &&
+                    (floats >= budget.uploadFloats ||
+                        (floats > 0 &&
+                            System.nanoTime() >=
+                            sliceDeadlineNs))
+                ) {
+                    continue
+                }
                 if (!ChunkPipeline.isNear(dist, radius) &&
                     !result.upStarted
                 ) {
@@ -12043,13 +12192,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val uploadStartNs = System.nanoTime()
                 val used = uploadMeshSlice(
                     result,
-                    if (result.urgent) {
-                        maxOf(
+                    when {
+                        result.urgent -> maxOf(
                             budget.uploadFloats - floats,
                             result.uploadFloats
                         )
-                    } else {
-                        budget.uploadFloats - floats
+                        hot -> maxOf(
+                            budget.uploadFloats +
+                                ChunkPipeline
+                                    .HOT_UPLOAD_EXTRA_FLOATS -
+                                floats,
+                            0
+                        )
+                        else -> budget.uploadFloats - floats
                     },
                     uploadDeadlineNs
                 )
@@ -12063,6 +12218,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         key(result.cx, result.cz)
                     )
                     cntMeshUpload++
+                    if (hot) cntHotUp++
                     if (result.urgent &&
                         result.snapshotAtMs > 0L
                     ) {
@@ -12136,7 +12292,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             chunks[k]?.meshedEmpty = false
             // An edit remesh never waits (v3.9.0).
             meshWaitDue.remove(k)
-            if (submits >= budget.submits) {
+            if (!submitGateOpen(hot = true)) {
                 synchronized(dirty) { dirty.add(k) }
                 continue
             }
@@ -12155,19 +12311,33 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // slice as neighbour remeshes; a gate-full
         // retry requeues briefly instead of dropping
         // the chunk back to the missing scan.
-        if (meshWaitDue.isNotEmpty() &&
-            nowMs >= meshWaitEarliestMs
-        ) {
+        if (meshWaitDue.isNotEmpty()) {
+            // Hot pull (v5.6.0): a waiting chunk that
+            // is now in the player's face submits at
+            // once instead of serving the neighbour
+            // wait; the walk only runs while the
+            // table is non-empty (loading), never in
+            // steady state.
             meshWaitScratch.clear()
             var nextWaitEarliest = Long.MAX_VALUE
             val waitIt = meshWaitDue.entries.iterator()
             while (waitIt.hasNext()) {
                 val entry = waitIt.next()
                 if (entry.value > nowMs) {
-                    if (entry.value < nextWaitEarliest) {
-                        nextWaitEarliest = entry.value
+                    val wx0 = (entry.key shr 32).toInt()
+                    val wz0 = entry.key.toInt()
+                    val dist0 = ChunkPipeline.distance(
+                        wx0, wz0, ccx, ccz
+                    )
+                    if (!hotAt(wx0, wz0, dist0)) {
+                        if (entry.value <
+                            nextWaitEarliest
+                        ) {
+                            nextWaitEarliest =
+                                entry.value
+                        }
+                        continue
                     }
-                    continue
                 }
                 meshWaitScratch.add(entry.key)
                 waitIt.remove()
@@ -12189,7 +12359,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ) {
                     continue
                 }
-                if (submits >= budget.submits) {
+                val waitHot = hotAt(wx, wz, dist)
+                if (!submitGateOpen(waitHot)) {
                     meshWaitDue[waitKey] = nowMs
                     if (nowMs < nextWaitEarliest) {
                         nextWaitEarliest = nowMs
@@ -12201,7 +12372,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     dist, urgent = false,
                     loadedMask = masks and 0xF,
                     inCircleMask = (masks shr 4) and 0xF,
-                    waitedMs = 0L
+                    waitedMs = 0L,
+                    hot = waitHot
                 )
                 if (submitMesh(
                         wx, wz, dist, urgent = false
@@ -12211,7 +12383,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     if (ready) cntWaitReady++
                     else cntWaitTimeout++
                 } else {
-                    val retryDue = nowMs + 150L
+                    val retryDue = if (waitHot) {
+                        nowMs
+                    } else {
+                        nowMs + 150L
+                    }
                     meshWaitDue[waitKey] = retryDue
                     if (retryDue < nextWaitEarliest) {
                         nextWaitEarliest = retryDue
@@ -12228,9 +12404,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // coalescing window is still running, skip
         // the whole table instead of walking every
         // entry every frame.
-        if (neighbourRemeshDue.isNotEmpty() &&
-            nowMs >= neighbourEarliestDueMs
-        ) {
+        if (neighbourRemeshDue.isNotEmpty()) {
             neighbourRetry.clear()
             var nextEarliest = Long.MAX_VALUE
             var neighbourSubmitted = 0
@@ -12249,17 +12423,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             while (dueIt.hasNext()) {
                 val entry = dueIt.next()
                 if (entry.value > nowMs) {
-                    if (entry.value < nextEarliest) {
-                        nextEarliest = entry.value
+                    // Hot pull (v5.6.0), as the wait
+                    // table: faced neighbours remesh
+                    // now, not after the coalesce.
+                    val nx0 = (entry.key shr 32).toInt()
+                    val nz0 = entry.key.toInt()
+                    val dist0 = ChunkPipeline.distance(
+                        nx0, nz0, ccx, ccz
+                    )
+                    if (!hotAt(nx0, nz0, dist0)) {
+                        if (entry.value < nextEarliest) {
+                            nextEarliest = entry.value
+                        }
+                        continue
                     }
-                    continue
                 }
                 neighbourDueScratch.add(entry.key)
                 dueIt.remove()
             }
             for (dueKey in neighbourDueScratch) {
-                if (submits >= budget.submits ||
-                    (neighbourSubmitted > 0 &&
+                val dueDist = ChunkPipeline.distance(
+                    (dueKey shr 32).toInt(),
+                    dueKey.toInt(), ccx, ccz
+                )
+                val dueHot = hotAt(
+                    (dueKey shr 32).toInt(),
+                    dueKey.toInt(), dueDist
+                )
+                if (!submitGateOpen(dueHot) ||
+                    (neighbourSubmitted > 0 && !dueHot &&
                         System.nanoTime() >=
                         sliceDeadlineNs)
                 ) {
@@ -12288,8 +12480,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             }
             for (retryKey in neighbourRetry) {
-                val retryDue = nowMs + ChunkPipeline
-                    .NEIGHBOUR_REMESH_DELAY_MS
+                val retryDist = ChunkPipeline.distance(
+                    (retryKey shr 32).toInt(),
+                    retryKey.toInt(), ccx, ccz
+                )
+                val retryDue = if (
+                    hotAt(
+                        (retryKey shr 32).toInt(),
+                        retryKey.toInt(), retryDist
+                    )
+                ) {
+                    nowMs
+                } else {
+                    nowMs + ChunkPipeline
+                        .NEIGHBOUR_REMESH_DELAY_MS
+                }
                 neighbourRemeshDue[retryKey] = retryDue
                 if (retryDue < nextEarliest) {
                     nextEarliest = retryDue
@@ -12307,7 +12512,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // installs and edits above still act immediately.
         val centerMoved = ccx != missingCenterX ||
             ccz != missingCenterZ || radius != missingRadius
-        if (centerMoved) {
+        if (centerMoved || headingSwungNow) {
             missingScanCooldownUntilMs = 0L
             missingScanBackoffMs =
                 ChunkPipeline.SCAN_COOLDOWN_MS
@@ -12341,8 +12546,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 missingCache.size, missingScanCursor
             )
             val scanStartCursor = missingScanCursor
+            // First gate-closed normal candidate
+            // (v5.6.0): the scan keeps walking for
+            // hot candidates past it, then rewinds
+            // here so skipped normals retry next
+            // frame instead of after a full pass.
+            var skippedCursor = -1
             while (missingScanCursor < scanEnd) {
-                if (submits >= budget.submits) break
+                if (submits >= budget.submits +
+                    ChunkPipeline.HOT_EXTRA_SUBMITS
+                ) {
+                    break
+                }
                 // Both gates saturated (v1.81.0): no
                 // candidate can submit this frame, stop
                 // instead of walking up to 640 hash
@@ -12351,7 +12566,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (genGate.isFull() && meshGate.isFull()) {
                     break
                 }
+                // Past the slice the scan still walks
+                // a bounded head of its segment
+                // (v5.6.0) so a hot candidate is found
+                // this frame; the walk itself stays
+                // capped for p95.
                 if (submits > 0 &&
+                    missingScanCursor - scanStartCursor >
+                    128 &&
                     System.nanoTime() >= sliceDeadlineNs
                 ) {
                     break
@@ -12362,6 +12584,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 if (ChunkPipeline.scanDeadlineDue(
                         missingScanCursor - scanStartCursor
                     ) &&
+                    missingScanCursor - scanStartCursor >
+                    128 &&
                     System.nanoTime() >= sliceDeadlineNs
                 ) {
                     break
@@ -12381,6 +12605,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     kotlin.math.abs(candDx),
                     kotlin.math.abs(candDz)
                 )
+                val candHot = hotAt(cx, cz, dist)
+                if (!submitGateOpen(candHot)) {
+                    if (skippedCursor < 0) {
+                        skippedCursor =
+                            missingScanCursor - 1
+                    }
+                    continue
+                }
                 val mesh = chunks[k]
                 // Deep-band restore (v1.88.0): a loaded
                 // mesh whose deep bands were deferred
@@ -12442,7 +12674,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                                 loadedMask = masks and 0xF,
                                 inCircleMask =
                                     (masks shr 4) and 0xF,
-                                waitedMs = -1L
+                                waitedMs = -1L,
+                                hot = candHot
                             )
                         ) {
                             deferMeshWait(k, nowMs)
@@ -12467,8 +12700,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     cntGuardHits++
                     continue
                 }
-                if (!genGate.tryAcquire(k, nowMs)) continue
+                if (!genGate.tryAcquire(
+                        k, nowMs, hotSlot = candHot
+                    )
+                ) {
+                    continue
+                }
                 submits++
+                if (candHot) cntHotSub++
                 missingCycleSubmitted = true
                 if (ChunkPipeline.heapGuardBlocks(
                         heapRatioCache
@@ -12511,6 +12750,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         }
                     }
                 }
+            }
+            if (skippedCursor >= 0 &&
+                skippedCursor < missingScanCursor
+            ) {
+                missingScanCursor = skippedCursor
             }
             if (missingScanCursor >= missingCache.size) {
                 missingScanCursor = 0
@@ -12992,10 +13236,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Cached heap ratio (v1.84.0, refreshed in
         // diagTick): no Runtime JNI per submission.
         val heapRatio = heapRatioCache
+        val hot = urgent || ChunkPipeline.isHot(
+            dist,
+            aheadDot(
+                cx - streamCenterX, cz - streamCenterZ
+            )
+        )
         if (!ChunkPipeline.canSubmitMesh(
                 pendingMeshUploads.size,
                 meshGate.inFlightCount(),
-                urgent, detailRadius, heapRatio
+                urgent, detailRadius, heapRatio,
+                hot = hot
             )
         ) {
             return false
@@ -13015,6 +13266,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // O(1) key-set check (v1.88.0), same
             // verdict and requeue as the linear scan.
             cntDupSkip++
+            if (hot) {
+                // Faced chunk (v5.6.0): the pending
+                // upload already sorts hot-first;
+                // remesh right after it lands instead
+                // of serving the coalesce window.
+                synchronized(meshDirtyAgain) {
+                    meshDirtyAgain.add(k)
+                }
+                return false
+            }
             val dueAt = System.currentTimeMillis() +
                 ChunkPipeline.NEIGHBOUR_REMESH_DELAY_MS
             neighbourRemeshDue[k] = dueAt
@@ -13033,7 +13294,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val source = w.snapshotSource(cx, cz) ?: return false
         val snapshotAtMs = System.currentTimeMillis()
         val torches = collectTorches(w, cx, cz)
-        if (!meshGate.tryAcquire(k, System.currentTimeMillis())) {
+        if (!meshGate.tryAcquire(
+                k, System.currentTimeMillis(),
+                hotSlot = hot
+            )
+        ) {
             return false
         }
         // Deep-band delayed upload verdict (v1.88.0)
@@ -13169,6 +13434,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             }
         }
+        if (hot && !urgent) cntHotSub++
         if (urgent) {
             urgentExecutor.execute(taskBody)
         } else {
@@ -14211,7 +14477,8 @@ void main() {
         (cutTile >= 40 && cutTile <= 45) ||
         cutTile == 64 || cutTile == 67 || cutTile == 68 ||
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
-        cutTile == 74 || cutTile == 76;
+        cutTile == 74 || cutTile == 76 ||
+        cutTile == 139 || cutTile == 140 || cutTile == 141;
     if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
@@ -14275,7 +14542,8 @@ void main() {
         (cutTile >= 40 && cutTile <= 45) ||
         cutTile == 64 || cutTile == 67 || cutTile == 68 ||
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
-        cutTile == 74 || cutTile == 76;
+        cutTile == 74 || cutTile == 76 ||
+        cutTile == 139 || cutTile == 140 || cutTile == 141;
     if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
@@ -14419,7 +14687,8 @@ void main() {
         (cutTile >= 40 && cutTile <= 45) ||
         cutTile == 64 || cutTile == 67 || cutTile == 68 ||
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
-        cutTile == 74 || cutTile == 76;
+        cutTile == 74 || cutTile == 76 ||
+        cutTile == 139 || cutTile == 140 || cutTile == 141;
     if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
@@ -14597,7 +14866,8 @@ void main() {
         (cutTile >= 40 && cutTile <= 45) ||
         cutTile == 64 || cutTile == 67 || cutTile == 68 ||
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
-        cutTile == 74 || cutTile == 76;
+        cutTile == 74 || cutTile == 76 ||
+        cutTile == 139 || cutTile == 140 || cutTile == 141;
     if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
@@ -14752,7 +15022,8 @@ void main() {
         (cutTile >= 40 && cutTile <= 45) ||
         cutTile == 64 || cutTile == 67 || cutTile == 68 ||
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
-        cutTile == 74 || cutTile == 76;
+        cutTile == 74 || cutTile == 76 ||
+        cutTile == 139 || cutTile == 140 || cutTile == 141;
     if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||

@@ -66,8 +66,17 @@ class V280Test {
                 dot < -0.5f -> 8
                 else -> 0
             }
+            // Hot band (v5.6.0): ahead-and-near
+            // queues at its own distance.
+            val expected = if (
+                !urgent && ChunkPipeline.isHot(dist, dot)
+            ) {
+                dist
+            } else {
+                base + tilt
+            }
             assertEquals(
-                base + tilt,
+                expected,
                 ChunkPipeline.priority(dist, urgent, dot)
             )
             val dx = rnd.nextInt(-40, 41)

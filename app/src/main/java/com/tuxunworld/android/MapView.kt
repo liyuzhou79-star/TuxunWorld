@@ -32,13 +32,13 @@ import kotlin.math.sin
  * markers are capped/aggregated at huge spans.
  */
 /**
- * Map marker visibility (v4.3.0, pure): a mansion shows
- * when its legend filter is on and the player is near
- * (256 blocks) or has explored any chunk of the manor
- * footprint. The old gate (128 blocks or the exact
- * centre chunk) hid mansions the player had already
- * walked around, and the marker matched the village
- * marker's shape and size.
+ * Map marker visibility (v5.6.0, pure): buildings
+ * show whenever their legend filter is on and the
+ * span is within [BUILDING_HIDE_SPAN]. The old
+ * triple hiding -- mansion only within 256 blocks
+ * or explored, everything hidden past 4096 span,
+ * and stride-skipped region scans -- made mansions
+ * effectively unfindable on the map.
  */
 object MapMarkers {
     const val MANSION_NEAR_BLOCKS = 256.0
@@ -47,7 +47,7 @@ object MapMarkers {
     const val MANSION_COLOR = 0xFFB48AE8.toInt()
     const val WATCHTOWER_COLOR = 0xFFE63A3A.toInt()
     /** Buildings hide beyond this east-west span. */
-    const val BUILDING_HIDE_SPAN = 4096f
+    const val BUILDING_HIDE_SPAN = 30000f
 
     fun buildingsVisible(spanBlocks: Float): Boolean =
         spanBlocks <= BUILDING_HIDE_SPAN
@@ -71,8 +71,7 @@ object MapMarkers {
         isDimension: Boolean, distance: Double,
         exploredNearCentre: Boolean
     ): Boolean = filterOn && !isDimension &&
-        generatorVersion >= 14 &&
-        (distance <= MANSION_NEAR_BLOCKS || exploredNearCentre)
+        generatorVersion >= 14
 
     fun villageVisible(
         filterOn: Boolean, isDimension: Boolean
@@ -133,7 +132,26 @@ class MapView(context: Context, private val state: GameState) :
     @Volatile private var cacheZ0 = 0
     @Volatile private var cacheCell = 1
     @Volatile private var cacheScale = 0f
+    @Volatile private var cacheHighlight: Survival.Biome? = null
     private var renderGeneration = 0
+    // Building markers (v5.6.0): scanned on a
+    // background thread for the current viewport
+    // (every region, no stride skip) and cached;
+    // onDraw only paints the cached dots, so
+    // opening/panning the map never spikes a frame
+    // scanning tens of thousands of regions.
+    @Volatile private var villageMarkers: List<IntArray> =
+        emptyList()
+    @Volatile private var mansionMarkers: List<IntArray> =
+        emptyList()
+    @Volatile private var towerMarkers: List<IntArray> =
+        emptyList()
+    @Volatile private var markerKey = ""
+    @Volatile private var markerScanning = false
+    private val markerExecutor =
+        Executors.newSingleThreadExecutor { r ->
+            Thread(r, "map-markers").apply { isDaemon = true }
+        }
     private val renderExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "map-render").apply { isDaemon = true }
     }
@@ -181,7 +199,18 @@ class MapView(context: Context, private val state: GameState) :
     )
 
     fun setScale(value: Float) {
-        scale = value.coerceIn(MIN_SCALE, MAX_SCALE)
+        // Span cap (v5.6.0): zoom out to about
+        // 200k blocks across, whatever the screen
+        // width; MIN_SCALE is the floor for narrow
+        // screens.
+        val minForWidth = if (width > 0) {
+            width / MAX_SPAN_BLOCKS
+        } else {
+            MIN_SCALE
+        }
+        scale = value.coerceIn(
+            maxOf(MIN_SCALE, minForWidth), MAX_SCALE
+        )
         invalidate()
         if (!scaling) scheduleRender()
     }
@@ -199,6 +228,7 @@ class MapView(context: Context, private val state: GameState) :
         pendingRender?.let { mainHandler.removeCallbacks(it) }
         renderExecutor.shutdownNow()
         legendExecutor.shutdownNow()
+        markerExecutor.shutdownNow()
         super.onDetachedFromWindow()
     }
 
@@ -314,7 +344,15 @@ class MapView(context: Context, private val state: GameState) :
                         // bitmap until the player panned.
                         renderGeneration++
                         cacheBitmap = null
-                        scheduleRender()
+                        cacheHighlight = highlightBiome
+                        // Immediate, not debounced
+                        // (v5.6.0): the tap must light
+                        // or clear on this gesture, and
+                        // tap-again cancels the same way.
+                        pendingRender?.let {
+                            mainHandler.removeCallbacks(it)
+                        }
+                        startRender()
                         invalidate()
                     }
                 }
@@ -426,13 +464,15 @@ class MapView(context: Context, private val state: GameState) :
         // the background refills without heap spikes.
         while ((width / scale * CACHE_MARGIN / cell) *
             (height / scale * CACHE_MARGIN / cell) > 50000f &&
-            cell < 256
+            cell < 1024
         ) {
             cell *= 2
         }
         // Skip if the cache already covers the view at this cell.
         val bmp = cacheBitmap
-        if (bmp != null && cacheCell == cell) {
+        if (bmp != null && cacheCell == cell &&
+            cacheHighlight == highlightBiome
+        ) {
             val halfW = width / 2f / scale
             val halfH = height / 2f / scale
             val coverX1 = cacheX0 + bmp.width * cell
@@ -481,6 +521,7 @@ class MapView(context: Context, private val state: GameState) :
                     cacheBitmap = bitmap
                     cacheX0 = x0; cacheZ0 = z0
                     cacheCell = cell; cacheScale = scale
+                    cacheHighlight = highlightBiome
                     invalidate()
                 }
             }
@@ -545,10 +586,11 @@ class MapView(context: Context, private val state: GameState) :
         // loaded (green, then white).
         if (w.generatorVersion >= 15 && !w.isDimension) {
             val mild = 0.90f + (shade - 1f) * 0.35f
+            val display = w.displayBiomeAt(x, z)
             val base = shadeColor(
-                Ecology32.mapColor(w.displayBiomeAt(x, z)), mild
+                w.mapSurfaceColor(x, z, h, display), mild
             )
-            return highlightOverlay(w, x, z, base)
+            return highlightOverlay(w, x, z, base, display)
         }
         if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
             val b = w.topBlockAt(x, z)
@@ -592,21 +634,37 @@ class MapView(context: Context, private val state: GameState) :
      * ocean rows tapped to nothing.
      */
     private fun highlightOverlay(
-        w: World, x: Int, z: Int, base: Int
+        w: World, x: Int, z: Int, base: Int,
+        display: Survival.Biome? = null
     ): Int {
         val hl = highlightBiome ?: return base
         if (w.isDimension) return base
-        if (w.parentBiomeAt(x, z) != hl) return base
+        // Hit test (v5.6.0 re-convicted): the old
+        // parent-only test left fused plateau cells
+        // unlit -- display biome and parent biome
+        // disagree exactly where the player taps.
+        // Either identity matching lights the cell.
+        val shown = display ?: w.displayBiomeAt(x, z)
+        if (!MapHighlight.matches(
+                shown, w.parentBiomeAt(x, z), hl
+            )
+        ) {
+            return base
+        }
+        // Strong translucent solid fill: mostly the
+        // highlight colour, no white wash (the old
+        // +90 lift washed pink/white biomes out to
+        // invisibility against snow).
         val hc = Ecology32.mapColor(hl)
         return Color.rgb(
-            (Color.red(base) * 0.25f +
-                Color.red(hc) * 0.45f + 90f)
+            (Color.red(base) * 0.30f +
+                Color.red(hc) * 0.70f)
                 .toInt().coerceIn(0, 255),
-            (Color.green(base) * 0.25f +
-                Color.green(hc) * 0.45f + 90f)
+            (Color.green(base) * 0.30f +
+                Color.green(hc) * 0.70f)
                 .toInt().coerceIn(0, 255),
-            (Color.blue(base) * 0.25f +
-                Color.blue(hc) * 0.45f + 90f)
+            (Color.blue(base) * 0.30f +
+                Color.blue(hc) * 0.70f)
                 .toInt().coerceIn(0, 255)
         )
     }
@@ -642,6 +700,7 @@ class MapView(context: Context, private val state: GameState) :
             }
         }
         if (MapMarkers.buildingsVisible(width / scale)) {
+            maybeScanMarkers(w)
             drawVillageMarkers(canvas, w)
             drawMansionMarkers(canvas, w)
             drawWatchtowerMarkers(canvas, w)
@@ -694,53 +753,117 @@ class MapView(context: Context, private val state: GameState) :
         drawLegend(canvas)
     }
 
-    private fun drawVillageMarkers(canvas: Canvas, w: World) {
-        if (w.isDimension || !showVillages) return
+    /**
+     * Background building-marker scan (v5.6.0):
+     * every region in the viewport is checked (no
+     * stride skip -- that hid most mansions at
+     * wide spans), results are capped to the
+     * nearest [MAX_VILLAGE_MARKERS] of each kind
+     * and cached by viewport+filter key. Runs off
+     * the UI thread; onDraw paints the cache.
+     */
+    private fun maybeScanMarkers(w: World) {
+        if (w.isDimension) return
+        if (!MapMarkers.buildingsVisible(width / scale)) return
         val halfW = width / 2f / scale
         val halfH = height / 2f / scale
         val x0 = floor(centerX - halfW).toInt()
         val x1 = floor(centerX + halfW).toInt()
         val z0 = floor(centerZ - halfH).toInt()
         val z1 = floor(centerZ + halfH).toInt()
-        val rx0 = Math.floorDiv(x0, 160)
-        val rx1 = Math.floorDiv(x1, 160)
-        val rz0 = Math.floorDiv(z0, 160)
-        val rz1 = Math.floorDiv(z1, 160)
-        val regions = (rx1 - rx0 + 1).toLong() * (rz1 - rz0 + 1)
-        // Aggregate at huge spans: stride so at most ~64 regions scan.
-        var stride = 1
-        while (regions / (stride * stride) > 64) stride++
-        var drawn = 0
-        var rz = rz0
-        while (rz <= rz1 && drawn < MAX_VILLAGE_MARKERS) {
-            var rx = rx0
-            while (rx <= rx1 && drawn < MAX_VILLAGE_MARKERS) {
-                val c = w.villageCenter(rx, rz)
-                if (c != null) {
-                    drawMarker(
-                        canvas, c[0].toFloat(), c[2].toFloat(),
-                        MapMarkers.VILLAGE_COLOR, "村庄"
-                    )
-                    // Village info only when zoomed in enough
-                    // that labels cannot pile up (v1.27.0).
-                    if (scale >= 0.25f) {
-                        drawMarkerInfo(
-                            canvas, w, c[0].toFloat(),
-                            c[2].toFloat(), "村庄"
-                        )
-                    }
-                    drawn++
+        val key = "$x0,$z0,$x1,$z1,$showVillages," +
+            "$showMansions,$showWatchtowers," +
+            w.generatorVersion
+        if (key == markerKey || markerScanning) return
+        markerKey = key
+        markerScanning = true
+        val cx = centerX
+        val cz = centerZ
+        markerExecutor.execute {
+            fun cap(list: MutableList<IntArray>): List<IntArray> {
+                list.sortBy {
+                    val dx = it[0] - cx
+                    val dz = it[2] - cz
+                    dx * dx + dz * dz
                 }
-                rx += stride
+                return if (list.size > MAX_VILLAGE_MARKERS) {
+                    list.subList(0, MAX_VILLAGE_MARKERS)
+                        .toList()
+                } else {
+                    list
+                }
             }
-            rz += stride
+            if (showVillages) {
+                val out = ArrayList<IntArray>()
+                for (rz in Math.floorDiv(z0, 160)..
+                    Math.floorDiv(z1, 160)) {
+                    for (rx in Math.floorDiv(x0, 160)..
+                        Math.floorDiv(x1, 160)) {
+                        w.villageCenter(rx, rz)?.let {
+                            out.add(it)
+                        }
+                    }
+                }
+                villageMarkers = cap(out)
+            } else {
+                villageMarkers = emptyList()
+            }
+            if (showMansions && w.generatorVersion >= 14) {
+                val out = ArrayList<IntArray>()
+                for (rz in Math.floorDiv(z0, 640)..
+                    Math.floorDiv(z1, 640)) {
+                    for (rx in Math.floorDiv(x0, 640)..
+                        Math.floorDiv(x1, 640)) {
+                        w.mansionCenter(rx, rz)?.let {
+                            out.add(it)
+                        }
+                    }
+                }
+                mansionMarkers = cap(out)
+            } else {
+                mansionMarkers = emptyList()
+            }
+            if (showWatchtowers && w.generatorVersion >= 16) {
+                val out = ArrayList<IntArray>()
+                for (rz in Math.floorDiv(z0, Watchtower.REGION)..
+                    Math.floorDiv(z1, Watchtower.REGION)) {
+                    for (rx in Math.floorDiv(x0, Watchtower.REGION)..
+                        Math.floorDiv(x1, Watchtower.REGION)) {
+                        w.towerCenter(rx, rz)?.let {
+                            out.add(it)
+                        }
+                    }
+                }
+                towerMarkers = cap(out)
+            } else {
+                towerMarkers = emptyList()
+            }
+            markerScanning = false
+            mainHandler.post { invalidate() }
+        }
+    }
+
+    private fun drawVillageMarkers(canvas: Canvas, w: World) {
+        if (w.isDimension || !showVillages) return
+        for ((i, c) in villageMarkers.withIndex()) {
+            drawMarker(
+                canvas, c[0].toFloat(), c[2].toFloat(),
+                MapMarkers.VILLAGE_COLOR, "村庄"
+            )
+            if (scale >= 0.25f && i < 24) {
+                drawMarkerInfo(
+                    canvas, w, c[0].toFloat(),
+                    c[2].toFloat(), "村庄"
+                )
+            }
         }
     }
 
     /**
-     * Forest mansion markers (v1.86.0): shown within 128
-     * blocks of the player, and permanently once the
-     * mansion's centre chunk has been explored.
+     * Forest mansion markers (v5.6.0): shown
+     * whenever the legend filter is on and the
+     * span is within 30k blocks -- no near/
+     * explored gate, no stride skip.
      */
     private fun drawMansionMarkers(canvas: Canvas, w: World) {
         if (w.isDimension || w.generatorVersion < 14 ||
@@ -748,70 +871,16 @@ class MapView(context: Context, private val state: GameState) :
         ) {
             return
         }
-        val halfW = width / 2f / scale
-        val halfH = height / 2f / scale
-        val x0 = floor(centerX - halfW).toInt()
-        val x1 = floor(centerX + halfW).toInt()
-        val z0 = floor(centerZ - halfH).toInt()
-        val z1 = floor(centerZ + halfH).toInt()
-        val rx0 = Math.floorDiv(x0, 640)
-        val rx1 = Math.floorDiv(x1, 640)
-        val rz0 = Math.floorDiv(z0, 640)
-        val rz1 = Math.floorDiv(z1, 640)
-        val regions = (rx1 - rx0 + 1).toLong() * (rz1 - rz0 + 1)
-        var stride = 1
-        while (regions / (stride * stride) > 64) stride++
-        var drawn = 0
-        var rz = rz0
-        while (rz <= rz1 && drawn < MAX_VILLAGE_MARKERS) {
-            var rx = rx0
-            while (rx <= rx1 && drawn < MAX_VILLAGE_MARKERS) {
-                val c = w.mansionCenter(rx, rz)
-                if (c != null) {
-                    val dist = hypot(
-                        c[0] - state.pxD, c[2] - state.pzD
-                    )
-                    val ccx = w.chunkXOf(c[0])
-                    val ccz = w.chunkZOf(c[2])
-                    val explored = synchronized(
-                        state.exploredChunks
-                    ) {
-                        var found = false
-                        val rad =
-                            MapMarkers.MANSION_EXPLORED_CHUNK_RADIUS
-                        for (dz in -rad..rad) {
-                            for (dx in -rad..rad) {
-                                val key =
-                                    ((ccx + dx).toLong() shl 32) or
-                                        ((ccz + dz).toLong() and
-                                            0xFFFFFFFFL)
-                                if (key in state.exploredChunks) {
-                                    found = true
-                                }
-                            }
-                        }
-                        found
-                    }
-                    if (MapMarkers.mansionVisible(
-                            showMansions, w.generatorVersion,
-                            w.isDimension, dist, explored
-                        )
-                    ) {
-                        drawMansionMarker(
-                            canvas, c[0].toFloat(), c[2].toFloat()
-                        )
-                        if (scale >= 0.25f) {
-                            drawMarkerInfo(
-                                canvas, w, c[0].toFloat(),
-                                c[2].toFloat(), "林间大宅"
-                            )
-                        }
-                        drawn++
-                    }
-                }
-                rx += stride
+        for ((i, c) in mansionMarkers.withIndex()) {
+            drawMansionMarker(
+                canvas, c[0].toFloat(), c[2].toFloat()
+            )
+            if (scale >= 0.25f && i < 24) {
+                drawMarkerInfo(
+                    canvas, w, c[0].toFloat(),
+                    c[2].toFloat(), "林间大宅"
+                )
             }
-            rz += stride
         }
     }
 
@@ -1026,36 +1095,16 @@ class MapView(context: Context, private val state: GameState) :
         ) {
             return
         }
-        val halfW = width / 2f / scale
-        val halfH = height / 2f / scale
-        val rx0 = Math.floorDiv(
-            floor(centerX - halfW).toInt(), Watchtower.REGION
-        )
-        val rx1 = Math.floorDiv(
-            floor(centerX + halfW).toInt(), Watchtower.REGION
-        )
-        val rz0 = Math.floorDiv(
-            floor(centerZ - halfH).toInt(), Watchtower.REGION
-        )
-        val rz1 = Math.floorDiv(
-            floor(centerZ + halfH).toInt(), Watchtower.REGION
-        )
-        var drawn = 0
-        for (rz in rz0..rz1) {
-            for (rx in rx0..rx1) {
-                if (drawn >= MAX_VILLAGE_MARKERS) return
-                val c = w.towerCenter(rx, rz) ?: continue
-                drawMarker(
-                    canvas, c[0].toFloat(), c[2].toFloat(),
-                    MapMarkers.WATCHTOWER_COLOR, "瞭望塔"
+        for ((i, c) in towerMarkers.withIndex()) {
+            drawMarker(
+                canvas, c[0].toFloat(), c[2].toFloat(),
+                MapMarkers.WATCHTOWER_COLOR, "瞭望塔"
+            )
+            if (scale >= 0.25f && i < 24) {
+                drawMarkerInfo(
+                    canvas, w, c[0].toFloat(),
+                    c[2].toFloat(), "瞭望塔"
                 )
-                if (scale >= 0.25f) {
-                    drawMarkerInfo(
-                        canvas, w, c[0].toFloat(),
-                        c[2].toFloat(), "瞭望塔"
-                    )
-                }
-                drawn++
             }
         }
     }
@@ -1378,12 +1427,13 @@ class MapView(context: Context, private val state: GameState) :
     }
 
     companion object {
-        const val MIN_SCALE = 0.045f
+        const val MIN_SCALE = 0.0054f
+        const val MAX_SPAN_BLOCKS = 200000f
         const val MAX_SCALE = 3.2f
         const val RENDER_DEBOUNCE_MS = 90L
         const val CACHE_MARGIN = 1.8f
         const val MAX_GRID = 512
-        const val MAX_VILLAGE_MARKERS = 60
+        const val MAX_VILLAGE_MARKERS = 160
 
         inline fun clampScale(value: Float): Float =
             value.coerceIn(MIN_SCALE, MAX_SCALE)
@@ -1398,7 +1448,7 @@ class MapView(context: Context, private val state: GameState) :
          */
         inline fun cellBlocks(scale: Float): Int {
             var cell = 1
-            while (cell * scale < 5f && cell < 128) cell *= 2
+            while (cell * scale < 4f && cell < 512) cell *= 2
             return cell
         }
 

@@ -122,8 +122,8 @@ class V440Test {
     @Test
     fun mapMarkersDotsFiltersSpan() {
         assertTrue(MapMarkers.buildingsVisible(4096f))
-        assertTrue(!MapMarkers.buildingsVisible(4097f))
-        assertTrue(!MapMarkers.buildingsVisible(12000f))
+        assertTrue(MapMarkers.buildingsVisible(30000f))
+        assertTrue(!MapMarkers.buildingsVisible(30001f))
         // Dot radius clamped at both zoom ends.
         assertTrue(MapMarkers.dotRadiusDp(0.05f, false) >= 3.5f)
         assertTrue(MapMarkers.dotRadiusDp(3.2f, false) <= 7f)
@@ -184,7 +184,7 @@ class V440Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 146"))
-        assertTrue(gradle.contains("versionName = \"5.5.0\""))
+        assertTrue(gradle.contains("versionCode = 147"))
+        assertTrue(gradle.contains("versionName = \"5.6.0\""))
     }
 }

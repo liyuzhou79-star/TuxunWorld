@@ -156,7 +156,7 @@ class V480Test {
         )
         // Span hide + explored/near pure gates.
         assertTrue(MapMarkers.buildingsVisible(4096f))
-        assertFalse(MapMarkers.buildingsVisible(4097f))
+        assertFalse(MapMarkers.buildingsVisible(30001f))
         assertTrue(
             MapMarkers.mansionVisible(
                 true, 20, false, 9999.0, true
@@ -174,7 +174,7 @@ class V480Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 146"))
-        assertTrue(gradle.contains("versionName = \"5.5.0\""))
+        assertTrue(gradle.contains("versionCode = 147"))
+        assertTrue(gradle.contains("versionName = \"5.6.0\""))
     }
 }

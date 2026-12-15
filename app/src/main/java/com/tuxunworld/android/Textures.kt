@@ -32,7 +32,7 @@ object Textures {
      */
     val CUTOUT_TILES: List<Int> = listOf(
         27, 35, 36, 37, 38, 40, 41, 42, 43, 44, 45,
-        64, 67, 68, 70, 72, 73, 74, 76
+        64, 67, 68, 70, 72, 73, 74, 76, 139, 140, 141
     )
 
     private const val T_GRASS_TOP = 0
@@ -258,6 +258,10 @@ object Textures {
     // new row), original drawing in both art styles
     // (tools/paint_v186_tiles.py).
     private const val T_OBSIDIAN = 138
+    // Ecology plants (v5.6.0): last free atlas slots.
+    private const val T_GLOW_BLOOM = 139
+    private const val T_GLOW_MUSHROOM = 140
+    private const val T_TREE_SAPLING = 141
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -490,6 +494,14 @@ object Textures {
         Blocks.LAVA, Blocks.FLOW_LAVA_1,
         (Blocks.FLOW_LAVA_1 + 1), Blocks.FLOW_LAVA_3 -> T_LAVA
         Blocks.COBBLESTONE -> T_GRAVEL
+        Blocks.GLOW_BLOOM -> T_GLOW_BLOOM
+        Blocks.GLOW_MUSHROOM -> T_GLOW_MUSHROOM
+        Blocks.TREE_SAPLING -> T_TREE_SAPLING
+        Blocks.STUMP -> if (dir == 2 || dir == 3) {
+            T_LOG_TOP
+        } else {
+            T_LOG_SIDE
+        }
         Blocks.EMBER_BLOCK -> T_EMBER_BLOCK
         Blocks.SIGNAL_WIRE -> T_SIGNAL_WIRE
         Blocks.SIGNAL_WIRE_ON -> T_SIGNAL_WIRE_ON
@@ -1981,6 +1993,46 @@ object Textures {
         }
         tile(T_SNOW_LAYER) { c, r ->
             c.noisy(240, 246, 250, 5, r)
+        }
+        // Ecology plants (v5.6.0) procedural fallback:
+        // transparent ground, thin stems, glowing heads.
+        tile(T_GLOW_BLOOM) { c, r ->
+            c.fill(argb(0, 0, 0, 0))
+            for (y in 14 until PTILE) {
+                c.set(15, y, argb(42, 110, 66))
+                c.set(16, y, argb(42, 110, 66))
+            }
+            for (dy in -6..6) for (dx in -6..6) {
+                if (dx * dx + dy * dy <= 36) {
+                    c.set(16 + dx, 10 + dy, argb(110, 232, 216))
+                }
+            }
+            c.speckle(r, 10, argb(220, 255, 248), 2)
+        }
+        tile(T_GLOW_MUSHROOM) { c, r ->
+            c.fill(argb(0, 0, 0, 0))
+            for (y in 16 until PTILE) for (x in 13..18) {
+                c.set(x, y, argb(196, 224, 232))
+            }
+            for (y in 6..16) for (x in 5..26) {
+                if ((x - 16) * (x - 16) + (y - 16) * (y - 16) * 3 <= 130) {
+                    c.set(x, y, argb(84, 196, 232))
+                }
+            }
+            c.speckle(r, 12, argb(220, 250, 255), 2)
+        }
+        tile(T_TREE_SAPLING) { c, r ->
+            c.fill(argb(0, 0, 0, 0))
+            for (y in 16 until PTILE) {
+                c.set(15, y, argb(110, 78, 44))
+                c.set(16, y, argb(110, 78, 44))
+            }
+            for (dy in -8..4) for (dx in -9..9) {
+                if (dx * dx + dy * dy * 2 <= 72) {
+                    c.set(16 + dx, 12 + dy, argb(84, 168, 66))
+                }
+            }
+            c.speckle(r, 14, argb(140, 216, 110), 2)
         }
 
         // Piston tiles (v1.26.0), procedural fallback: wooden

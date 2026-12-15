@@ -381,7 +381,7 @@ class V430Test {
         assertEquals(27, hostile.generatorVersion)
         // Save clamp raised to v17, old saves keep theirs.
         assertEquals(
-            27,
+            28,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
@@ -399,9 +399,9 @@ class V430Test {
         assertTrue(world.contains("generatorVersion >= 17"))
         assertTrue(world.contains("siteChestKind"))
         val main = src("MainActivity.kt")
-        assertTrue(main.contains("generatorVersion = 27"))
+        assertTrue(main.contains("generatorVersion = 28"))
         val save = src("SaveStore.kt")
-        assertTrue(save.contains("coerceIn(1, 27)"))
+        assertTrue(save.contains("coerceIn(1, 28)"))
         val renderer = src("Renderer.kt")
         assertTrue(renderer.contains("springHealedHealth"))
         assertTrue(renderer.contains("ExpeditionSites.SPRING"))
@@ -412,8 +412,8 @@ class V430Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 146"))
-        assertTrue(gradle.contains("versionName = \"5.5.0\""))
+        assertTrue(gradle.contains("versionCode = 147"))
+        assertTrue(gradle.contains("versionName = \"5.6.0\""))
     }
 
     // ---- v4.3.0 defect batch: plants + water ----
@@ -563,8 +563,10 @@ class V430Test {
         assertTrue(
             !MapMarkers.mansionVisible(false, 17, false, 10.0, true)
         )
+        // v5.6.0: far/unexplored mansions show too
+        // (triple hiding removed).
         assertTrue(
-            !MapMarkers.mansionVisible(true, 17, false, 900.0, false)
+            MapMarkers.mansionVisible(true, 17, false, 900.0, false)
         )
         assertTrue(
             !MapMarkers.mansionVisible(true, 13, false, 10.0, true)

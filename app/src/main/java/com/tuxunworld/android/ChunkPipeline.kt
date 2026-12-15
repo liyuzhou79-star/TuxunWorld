@@ -30,6 +30,52 @@ object ChunkPipeline {
         (cores - 3).coerceIn(2, 4)
 
     /**
+     * Hot chunks (v5.6.0): the blurry placeholder
+     * ring in front of the player loaded slowly
+     * while digging one block in it loaded at once.
+     * The edit path bypassed the neighbour wait,
+     * the pending backpressure, the 100+dist queue
+     * band, the shared submit budget and the upload
+     * float cap; normal streaming queued a chunk
+     * three rings ahead of the player's face behind
+     * distant work on every one of those gates.
+     * A hot chunk -- within [HOT_RADIUS] rings and
+     * ahead of the heading/movement direction, or
+     * within two rings in any direction -- now gets
+     * the edit path's treatment with bounded
+     * exemptions, so the view fills before arrival
+     * without digging. Every exemption is capped
+     * (extra submits/installs/floats per frame,
+     * pending headroom, gate slots reserved), the
+     * time slice and upload time cap still bind,
+     * and neither radius nor quality shrinks.
+     */
+    const val HOT_RADIUS = 5
+    const val HOT_AHEAD_DOT = 0.25f
+    const val HOT_EXTRA_SUBMITS = 6
+    const val HOT_EXTRA_INSTALLS = 4
+    const val HOT_UPLOAD_EXTRA_FLOATS = 192_000
+    const val HOT_PENDING_EXTRA = 8
+    const val HOT_GATE_RESERVE = 2
+
+    /** In the player's face / flight path? */
+    inline fun isHot(distance: Int, aheadDot: Float): Boolean =
+        distance <= 2 ||
+            (distance <= HOT_RADIUS &&
+                aheadDot >= HOT_AHEAD_DOT)
+
+    /**
+     * Heading swung enough to rescan (v5.6.0):
+     * turning in place never moved the stream
+     * centre, so the missing scan stayed in its
+     * cooldown/backoff and the newly faced blurry
+     * ring had nobody scanning for it. A heading
+     * dot under 0.7 (about 45 degrees) against the
+     * last scan heading clears the cooldown.
+     */
+    inline fun headingSwung(dot: Float): Boolean = dot < 0.7f
+
+    /**
      * Finished meshes waiting for GL upload (v1.81.0
      * backpressure): one pending mesh holds roughly
      * 0.2-0.8MB of vertex floats, and the old hard cap
@@ -54,10 +100,12 @@ object ChunkPipeline {
         pendingUploads: Int,
         meshInFlight: Int,
         urgent: Boolean,
-        detailRadius: Int
+        detailRadius: Int,
+        hot: Boolean = false
     ): Boolean = urgent ||
         pendingUploads + meshInFlight <
-            pendingMeshCap(detailRadius)
+            pendingMeshCap(detailRadius) +
+            (if (hot) HOT_PENDING_EXTRA else 0)
 
     /**
      * Chunk-local vertex offset (v1.81.0): band/far
@@ -91,8 +139,14 @@ object ChunkPipeline {
     const val NEIGHBOUR_REMESH_DELAY_MS = 600L
 
     /** Due time for a neighbour remesh; 0 = immediate. */
-    inline fun neighbourRemeshDue(nowMs: Long, distance: Int): Long =
-        if (distance <= 2) 0L else nowMs + NEIGHBOUR_REMESH_DELAY_MS
+    inline fun neighbourRemeshDue(
+        nowMs: Long, distance: Int, hot: Boolean = false
+    ): Long =
+        if (hot || distance <= 2) {
+            0L
+        } else {
+            nowMs + NEIGHBOUR_REMESH_DELAY_MS
+        }
 
     /**
      * First-mesh neighbour wait (v3.9.0, stage 5):
@@ -137,9 +191,10 @@ object ChunkPipeline {
         urgent: Boolean,
         loadedMask: Int,
         inCircleMask: Int,
-        waitedMs: Long
+        waitedMs: Long,
+        hot: Boolean = false
     ): Boolean {
-        if (urgent || distance <= 2) return false
+        if (urgent || hot || distance <= 2) return false
         if (waitedMs >= MESH_WAIT_MS) return false
         val missingInCircle = inCircleMask and
             loadedMask.inv() and 0xF
@@ -514,8 +569,16 @@ object ChunkPipeline {
      * keep arrival order exactly as the stable
      * comparator sort did.
      */
-    inline fun pendingOrderKey(urgent: Boolean, distance: Int): Int =
-        (if (urgent) 0 else 64) + distance.coerceIn(0, 63)
+    inline fun pendingOrderKey(
+        urgent: Boolean, distance: Int, hot: Boolean = false
+    ): Int =
+        // Hot uploads (v5.6.0) sit between urgent
+        // edits and normal distance order.
+        (when {
+            urgent -> 0
+            hot -> 16
+            else -> 64
+        }) + distance.coerceIn(0, 63)
 
     /** Entries of a rotating slice [start, start+cap). */
     inline fun sliceCount(total: Int, cap: Int): Int =
@@ -588,10 +651,12 @@ object ChunkPipeline {
         meshInFlight: Int,
         urgent: Boolean,
         detailRadius: Int,
-        heapUsedRatio: Float
+        heapUsedRatio: Float,
+        hot: Boolean = false
     ): Boolean = urgent ||
         pendingUploads + meshInFlight <
-            pendingMeshCap(detailRadius, heapUsedRatio)
+            pendingMeshCap(detailRadius, heapUsedRatio) +
+            (if (hot) HOT_PENDING_EXTRA else 0)
 
     /**
      * Crash guards (v1.85.0, large-radius flash-exit
@@ -718,6 +783,14 @@ object ChunkPipeline {
         // full ring band, behind chunks drop one, so
         // flying into new country fills the view first
         // instead of the ring closing uniformly.
+        // Hot band (v5.6.0): ahead-and-near work
+        // queues with urgent/near work at its own
+        // distance, not at 100+distance behind the
+        // whole ring; an edit at arm's length still
+        // sorts first by its smaller distance.
+        if (!urgent && isHot(distance, aheadDot)) {
+            return distance
+        }
         val tilt = when {
             urgent || distance <= 2 -> 0
             aheadDot > 0.5f -> -minOf(8, distance)
@@ -803,13 +876,20 @@ object ChunkPipeline {
         val sliceMs: Float
     )
 
+    // v5.6.0 p95 tightening: count ceilings are
+    // unchanged, but the per-frame time slice is
+    // smaller at every tier (full 2.0 -> 1.4ms), so
+    // streaming spreads over more frames instead of
+    // spiking single frames at 100+ fps targets.
+    // Loading still completes; the slice, not the
+    // counts, was the frame-time tail.
     val BUDGET_FULL = Budget(
         MAX_INSTALLS_PER_FRAME, MAX_UPLOADS_PER_FRAME,
-        MAX_UPLOAD_FLOATS_PER_FRAME, MAX_SUBMITS_PER_FRAME, 2.0f
+        MAX_UPLOAD_FLOATS_PER_FRAME, MAX_SUBMITS_PER_FRAME, 1.4f
     )
-    val BUDGET_MEDIUM = Budget(3, 3, 192_000, 10, 1.5f)
-    val BUDGET_LOW = Budget(2, 2, 128_000, 8, 1.0f)
-    val BUDGET_MIN = Budget(2, 2, 96_000, 6, 0.7f)
+    val BUDGET_MEDIUM = Budget(3, 3, 192_000, 10, 1.1f)
+    val BUDGET_LOW = Budget(2, 2, 128_000, 8, 0.8f)
+    val BUDGET_MIN = Budget(2, 2, 96_000, 6, 0.55f)
 
     /**
      * Adaptive budget (v1.14.0): when the measured frame rate falls
@@ -1368,7 +1448,10 @@ object RenderDistance {
  * never be generated or meshed twice at the same time, failures release
  * the slot and arm a retry delay instead of leaving a permanent hole.
  */
-class ChunkTaskGate(private val maxInFlight: Int) {
+class ChunkTaskGate(
+    private val maxInFlight: Int,
+    private val hotReserve: Int = 0
+) {
     /**
      * Dynamic in-flight limit (v3.4.0 heap tiers):
      * Renderer lowers it under heap pressure; work
@@ -1383,9 +1466,22 @@ class ChunkTaskGate(private val maxInFlight: Int) {
     private val retryAtMs = HashMap<Long, Long>()
 
     @Synchronized
-    fun tryAcquire(key: Long, nowMs: Long): Boolean {
+    fun tryAcquire(
+        key: Long, nowMs: Long, hotSlot: Boolean = false
+    ): Boolean {
         if (key in inFlight) return false
-        if (inFlight.size >= limit) return false
+        // Reserved slots (v5.6.0): normal work stops
+        // [hotReserve] short of the limit on the
+        // gen/mesh gates, so a saturated far queue
+        // can never lock a hot/urgent chunk out of
+        // submitting. Normal depth stays far above
+        // the worker count, so throughput is kept.
+        val cap = if (hotSlot) {
+            limit
+        } else {
+            maxOf(1, limit - hotReserve)
+        }
+        if (inFlight.size >= cap) return false
         val retry = retryAtMs[key]
         if (retry != null && nowMs < retry) return false
         retryAtMs.remove(key)

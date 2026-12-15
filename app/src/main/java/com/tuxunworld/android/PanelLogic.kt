@@ -898,6 +898,22 @@ return sb.toString().trimEnd()
  * counts in, sorted percentage rows out; resampling is
  * throttled so dragging/zooming never stalls a frame.
  */
+/**
+ * Distribution highlight hit test (v5.6.0): a cell
+ * lights when either its display biome or its
+ * fused parent biome is the tapped legend row.
+ * Parent-only matching left plateau/fused cells
+ * dark; display-only would miss derived children
+ * of a tapped parent. Pure and unit tested.
+ */
+object MapHighlight {
+    fun matches(
+        display: Survival.Biome,
+        parent: Survival.Biome,
+        highlight: Survival.Biome
+    ): Boolean = display == highlight || parent == highlight
+}
+
 object MapLegend {
 
     /** One legend row: label, vivid colour, share %. */
@@ -908,8 +924,8 @@ object MapLegend {
         val biome: Survival.Biome? = null
     )
 
-    const val SAMPLE_COLS = 48
-    const val SAMPLE_ROWS = 32
+    const val SAMPLE_COLS = 72
+    const val SAMPLE_ROWS = 48
     const val THROTTLE_MS = 250L
     const val SEA_LABEL = "海洋"
     const val SEA_COLOR = 0xFF2E6EA8.toInt()

@@ -91,6 +91,8 @@ object Lighting {
         b == Blocks.SIGNAL_LAMP_ON -> 13
         b == Blocks.EMBER_ORE -> 9
         b == Blocks.CRYSTAL -> 7
+        b == Blocks.GLOW_MUSHROOM -> 8
+        b == Blocks.GLOW_BLOOM -> 6
         else -> 0
     }
 

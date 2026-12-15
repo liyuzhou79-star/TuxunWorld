@@ -697,7 +697,10 @@ class HudView(
                 } else if (w.generatorVersion >= 15 &&
                     !w.isDimension
                 ) {
-                    Ecology32.mapColor(w.displayBiomeAt(x, z))
+                    w.mapSurfaceColor(
+                        x, z, w.terrainHeight(x, z),
+                        w.displayBiomeAt(x, z)
+                    )
                 } else if (w.isChunkLoaded(
                         w.chunkXOf(x), w.chunkZOf(z)
                     )

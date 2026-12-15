@@ -175,6 +175,14 @@ object Blocks {
     const val FLOW_LAVA_1 = 310
     const val FLOW_LAVA_3 = 312
     const val COBBLESTONE = 313
+    // Ecology big version (v5.6.0, generator v28):
+    // glowing understory plants, tree sapling and
+    // stump. Terrain variants (not bag items); drops
+    // map to existing items in baseItem.
+    const val GLOW_BLOOM = 314
+    const val GLOW_MUSHROOM = 315
+    const val TREE_SAPLING = 316
+    const val STUMP = 317
 
     inline fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -183,7 +191,9 @@ object Blocks {
         b == FLOWER || b == GRASS_TUFT || b in MUSHROOM_RED..REED ||
             b == VINE || b == BIG_LEAF || b == RAIN_FLOWER ||
             b == BAMBOO || b == CORAL_PINK || b == CORAL_ORANGE ||
-            b == STALACTITE || b == SNOW_LAYER
+            b == STALACTITE || b == SNOW_LAYER ||
+            b == GLOW_BLOOM || b == GLOW_MUSHROOM ||
+            b == TREE_SAPLING
 
     val NAMES = mapOf<Int, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -245,7 +255,9 @@ object Blocks {
         SNOW_LAYER to "积雪", MUSHROOM_CAP to "菌盖",
         MYCELIUM to "菌丝土", OBSIDIAN to "黑曜石",
         FLOW_LAVA_1 to "流动熔岩", (FLOW_LAVA_1 + 1) to "流动熔岩",
-        FLOW_LAVA_3 to "流动熔岩", COBBLESTONE to "圆石"
+        FLOW_LAVA_3 to "流动熔岩", COBBLESTONE to "圆石",
+        GLOW_BLOOM to "荧光花", GLOW_MUSHROOM to "荧光菇",
+        TREE_SAPLING to "树苗", STUMP to "树桩"
     ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
         Rail.allIds().associateWith { Rail.nameOf(it) } +
         Building.allIds().associateWith { Building.nameOf(it) }
@@ -274,7 +286,8 @@ object Blocks {
         SIGNAL_WIRE_ON, SIGNAL_LEVER_ON, SIGNAL_PLATE_ON, SIGNAL_LAMP_ON,
         CORAL_PINK, CORAL_ORANGE, STALACTITE, MAPLE_LEAVES,
         MANGROVE_ROOT, BASALT, SNOW_LAYER, MUSHROOM_CAP, MYCELIUM,
-        FLOW_LAVA_1, (FLOW_LAVA_1 + 1), FLOW_LAVA_3
+        FLOW_LAVA_1, (FLOW_LAVA_1 + 1), FLOW_LAVA_3,
+        GLOW_BLOOM, GLOW_MUSHROOM, TREE_SAPLING, STUMP
     ) + Piston.allIds().toSet() + Rail.allIds().toSet() +
         Building.allIds().toSet()
 
@@ -412,6 +425,10 @@ object Blocks {
         b == SNOW_LAYER -> SNOW.toInt()
         b == MUSHROOM_CAP -> MUSHROOM_RED.toInt()
         b == MYCELIUM -> DIRT.toInt()
+        b == GLOW_BLOOM -> FLOWER.toInt()
+        b == GLOW_MUSHROOM -> MUSHROOM_RED.toInt()
+        b == TREE_SAPLING -> GRASS_TUFT.toInt()
+        b == STUMP -> LOG.toInt()
         isStarGate(b) -> STAR_GATE.toInt()
         b == CAMPFIRE -> LOG.toInt()
         isFarmland(b) -> DIRT.toInt()
@@ -437,7 +454,8 @@ object Blocks {
         MUSHROOM_RED, MUSHROOM_BROWN, FLOWER_YELLOW, FLOWER_BLUE,
         DEAD_BUSH, REED, VINE, BIG_LEAF, RAIN_FLOWER,
         CHERRY_LEAVES, MAPLE_LEAVES, BAMBOO,
-        CORAL_PINK, CORAL_ORANGE, SNOW_LAYER -> 0.25f
+        CORAL_PINK, CORAL_ORANGE, SNOW_LAYER,
+        GLOW_BLOOM, GLOW_MUSHROOM, TREE_SAPLING -> 0.25f
         BERRY_CROP_1, BERRY_CROP_2, BERRY_CROP_3,
         WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3 -> 0.08f
         // v1.24.0: per-block hardness roughly doubled so survival
@@ -468,7 +486,7 @@ object Blocks {
         WATERFALL -> 0.3f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE,
         STALACTITE, BASALT -> 2.6f
-        MANGROVE_ROOT, MUSHROOM_CAP -> 1.6f
+        MANGROVE_ROOT, MUSHROOM_CAP, STUMP -> 1.6f
         COAL, GOLD, IRON_ORE -> 3.6f
         CRYSTAL -> 5.0f
         OBSIDIAN -> 5.0f
@@ -527,7 +545,7 @@ object Blocks {
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
             Signal.isWire(b) || Signal.isLever(b) || Signal.isPlate(b) ||
-            Rail.isRail(b) || Building.isShape(b)
+            Rail.isRail(b) || Building.isShape(b) || b == STUMP
 
     /** True for non-cube building blocks rendered from shape boxes. */
     inline fun isShape(b: Int): Boolean = SHAPE_TABLE[b]
@@ -537,7 +555,7 @@ object Blocks {
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
             isStarGate(b) || Signal.isWire(b) || Signal.isLever(b) ||
-            Signal.isPlate(b) || Rail.isRail(b) || Building.isShape(b)
+            Signal.isPlate(b) || Rail.isRail(b) || Building.isShape(b) || b == STUMP
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -704,6 +722,21 @@ object Blocks {
                 floatArrayOf(0.62f, 0f, 0.52f, 0.70f, 0.80f, 0.60f),
                 floatArrayOf(0.44f, 0.78f, 0.32f, 0.60f, 1.12f, 0.48f)
             )
+            b == STUMP -> listOf(
+                floatArrayOf(0.14f, 0f, 0.14f, 0.86f, 0.55f, 0.86f),
+                floatArrayOf(0.30f, 0.55f, 0.30f, 0.70f, 0.66f, 0.70f)
+            )
+            b == GLOW_BLOOM || b == TREE_SAPLING -> listOf(
+                floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.40f, 0.54f),
+                floatArrayOf(0.16f, 0.04f, 0.47f, 0.84f, 0.36f, 0.53f),
+                floatArrayOf(0.47f, 0.04f, 0.16f, 0.53f, 0.36f, 0.84f),
+                floatArrayOf(0.32f, 0.40f, 0.32f, 0.68f, 0.62f, 0.68f)
+            )
+            b == GLOW_MUSHROOM -> listOf(
+                floatArrayOf(0.42f, 0f, 0.42f, 0.58f, 0.30f, 0.58f),
+                floatArrayOf(0.22f, 0.30f, 0.22f, 0.78f, 0.48f, 0.78f),
+                floatArrayOf(0.34f, 0.48f, 0.34f, 0.66f, 0.62f, 0.66f)
+            )
             isCrop(b) -> {
                 val stage = Farming.stageOf(b)
                 val top = when (stage) {
@@ -786,6 +819,7 @@ object Blocks {
         Building.isBench(b) -> 0.5f
         Building.isChair(b) -> 1f
         b == CAMPFIRE -> 0.5f
+        b == STUMP -> 0.66f
         b == TORCH || b == AIR || b == WATER || b == WATERFALL ||
             Fluid.isLava(b) || isStarGate(b) ||
             isDoorOpen(b) || isCrop(b) || isGroundCover(b) ||
@@ -903,6 +937,10 @@ object Blocks {
         MUSHROOM_CAP -> 0xFFC83A3A.toInt()
         MYCELIUM -> 0xFF8A7A9A.toInt()
         OBSIDIAN -> 0xFF1E1430.toInt()
+        GLOW_BLOOM -> 0xFF7AE8D8.toInt()
+        GLOW_MUSHROOM -> 0xFF8AE8FF.toInt()
+        TREE_SAPLING -> 0xFF6FC85A.toInt()
+        STUMP -> 0xFF8A6A42.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -2703,7 +2741,8 @@ class World(
                 temperature, humidity, height, SEA,
                 snowLineCached, eco, eco2, ecoRare, ecoEx,
                 anchorEntryFor(x, z, eco, eco2),
-                v17ShareAdjust = generatorVersion >= 17
+                v17ShareAdjust = generatorVersion >= 17,
+                v28SnowAdjust = generatorVersion >= 28
             )
             )
         )
@@ -2776,7 +2815,8 @@ class World(
             terrainHeightRaw(cx, cz), SEA,
             snowLineCached, ecoNoise(cx, cz),
             ecoNoise2(cx, cz), ecoRare(cx, cz), ecoEx,
-            v17ShareAdjust = generatorVersion >= 17
+            v17ShareAdjust = generatorVersion >= 17,
+            v28SnowAdjust = generatorVersion >= 28
         )
         cache.keys[slot] = key
         cache.vals[slot] = entry
@@ -5016,7 +5056,8 @@ class World(
                     anchorEntryFor(
                         x, z, ecoNoise(x, z), ecoNoise2(x, z)
                     ),
-                    v17ShareAdjust = generatorVersion >= 17
+                    v17ShareAdjust = generatorVersion >= 17,
+                    v28SnowAdjust = generatorVersion >= 28
                 )
             )
             if (display != base) return base
@@ -5029,6 +5070,48 @@ class World(
             return Survival.Biome.MEADOW
         }
         return display
+    }
+
+    /**
+     * Map/minimap surface colour (v5.6.0): the
+     * actual surface, not only the biome enum.
+     * Snow cover by height/temperature (the same
+     * Nature18 cover chunk generation hashes per
+     * column) blends toward snow colour, so a
+     * snow-covered plateau no longer paints solid
+     * flower-pink on the minimap while the ground
+     * is white. One source for big map, minimap
+     * and fallback minimap.
+     */
+    fun mapSurfaceColor(
+        x: Int, z: Int, heightWorld: Int,
+        biome: Survival.Biome
+    ): Int {
+        val base = Ecology32.mapColor(biome)
+        if (isDimension || generatorVersion < 18) return base
+        if (biome == Survival.Biome.SNOW ||
+            biome == Survival.Biome.GLACIER
+        ) {
+            return base
+        }
+        val h = heightWorld - yOffset
+        if (h <= SEA + 6) return base
+        val cover = Nature18.snowCover(
+            temperatureAt(x, z), h, SEA, snowLine(),
+            humidityAt(x, z)
+        )
+        if (cover <= 0.20f) return base
+        val t = ((cover - 0.20f) / 0.60f)
+            .coerceIn(0f, 1f)
+        val snow = Ecology32.mapColor(Survival.Biome.SNOW)
+        fun mix(a: Int, b: Int, shift: Int): Int {
+            val av = (a shr shift) and 0xFF
+            val bv = (b shr shift) and 0xFF
+            return (av + (bv - av) * t).toInt()
+                .coerceIn(0, 255) shl shift
+        }
+        return (0xFF shl 24) or mix(base, snow, 16) or
+            mix(base, snow, 8) or mix(base, snow, 0)
     }
 
     fun parentBiomeAtHeight(
@@ -7391,10 +7474,24 @@ class World(
             else -> 0.05f
         }
         val treeCut = hashRawCutoffAbove(treeDensityCap)
-        for (gzOff in margin - 2 until margin + CHUNK + 2) {
+        // v28 canopies reach radius 4 (ancient wet
+        // oak), so origins walk the full sampling
+        // grid margin; older generators keep the
+        // exact old origin range.
+        val treeOff0 = if (generatorVersion >= 28) {
+            margin - 4
+        } else {
+            margin - 2
+        }
+        val treeOff1 = if (generatorVersion >= 28) {
+            margin + CHUNK + 4
+        } else {
+            margin + CHUNK + 2
+        }
+        for (gzOff in treeOff0 until treeOff1) {
             val gz = baseZ - margin + gzOff
-            var treeCell = gzOff * gridSize + (margin - 2)
-            for (gxOff in margin - 2 until margin + CHUNK + 2) {
+            var treeCell = gzOff * gridSize + treeOff0
+            for (gxOff in treeOff0 until treeOff1) {
                 val gx = baseX - margin + gxOff
                 val cell = treeCell++
                 val hi = heightGrid[cell]
@@ -7417,7 +7514,18 @@ class World(
                 // exact old sampled fields in the
                 // margin, value for value.
                 val biome = gridBiome(gx, gz)
-                if (biome == Survival.Biome.DESERT ||
+                if (generatorVersion >= 28) {
+                    // v28: every surface biome has a
+                    // family; only reef/underground
+                    // biomes never plant a tree.
+                    if (biome == Survival.Biome.REEF ||
+                        biome == Survival.Biome.CAVE ||
+                        biome == Survival.Biome.STALACTITE ||
+                        biome == Survival.Biome.CRYSTAL_CAVE
+                    ) {
+                        continue
+                    }
+                } else if (biome == Survival.Biome.DESERT ||
                     biome == Survival.Biome.VOLCANO ||
                     biome == Survival.Biome.GLACIER ||
                     biome == Survival.Biome.CANYON ||
@@ -7489,6 +7597,61 @@ class World(
                         else -> 0.012f
                     }
                 }
+                // v28 signature trees in formerly
+                // treeless biomes stay very sparse:
+                // a dead snag or crystal cluster is a
+                // landmark, not a forest.
+                val sparseDensity = if (
+                    generatorVersion >= 28
+                ) {
+                    when (biome) {
+                        Survival.Biome.DESERT,
+                        Survival.Biome.BADLANDS -> 0.0016f
+                        Survival.Biome.VOLCANO -> 0.0012f
+                        Survival.Biome.GLACIER,
+                        Survival.Biome.GOBI,
+                        Survival.Biome.STONE_FOREST -> 0.0025f
+                        Survival.Biome.CANYON -> 0.0035f
+                        Survival.Biome.SALT_FLAT -> 0.0010f
+                        Survival.Biome.BLACK_SAND -> 0.0020f
+                        else -> -1f
+                    }
+                } else {
+                    -1f
+                }
+                val baseDensity = if (sparseDensity >= 0f) {
+                    sparseDensity
+                } else {
+                    density
+                }
+                // Exact neighbour heights (v5.6.0):
+                // v28 origins walk to the sampling
+                // grid edge (margin 4), where cell+1 /
+                // cell+gridSize leave the grid. Edge
+                // survivors read the neighbour height
+                // directly -- the same value the grid
+                // holds one chunk over, so border
+                // decisions agree from either side.
+                val hEast = if (gxOff + 1 < gridSize) {
+                    heightGrid[cell + 1]
+                } else {
+                    terrainHeight(gx + 1, gz)
+                }
+                val hWest = if (gxOff > 0) {
+                    heightGrid[cell - 1]
+                } else {
+                    terrainHeight(gx - 1, gz)
+                }
+                val hSouth = if (gzOff + 1 < gridSize) {
+                    heightGrid[cell + gridSize]
+                } else {
+                    terrainHeight(gx, gz + 1)
+                }
+                val hNorth = if (gzOff > 0) {
+                    heightGrid[cell - gridSize]
+                } else {
+                    terrainHeight(gx, gz - 1)
+                }
                 // Natural deepening (v4.5.0, generator
                 // v18): density graded by moisture,
                 // climate, elevation, slope and river
@@ -7498,10 +7661,10 @@ class World(
                     generatorVersion >= 18
                 ) {
                     val treeSlope = maxOf(
-                        abs(heightGrid[cell + 1] - hi),
-                        abs(heightGrid[cell + gridSize] - hi)
+                        abs(hEast - hi),
+                        abs(hSouth - hi)
                     )
-                    (density * Nature18.vegetationFactor(
+                    (baseDensity * Nature18.vegetationFactor(
                         biome, tempGrid[cell],
                         Nature19.adjustedMoisture(
                             Nature18.moisture(
@@ -7510,10 +7673,8 @@ class World(
                             ),
                             if (generatorVersion >= 19) {
                                 Nature19.sunlit(
-                                    hi - heightGrid[cell + 1],
-                                    hi - heightGrid[
-                                        cell + gridSize
-                                    ]
+                                    hi - hEast,
+                                    hi - hSouth
                                 )
                             } else {
                                 0.5f
@@ -7521,9 +7682,15 @@ class World(
                         ),
                         hi, SEA, treeSlope,
                         riverGrid[cell]
-                    )).coerceAtMost(treeDensityCap)
+                    )).coerceAtMost(
+                        if (sparseDensity >= 0f) {
+                            sparseDensity * 1.3f
+                        } else {
+                            treeDensityCap
+                        }
+                    )
                 } else {
-                    density
+                    baseDensity
                 }
                 if (treeHash > effDensity) continue
                 val plantBiome = if (
@@ -7538,10 +7705,21 @@ class World(
                             gx, gz, ecoGrid[cell],
                             eco2Grid[cell]
                         ),
-                        v17ShareAdjust = true
+                        v17ShareAdjust = true,
+                        v28SnowAdjust =
+                            generatorVersion >= 28
                     )
                     val second = top.second
                     val plantable =
+                        generatorVersion >= 28 &&
+                            second != Survival.Biome.REEF &&
+                            second != Survival.Biome.CAVE &&
+                            second !=
+                            Survival.Biome.STALACTITE &&
+                            second !=
+                            Survival.Biome.CRYSTAL_CAVE &&
+                            second != biome ||
+                        generatorVersion < 28 &&
                         second != Survival.Biome.DESERT &&
                             second !=
                             Survival.Biome.VOLCANO &&
@@ -7572,7 +7750,33 @@ class World(
                 } else {
                     biome
                 }
-                when (plantBiome) {
+                if (generatorVersion >= 28) {
+                    val slope28 = maxOf(
+                        abs(hEast - hi),
+                        abs(hSouth - hi)
+                    )
+                    val sunlit28 = Nature19.sunlit(
+                        hi - hEast,
+                        hi - hSouth
+                    )
+                    val moist28 = Nature19.adjustedMoisture(
+                        Nature18.moisture(
+                            humidityGrid[cell],
+                            riverGrid[cell], hi, SEA
+                        ),
+                        sunlit28
+                    )
+                    plantFamilyTree(
+                        data, baseX, baseZ, gx, hi + 1, gz,
+                        plantBiome, moist28, sunlit28, slope28,
+                        intArrayOf(
+                            hEast,
+                            hWest,
+                            hSouth,
+                            hNorth
+                        )
+                    )
+                } else when (plantBiome) {
                     Survival.Biome.RAINFOREST ->
                         plantRainTree(data, baseX, baseZ, gx, hi + 1, gz)
                     Survival.Biome.CHERRY -> plantTree(
@@ -7656,6 +7860,9 @@ class World(
             stampDecorations(data, baseX, baseZ, sampler, spawn)
         }
         stampEco(data, baseX, baseZ, sampler, spawn)
+        if (generatorVersion >= 28) {
+            stampEcology28(data, baseX, baseZ, sampler, spawn)
+        }
         stampWaterfalls(data, baseX, baseZ)
         stampVillages(data, baseX, baseZ)
         if (generatorVersion >= 14) {
@@ -9533,6 +9740,14 @@ class World(
                 Survival.Biome.RAINFOREST,
                 Survival.Biome.CHERRY,
                 Survival.Biome.MAPLE -> forest++
+                // v28: the main forests count too;
+                // before, a mansion could never sit
+                // in oak/conifer/bamboo forest, which
+                // is most of the forest on the map.
+                Survival.Biome.OAK_FOREST,
+                Survival.Biome.CONIFER_FOREST,
+                Survival.Biome.BAMBOO ->
+                    if (generatorVersion >= 28) forest++
                 else -> Unit
             }
         }
@@ -11067,6 +11282,417 @@ class World(
                 }
             }
             put(ox, hi + tall + 1, oz, Blocks.GRAVEL)
+        }
+    }
+
+    /**
+     * Family tree (v5.6.0, generator v28): one of
+     * the 28 surface families planted by shape,
+     * age and cause (moisture/aspect/slope).
+     * Canopy layers mix main leaf, accent leaf and
+     * glowing points; the understory ring carries
+     * the family's unique plant and saplings.
+     * Deterministic from origin hashes, so chunk
+     * borders agree from both sides.
+     */
+    private fun plantFamilyTree(
+        data: ChunkColumn, baseX: Int, baseZ: Int,
+        x: Int, baseY: Int, z: Int,
+        biome: Survival.Biome, moisture: Float,
+        sunlit: Float, slope: Int,
+        neighbourHeights: IntArray
+    ) {
+        fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean = true) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 0 until HEIGHT) return
+            val i = (py * CHUNK + lz) * CHUNK + lx
+            if (onlyAir && data[i] != Blocks.AIR) return
+            data[i] = b
+        }
+        val family = Nature28.familyOf(biome)
+        val ageRoll = hash2(x * 71 + 13, z * 71 + 17)
+        val age = Nature28.ageClass(ageRoll)
+        val trunk = Nature28.trunkHeight(
+            family, age, moisture, sunlit, slope,
+            hash2(x * 73 + 19, z * 73 + 23)
+        )
+        val radius = Nature28.canopyRadius(family, age, moisture)
+        val trunkBlock = when (family.shape) {
+            Nature28.BAMBOO_CLUSTER -> Blocks.BAMBOO
+            Nature28.CRYSTAL_CLUSTER -> Blocks.CRYSTAL
+            else -> if (biome == Survival.Biome.VOLCANO ||
+                biome == Survival.Biome.BLACK_SAND
+            ) {
+                Blocks.BASALT
+            } else {
+                Blocks.LOG
+            }
+        }
+        val glowBlock = if (
+            family.understory == Blocks.GLOW_MUSHROOM
+        ) {
+            Blocks.GLOW_MUSHROOM
+        } else {
+            Blocks.GLOW_BLOOM
+        }
+        fun canopyCell(px: Int, py: Int, pz: Int) {
+            if (family.leaf == Blocks.AIR) return
+            val h = hash3(px * 3 + 1, py, pz * 3 + 7)
+            val block = when {
+                h < family.glow -> glowBlock
+                h < family.glow + 0.16f &&
+                    (family.accent == Blocks.LEAVES ||
+                        family.accent == Blocks.LEAVES_DARK ||
+                        family.accent == Blocks.LEAVES_LIGHT ||
+                        family.accent == Blocks.CHERRY_LEAVES ||
+                        family.accent == Blocks.MAPLE_LEAVES ||
+                        family.accent == Blocks.SNOW ||
+                        family.accent == Blocks.ICE ||
+                        family.accent == Blocks.MUSHROOM_RED ||
+                        family.accent == Blocks.EMBER_ORE ||
+                        family.accent == Blocks.GLOW_BLOOM) ->
+                    family.accent
+                else -> family.leaf
+            }
+            put(px, py, pz, block)
+        }
+        fun disc(cy: Int, r: Int, droop: Int = 0) {
+            for (dx in -r..r) for (dz in -r..r) {
+                if (dx == 0 && dz == 0 && cy <= baseY + trunk) {
+                    continue
+                }
+                val edge = maxOf(abs(dx), abs(dz)) == r
+                if (edge && abs(dx) == r && abs(dz) == r &&
+                    hash3(x + dx, cy, z + dz) < 0.6f
+                ) {
+                    continue
+                }
+                canopyCell(x + dx, cy, z + dz)
+                if (droop > 0 && edge) {
+                    for (i in 1..droop) {
+                        if (hash3(
+                                x + dx * 5, cy - i, z + dz * 5
+                            ) > 0.35f
+                        ) {
+                            canopyCell(x + dx, cy - i, z + dz)
+                        }
+                    }
+                }
+            }
+        }
+        if (age == 0 && family.shape != Nature28.SNAG &&
+            family.shape != Nature28.CRYSTAL_CLUSTER
+        ) {
+            // Sapling: a sprout block, or a 2-trunk
+            // miniature with a leaf tuft.
+            if (trunk <= 1) {
+                put(x, baseY, z, Blocks.TREE_SAPLING, false)
+            } else {
+                put(x, baseY, z, trunkBlock, false)
+                put(x, baseY + 1, z, trunkBlock, false)
+                disc(baseY + 2, 1)
+                canopyCell(x, baseY + 3, z)
+            }
+        } else when (family.shape) {
+            Nature28.SNAG -> {
+                for (dy in 0 until trunk) {
+                    put(x, baseY + dy, z, trunkBlock, false)
+                }
+                // Bare branch stubs, accent tips.
+                for ((dx, dz, dy) in listOf(
+                    intArrayOf(1, 0, trunk - 1),
+                    intArrayOf(-1, 0, trunk - 2),
+                    intArrayOf(0, 1, trunk - 2),
+                    intArrayOf(0, -1, trunk - 1)
+                )) {
+                    if (dy < 1) continue
+                    if (hash2(x + dx * 31, z + dz * 37) < 0.35f) {
+                        continue
+                    }
+                    put(x + dx, baseY + dy, z + dz, trunkBlock)
+                    if (family.accent != Blocks.DEAD_BUSH) {
+                        put(
+                            x + dx, baseY + dy + 1, z + dz,
+                            family.accent
+                        )
+                    }
+                }
+            }
+            Nature28.CRYSTAL_CLUSTER -> {
+                for ((dx, dz, tall) in listOf(
+                    intArrayOf(0, 0, trunk + 1),
+                    intArrayOf(1, 0, trunk - 1),
+                    intArrayOf(-1, 1, trunk),
+                    intArrayOf(0, -1, trunk - 2)
+                )) {
+                    for (dy in 0 until maxOf(1, tall)) {
+                        put(
+                            x + dx, baseY + dy, z + dz,
+                            Blocks.CRYSTAL, false
+                        )
+                    }
+                }
+                put(x + 1, baseY, z + 1, Blocks.GLOW_BLOOM)
+                put(x - 1, baseY, z - 1, Blocks.GLOW_BLOOM)
+            }
+            Nature28.BAMBOO_CLUSTER -> {
+                for ((dx, dz) in listOf(
+                    intArrayOf(0, 0), intArrayOf(1, 0),
+                    intArrayOf(-1, 1), intArrayOf(0, -1),
+                    intArrayOf(1, 1)
+                )) {
+                    val tall = trunk - 1 +
+                        (hash2(x + dx * 41, z + dz * 43) * 3f)
+                            .toInt()
+                    for (dy in 0 until maxOf(2, tall)) {
+                        put(x + dx, baseY + dy, z + dz, Blocks.BAMBOO)
+                    }
+                    canopyCell(x + dx, baseY + maxOf(2, tall), z + dz)
+                }
+            }
+            Nature28.MUSHROOM -> {
+                for (dy in 0 until trunk) {
+                    put(x, baseY + dy, z, Blocks.LOG, false)
+                }
+                disc(baseY + trunk, radius)
+                disc(baseY + trunk + 1, maxOf(1, radius - 1))
+            }
+            Nature28.CONE -> {
+                for (dy in 0 until trunk) {
+                    put(x, baseY + dy, z, trunkBlock, false)
+                }
+                var level = 0
+                var cy = baseY + trunk - 3
+                while (cy <= baseY + trunk + 1) {
+                    val r = maxOf(
+                        1, radius - level / 2
+                    )
+                    disc(cy, r)
+                    cy++
+                    level++
+                }
+                if (family.snowCap) {
+                    put(x, baseY + trunk + 2, z, Blocks.SNOW)
+                } else {
+                    canopyCell(x, baseY + trunk + 2, z)
+                }
+            }
+            Nature28.UMBRELLA, Nature28.PALM,
+            Nature28.FLAT_TOP -> {
+                for (dy in 0 until trunk) {
+                    put(x, baseY + dy, z, trunkBlock, false)
+                }
+                if (age == 2) {
+                    put(x + 1, baseY + trunk - 2, z, trunkBlock)
+                    put(x - 1, baseY + trunk - 2, z, trunkBlock)
+                }
+                disc(
+                    baseY + trunk, radius,
+                    droop = if (family.shape == Nature28.PALM) {
+                        1
+                    } else {
+                        0
+                    }
+                )
+                disc(baseY + trunk + 1, maxOf(1, radius - 1))
+            }
+            Nature28.WEEPING -> {
+                for (dy in 0 until trunk) {
+                    put(x, baseY + dy, z, trunkBlock, false)
+                }
+                disc(baseY + trunk - 1, radius, droop = 2)
+                disc(baseY + trunk, radius)
+                disc(baseY + trunk + 1, maxOf(1, radius - 1))
+            }
+            Nature28.MULTI -> {
+                for ((dx, dz) in listOf(
+                    intArrayOf(0, 0), intArrayOf(1, 0),
+                    intArrayOf(0, 1)
+                )) {
+                    for (dy in 0 until trunk) {
+                        put(
+                            x + dx, baseY + dy, z + dz,
+                            trunkBlock, false
+                        )
+                    }
+                }
+                disc(baseY + trunk - 1, radius)
+                disc(baseY + trunk, radius)
+                disc(baseY + trunk + 1, maxOf(1, radius - 1))
+            }
+            Nature28.COLUMN -> {
+                for (dy in 0 until trunk) {
+                    put(x, baseY + dy, z, trunkBlock, false)
+                }
+                disc(baseY + trunk - 3, radius)
+                disc(baseY + trunk - 1, radius)
+                disc(baseY + trunk + 1, maxOf(1, radius - 1))
+                canopyCell(x, baseY + trunk + 2, z)
+            }
+            else -> { // ROUND
+                for (dy in 0 until trunk) {
+                    put(x, baseY + dy, z, trunkBlock, false)
+                }
+                if (age == 2) {
+                    put(x + 1, baseY + trunk - 2, z, trunkBlock)
+                    put(x, baseY + trunk - 2, z + 1, trunkBlock)
+                    put(x - 1, baseY + trunk - 3, z, trunkBlock)
+                }
+                disc(baseY + trunk - 2, radius)
+                disc(baseY + trunk - 1, radius)
+                disc(baseY + trunk, maxOf(1, radius - 1))
+                canopyCell(x, baseY + trunk + 1, z)
+            }
+        }
+        // Hanging vines on wet families.
+        if (family.vine && age > 0) {
+            for ((dx, dz) in listOf(
+                intArrayOf(radius, 0), intArrayOf(-radius, 1),
+                intArrayOf(1, radius), intArrayOf(-1, -radius)
+            )) {
+                if (hash2(x + dx * 47, z + dz * 53) < 0.4f) {
+                    continue
+                }
+                val len = 2 +
+                    (hash2(x + dx, z + dz) * 3f).toInt()
+                for (i in 1..len) {
+                    put(
+                        x + dx, baseY + trunk - 1 - i,
+                        z + dz, Blocks.VINE
+                    )
+                }
+            }
+        }
+        // Understory ring: unique plant + saplings
+        // on the neighbours' own ground heights.
+        val dirs = arrayOf(
+            intArrayOf(1, 0), intArrayOf(-1, 0),
+            intArrayOf(0, 1), intArrayOf(0, -1)
+        )
+        for ((i, dir) in dirs.withIndex()) {
+            val gy = neighbourHeights[i] + 1
+            val h = hash2(
+                x * 59 + dir[0] * 7, z * 59 + dir[1] * 11
+            )
+            if (h < Nature28.saplingChance(moisture, age) * 0.5f &&
+                family.shape != Nature28.SNAG &&
+                family.shape != Nature28.CRYSTAL_CLUSTER
+            ) {
+                put(x + dir[0], gy, z + dir[1], Blocks.TREE_SAPLING)
+            } else if (h > 0.62f) {
+                put(
+                    x + dir[0], gy, z + dir[1],
+                    family.understory
+                )
+            }
+        }
+    }
+
+    /**
+     * Forest floor + unique plants (v5.6.0,
+     * generator v28): fallen logs and stumps in
+     * every forest biome (caused by moisture and
+     * shade), plus each family's understory plant
+     * scattered through its biome so the unique
+     * flora reads away from trees too. Origin
+     * margin 4 matches the longest fallen log.
+     */
+    private fun stampEcology28(
+        data: ChunkColumn, baseX: Int, baseZ: Int,
+        sampler: GridSampler, spawn: IntArray
+    ) {
+        fun put(px: Int, py: Int, pz: Int, b: Int) {
+            val lx = px - baseX
+            val lz = pz - baseZ
+            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
+            if (py !in 0 until HEIGHT) return
+            val i = (py * CHUNK + lz) * CHUNK + lx
+            if (data[i] == Blocks.AIR) data[i] = b
+        }
+        val cut = hashRawCutoffAbove(0.030f)
+        // Origin range (v5.6.0): features extend
+        // at most +3 (fallen log) / +1 (sapling)
+        // from their origin, so origins three out
+        // on the west/north and the chunk interior
+        // cover every stamp that can land here;
+        // east/south outside origins never reach
+        // in. All sampler reads (origin +1, fallen
+        // +3) stay inside the margin-4 grid.
+        for (gz in baseZ - 3 until baseZ + CHUNK) {
+            for (gx in baseX - 3 until baseX + CHUNK) {
+                val raw = hash2Raw(gx * 83 + 29, gz * 83 + 31)
+                if (raw > cut) continue
+                val roll = hashRawToFloat(raw)
+                val hi = sampler.height(gx, gz)
+                if (hi <= SEA + 1) continue
+                if (abs(gx - spawn[0]) < 4 &&
+                    abs(gz - spawn[2]) < 4
+                ) {
+                    continue
+                }
+                val biome = sampler.biome(gx, gz)
+                val family = Nature28.FAMILIES.firstOrNull {
+                    it.biome == biome
+                } ?: continue
+                val slope = maxOf(
+                    abs(sampler.height(gx + 1, gz) - hi),
+                    abs(sampler.height(gx, gz + 1) - hi)
+                )
+                val sunlit = Nature19.sunlit(
+                    hi - sampler.height(gx + 1, gz),
+                    hi - sampler.height(gx, gz + 1)
+                )
+                val moist = Nature19.adjustedMoisture(
+                    Nature18.moisture(
+                        sampler.humidity(gx, gz),
+                        sampler.river(gx, gz), hi, SEA
+                    ),
+                    sunlit
+                )
+                val fallen = Nature28.fallenChance(
+                    moist, sunlit, slope
+                )
+                val stump = Nature28.stumpChance(moist, sunlit)
+                when {
+                    roll < fallen -> {
+                        val alongX =
+                            hash2(gx * 89, gz * 89) > 0.5f
+                        val len = 3 +
+                            (hash2(gx * 97, gz * 97) * 2f).toInt()
+                        for (i in 0 until len) {
+                            val px = gx + if (alongX) i else 0
+                            val pz = gz + if (alongX) 0 else i
+                            val gy = sampler.height(px, pz) + 1
+                            put(px, gy, pz, Blocks.LOG)
+                            if (i == len / 2) {
+                                put(
+                                    px, gy + 1, pz,
+                                    if (moist > 0.6f) {
+                                        Blocks.GLOW_MUSHROOM
+                                    } else {
+                                        Blocks.LEAVES_DARK
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    roll < fallen + stump -> {
+                        put(gx, hi + 1, gz, Blocks.STUMP)
+                        if (hash2(gx * 101, gz * 101) > 0.55f) {
+                            put(
+                                gx + 1,
+                                sampler.height(gx + 1, gz) + 1,
+                                gz, Blocks.TREE_SAPLING
+                            )
+                        }
+                    }
+                    roll < fallen + stump + 0.012f -> {
+                        put(gx, hi + 1, gz, family.understory)
+                    }
+                }
+            }
         }
     }
 
