@@ -436,7 +436,7 @@ class V360Test {
         val panel = source("PanelLogic.kt")
         assertTrue(panel.contains("object MapLegend"))
         val main = source("MainActivity.kt")
-        assertTrue(main.contains("generatorVersion = 21"))
+        assertTrue(main.contains("generatorVersion = 22"))
         // Native-panel crash fallback captures the kind
         // before hideNativePanel clears it.
         assertTrue(main.contains("val deadKind = state.panelKind"))
@@ -474,7 +474,7 @@ class V360Test {
             File("app/build.gradle.kts"),
             File("repo/app/build.gradle.kts")
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 140"))
-        assertTrue(gradle.contains("versionName = \"4.9.0\""))
+        assertTrue(gradle.contains("versionCode = 141"))
+        assertTrue(gradle.contains("versionName = \"5.0.0\""))
     }
 }

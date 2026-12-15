@@ -1471,6 +1471,83 @@ object Nature21 {
 }
 
 /**
+ * Conifer moss, savanna soil and tundra stone
+ * polygons (v5.0.0, generator v22, new saves
+ * only): mossy humus patches on flat moist shaded
+ * conifer floor, dry-season soil patches on hot
+ * flat savanna, and gravel stone-polygon patches
+ * on cool dry tundra. Biome identity, shares and
+ * patches stay the v17-v21 field; pure functions.
+ */
+object Nature22 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Moss-humus probability on conifer floor: flat
+     * ground only (slope <= 1), more where moist and
+     * shaded. Steep floor is exactly 0.
+     */
+    fun mossChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1) return 0f
+        val m = moisture.coerceIn(0f, 1f)
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.03f + 0.18f * m + 0.09f * shade)
+            .coerceIn(0f, 0.30f)
+    }
+
+    /**
+     * Dry-season soil probability on savanna: flat
+     * hot ground only, strongest at moderate
+     * moisture (bone dry stays sandstone exposure,
+     * wet turns green). Cool or steep is exactly 0.
+     */
+    fun steppeSoilChance(
+        slope: Int, temperature: Float, moisture: Float
+    ): Float {
+        if (slope > 1 || temperature < 0.55f) return 0f
+        val hot = smoothstep(0.55f, 0.80f, temperature)
+        val m = moisture.coerceIn(0f, 1f)
+        val mid = 1f - kotlin.math.abs(m - 0.35f) * 1.6f
+        return (0.24f * hot * mid.coerceIn(0f, 1f))
+            .coerceIn(0f, 0.24f)
+    }
+
+    /**
+     * Stone-polygon gravel probability on tundra:
+     * above SEA+4, cool and dry-leaning. Warm or
+     * low ground is exactly 0.
+     */
+    fun tundraPolygonChance(
+        height: Int, seaLevel: Int,
+        temperature: Float, moisture: Float
+    ): Float {
+        if (height <= seaLevel + 4 ||
+            temperature >= 0.45f
+        ) {
+            return 0f
+        }
+        val high = smoothstep(
+            (seaLevel + 4).toFloat(),
+            (seaLevel + 20).toFloat(),
+            height.toFloat()
+        )
+        val cool = (0.45f - temperature) * 1.8f
+        val dry = 1f - 0.4f * moisture.coerceIn(0f, 1f)
+        return (0.26f * high * cool.coerceIn(0f, 1f) * dry)
+            .coerceIn(0f, 0.26f)
+    }
+}
+
+/**
  * Minimap coordinate maths (pure, unit tested). The map samples a square
  * of [SIZE] x [SIZE] block columns centred on the player; north (-Z) is
  * up, east (+X) is right.

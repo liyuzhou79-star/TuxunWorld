@@ -3830,6 +3830,7 @@ class World(
             // south drop already sampled (0 on flat
             // low ground, where litter lives).
             if (generatorVersion >= 21 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
                 (biome == Survival.Biome.OAK_FOREST ||
                     biome == Survival.Biome.MAPLE ||
                     biome == Survival.Biome.CHERRY) &&
@@ -3841,7 +3842,8 @@ class World(
             ) {
                 return Blocks.DIRT
             }
-            if (generatorVersion >= 21 &&
+            if (generatorVersion >= 21 && h > SEA + 10 &&
+                temp < 0.55f &&
                 (biome == Survival.Biome.MEADOW ||
                     biome == Survival.Biome.PLAINS ||
                     biome == Survival.Biome.GRASSLAND) &&
@@ -3851,6 +3853,7 @@ class World(
                 return Blocks.DIRT
             }
             if (generatorVersion >= 21 &&
+                h in SEA + 1..SEA + 2 &&
                 biome != Survival.Biome.JUNGLE &&
                 biome != Survival.Biome.RAINFOREST &&
                 biome != Survival.Biome.MANGROVE &&
@@ -3861,6 +3864,38 @@ class World(
                 biome != Survival.Biome.DESERT &&
                 hash2(x * 103 + 7, z * 103 + 17) <
                 Nature21.pebbleChance(h, SEA, moist)
+            ) {
+                return Blocks.GRAVEL
+            }
+            // Conifer moss / savanna soil / tundra
+            // stone polygons, far form (v5.0.0, v22):
+            // same hashes as chunk generation, cheap
+            // gates before the hash (v5.0.0 audit).
+            if (generatorVersion >= 22 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                biome == Survival.Biome.CONIFER_FOREST &&
+                hash2(x * 107 + 3, z * 107 + 11) <
+                Nature22.mossChance(
+                    kotlin.math.abs(farDropSouth),
+                    moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 22 && temp >= 0.55f &&
+                biome == Survival.Biome.SAVANNA &&
+                hash2(x * 109 + 5, z * 109 + 13) <
+                Nature22.steppeSoilChance(0, temp, moist)
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 22 && h > SEA + 4 &&
+                temp < 0.45f &&
+                biome == Survival.Biome.TUNDRA &&
+                hash2(x * 113 + 7, z * 113 + 17) <
+                Nature22.tundraPolygonChance(
+                    h, SEA, temp, moist
+                )
             ) {
                 return Blocks.GRAVEL
             }
@@ -6204,6 +6239,7 @@ class World(
                             // ground, heath patches on
                             // high cool wet meadow.
                             generatorVersion >= 21 &&
+                                slope <= 1 &&
                                 (biome ==
                                     Survival.Biome.OAK_FOREST ||
                                     biome ==
@@ -6215,6 +6251,8 @@ class World(
                                     slope, natureMoist, sunlit
                                 ) -> Blocks.DIRT
                             generatorVersion >= 21 &&
+                                hi > SEA + 10 &&
+                                colTemp < 0.55f &&
                                 (biome ==
                                     Survival.Biome.MEADOW ||
                                     biome ==
@@ -6227,6 +6265,42 @@ class World(
                                     hi, SEA, colTemp,
                                     natureMoist
                                 ) -> Blocks.DIRT
+                            // Conifer moss / savanna
+                            // soil / tundra polygons
+                            // (v5.0.0, v22), gates
+                            // before hash.
+                            generatorVersion >= 22 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.CONIFER_FOREST &&
+                                hash2(
+                                    x * 107 + 3, z * 107 + 11
+                                ) < Nature22.mossChance(
+                                    slope, natureMoist, sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 22 &&
+                                slope <= 1 &&
+                                colTemp >= 0.55f &&
+                                biome ==
+                                Survival.Biome.SAVANNA &&
+                                hash2(
+                                    x * 109 + 5, z * 109 + 13
+                                ) < Nature22.steppeSoilChance(
+                                    slope, colTemp,
+                                    natureMoist
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 22 &&
+                                hi > SEA + 4 &&
+                                colTemp < 0.45f &&
+                                biome ==
+                                Survival.Biome.TUNDRA &&
+                                hash2(
+                                    x * 113 + 7, z * 113 + 17
+                                ) <
+                                Nature22.tundraPolygonChance(
+                                    hi, SEA, colTemp,
+                                    natureMoist
+                                ) -> Blocks.GRAVEL
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
@@ -6441,6 +6515,7 @@ class World(
                             // gravel into the sand-green
                             // gradient.
                             generatorVersion >= 21 &&
+                                hi in SEA + 1..SEA + 2 &&
                                 biome !=
                                 Survival.Biome.JUNGLE &&
                                 biome !=
