@@ -7216,7 +7216,6 @@ class World(
                             // meadow dry soil
                             // (v6.2.0, v34).
                             generatorVersion >= 34 &&
-                                slope <= 2 &&
                                 natureMoist < 0.55f &&
                                 biome ==
                                 Survival.Biome.PLAINS &&
@@ -7225,7 +7224,6 @@ class World(
                                     slope, natureMoist, sunlit
                                 ) -> Blocks.DIRT
                             generatorVersion >= 34 &&
-                                slope <= 3 &&
                                 natureMoist < 0.60f &&
                                 biome ==
                                 Survival.Biome.GRASSLAND &&
@@ -7234,7 +7232,6 @@ class World(
                                     slope, natureMoist, sunlit
                                 ) -> Blocks.DIRT
                             generatorVersion >= 34 &&
-                                slope <= 2 &&
                                 natureMoist < 0.50f &&
                                 biome ==
                                 Survival.Biome.MEADOW &&
