@@ -53,8 +53,8 @@ object Rail {
     const val SHAPE_NS = 0
     const val SHAPE_EW = 1
     // Curves 2..5, slopes 6..9 (see header).
-    private const val BASE_UNSIGNED = 164
-    private const val SHAPE_COUNT = 10
+    @PublishedApi internal const val BASE_UNSIGNED = 164
+    @PublishedApi internal const val SHAPE_COUNT = 10
 
     fun id(powered: Boolean, on: Boolean, shape: Int): Int {
         val group = when {
@@ -72,26 +72,26 @@ object Rail {
 
     private fun unsigned(b: Int): Int = b
 
-    fun isRail(b: Int): Boolean =
-        unsigned(b) in BASE_UNSIGNED until BASE_UNSIGNED + 3 * SHAPE_COUNT
+    inline fun isRail(b: Int): Boolean =
+        b in BASE_UNSIGNED until BASE_UNSIGNED + 3 * SHAPE_COUNT
 
-    fun isPoweredRail(b: Int): Boolean =
-        unsigned(b) in BASE_UNSIGNED + SHAPE_COUNT until
+    inline fun isPoweredRail(b: Int): Boolean =
+        b in BASE_UNSIGNED + SHAPE_COUNT until
             BASE_UNSIGNED + 3 * SHAPE_COUNT
 
-    fun isPoweredOn(b: Int): Boolean =
-        unsigned(b) in BASE_UNSIGNED + 2 * SHAPE_COUNT until
+    inline fun isPoweredOn(b: Int): Boolean =
+        b in BASE_UNSIGNED + 2 * SHAPE_COUNT until
             BASE_UNSIGNED + 3 * SHAPE_COUNT
 
     /** Shape 0..9 of a rail variant, 0 for anything else. */
-    fun shapeOf(b: Int): Int =
-        if (isRail(b)) (unsigned(b) - BASE_UNSIGNED) % SHAPE_COUNT else 0
+    inline fun shapeOf(b: Int): Int =
+        if (isRail(b)) (b - BASE_UNSIGNED) % SHAPE_COUNT else 0
 
-    fun isCurve(shape: Int): Boolean = shape in 2..5
-    fun isSlope(shape: Int): Boolean = shape in 6..9
+    inline fun isCurve(shape: Int): Boolean = shape in 2..5
+    inline fun isSlope(shape: Int): Boolean = shape in 6..9
 
     /** Ascending direction of a slope shape (6=N 7=E 8=S 9=W). */
-    fun slopeDir(shape: Int): Int = when (shape) {
+    inline fun slopeDir(shape: Int): Int = when (shape) {
         6 -> 2
         7 -> 1
         8 -> 0
@@ -115,7 +115,7 @@ object Rail {
     fun connectsTo(shape: Int, dir: Int): Boolean =
         connections(shape).contains(dir)
 
-    fun opposite(dir: Int): Int = (dir + 2) % 4
+    inline fun opposite(dir: Int): Int = (dir + 2) % 4
 
     /** Same rail with a new shape (kind/power preserved). */
     fun withShape(b: Int, shape: Int): Int =
@@ -126,14 +126,14 @@ object Rail {
         if (isPoweredRail(b)) id(true, on, shapeOf(b)) else b
 
     /** Bag item a rail variant drops as. */
-    fun itemOf(b: Int): Int =
+    inline fun itemOf(b: Int): Int =
         if (isPoweredRail(b)) Items.POWERED_RAIL else Items.RAIL
 
     fun nameOf(b: Int): String =
         if (isPoweredRail(b)) "动力轨" else "轨道"
 
     /** A rail needs a solid block underneath (not another rail). */
-    fun canSupport(below: Int): Boolean =
+    inline fun canSupport(below: Int): Boolean =
         Blocks.isSolid(below) && !isRail(below)
 
     private fun curveShape(a: Int, b: Int): Int {

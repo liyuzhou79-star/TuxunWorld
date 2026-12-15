@@ -2346,7 +2346,7 @@ class World(
      * constant. Inputs are immutable; the cached float is the
      * exact value the formula returns, terrain unchanged.
      */
-    private val exKCached: Float = when {
+    @PublishedApi internal val exKCached: Float = when {
         !exaggerated -> 0f
         generatorVersion >= 9 ->
             TerrainScale.factorV9(exaggeratedLevel)
@@ -2354,14 +2354,14 @@ class World(
         else -> 1f
     }
 
-    fun exK(): Float = exKCached
+    inline fun exK(): Float = exKCached
 
     // Climate stretch factors (v1.70.0): temperatureAt /
     // humidityAt run per sampling-grid cell and recomputed
     // (1 + c * k) every call for a per-world constant.
     // Same expressions, same float values, computed once.
-    private val tempStretch: Float = 1f + 0.55f * exKCached
-    private val humidityStretch: Float = 1f + 0.45f * exKCached
+    @PublishedApi internal val tempStretch: Float = 1f + 0.55f * exKCached
+    @PublishedApi internal val humidityStretch: Float = 1f + 0.45f * exKCached
 
     // Height-formula world constants (v1.97.0):
     // terrainHeightV3 / ecoHeightAdjust /
@@ -2607,7 +2607,8 @@ class World(
         // (v1.35.0); -1 = not sampled, compute inline as before.
         var spawnDist: Float = -1f
     )
-    private val chunks = HashMap<Long, ChunkColumn>()
+    @PublishedApi internal val chunks =
+        HashMap<Long, ChunkColumn>()
 
     /**
      * Direct-mapped chunk-column cache (v1.43.0 one entry,
@@ -2629,17 +2630,19 @@ class World(
      * chunk still reads as air. A miss allocates one small
      * holder, only when a slot changes hands.
      */
-    private class CachedColumn(
+    @PublishedApi internal class CachedColumn(
         val key: Long,
         val column: ChunkColumn?
     )
 
-    private val columnCache =
+    @PublishedApi internal val columnCache =
         AtomicReferenceArray<CachedColumn>(COLUMN_CACHE_SLOTS)
 
     /** Slot for a chunk key (v1.56.0): splitmix-style mix so
      *  neighbouring chunks land in different slots. */
-    internal fun columnCacheSlot(key: Long): Int {
+    @PublishedApi internal inline fun columnCacheSlot(
+        key: Long
+    ): Int {
         var h = key xor (key ushr 33)
         h *= -7046029254386353131L
         h = h xor (h ushr 29)
@@ -2647,7 +2650,9 @@ class World(
     }
 
     /** Loaded column at chunk coords, or null (see cache above). */
-    private fun columnAt(cx: Int, cz: Int): ChunkColumn? {
+    @PublishedApi internal inline fun columnAt(
+        cx: Int, cz: Int
+    ): ChunkColumn? {
         val key = chunkKey(cx, cz)
         val slot = columnCacheSlot(key)
         val hit = columnCache.get(slot)
@@ -2837,7 +2842,7 @@ class World(
     private inline fun localIndex(x: Int, y: Int, z: Int): Int =
         (y shl 8) or ((z and 15) shl 4) or (x and 15)
 
-    fun isChunkLoaded(cx: Int, cz: Int): Boolean =
+    inline fun isChunkLoaded(cx: Int, cz: Int): Boolean =
         columnAt(cx, cz) != null
     fun loadedChunkCount(): Int = chunks.size
 
@@ -3174,7 +3179,7 @@ class World(
         return FlatChunkSnapshot(cx, cz, topY, out)
     }
 
-    fun get(x: Int, y: Int, z: Int): Int {
+    inline fun get(x: Int, y: Int, z: Int): Int {
         if (y !in 0 until HEIGHT) return Blocks.AIR
         val data = columnAt(x shr 4, z shr 4)
             ?: return Blocks.AIR
@@ -3182,11 +3187,11 @@ class World(
     }
 
     /** Highest allocated y in a loaded chunk column, or -1. */
-    fun chunkTopY(cx: Int, cz: Int): Int =
+    inline fun chunkTopY(cx: Int, cz: Int): Int =
         columnAt(cx, cz)?.topY() ?: -1
 
     /** Allocated vertical sections in a loaded chunk (memory check). */
-    fun chunkSectionCount(cx: Int, cz: Int): Int =
+    inline fun chunkSectionCount(cx: Int, cz: Int): Int =
         columnAt(cx, cz)?.sectionCount() ?: 0
 
     /**
@@ -3195,7 +3200,7 @@ class World(
      * columns and the old per-cell get() did a hash lookup per y,
      * which spiked frame time every resample.
      */
-    fun topBlockAt(x: Int, z: Int): Int {
+    inline fun topBlockAt(x: Int, z: Int): Int {
         val column = columnAt(chunkXOf(x), chunkZOf(z))
             ?: return Blocks.AIR
         val lx = x and 15
@@ -3208,7 +3213,7 @@ class World(
     }
 
     /** Y of the highest non-air block in a loaded column, -1 if none. */
-    fun topYAt(x: Int, z: Int): Int {
+    inline fun topYAt(x: Int, z: Int): Int {
         val column = columnAt(chunkXOf(x), chunkZOf(z))
             ?: return -1
         return column.columnTopY(x and 15, z and 15)
@@ -3221,7 +3226,7 @@ class World(
      * over ~715 cells a refresh frame. One lookup answers
      * both; a loaded column whose top is air returns 0.
      */
-    fun loadedTopBlock(x: Int, z: Int): Int {
+    inline fun loadedTopBlock(x: Int, z: Int): Int {
         val column = columnAt(chunkXOf(x), chunkZOf(z))
             ?: return -1
         val y = column.columnTopY(x and 15, z and 15)
@@ -3420,7 +3425,7 @@ class World(
         }
     }
 
-    fun solidAt(x: Int, y: Int, z: Int): Boolean {
+    inline fun solidAt(x: Int, y: Int, z: Int): Boolean {
         if (y < 0) return true
         if (y >= HEIGHT) return false
         return Blocks.isSolid(get(x, y, z))
@@ -3976,7 +3981,9 @@ class World(
         return c
     }
 
-    internal fun valueNoise(xIn: Float, zIn: Float): Float {
+    @PublishedApi internal fun valueNoise(
+        xIn: Float, zIn: Float
+    ): Float {
         // v10: every noise field is domain-shifted by a
         // seed-derived offset, so continents, temperature,
         // humidity and ecosystem districts all move with the
@@ -4100,7 +4107,9 @@ class World(
     // from 2.1f*2.1f / *2.1f by one ulp (checked), and
     // the sum accumulates in the same order from 0f, so
     // the result is bit-identical (V170Test pins it).
-    internal inline fun fbm(x: Float, z: Float): Float {
+    @PublishedApi internal inline fun fbm(
+        x: Float, z: Float
+    ): Float {
         var sum = 0f
         // First octave unit multiply dropped
         // (v1.98.0): x * 1f is x for every finite
@@ -4119,27 +4128,27 @@ class World(
      */
     /** Low-frequency temperature 0..1 driving biome bands.
      *  Exaggerated worlds stretch it: deserts hotter, snow colder. */
-    fun temperatureAt(x: Int, z: Int): Float {
+    inline fun temperatureAt(x: Int, z: Int): Float {
         val t = fbm(x * 0.0028f + 700f, z * 0.0028f + 700f)
         val stretched = 0.5f + (t - 0.5f) * tempStretch
         return stretched.coerceIn(0f, 1f)
     }
 
     /** Low-frequency humidity 0..1 (independent noise field). */
-    fun humidityAt(x: Int, z: Int): Float {
+    inline fun humidityAt(x: Int, z: Int): Float {
         val h = fbm(x * 0.0031f + 1400f, z * 0.0031f + 1400f)
         val stretched = 0.5f + (h - 0.5f) * humidityStretch
         return stretched.coerceIn(0f, 1f)
     }
 
     /** Cached snow line (v1.31.0), same value as the formula. */
-    private val snowLineCached: Int = when {
+    @PublishedApi internal val snowLineCached: Int = when {
         generatorVersion < 2 -> 30
         else -> (42f + 46f * exKCached).toInt().coerceAtMost(190)
     }
 
     /** Height where snow takes over (snow peaks). */
-    fun snowLine(): Int = snowLineCached
+    inline fun snowLine(): Int = snowLineCached
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
         if (isDimension) {

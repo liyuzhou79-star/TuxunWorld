@@ -20,28 +20,28 @@ object Signal {
     /** Hard cap on one connected component scan. */
     const val MAX_COMPONENT = 1024
 
-    fun isWire(b: Int): Boolean =
+    inline fun isWire(b: Int): Boolean =
         b == Blocks.SIGNAL_WIRE || b == Blocks.SIGNAL_WIRE_ON
 
-    fun isLever(b: Int): Boolean =
+    inline fun isLever(b: Int): Boolean =
         b == Blocks.SIGNAL_LEVER || b == Blocks.SIGNAL_LEVER_ON
 
-    fun isPlate(b: Int): Boolean =
+    inline fun isPlate(b: Int): Boolean =
         b == Blocks.SIGNAL_PLATE || b == Blocks.SIGNAL_PLATE_ON
 
-    fun isLamp(b: Int): Boolean =
+    inline fun isLamp(b: Int): Boolean =
         b == Blocks.SIGNAL_LAMP || b == Blocks.SIGNAL_LAMP_ON
 
-    fun isSignalBlock(b: Int): Boolean =
+    inline fun isSignalBlock(b: Int): Boolean =
         isWire(b) || isLever(b) || isPlate(b) || isLamp(b) ||
             Piston.isPiston(b) || Rail.isPoweredRail(b)
 
     /** A source currently supplying power. */
-    fun isSourceOn(b: Int): Boolean =
+    inline fun isSourceOn(b: Int): Boolean =
         b == Blocks.SIGNAL_LEVER_ON || b == Blocks.SIGNAL_PLATE_ON
 
     /** Bag item a signal block drops as (state variants collapse). */
-    fun baseItem(b: Int): Int = when {
+    inline fun baseItem(b: Int): Int = when {
         isWire(b) -> Blocks.SIGNAL_WIRE.toInt()
         isLever(b) -> Blocks.SIGNAL_LEVER.toInt()
         isPlate(b) -> Blocks.SIGNAL_PLATE.toInt()

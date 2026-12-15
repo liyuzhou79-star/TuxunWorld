@@ -203,7 +203,9 @@ object ChunkMesher {
     // reads replace the old six-vertex scan run in both
     // passes (v1.35.0). Band assignment is unchanged; the
     // expansion equivalence tests pin the corner order.
-    internal fun bandIndex(data: FloatArray, faceAt: Int): Int {
+    internal inline fun bandIndex(
+        data: FloatArray, faceAt: Int
+    ): Int {
         val y0 = data[faceAt + 1]
         val y1 = data[faceAt + VERTEX_FLOATS + 1]
         val minY = if (y0 < y1) y0 else y1
@@ -214,7 +216,9 @@ object ChunkMesher {
     }
 
     /** Highest vertex y of one mesher face (v1.84.0). */
-    internal fun faceTopY(data: FloatArray, faceAt: Int): Float {
+    internal inline fun faceTopY(
+        data: FloatArray, faceAt: Int
+    ): Float {
         var mx = data[faceAt + 1]
         for (v in 1..5) {
             val y = data[faceAt + v * VERTEX_FLOATS + 1]
@@ -228,7 +232,7 @@ object ChunkMesher {
      *  stays at or below the limit, so the first
      *  vertex over it settles the answer; deep
      *  faces still scan all six to confirm. */
-    internal fun faceTopAboveLimit(
+    internal inline fun faceTopAboveLimit(
         data: FloatArray, faceAt: Int, limit: Float
     ): Boolean {
         for (v in 0..5) {
@@ -255,7 +259,7 @@ object ChunkMesher {
      * Without a surface minimum every face is rest,
      * exactly the old partition.
      */
-    internal fun slotIndex(
+    internal inline fun slotIndex(
         data: FloatArray, faceAt: Int,
         maxBands: Int, surfaceMinY: Int
     ): Int {

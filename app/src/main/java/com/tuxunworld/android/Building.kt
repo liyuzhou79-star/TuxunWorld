@@ -95,7 +95,7 @@ package com.tuxunworld.android
  * the facing with corner posts, wood-like). Bag item 178.
  */
 object Building {
-    private const val BASE_UNSIGNED = 194
+    @PublishedApi internal const val BASE_UNSIGNED = 194
     const val COUNT = 110
 
     // Kinds, in bag-item order.
@@ -197,7 +197,7 @@ object Building {
     fun allIds(): List<Int> =
         (BASE_UNSIGNED..250).map { id(it) } + (256..308).map { id(it) }
 
-    fun isAny(b: Int): Boolean =
+    inline fun isAny(b: Int): Boolean =
         b in BASE_UNSIGNED..250 || b in 256..308
 
     /**
@@ -267,64 +267,64 @@ object Building {
         }
     }
 
-    fun isWool(b: Int): Boolean = kindOf(b) in WOOL_RED..WOOL_GREEN
-    fun isRoofStairs(b: Int): Boolean = kindOf(b) == ROOF_STAIRS
-    fun isWindow(b: Int): Boolean = kindOf(b) == WINDOW
-    fun isPillar(b: Int): Boolean = kindOf(b) == PILLAR
-    fun isBeam(b: Int): Boolean = kindOf(b) == BEAM
-    fun isLantern(b: Int): Boolean = kindOf(b) == LANTERN
+    inline fun isWool(b: Int): Boolean = kindOf(b) in WOOL_RED..WOOL_GREEN
+    inline fun isRoofStairs(b: Int): Boolean = kindOf(b) == ROOF_STAIRS
+    inline fun isWindow(b: Int): Boolean = kindOf(b) == WINDOW
+    inline fun isPillar(b: Int): Boolean = kindOf(b) == PILLAR
+    inline fun isBeam(b: Int): Boolean = kindOf(b) == BEAM
+    inline fun isLantern(b: Int): Boolean = kindOf(b) == LANTERN
     inline fun isCarpet(b: Int): Boolean =
         when (kindOf(b)) {
             CARPET_RED, CARPET_BLUE,
             in CARPET_YELLOW..CARPET_WHITE -> true
             else -> false
         }
-    fun isFenceGate(b: Int): Boolean = kindOf(b) == FENCE_GATE
-    fun isGateOpen(b: Int): Boolean =
+    inline fun isFenceGate(b: Int): Boolean = kindOf(b) == FENCE_GATE
+    inline fun isGateOpen(b: Int): Boolean =
         b in 213..214
-    fun isChimneyBrick(b: Int): Boolean = kindOf(b) == CHIMNEY_BRICK
+    inline fun isChimneyBrick(b: Int): Boolean = kindOf(b) == CHIMNEY_BRICK
     inline fun isColoredGlass(b: Int): Boolean =
         kindOf(b) in GLASS_CYAN..GLASS_PINK
-    fun isBookshelf(b: Int): Boolean = kindOf(b) == BOOKSHELF
-    fun isFrame(b: Int): Boolean = kindOf(b) == FRAME
-    fun isFlowerPot(b: Int): Boolean = kindOf(b) == FLOWER_POT
-    fun isBrickStairs(b: Int): Boolean = kindOf(b) == BRICK_STAIRS
-    fun isTable(b: Int): Boolean = kindOf(b) == TABLE
-    fun isChair(b: Int): Boolean = kindOf(b) == CHAIR
-    fun isBench(b: Int): Boolean = kindOf(b) == BENCH
-    fun isCabinet(b: Int): Boolean = kindOf(b) == CABINET
+    inline fun isBookshelf(b: Int): Boolean = kindOf(b) == BOOKSHELF
+    inline fun isFrame(b: Int): Boolean = kindOf(b) == FRAME
+    inline fun isFlowerPot(b: Int): Boolean = kindOf(b) == FLOWER_POT
+    inline fun isBrickStairs(b: Int): Boolean = kindOf(b) == BRICK_STAIRS
+    inline fun isTable(b: Int): Boolean = kindOf(b) == TABLE
+    inline fun isChair(b: Int): Boolean = kindOf(b) == CHAIR
+    inline fun isBench(b: Int): Boolean = kindOf(b) == BENCH
+    inline fun isCabinet(b: Int): Boolean = kindOf(b) == CABINET
     /** Wall variants (v1.42.0): fence-like profile, 1.5 tall. */
     inline fun isWall(b: Int): Boolean =
         kindOf(b) in MOSSY_WALL..BRICK_WALL
-    fun isLogStairs(b: Int): Boolean = kindOf(b) == LOG_STAIRS
-    fun isMossyStoneBrick(b: Int): Boolean =
+    inline fun isLogStairs(b: Int): Boolean = kindOf(b) == LOG_STAIRS
+    inline fun isMossyStoneBrick(b: Int): Boolean =
         kindOf(b) == MOSSY_STONE_BRICK
-    fun isBluePatternBrick(b: Int): Boolean =
+    inline fun isBluePatternBrick(b: Int): Boolean =
         kindOf(b) == BLUE_PATTERN_BRICK
-    fun isMapleStairs(b: Int): Boolean = kindOf(b) == MAPLE_STAIRS
-    fun isDisplayCabinet(b: Int): Boolean =
+    inline fun isMapleStairs(b: Int): Boolean = kindOf(b) == MAPLE_STAIRS
+    inline fun isDisplayCabinet(b: Int): Boolean =
         kindOf(b) == DISPLAY_CABINET
-    fun isBluestoneStairs(b: Int): Boolean =
+    inline fun isBluestoneStairs(b: Int): Boolean =
         kindOf(b) == BLUESTONE_STAIRS
-    fun isCherryStairs(b: Int): Boolean =
+    inline fun isCherryStairs(b: Int): Boolean =
         kindOf(b) == CHERRY_STAIRS
-    fun isStoneBrickStairs(b: Int): Boolean =
+    inline fun isStoneBrickStairs(b: Int): Boolean =
         kindOf(b) == STONE_BRICK_STAIRS
-    fun isBambooStairs(b: Int): Boolean =
+    inline fun isBambooStairs(b: Int): Boolean =
         kindOf(b) == BAMBOO_STAIRS
-    fun isMossyStairs(b: Int): Boolean =
+    inline fun isMossyStairs(b: Int): Boolean =
         kindOf(b) == MOSSY_STAIRS
-    fun isBluePatternStairs(b: Int): Boolean =
+    inline fun isBluePatternStairs(b: Int): Boolean =
         kindOf(b) == BLUE_PATTERN_STAIRS
-    fun isSandstoneStairs(b: Int): Boolean =
+    inline fun isSandstoneStairs(b: Int): Boolean =
         kindOf(b) == SANDSTONE_STAIRS
-    fun isBasaltStairs(b: Int): Boolean =
+    inline fun isBasaltStairs(b: Int): Boolean =
         kindOf(b) == BASALT_STAIRS
-    fun isAwning(b: Int): Boolean =
+    inline fun isAwning(b: Int): Boolean =
         kindOf(b) == AWNING
-    fun isBalustrade(b: Int): Boolean =
+    inline fun isBalustrade(b: Int): Boolean =
         kindOf(b) == BALUSTRADE
-    fun isArchDeck(b: Int): Boolean =
+    inline fun isArchDeck(b: Int): Boolean =
         kindOf(b) == ARCH_DECK
     /** Stairs-profile building variants (roof + brick + log). */
     inline fun isBuildingStairs(b: Int): Boolean =
@@ -339,10 +339,10 @@ object Building {
         }
 
     /** Same gate with open state flipped (axis kept). */
-    fun toggledGate(b: Int): Int {
+    inline fun toggledGate(b: Int): Int {
         val unsigned = b
         return if (unsigned in 211..214) {
-            id(if (unsigned < 213) unsigned + 2 else unsigned - 2)
+            if (unsigned < 213) unsigned + 2 else unsigned - 2
         } else {
             b
         }
@@ -362,7 +362,7 @@ object Building {
         }
 
     /** Shape-box kinds (everything except the full cubes). */
-    fun isShape(b: Int): Boolean = when (kindOf(b)) {
+    inline fun isShape(b: Int): Boolean = when (kindOf(b)) {
         ROOF_STAIRS, WINDOW, PILLAR, BEAM, LANTERN,
         CARPET_RED, CARPET_BLUE, FENCE_GATE,
         FRAME, FLOWER_POT, BRICK_STAIRS, TABLE, CHAIR, BENCH,
@@ -405,35 +405,35 @@ object Building {
         }
 
     /** Facing 0..3 of an awning variant, 0 otherwise. */
-    fun awningFacing(b: Int): Int =
+    inline fun awningFacing(b: Int): Int =
         if (isAwning(b)) b - 297 else 0
 
     /** Facing 0..3 of a balustrade variant, 0 otherwise. */
-    fun balustradeFacing(b: Int): Int =
+    inline fun balustradeFacing(b: Int): Int =
         if (isBalustrade(b)) b - 301 else 0
 
     /** Facing 0..3 of an arch-deck variant, 0 otherwise. */
-    fun archDeckFacing(b: Int): Int =
+    inline fun archDeckFacing(b: Int): Int =
         if (isArchDeck(b)) b - 305 else 0
 
     /** Facing 0..3 of a bookshelf variant, 0 otherwise. */
-    fun bookshelfFacing(b: Int): Int =
+    inline fun bookshelfFacing(b: Int): Int =
         if (isBookshelf(b)) b - 218 else 0
 
     /** Facing 0..3 of a cabinet variant, 0 otherwise. */
-    fun cabinetFacing(b: Int): Int =
+    inline fun cabinetFacing(b: Int): Int =
         if (isCabinet(b)) b - 236 else 0
 
     /** Facing 0..3 of a display-cabinet variant, 0 otherwise. */
-    fun displayCabinetFacing(b: Int): Int =
+    inline fun displayCabinetFacing(b: Int): Int =
         if (isDisplayCabinet(b)) b - 261 else 0
 
     /** Facing 0..3 of a chair variant, 0 otherwise. */
-    fun chairFacing(b: Int): Int =
+    inline fun chairFacing(b: Int): Int =
         if (isChair(b)) b - 230 else 0
 
     /** Axis of a window/beam/bench variant: 0 = z, 1 = x. */
-    fun axisOf(b: Int): Int = when (b) {
+    inline fun axisOf(b: Int): Int = when (b) {
         204, 206, 212, 214, 223, 235 -> 1
         else -> 0
     }

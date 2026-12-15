@@ -43,8 +43,8 @@ object Piston {
     /** Tile-face direction index of the back face for each facing. */
     val BACK_DIR = intArrayOf(5, 1, 4, 0, 3, 2)
 
-    private const val BASE_UNSIGNED = 128
-    private const val GROUP_COUNT = 6
+    @PublishedApi internal const val BASE_UNSIGNED = 128
+    @PublishedApi internal const val GROUP_COUNT = 6
 
     fun id(sticky: Boolean, extended: Boolean, head: Boolean, facing: Int): Int {
         val group = when {
@@ -59,7 +59,7 @@ object Piston {
     fun allIds(): List<Int> =
         (0 until GROUP_COUNT * 6).map { (BASE_UNSIGNED + it) }
 
-    private fun groupOf(b: Int): Int {
+    @PublishedApi internal inline fun groupOf(b: Int): Int {
         val unsigned = b
         if (unsigned !in BASE_UNSIGNED until BASE_UNSIGNED + GROUP_COUNT * 6) {
             return -1
@@ -68,28 +68,28 @@ object Piston {
     }
 
     /** Any piston cell: base (either state) or head, either kind. */
-    fun isAny(b: Int): Boolean = groupOf(b) >= 0
+    inline fun isAny(b: Int): Boolean = groupOf(b) >= 0
 
     /** Piston base cell (retracted or extended), not the head. */
-    fun isPiston(b: Int): Boolean {
+    inline fun isPiston(b: Int): Boolean {
         val g = groupOf(b)
         return g == 0 || g == 1 || g == 3 || g == 4
     }
 
-    fun isHead(b: Int): Boolean {
+    inline fun isHead(b: Int): Boolean {
         val g = groupOf(b)
         return g == 2 || g == 5
     }
 
-    fun isSticky(b: Int): Boolean = groupOf(b) >= 3
+    inline fun isSticky(b: Int): Boolean = groupOf(b) >= 3
 
-    fun isExtended(b: Int): Boolean {
+    inline fun isExtended(b: Int): Boolean {
         val g = groupOf(b)
         return g == 1 || g == 4
     }
 
     /** Facing 0..5 of a piston variant, 0 for anything else. */
-    fun facingOf(b: Int): Int {
+    inline fun facingOf(b: Int): Int {
         val unsigned = b
         if (groupOf(b) < 0) return 0
         return (unsigned - BASE_UNSIGNED) % 6
@@ -98,7 +98,7 @@ object Piston {
     fun dirOf(b: Int): IntArray = DIRS[facingOf(b)]
 
     /** Bag item a piston variant drops as. */
-    fun itemOf(b: Int): Int =
+    inline fun itemOf(b: Int): Int =
         if (isSticky(b)) Items.STICKY_PISTON else Items.PISTON
 
     fun nameOf(b: Int): String =
