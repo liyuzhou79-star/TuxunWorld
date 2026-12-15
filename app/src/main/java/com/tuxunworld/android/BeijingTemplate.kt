@@ -6,6 +6,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.sqrt
 
 /**
@@ -939,15 +940,9 @@ object BeijingTemplate {
      * the city itself, no legend, no labels.
      */
     fun mapColor(col: Col): Int = when (col.kind) {
-        BUILDING -> {
-            val v = (235 - col.heightM * 2).coerceIn(110, 235)
-            if (col.style == 7) {
-                (0xFF shl 24) or (190 shl 16) or (150 shl 8) or 70
-            } else {
-                (0xFF shl 24) or (v shl 16) or
-                    ((v - 18) shl 8) or (v - 42)
-            }
-        }
+        BUILDING -> buildingMapColor(
+            col.heightM, col.style, col.landmark
+        )
         ROAD, BRIDGE ->
             if (col.roadClass < 3) 0xFFFAF0C8.toInt()
             else 0xFFF5F5F0.toInt()
@@ -957,5 +952,71 @@ object BeijingTemplate {
         FIELD -> 0xFFDCCDA0.toInt()
         SPORT -> 0xFFA8CDA0.toInt()
         else -> 0xFFA8C68C.toInt()
+    }
+
+    /**
+     * Building map colour by height (v6.27.0): a log
+     * scale so supertalls stay distinguishable (the
+     * old linear shade saturated above 62 m). Low
+     * warm paper, mid terracotta, high slate blue;
+     * ancient style 7 runs an ochre ramp; handmade
+     * landmarks blend toward gold so they pop on the
+     * label-free map.
+     */
+    fun buildingMapColor(
+        heightM: Int, style: Int, landmark: Int
+    ): Int {
+        val t = (ln(1f + heightM.coerceIn(0, 255)) /
+            ln(256f)).coerceIn(0f, 1f)
+        fun lerp(a: Int, b: Int, f: Float): Int =
+            (a + (b - a) * f).toInt()
+        fun ramp(
+            stops: Array<IntArray>, f: Float
+        ): IntArray {
+            // stops: [t*100, r, g, b] rows, ascending.
+            for (i in 1 until stops.size) {
+                if (f * 100 <= stops[i][0]) {
+                    val a = stops[i - 1]
+                    val b = stops[i]
+                    val g = (f * 100 - a[0]) /
+                        (b[0] - a[0]).toFloat()
+                    return intArrayOf(
+                        lerp(a[1], b[1], g),
+                        lerp(a[2], b[2], g),
+                        lerp(a[3], b[3], g)
+                    )
+                }
+            }
+            val last = stops[stops.size - 1]
+            return intArrayOf(last[1], last[2], last[3])
+        }
+        var rgb = if (style == 7) {
+            ramp(
+                arrayOf(
+                    intArrayOf(0, 205, 164, 96),
+                    intArrayOf(55, 178, 128, 70),
+                    intArrayOf(100, 142, 96, 48)
+                ), t
+            )
+        } else {
+            ramp(
+                arrayOf(
+                    intArrayOf(0, 240, 230, 208),
+                    intArrayOf(38, 218, 182, 142),
+                    intArrayOf(62, 172, 132, 108),
+                    intArrayOf(82, 104, 118, 146),
+                    intArrayOf(100, 52, 64, 98)
+                ), t
+            )
+        }
+        if (landmark != LM_NONE) {
+            rgb = intArrayOf(
+                lerp(rgb[0], 214, 0.35f),
+                lerp(rgb[1], 166, 0.35f),
+                lerp(rgb[2], 64, 0.35f)
+            )
+        }
+        return (0xFF shl 24) or (rgb[0] shl 16) or
+            (rgb[1] shl 8) or rgb[2]
     }
 }
