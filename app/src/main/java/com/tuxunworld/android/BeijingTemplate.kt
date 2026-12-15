@@ -732,6 +732,9 @@ object BeijingTemplate {
     const val LM_ARENA = 25
     // Old Shanghai theatres (v6.41.0).
     const val LM_THEATRE_OLD = 26
+    // Wukang / Broadway Mansions (v6.42.0).
+    const val LM_WUKANG = 27
+    const val LM_BROADWAY = 28
     const val OLDTOWN_RADIUS_U = 1100f
 
     // Yuyuan garden centre (Huxinting), asset units,
@@ -788,6 +791,9 @@ object BeijingTemplate {
             name == "美琪大戏院" ||
             name == "大光明电影院" ||
             name == "国泰电影院" -> LM_THEATRE_OLD
+        name == "武康大楼" -> LM_WUKANG
+        name == "上海大厦" -> LM_BROADWAY
+        name == "河滨大楼" -> LM_BUND_CLASSIC
         else -> LM_NONE
     }
 
@@ -1100,6 +1106,20 @@ object BeijingTemplate {
             LM_THEATRE_OLD -> Recipe(
                 0.72f + 0.28f * u, 0f, 23
             )
+            LM_WUKANG -> Recipe(
+                0.62f + 0.38f * u, 0f, 24
+            )
+            LM_BROADWAY -> {
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                val h = when {
+                    e <= 0.30f -> 1f
+                    e <= 0.58f -> 0.84f
+                    else -> 0.68f
+                }
+                Recipe(h, 0f, 8)
+            }
             else -> null
         }
     }

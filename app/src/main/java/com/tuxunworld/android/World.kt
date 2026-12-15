@@ -7001,6 +7001,19 @@ class World(
                                             Blocks.SHOP_FACADE
                                         else -> Blocks.BRICK
                                     }
+                                // Wukang ship prow
+                                // (v6.42.0).
+                                recipe != null &&
+                                    recipe.shell == 24 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.PARAPET
+                                        rel % 12 < 2 ->
+                                            Blocks.PARAPET
+                                        rel <= 3 && edge ->
+                                            Blocks.SHOP_FACADE
+                                        else -> Blocks.BRICK
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {
