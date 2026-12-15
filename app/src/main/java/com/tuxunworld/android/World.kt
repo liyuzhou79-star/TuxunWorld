@@ -3458,7 +3458,8 @@ class World(
     // hash2 / valueNoise read these per generated column, so
     // every noise call paid a delegate check. Pure functions of
     // the seed; values are identical.
-    private val spawnCenterCache: IntArray =
+    @PublishedApi
+    internal val spawnCenterCache: IntArray =
         if (generatorVersion < 10) {
             intArrayOf(0, 0)
         } else {
@@ -3503,7 +3504,7 @@ class World(
      * to Inf and land on the cap, same saturated
      * verdicts as before. Internal for tests.
      */
-    internal fun spawnDist(x: Int, z: Int): Float {
+    internal inline fun spawnDist(x: Int, z: Int): Float {
         val c = spawnCenterCache
         val dx = (x - c[0]).toFloat()
         val dz = (z - c[1]).toFloat()
@@ -3617,7 +3618,8 @@ class World(
         return h xor (h ushr 31)
     }
 
-    private val seedMix: Long = strongMix(seed)
+    @PublishedApi
+    internal val seedMix: Long = strongMix(seed)
 
     // Noise/hash version shape once (v1.99.0):
     // valueNoise/valueNoiseAbove ask about five
@@ -3632,19 +3634,23 @@ class World(
     // floors and fractions the same, NaN stays
     // NaN), and the multipliers are the exact
     // constants each branch used.
+    @PublishedApi
     internal val strongNoise: Boolean =
         generatorVersion >= 10
-    private val hashXMult: Long = if (strongNoise) {
+    @PublishedApi
+    internal val hashXMult: Long = if (strongNoise) {
         -7046029254386353131L
     } else {
         374761393L
     }
-    private val hashZMult: Long = if (strongNoise) {
+    @PublishedApi
+    internal val hashZMult: Long = if (strongNoise) {
         -4658895280553007687L
     } else {
         668265263L
     }
-    private val hash3YMult: Long = if (strongNoise) {
+    @PublishedApi
+    internal val hash3YMult: Long = if (strongNoise) {
         -7723592293110705685L
     } else {
         2246822519L
@@ -3672,14 +3678,21 @@ class World(
     // four); xor (v10+) and addition (older) are both
     // associative under Long overflow, so every corner
     // hash is bit-identical.
-    internal fun hash2XTerm(x: Int): Long =
+    // Hot small functions inlined (v2.4.0): the
+    // hash terms/raw conversions, noise-cache
+    // fetch, smoothstep and spawnDist run tens
+    // of thousands of times a chunk; inline
+    // expands the same expressions at the call
+    // site (fields are @PublishedApi for the
+    // expansion), so every value is unchanged.
+    internal inline fun hash2XTerm(x: Int): Long =
         x.toLong() * hashXMult
 
-    internal fun hash2ZTerm(z: Int): Long =
+    internal inline fun hash2ZTerm(z: Int): Long =
         z.toLong() * hashZMult
 
     /** [hash2] from precomputed coordinate terms. */
-    internal fun hash2FromTerms(xTerm: Long, zTerm: Long): Float =
+    internal inline fun hash2FromTerms(xTerm: Long, zTerm: Long): Float =
         hashRawToFloat(hash2RawFromTerms(xTerm, zTerm))
 
     /** Raw 24-bit [hash2] value before the float
@@ -3692,6 +3705,7 @@ class World(
      *  division per rejected candidate. Survivors
      *  convert back with [hashRawToFloat], the
      *  exact quotient [hash2] returned. */
+    @PublishedApi
     internal fun hash2RawFromTerms(
         xTerm: Long, zTerm: Long
     ): Int {
@@ -3714,7 +3728,7 @@ class World(
 
     /** Exact float quotient of a raw 24-bit hash
      *  (v1.97.0), the value [hash2]/[hash3] return. */
-    internal fun hashRawToFloat(raw: Int): Float =
+    internal inline fun hashRawToFloat(raw: Int): Float =
         raw.toFloat() / 0xFFFFFFL.toFloat()
 
     private fun hash2(x: Int, z: Int): Float =
@@ -3734,7 +3748,7 @@ class World(
      * addition (older) are both associative under Long
      * overflow, so splitting the base out is bit-exact.
      */
-    internal fun hash3ColumnBase(x: Int, z: Int): Long =
+    internal inline fun hash3ColumnBase(x: Int, z: Int): Long =
         if (strongNoise) {
             seedMix xor
                 (x.toLong() * hashXMult) xor
@@ -3756,7 +3770,7 @@ class World(
      * threshold, so raw <= cutoff decides the same as
      * the old float compare for every raw value.
      */
-    internal fun hash3RawFromBase(base: Long, y: Int): Int {
+    internal inline fun hash3RawFromBase(base: Long, y: Int): Int {
         if (strongNoise) {
             var h = base xor
                 (y.toLong() * hash3YMult)
@@ -3863,7 +3877,7 @@ class World(
      *  the world/seed owner changed (v1.96.0: the
      *  owner check valueNoise ran inline, shared
      *  with valueNoiseAbove). */
-    private fun noiseCacheFor(): NoiseCache {
+    private inline fun noiseCacheFor(): NoiseCache {
         val cache = noiseCache.get()
         val strong = strongNoise
         val owner = noiseOwnerKey
@@ -4231,7 +4245,7 @@ class World(
      * every result is bit-identical; saturated calls skip
      * the division, the clamp and the polynomial.
      */
-    internal fun smoothstep(edge0: Float, edge1: Float, v: Float): Float {
+    internal inline fun smoothstep(edge0: Float, edge1: Float, v: Float): Float {
         if (edge1 > edge0) {
             if (v <= edge0) return 0f
             if (v >= edge1) return 1f

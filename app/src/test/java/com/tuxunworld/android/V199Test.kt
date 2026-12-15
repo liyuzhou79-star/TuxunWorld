@@ -383,7 +383,7 @@ class V199Test {
         val world = source("World.kt")
         assertTrue(world.contains("internal val strongNoise"))
         assertTrue(world.contains("private val noiseShiftX"))
-        assertTrue(world.contains("private val hashXMult"))
+        assertTrue(world.contains("internal val hashXMult"))
         assertTrue(world.contains("val x = xIn + noiseShiftX"))
         assertTrue(
             !world.contains(

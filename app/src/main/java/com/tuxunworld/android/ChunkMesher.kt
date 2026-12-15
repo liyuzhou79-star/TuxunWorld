@@ -25,8 +25,12 @@ object ChunkMesher {
         Perf.DEFAULT_LIGHTING_INDEX
     )
 
+    // aoFactor/faceShade/faceGlow inlined
+    // (v2.4.0): called per face/corner on the
+    // mesher worker; same expressions expanded
+    // at the call site, shading unchanged.
     /** AO factor for one face corner (pure, unit-tested). */
-    fun aoFactor(side1: Boolean, side2: Boolean, corner: Boolean): Float {
+    inline fun aoFactor(side1: Boolean, side2: Boolean, corner: Boolean): Float {
         if (aoStrength <= 0f) return 1f
         val level = if (side1 && side2) {
             0
@@ -1608,7 +1612,7 @@ object ChunkMesher {
     }
 
     /** Direction shade x leaf tint (before AO and glow). */
-    private fun faceShade(dir: Int, light: Float, block: Int): Float {
+    private inline fun faceShade(dir: Int, light: Float, block: Int): Float {
         val tint = when (block) {
             Blocks.LEAVES_DARK -> 0.68f
             Blocks.LEAVES_LIGHT -> 1.22f
@@ -1617,7 +1621,7 @@ object ChunkMesher {
         return min(2f, SHADES[dir] + light) * tint
     }
 
-    private fun faceGlow(block: Int): Float =
+    private inline fun faceGlow(block: Int): Float =
         if (block == Blocks.EMBER_BLOCK || block == Blocks.LAVA) {
             0.9f
         } else {
