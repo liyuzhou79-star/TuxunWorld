@@ -3795,7 +3795,14 @@ class World(
             ) {
                 return Blocks.GRAVEL
             }
+            // Snow hash gate (v5.3.0 audit): cover
+            // is 0 on warm ground below the
+            // effective snow line band, so those
+            // far cells skip the hash entirely.
             if (grassy && h > SEA + 6 &&
+                (temp < 0.40f ||
+                    h > snowLine() - 13 +
+                    (temp - 0.42f) * 36f) &&
                 hash2(x * 61 + 7, z * 61 + 13) <
                 Nature18.snowCover(
                     temp, h, SEA, snowLine(), moist
@@ -3971,6 +3978,42 @@ class World(
                 )
             ) {
                 return Blocks.DIRT
+            }
+            // Mangrove mud / glacier moraine /
+            // badlands talus, far form (v5.3.0,
+            // v25): same hashes as chunk
+            // generation, cheap gates first.
+            if (generatorVersion >= 25 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                biome == Survival.Biome.MANGROVE &&
+                hash2(x * 157 + 3, z * 157 + 11) <
+                Nature25.mangroveMudChance(
+                    kotlin.math.abs(farDropSouth), moist
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 25 &&
+                h >= SEA + 2 && temp < 0.40f &&
+                kotlin.math.abs(farDropSouth) <= 2 &&
+                biome == Survival.Biome.GLACIER &&
+                hash2(x * 163 + 5, z * 163 + 13) <
+                Nature25.glacierMoraineChance(
+                    h, SEA,
+                    kotlin.math.abs(farDropSouth), temp
+                )
+            ) {
+                return Blocks.GRAVEL
+            }
+            if (generatorVersion >= 25 &&
+                kotlin.math.abs(farDropSouth) <= 3 &&
+                biome == Survival.Biome.BADLANDS &&
+                hash2(x * 167 + 7, z * 167 + 17) <
+                Nature25.badlandsTalusChance(
+                    kotlin.math.abs(farDropSouth), moist
+                )
+            ) {
+                return Blocks.GRAVEL
             }
             if (h in SEA + 1..SEA + 3 &&
                 biome != Survival.Biome.JUNGLE &&
@@ -6451,6 +6494,42 @@ class World(
                                     hi, SEA, slope,
                                     natureMoist
                                 ) -> Blocks.DIRT
+                            // Mangrove mud / glacier
+                            // moraine / badlands talus
+                            // (v5.3.0, v25), gates
+                            // before hash.
+                            generatorVersion >= 25 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.MANGROVE &&
+                                hash2(
+                                    x * 157 + 3, z * 157 + 11
+                                ) <
+                                Nature25.mangroveMudChance(
+                                    slope, natureMoist
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 25 &&
+                                hi >= SEA + 2 &&
+                                colTemp < 0.40f &&
+                                slope <= 2 &&
+                                biome ==
+                                Survival.Biome.GLACIER &&
+                                hash2(
+                                    x * 163 + 5, z * 163 + 13
+                                ) <
+                                Nature25.glacierMoraineChance(
+                                    hi, SEA, slope, colTemp
+                                ) -> Blocks.GRAVEL
+                            generatorVersion >= 25 &&
+                                slope <= 3 &&
+                                biome ==
+                                Survival.Biome.BADLANDS &&
+                                hash2(
+                                    x * 167 + 7, z * 167 + 17
+                                ) <
+                                Nature25.badlandsTalusChance(
+                                    slope, natureMoist
+                                ) -> Blocks.GRAVEL
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
@@ -6659,6 +6738,7 @@ class World(
                                     Survival.Biome.FLOWER_PLAINS ||
                                     biome ==
                                     Survival.Biome.TUNDRA) &&
+                                natureSnow > 0f &&
                                 hash2(x * 61 + 7, z * 61 + 13) <
                                 natureSnow -> Blocks.SNOW
                             // Pebble strand (v4.9.0,

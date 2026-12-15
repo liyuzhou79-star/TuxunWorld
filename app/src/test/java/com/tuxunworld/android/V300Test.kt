@@ -537,7 +537,7 @@ class V300Test {
                 0
             } else {
                 ((oldStage + 1) * 24 + 9) / 10
-                    .coerceIn(1, 24)
+                    .coerceIn(1, 25)
             }
             assertEquals(oldCount, DigCracks.segmentCount(progress))
             assertTrue(oldCount >= prev)

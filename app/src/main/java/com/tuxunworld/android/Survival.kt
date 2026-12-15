@@ -2044,3 +2044,87 @@ object Nature24 {
             .coerceIn(0f, 0.34f)
     }
 }
+
+/**
+ * Mangrove tidal mud, glacier moraine and badlands
+ * talus (v5.3.0, generator v25, new saves only):
+ * mud patches between mangrove roots on flat wet
+ * ground, gravel moraine at the cool glacier edge,
+ * and dry talus gravel at badlands feet. Biome
+ * identity, shares and patches stay the v17-v24
+ * field; pure functions only.
+ */
+object Nature25 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Mangrove tidal-mud probability: flat ground
+     * only (slope <= 1) that holds water. Dry
+     * (moisture <= 0.25) or steep ground is 0.
+     */
+    fun mangroveMudChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 1) return 0f
+        return (0.32f * smoothstep(
+            0.25f, 0.85f, moisture.coerceIn(0f, 1f)
+        )).coerceIn(0f, 0.32f)
+    }
+
+    /**
+     * Glacier-moraine gravel probability: gentle
+     * cool ground (slope <= 2, temperature < 0.40)
+     * from SEA+2 up, stronger low at the ice edge
+     * and fading with height. Warm, steep or
+     * shore ground is exactly 0.
+     */
+    fun glacierMoraineChance(
+        height: Int, seaLevel: Int,
+        slope: Int, temperature: Float
+    ): Float {
+        if (slope > 2 || temperature >= 0.40f ||
+            height < seaLevel + 2
+        ) {
+            return 0f
+        }
+        val low = 1f - smoothstep(
+            (seaLevel + 8).toFloat(),
+            (seaLevel + 30).toFloat(),
+            height.toFloat()
+        ) * 0.7f
+        val cool = ((0.40f - temperature) * 2.2f)
+            .coerceIn(0f, 1f)
+        val gentle = if (slope == 0) 0.85f else
+            if (slope == 1) 1f else 0.8f
+        return (0.28f * low * cool * gentle)
+            .coerceIn(0f, 0.28f)
+    }
+
+    /**
+     * Badlands-talus gravel probability: gentle
+     * dry ground (slope <= 3), strongest on a
+     * one-block step where fallen rubble rests.
+     * Steep ground is exactly 0.
+     */
+    fun badlandsTalusChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 3) return 0f
+        val gentle = when (slope) {
+            0 -> 0.7f
+            1 -> 1f
+            2 -> 0.85f
+            else -> 0.6f
+        }
+        val dry = 1f - 0.5f * moisture.coerceIn(0f, 1f)
+        return (0.26f * gentle * dry)
+            .coerceIn(0f, 0.26f)
+    }
+}

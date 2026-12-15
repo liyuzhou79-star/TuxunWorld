@@ -109,7 +109,7 @@ class V520Test {
                 exaggerated = true
             )
             val fresh = World(
-                seed, generatorVersion = 24,
+                seed, generatorVersion = 25,
                 exaggerated = true
             )
             for (gz in 0 until n) {
@@ -183,8 +183,8 @@ class V520Test {
 
     @Test
     fun chunkDeterministicAndWiring() {
-        val a = World(520520L, generatorVersion = 24)
-        val b = World(520520L, generatorVersion = 24)
+        val a = World(520520L, generatorVersion = 25)
+        val b = World(520520L, generatorVersion = 25)
         val spawn = a.spawnBlock()
         val cx = a.chunkXOf(spawn[0])
         val cz = a.chunkZOf(spawn[2])
@@ -209,12 +209,12 @@ class V520Test {
         assertTrue(checked > 50)
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 24")
+                .contains("generatorVersion = 25")
         )
         assertTrue(
-            src("SaveStore.kt").contains("coerceIn(1, 24)")
+            src("SaveStore.kt").contains("coerceIn(1, 25)")
         )
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 24)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 25)"))
         assertTrue(src("World.kt").contains("Nature24."))
         assertTrue(
             src("Survival.kt").contains("object Nature24")
@@ -225,7 +225,7 @@ class V520Test {
                 .generatorVersion
         )
         assertEquals(
-            24,
+            25,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
@@ -234,7 +234,7 @@ class V520Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 143"))
-        assertTrue(gradle.contains("versionName = \"5.2.0\""))
+        assertTrue(gradle.contains("versionCode = 144"))
+        assertTrue(gradle.contains("versionName = \"5.3.0\""))
     }
 }
