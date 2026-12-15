@@ -44,8 +44,10 @@ class V6300Test {
             BeijingTemplate.LM_GATE,
             BeijingTemplate.landmarkOf("正阳门")
         )
+        // Arrow towers joined the gate recipe in
+        // v6.44.0.
         assertEquals(
-            BeijingTemplate.LM_NONE,
+            BeijingTemplate.LM_GATE,
             BeijingTemplate.landmarkOf("正阳门箭楼")
         )
     }
@@ -100,7 +102,7 @@ class V6300Test {
         }
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 194"))
-        assertTrue(gradle.contains("versionName = \"6.43.0\""))
+        assertTrue(gradle.contains("versionCode = 195"))
+        assertTrue(gradle.contains("versionName = \"6.44.0\""))
     }
 }
