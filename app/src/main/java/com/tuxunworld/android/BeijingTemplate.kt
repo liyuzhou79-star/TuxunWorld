@@ -32,6 +32,20 @@ object BeijingTemplate {
     const val SPAWN5_X = 2989
     const val SPAWN5_Z = -1221
 
+    /**
+     * On-demand footway pack (v6.21.0): ring-5 small
+     * paths excluded from the APK for size, hosted as
+     * a release asset, downloaded from the template
+     * detail page into filesDir and merged on entry.
+     */
+    const val FOOTWAY_PACK_FILE = "beijing_ring5_footway"
+    const val FOOTWAY_PACK_URL =
+        "https://github.com/liyuzhou79-star/TuxunWorld/" +
+            "releases/download/v6.21.0/" + FOOTWAY_PACK_FILE
+
+    @Volatile var extraRoadsLoaded: Boolean = false
+        private set
+
     /** Which Beijing asset is resident (3 ring2, 4 ring5). */
     @Volatile var loadedId: Int = 0
         private set
@@ -155,6 +169,7 @@ object BeijingTemplate {
         synchronized(this) {
             if (loaded && loadedId == id) return
             loadedId = id
+            extraRoadsLoaded = false
             val raw = GZIPInputStream(gz).readBytes()
             val r = Reader(raw)
             require(String(r.bytes(4)) == "TWBJ") { "beijing magic" }
@@ -227,6 +242,52 @@ object BeijingTemplate {
         }
     }
 
+    /**
+     * Merge an on-demand road pack (same TWBJ format,
+     * roads only) into the resident template and
+     * rebuild the road index. Returns segments added;
+     * a second call without reloading the main asset
+     * adds nothing.
+     */
+    fun loadExtraRoads(gz: InputStream): Int {
+        synchronized(this) {
+            if (extraRoadsLoaded || !loaded) return 0
+            val raw = GZIPInputStream(gz).readBytes()
+            val r = Reader(raw)
+            require(String(r.bytes(4)) == "TWBJ") {
+                "footway magic"
+            }
+            require(r.u8() == 1) { "footway version" }
+            val nameCount = r.u32()
+            repeat(nameCount) { r.bytes(r.u16()) }
+            val nb = r.u32()
+            repeat(nb) {
+                r.u8(); r.u8(); r.u16()
+                val nv = r.u16()
+                repeat(nv * 2) { r.i16() }
+            }
+            val nr = r.u32()
+            val extra = Array(nr) {
+                val x1 = r.i16(); val z1 = r.i16()
+                val x2 = r.i16(); val z2 = r.i16()
+                val w = r.u8(); val cls = r.u8(); r.u16()
+                Road(x1, z1, x2, z2, w / 2f, cls, 0)
+            }
+            roads = roads + extra
+            rIndex = index(roads.map {
+                val m = it.halfU.toInt() + 2
+                intArrayOf(
+                    minOf(it.x1, it.x2) - m,
+                    minOf(it.z1, it.z2) - m,
+                    maxOf(it.x1, it.x2) + m,
+                    maxOf(it.z1, it.z2) + m
+                )
+            })
+            extraRoadsLoaded = true
+            return nr
+        }
+    }
+
     /** Test hook: one synthetic named building + road. */
     internal fun injectForTest() {
         names = arrayOf("", "天安门", "长安街")
@@ -249,6 +310,7 @@ object BeijingTemplate {
         names = emptyArray(); buildings = emptyArray()
         roads = emptyArray(); areas = emptyArray()
         pois = emptyArray(); cctv = emptyArray()
+        extraRoadsLoaded = false
         bIndex = emptyMap(); rIndex = emptyMap()
         aIndex = emptyMap(); loadedId = 0
     }

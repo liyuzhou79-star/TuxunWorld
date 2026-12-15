@@ -10,7 +10,8 @@ import gzip, math, struct, sys, zlib, collections
 PBF = '/home/hatch/workspace/tuxunworld-project/earth-templates/beijing/raw/beijing-latest.osm.pbf'
 import os
 RING = os.environ.get('BJ_RING', '2')
-OUT = '/home/hatch/workspace/tuxunworld-project/repo/app/src/main/assets/earth/beijing_ring' + RING
+FOOTWAY = os.environ.get('BJ_FOOTWAY') == '1'  # v6.21.0 on-demand pack
+OUT = os.environ.get('BJ_OUT') or ('/home/hatch/workspace/tuxunworld-project/repo/app/src/main/assets/earth/beijing_ring' + RING)
 PREVIEW = '/home/hatch/workspace/tuxunworld-project/repo/app/src/main/assets/earth/beijing_preview' + ('_ring5' if RING == '5' else '') + '.png'
 
 POLY2 = [(116.365,39.952),(116.418,39.952),(116.432,39.930),(116.432,39.890),
@@ -339,7 +340,7 @@ def nid(n):
 buildings = []; roads = []; areas = []
 member_ways = set()
 rel_feats = []
-for t, members in rels:
+for t, members in ([] if FOOTWAY else rels):
     for typ, ref, role in members:
         if typ == 1 and role in ('outer', ''):
             member_ways.add(ref)
@@ -374,12 +375,17 @@ for t, coords in rel_feats:
     elif t.get('landuse') in ('forest','grass','meadow','recreation_ground','cemetery'): add_area(2, coords)
 
 for wid, (t, coords) in ways.items():
-    if 'building' in t or 'building:part' in t:
+    if FOOTWAY and 'highway' not in t:
+        continue
+    if not FOOTWAY and ('building' in t or 'building:part' in t):
         if wid not in member_ways: add_building(t, coords)
     elif 'highway' in t:
         hw = t['highway']
         if hw not in ROAD_W: continue
-        if RING == '5' and hw in ('footway','path','cycleway',
+        if FOOTWAY and hw not in ('footway','path','cycleway',
+                'steps','track','service'):
+            continue
+        if RING == '5' and not FOOTWAY and hw in ('footway','path','cycleway',
                 'steps','track','service'):
             continue
         if t.get('tunnel') in ('yes','building_passage'): continue
@@ -391,7 +397,7 @@ for wid, (t, coords) in ways.items():
         if lanes and hw in ('primary','secondary','tertiary','trunk','motorway'):
             w = max(w, lanes * 3.5 + 4)
         wq = max(2, min(90, round(w * 2)))
-        nm = nid(t.get('name', ''))
+        nm = 0 if FOOTWAY else nid(t.get('name', ''))
         pts = dp([proj(c) for c in coords], 2.5 if RING == '5' else 0.5)
         for i in range(len(pts) - 1):
             mid = ((coords[i][0] + coords[i+1][0]) / 2 if i + 1 < len(coords) else coords[i][0],
@@ -452,7 +458,7 @@ if RING == '5' and len(pois) > 6000:
     pois = pois[:5800] + pois[-200:]
 poi_out = []
 seen = set()
-for name, lon, lat in pois:
+for name, lon, lat in ([] if FOOTWAY else pois):
     key = (name, round(lon, 4), round(lat, 4))
     if key in seen: continue
     seen.add(key)
@@ -461,7 +467,7 @@ for name, lon, lat in pois:
 print('buildings', len(buildings), 'named', sum(1 for b in buildings if b[2]),
       'roads', len(roads), 'areas', len(areas), 'pois', len(poi_out),
       'names', len(names))
-print('height max', max(b[1] for b in buildings),
+print('height max', max([b[1] for b in buildings] or [0]),
       'styles', collections.Counter(b[0] for b in buildings))
 
 buf = bytearray()
@@ -488,6 +494,8 @@ gz = gzip.compress(raw, 9)
 open(OUT, 'wb').write(gz)
 print('raw', len(raw), 'gzip', len(gz), '->', OUT)
 
+if FOOTWAY:
+    raise SystemExit(0)
 # preview: real city look, no labels/legend
 from PIL import Image, ImageDraw
 W, H = (1100, 1024) if RING == '5' else (1100, 1520)

@@ -3693,6 +3693,7 @@ class MainActivity : Activity() {
                 if (BeijingTemplate.loaded &&
                     BeijingTemplate.loadedId == template
                 ) {
+                    mergeFootwayPack(template)
                     return
                 }
                 val asset = if (
@@ -3705,6 +3706,7 @@ class MainActivity : Activity() {
                 assets.open(asset).use {
                     BeijingTemplate.load(it, template)
                 }
+                mergeFootwayPack(template)
             }
             EarthTemplate.ICELAND -> {
                 if (EarthTemplate.loaded) return
@@ -3715,6 +3717,81 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    /** Downloaded template packs live here. */
+    private fun footwayPackFile(): File = File(
+        File(filesDir, "template-packs"),
+        BeijingTemplate.FOOTWAY_PACK_FILE
+    )
+
+    /**
+     * Merge the downloaded ring-5 footway pack when
+     * present (v6.21.0); absent or unreadable pack
+     * leaves the template exactly as shipped.
+     */
+    private fun mergeFootwayPack(template: Int) {
+        if (template != EarthTemplate.BEIJING5) return
+        if (BeijingTemplate.extraRoadsLoaded) return
+        val f = footwayPackFile()
+        if (!f.isFile || f.length() == 0L) return
+        try {
+            f.inputStream().use {
+                BeijingTemplate.loadExtraRoads(it)
+            }
+        } catch (e: Throwable) {
+            // Corrupt pack must never block entry.
+        }
+    }
+
+    /**
+     * Download the footway pack in the background,
+     * reporting progress percent (or -1 on failure)
+     * on the UI thread.
+     */
+    private fun downloadFootwayPack(
+        onProgress: (Int) -> Unit
+    ) {
+        Thread {
+            var ok = false
+            try {
+                val dir = File(filesDir, "template-packs")
+                dir.mkdirs()
+                val tmp = File(dir, "footway.tmp")
+                val conn = java.net.URL(
+                    BeijingTemplate.FOOTWAY_PACK_URL
+                ).openConnection()
+                    as java.net.HttpURLConnection
+                conn.connectTimeout = 15000
+                conn.readTimeout = 60000
+                conn.instanceFollowRedirects = true
+                val total = conn.contentLengthLong
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(65536)
+                        var done = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            if (total > 0) {
+                                val pct = (done * 100 /
+                                    total).toInt()
+                                runOnUiThread {
+                                    onProgress(pct)
+                                }
+                            }
+                        }
+                    }
+                }
+                ok = tmp.length() > 0 &&
+                    tmp.renameTo(footwayPackFile())
+            } catch (e: Throwable) {
+                ok = false
+            }
+            runOnUiThread { onProgress(if (ok) 100 else -1) }
+        }.start()
     }
 
     private fun newGame(
@@ -5816,6 +5893,44 @@ class MainActivity : Activity() {
             }
         )
         layout.addView(scaleSeek)
+        if (entry.id == EarthTemplate.BEIJING5) {
+            val packLabel = TextView(this)
+            packLabel.textSize = fs(15f)
+            val packButton = Button(this)
+            fun refreshPack() {
+                if (footwayPackFile().isFile) {
+                    packLabel.text =
+                        "步道补充包已下载，进世界自动加载" +
+                            "（公园园路/胡同步道）"
+                    packButton.visibility = View.GONE
+                } else {
+                    packLabel.text =
+                        "步道补充包：公园园路、胡同步道、" +
+                            "校园小径（约 0.5MB，按需下载）"
+                    packButton.text = "下载步道包"
+                    packButton.visibility = View.VISIBLE
+                }
+            }
+            packButton.setOnClickListener {
+                packButton.isEnabled = false
+                packLabel.text = "正在下载步道包…"
+                downloadFootwayPack { pct ->
+                    when {
+                        pct < 0 -> {
+                            packButton.isEnabled = true
+                            packLabel.text =
+                                "下载失败，检查网络后重试"
+                        }
+                        pct >= 100 -> refreshPack()
+                        else -> packLabel.text =
+                            "正在下载步道包… " + pct + "%"
+                    }
+                }
+            }
+            refreshPack()
+            layout.addView(packLabel)
+            layout.addView(packButton)
+        }
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = true
         scroll.isScrollbarFadingEnabled = false
