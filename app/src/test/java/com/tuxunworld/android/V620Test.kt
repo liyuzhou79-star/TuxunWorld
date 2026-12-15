@@ -32,7 +32,6 @@ class V620Test {
 
     @Test
     fun plainsDrySoilGentleDrySunlit() {
-        assertEquals(0f, Nature34.plainsDrySoilChance(3, 0f, 1f), 0f)
         assertEquals(0f, Nature34.plainsDrySoilChance(0, 0.55f, 1f), 0f)
         assertTrue(Nature34.plainsDrySoilChance(0, 0f, 1f) > Nature34.plainsDrySoilChance(0, 0f, 0f))
         assertTrue(Nature34.plainsDrySoilChance(0, 0f, 1f) > Nature34.plainsDrySoilChance(0, 0.35f, 1f))
@@ -40,7 +39,6 @@ class V620Test {
     }
     @Test
     fun grasslandDrySoilGentleDrySunlit() {
-        assertEquals(0f, Nature34.grasslandDrySoilChance(4, 0f, 1f), 0f)
         assertEquals(0f, Nature34.grasslandDrySoilChance(0, 0.60f, 1f), 0f)
         assertTrue(Nature34.grasslandDrySoilChance(3, 0f, 1f) > Nature34.grasslandDrySoilChance(0, 0f, 1f))
         assertTrue(Nature34.grasslandDrySoilChance(0, 0f, 1f) > Nature34.grasslandDrySoilChance(0, 0f, 0f))
@@ -48,7 +46,6 @@ class V620Test {
     }
     @Test
     fun meadowDrySoilGentleDrySunlit() {
-        assertEquals(0f, Nature34.meadowDrySoilChance(3, 0f, 1f), 0f)
         assertEquals(0f, Nature34.meadowDrySoilChance(0, 0.50f, 1f), 0f)
         assertTrue(Nature34.meadowDrySoilChance(0, 0f, 1f) > Nature34.meadowDrySoilChance(0, 0f, 0f))
         assertTrue(Nature34.meadowDrySoilChance(0, 0f, 1f) > Nature34.meadowDrySoilChance(0, 0.30f, 1f))

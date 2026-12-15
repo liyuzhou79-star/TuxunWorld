@@ -3849,19 +3849,19 @@ class World(
             // soil, far form (v6.2.0,
             // v34): same hashes, gates first.
             if (generatorVersion >= 34 &&
-                farSlope <= 2 && moist < 0.55f &&
+                moist < 0.55f &&
                 biome == Survival.Biome.PLAINS &&
                 hash2(x * 283 + 3, z * 283 + 11) <
                 Nature34.plainsDrySoilChance(farSlope, moist, sunlit)
             ) { return Blocks.DIRT }
             if (generatorVersion >= 34 &&
-                farSlope <= 3 && moist < 0.60f &&
+                moist < 0.60f &&
                 biome == Survival.Biome.GRASSLAND &&
                 hash2(x * 293 + 5, z * 293 + 13) <
                 Nature34.grasslandDrySoilChance(farSlope, moist, sunlit)
             ) { return Blocks.DIRT }
             if (generatorVersion >= 34 &&
-                farSlope <= 2 && moist < 0.50f &&
+                moist < 0.50f &&
                 biome == Survival.Biome.MEADOW &&
                 hash2(x * 307 + 7, z * 307 + 17) <
                 Nature34.meadowDrySoilChance(farSlope, moist, sunlit)
@@ -4198,7 +4198,7 @@ class World(
             // same hashes as chunk generation, cheap
             // gates first.
             if (generatorVersion >= 29 &&
-                farSlope <= 2 && moist < 0.55f &&
+                moist < 0.55f &&
                 biome == Survival.Biome.VOLCANO &&
                 hash2(x * 199 + 3, z * 199 + 11) <
                 Nature29.volcanoAshChance(farSlope, moist)
@@ -4349,7 +4349,7 @@ class World(
                 return Blocks.DIRT
             }
             if (generatorVersion >= 33 &&
-                farSlope <= 3 && moist < 0.60f &&
+                moist < 0.60f &&
                 biome == Survival.Biome.FLOWER_PLAINS &&
                 hash2(x * 281 + 7, z * 281 + 17) <
                 Nature33.flowerPetalDriftChance(
