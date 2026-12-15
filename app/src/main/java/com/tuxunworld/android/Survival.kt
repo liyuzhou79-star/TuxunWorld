@@ -2404,6 +2404,84 @@ object Nature27 {
 }
 
 /**
+ * Natural harmony thirteen (v5.9.0, generator
+ * v31, new saves only): cherry petal soil,
+ * maple leaf drift and oak root soil, the
+ * sunny/dry complement to the v21 shaded
+ * litter. Pure probabilities; column and far
+ * forms share them.
+ */
+object Nature31 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Cherry petal soil probability: flat moist
+     * sunlit ground (slope <= 1) where petals
+     * settle and rot into the turf. Dry
+     * (moisture <= 0.30) or steep is exactly 0.
+     */
+    fun cherryPetalChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1 || moisture <= 0.30f) {
+            return 0f
+        }
+        return (0.26f * smoothstep(
+            0.30f, 0.90f, moisture.coerceIn(0f, 1f)
+        ) * (0.55f + 0.45f *
+            sunlit.coerceIn(0f, 1f)))
+            .coerceIn(0f, 0.26f)
+    }
+
+    /**
+     * Maple leaf drift probability: gentle dry
+     * slopes (slope <= 3, moisture < 0.75) hold
+     * crisp fallen leaves. Wet or steep ground
+     * is exactly 0.
+     */
+    fun mapleLeafChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 3 || moisture >= 0.75f) {
+            return 0f
+        }
+        val dry = 1f - smoothstep(
+            0.25f, 0.75f, moisture.coerceIn(0f, 1f)
+        )
+        val drift = 0.7f + 0.1f *
+            slope.coerceIn(0, 3)
+        return (0.24f * dry * drift)
+            .coerceIn(0f, 0.24f)
+    }
+
+    /**
+     * Oak root soil probability: flat moist
+     * shaded ground (slope <= 2) shows rich
+     * root-plate soil. Dry (moisture <= 0.35)
+     * or steep ground is exactly 0.
+     */
+    fun oakRootSoilChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 2 || moisture <= 0.35f) {
+            return 0f
+        }
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.22f * smoothstep(
+            0.35f, 0.95f, moisture.coerceIn(0f, 1f)
+        ) * (0.65f + 0.35f * shade))
+            .coerceIn(0f, 0.22f)
+    }
+}
+
+/**
  * Natural harmony twelve (v5.8.0, generator v30,
  * new saves only): snowfield wind-scour, alpine
  * meadow stone and grassland soil, so the last

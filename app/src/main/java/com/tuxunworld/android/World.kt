@@ -3786,15 +3786,22 @@ class World(
             } else {
                 0f
             }
-            val grassy = biome == Survival.Biome.PLAINS ||
-                biome == Survival.Biome.OAK_FOREST ||
-                biome == Survival.Biome.GRASSLAND ||
-                biome == Survival.Biome.CONIFER_FOREST ||
-                biome == Survival.Biome.MEADOW ||
-                biome == Survival.Biome.CHERRY ||
-                biome == Survival.Biome.MAPLE ||
-                biome == Survival.Biome.FLOWER_PLAINS ||
-                biome == Survival.Biome.TUNDRA
+            // Grassy dispatch once per far cell
+            // (v5.9.0 audit): nine biome compares
+            // became one when dispatch. Same set,
+            // same value (all versions).
+            val grassy = when (biome) {
+                Survival.Biome.PLAINS,
+                Survival.Biome.OAK_FOREST,
+                Survival.Biome.GRASSLAND,
+                Survival.Biome.CONIFER_FOREST,
+                Survival.Biome.MEADOW,
+                Survival.Biome.CHERRY,
+                Survival.Biome.MAPLE,
+                Survival.Biome.FLOWER_PLAINS,
+                Survival.Biome.TUNDRA -> true
+                else -> false
+            }
             // Aspect (v4.6.0, generator v19): one
             // south-neighbour height, only on grassy
             // high ground where snow/arid grading can
@@ -4203,6 +4210,40 @@ class World(
                 biome == Survival.Biome.GRASSLAND &&
                 hash2(x * 233 + 7, z * 233 + 17) <
                 Nature30.grasslandSoilChance(
+                    farSlope, moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            // Cherry petal / maple leaf / oak
+            // root soil, far form (v5.9.0, v31):
+            // same hashes as chunk generation,
+            // cheap gates first.
+            if (generatorVersion >= 31 &&
+                farSlope <= 1 && moist > 0.30f &&
+                biome == Survival.Biome.CHERRY &&
+                hash2(x * 239 + 3, z * 239 + 11) <
+                Nature31.cherryPetalChance(
+                    farSlope, moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 31 &&
+                farSlope <= 3 && moist < 0.75f &&
+                biome == Survival.Biome.MAPLE &&
+                hash2(x * 241 + 5, z * 241 + 13) <
+                Nature31.mapleLeafChance(
+                    farSlope, moist
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 31 &&
+                farSlope <= 2 && moist > 0.35f &&
+                biome == Survival.Biome.OAK_FOREST &&
+                hash2(x * 251 + 7, z * 251 + 17) <
+                Nature31.oakRootSoilChance(
                     farSlope, moist, sunlit
                 )
             ) {
@@ -6926,6 +6967,45 @@ class World(
                                     x * 233 + 7, z * 233 + 17
                                 ) <
                                 Nature30.grasslandSoilChance(
+                                    slope, natureMoist,
+                                    sunlit
+                                ) -> Blocks.DIRT
+                            // Cherry petal / maple
+                            // leaf / oak root soil
+                            // (v5.9.0, v31), gates
+                            // before hash.
+                            generatorVersion >= 31 &&
+                                slope <= 1 &&
+                                natureMoist > 0.30f &&
+                                biome ==
+                                Survival.Biome.CHERRY &&
+                                hash2(
+                                    x * 239 + 3, z * 239 + 11
+                                ) <
+                                Nature31.cherryPetalChance(
+                                    slope, natureMoist,
+                                    sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 31 &&
+                                slope <= 3 &&
+                                natureMoist < 0.75f &&
+                                biome ==
+                                Survival.Biome.MAPLE &&
+                                hash2(
+                                    x * 241 + 5, z * 241 + 13
+                                ) <
+                                Nature31.mapleLeafChance(
+                                    slope, natureMoist
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 31 &&
+                                slope <= 2 &&
+                                natureMoist > 0.35f &&
+                                biome ==
+                                Survival.Biome.OAK_FOREST &&
+                                hash2(
+                                    x * 251 + 7, z * 251 + 17
+                                ) <
+                                Nature31.oakRootSoilChance(
                                     slope, natureMoist,
                                     sunlit
                                 ) -> Blocks.DIRT
