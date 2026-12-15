@@ -6652,6 +6652,22 @@ class World(
                                 break
                             }
                             val rel = y - ground
+                            // Air slot inside the column
+                            // (v6.23.0): SWFC trapezoid
+                            // hole, Pearl sphere gap.
+                            if (recipe != null &&
+                                recipe.gapBaseFrac >= 0f &&
+                                rel >= (hFull *
+                                    recipe.gapBaseFrac)
+                                    .toInt() &&
+                                rel <= (hFull *
+                                    recipe.gapTopFrac)
+                                    .toInt()
+                            ) {
+                                continue
+                            }
+                            val relFrac =
+                                rel.toFloat() / hFull
                             val b = when {
                                 // Landmark shells first.
                                 recipe != null &&
@@ -6684,6 +6700,56 @@ class World(
                                         Blocks.PARAPET
                                     } else {
                                         Blocks.GLASS_WALL
+                                    }
+                                // Shanghai four (v6.23.0).
+                                recipe != null &&
+                                    recipe.shell == 4 ->
+                                    when {
+                                        // Sphere bands: pink
+                                        // brick, glass equator.
+                                        relFrac in
+                                            0.14f..0.33f ||
+                                            relFrac in
+                                            0.43f..0.62f ->
+                                            if (rel % 24 < 3) {
+                                                Blocks.GLASS_WALL
+                                            } else {
+                                                Blocks.BRICK
+                                            }
+                                        rel <= 3 &&
+                                                hBlocks <= 24 ->
+                                                facade
+                                        else -> Blocks.PARAPET
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 5 ->
+                                    if (rel % 72 < 3 ||
+                                        Math.floorMod(
+                                            x + z + rel / 4, 24
+                                        ) < 3
+                                    ) {
+                                        Blocks.PARAPET
+                                    } else {
+                                        Blocks.GLASS_WALL
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 6 ->
+                                    if (x % 10 == 0 ||
+                                        rel == hBlocks
+                                    ) {
+                                        Blocks.PARAPET
+                                    } else {
+                                        Blocks.GLASS_WALL
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 7 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.EAVE
+                                        (x + z) % 8 == 0 ->
+                                            Blocks.PARAPET
+                                        else ->
+                                            Blocks.GLASS_WALL
                                     }
                                 rel == hBlocks && edge &&
                                     col.style != 7 &&

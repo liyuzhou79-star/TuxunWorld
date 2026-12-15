@@ -3,7 +3,10 @@ package com.tuxunworld.android
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sqrt
 
 /**
  * Beijing ring-2 city template (v6.12.0). Real building
@@ -603,6 +606,11 @@ object BeijingTemplate {
     const val LM_BIRDNEST = 1
     const val LM_CCTV = 2
     const val LM_QINIAN = 3
+    // Shanghai Lujiazui four (v6.23.0).
+    const val LM_PEARL = 4
+    const val LM_SH_TOWER = 5
+    const val LM_SWFC = 6
+    const val LM_JINMAO = 7
 
     /** Landmark recipe id for a real building name. */
     fun landmarkOf(name: String): Int = when {
@@ -610,6 +618,12 @@ object BeijingTemplate {
             name.contains("鸟巢") -> LM_BIRDNEST
         name.contains("中央电视台") -> LM_CCTV
         name.contains("祈年殿") -> LM_QINIAN
+        // Full names only: a plain "上海中心" would
+        // also catch 招商局上海中心 across the river.
+        name.contains("东方明珠") -> LM_PEARL
+        name.contains("上海中心大厦") -> LM_SH_TOWER
+        name.contains("环球金融中心") -> LM_SWFC
+        name.contains("金茂大厦") -> LM_JINMAO
         else -> LM_NONE
     }
 
@@ -621,12 +635,21 @@ object BeijingTemplate {
      * One column of a landmark: [heightFrac] of the
      * baked height to build up to, [baseFrac] below
      * which the column stays air (cantilever hole),
-     * [shell] 1 lattice, 2 diagonal glass, 3 eaves.
+     * [shell] 1 lattice, 2 diagonal glass, 3 eaves,
+     * 4 pearl sphere, 5 twisting tower, 6 bottle
+     * opener, 7 stepped pagoda tower. [gapBaseFrac]
+     * ..[gapTopFrac] is an air slot inside the column
+     * (the SWFC trapezoid hole, v6.23.0); -1 = none.
+     * Shanghai tops are scaled to compressed real
+     * relative heights (632/492/468/421 m) because
+     * the baked height caps all four at 255 m.
      */
     class Recipe(
         val heightFrac: Float,
         val baseFrac: Float,
-        val shell: Int
+        val shell: Int,
+        val gapBaseFrac: Float = -1f,
+        val gapTopFrac: Float = -1f
     )
 
     fun landmarkRecipe(
@@ -665,8 +688,99 @@ object BeijingTemplate {
                 }
                 Recipe(h, 0f, 3)
             }
+            LM_PEARL -> pearlRecipe(u, v, r)
+            LM_SH_TOWER -> {
+                // Tapering twist tower: full height at
+                // the core, sides stepping down outward
+                // so the silhouette narrows to the crown.
+                val t = minOf(r, 1.15f)
+                val h = (1f - 0.34f * t * t)
+                    .coerceAtLeast(0.58f)
+                Recipe(h, 0f, 5)
+            }
+            LM_SWFC -> {
+                // Bottle opener: gentle taper plus a
+                // trapezoid hole near the top. The hole
+                // floor rises away from the centre band,
+                // so the opening widens upward; tower
+                // below and bridge above stay in-column.
+                val edge = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                val h = 0.86f - 0.07f * edge
+                val du = abs(u - 0.5f) * 2f
+                if (du < 0.36f) {
+                    val gapBase = 0.64f + 0.10f *
+                        (du / 0.36f)
+                    Recipe(h, 0f, 6, gapBase, 0.82f)
+                } else {
+                    Recipe(h, 0f, 6)
+                }
+            }
+            LM_JINMAO -> {
+                // Pagoda setbacks: five radial tiers
+                // stepping down from the spire.
+                val h = when {
+                    r <= 0.12f -> 0.74f
+                    r <= 0.30f -> 0.70f
+                    r <= 0.47f -> 0.62f
+                    r <= 0.64f -> 0.53f
+                    r <= 0.82f -> 0.44f
+                    else -> 0.35f
+                }
+                Recipe(h, 0f, 7)
+            }
             else -> null
         }
+    }
+
+    /**
+     * Oriental Pearl (v6.23.0): antenna core, two
+     * sphere bands whose column top/base follow the
+     * sphere surface (thick at centre, lens-thin at
+     * the rim), air between and below the spheres
+     * around the core, three inclined legs picked by
+     * 120-degree angular sectors, low podium skirt.
+     */
+    private fun pearlRecipe(
+        u: Float, v: Float, r: Float
+    ): Recipe {
+        if (r <= 0.07f) return Recipe(0.82f, 0f, 4)
+        if (r <= 0.16f) return Recipe(0.61f, 0f, 4)
+        if (r <= 0.54f) {
+            // Both spheres in one column: lower band,
+            // air gap, upper band (upper only inside
+            // its smaller radius).
+            val sL = sqrt(
+                maxOf(0f, 1f - (r / 0.54f) * (r / 0.54f))
+            )
+            if (r > 0.46f) {
+                return Recipe(
+                    0.235f + 0.085f * sL,
+                    0.235f - 0.085f * sL, 4
+                )
+            }
+            val sU = sqrt(
+                maxOf(0f, 1f - (r / 0.46f) * (r / 0.46f))
+            )
+            return Recipe(
+                0.525f + 0.085f * sU,
+                0.235f - 0.085f * sL, 4,
+                0.235f + 0.085f * sL,
+                0.525f - 0.085f * sU
+            )
+        }
+        // Three legs: angular sectors every 120
+        // degrees, column segment sloping from the
+        // ground at the rim up to the lower sphere.
+        val ang = atan2(v - 0.5f, u - 0.5f)
+        if (r <= 0.88f && cos(3f * ang) > 0.82f) {
+            val t = (0.88f - r) / 0.88f * 0.20f
+            return Recipe(
+                t + 0.045f, maxOf(0f, t - 0.01f), 4
+            )
+        }
+        return Recipe(0.04f, 0f, 4)
     }
 
     /**
