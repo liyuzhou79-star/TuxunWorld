@@ -371,6 +371,7 @@ class V280Test {
                 Items.FISHING_ROD -> 80
                 Items.IRON_PICK, Items.IRON_AXE,
                 Items.IRON_HOE -> 320
+                Items.YAO_PICK -> 900
                 else -> 0
             }
             assertEquals(wantDur, Items.maxDurability(item))
