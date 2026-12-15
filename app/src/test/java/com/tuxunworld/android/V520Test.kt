@@ -96,8 +96,8 @@ class V520Test {
     fun samplingBiomeFieldUnchangedSurfaceGraded() {
         var land = 0
         var surfaceDiff = 0
-        val step = 16
-        val n = 128
+        val step = 32
+        val n = 256
         for (seed in longArrayOf(
             520520L, 500501L, 12345L, 777L,
             20261215L, 31415926L, 42L, 987654L,
@@ -113,8 +113,8 @@ class V520Test {
             )
             for (gz in 0 until n) {
                 for (gx in 0 until n) {
-                    val x = gx * step - 1024
-                    val z = gz * step - 1024
+                    val x = gx * step - 4096
+                    val z = gz * step - 4096
                     val h = fresh.terrainHeight(x, z)
                     if (h < fresh.seaLevel) continue
                     assertEquals(
