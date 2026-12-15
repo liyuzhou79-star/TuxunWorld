@@ -6622,6 +6622,16 @@ class World(
                                 edge && rel % 6 == 3 &&
                                     col.style == 1 ->
                                     Blocks.BALCONY
+                                edge && rel == 4 &&
+                                    shopfront &&
+                                    (col.style == 2 ||
+                                        col.style == 0) &&
+                                    (x + z) % 4 == 0 ->
+                                    Blocks.SIGN_BLOCK
+                                edge && rel % 6 == 2 &&
+                                    col.style == 1 &&
+                                    ((x * 31 + z * 17) and 7) == 0 ->
+                                    Blocks.AC_UNIT
                                 else -> facade
                             }
                             data.setLocal(lx, y, lz, b)

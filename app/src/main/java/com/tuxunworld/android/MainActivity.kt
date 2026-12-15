@@ -5521,6 +5521,7 @@ class MainActivity : Activity() {
     // region / city), long capsule cards, detail page
     // with preview + scale slider, template saves below.
     private var templateFilter = "全部"
+    private var templateQuery = ""
     private lateinit var templateCards: LinearLayout
     private lateinit var templateSavesBox: LinearLayout
 
@@ -5551,6 +5552,39 @@ class MainActivity : Activity() {
         sub.textSize = fs(15f)
         sub.setTextColor(0xFF9FC6D8.toInt())
         column.addView(sub)
+        // Search box (v6.16.0): instant filter, stacked
+        // on the chips; typing never rebuilds the page.
+        val search = EditText(this)
+        search.hint = "搜索模板：北京 / 冰岛 / 城市"
+        search.setText(templateQuery)
+        search.setSelection(templateQuery.length)
+        search.textSize = fs(16f)
+        search.setTextColor(Color.WHITE)
+        search.setHintTextColor(0xFF7FA8BC.toInt())
+        search.background = rounded(0xFF16303F.toInt(), 999)
+        search.setPadding(dp(22), dp(14), dp(22), dp(14))
+        search.addTextChangedListener(
+            object : android.text.TextWatcher {
+                override fun beforeTextChanged(
+                    s: CharSequence?, a: Int, b: Int, c: Int
+                ) {}
+                override fun onTextChanged(
+                    s: CharSequence?, a: Int, b: Int, c: Int
+                ) {
+                    templateQuery = s?.toString() ?: ""
+                    refreshTemplateLibrary()
+                }
+                override fun afterTextChanged(
+                    s: android.text.Editable?
+                ) {}
+            }
+        )
+        column.addView(
+            search,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(16)
+            }
+        )
         // Filter chips, horizontally scrollable.
         val chipScroll = android.widget.HorizontalScrollView(this)
         chipScroll.isHorizontalScrollBarEnabled = false
@@ -5624,7 +5658,18 @@ class MainActivity : Activity() {
     private fun refreshTemplateLibrary() {
         if (!::templateCards.isInitialized) return
         templateCards.removeAllViews()
-        for (entry in TemplateLibrary.filter(templateFilter)) {
+        val entries = TemplateLibrary.search(
+            templateQuery, templateFilter
+        )
+        if (entries.isEmpty()) {
+            val empty = TextView(this)
+            empty.text = "没有找到模板，换个关键词试试"
+            empty.textSize = fs(15f)
+            empty.setTextColor(0xFF9FC6D8.toInt())
+            empty.setPadding(0, dp(18), 0, dp(6))
+            templateCards.addView(empty)
+        }
+        for (entry in entries) {
             val card = LinearLayout(this)
             card.orientation = LinearLayout.HORIZONTAL
             card.gravity = Gravity.CENTER_VERTICAL
@@ -5718,6 +5763,11 @@ class MainActivity : Activity() {
         val tags = TextView(this)
         tags.text = entry.continent + " · " + entry.region +
             " · " + entry.city + "\n" + entry.tags +
+            if (entry.kind.isNotEmpty()) {
+                "\n" + entry.kind
+            } else {
+                ""
+            } +
             if (entry.attribution.isNotEmpty()) {
                 "\n" + entry.attribution
             } else {

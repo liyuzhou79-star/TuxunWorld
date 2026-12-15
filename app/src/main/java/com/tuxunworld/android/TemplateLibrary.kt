@@ -21,7 +21,8 @@ object TemplateLibrary {
         val baseMetersPerCell: Float,
         val widthCells: Int,
         val heightCells: Int,
-        val attribution: String = ""
+        val attribution: String = "",
+        val kind: String = ""
     )
 
     val CATALOG = listOf(
@@ -29,20 +30,23 @@ object TemplateLibrary {
             EarthTemplate.ICELAND, "冰岛", "欧洲", "北欧",
             "全国", "冰川 · 峡湾 · 黑沙滩 · 火山",
             "earth/iceland_preview.png", 82f, 8000, 5543,
-            "数据：Natural Earth（公有领域）· Terrarium 高程"
+            "数据：Natural Earth（公有领域）· Terrarium 高程",
+            "自然模板 · 真实地形"
         ),
         Entry(
             EarthTemplate.BEIJING, "北京 · 二环", "亚洲", "华北",
             "北京", "故宫 · 天安门 · 胡同 · 长安街",
             "earth/beijing_preview.png", 0.5f, 13660, 18860,
-            "数据 © OpenStreetMap contributors · ODbL 1.0"
+            "数据 © OpenStreetMap contributors · ODbL 1.0",
+            "城市模板 · 超平坦草地"
         ),
         Entry(
             EarthTemplate.BEIJING5, "北京 · 五环", "亚洲", "华北",
             "北京", "鸟巢 · 中国尊 · 颐和园 · 望京",
             "earth/beijing_preview_ring5.png", 0.5f,
             56360, 52380,
-            "数据 © OpenStreetMap contributors · ODbL 1.0"
+            "数据 © OpenStreetMap contributors · ODbL 1.0",
+            "城市模板 · 超平坦草地"
         )
     )
 
@@ -59,6 +63,22 @@ object TemplateLibrary {
             it.continent == chip || it.region == chip ||
                 it.city == chip
         }
+
+    /**
+     * Search (v6.16.0): name/city/region/tags substring,
+     * stacked on the filter chip. Blank = chip only.
+     */
+    fun search(query: String, chip: String): List<Entry> {
+        val base = filter(chip)
+        val q = query.trim()
+        if (q.isEmpty()) return base
+        return base.filter {
+            it.name.contains(q) || it.city.contains(q) ||
+                it.region.contains(q) ||
+                it.continent.contains(q) ||
+                it.tags.contains(q) || it.kind.contains(q)
+        }
+    }
 
     /** Save tabs: template saves vs main-world saves. */
     fun isTemplateSave(earthTemplate: Int): Boolean =
