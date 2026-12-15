@@ -1206,7 +1206,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Original night monster: blocky body, glowing eyes, simple AI. */
     private class Monster(
         x0: Float, var y: Float, z0: Float,
-        /** 0 = night shade, 1 = jumper, 2 = ember beast (v1.20.0). */
+        /** 0 = night shade, 1 = jumper, 2 = ember beast
+         *  (v1.20.0), 3 = watcher (v4.2.0). */
         val kind: Int = 0
     ) {
         // Double position (v1.81.0), see DropItem.
@@ -1225,8 +1226,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var health = when (kind) {
             1 -> Survival.JUMPER_MAX_HEALTH
             2 -> Survival.EMBER_BEAST_MAX_HEALTH
+            3 -> Survival.WATCHER_MAX_HEALTH
             else -> Survival.MONSTER_MAX_HEALTH
         }
+        // Watcher combat state (v4.2.0).
+        var dashCd = 0f
+        var dashTimer = 0f
+        var retreatTimer = 0f
+        var retreated = false
+        val orbitSeed = (x0 * 31f + z0 * 17f).toInt()
         var attackCd = 0f
         /** Attack wind-up remaining; damage only lands after it (v1.9.0). */
         var windup = 0f
@@ -5494,6 +5502,74 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
+    private var towerGuardTimer = 0f
+    private val separationScratch = FloatArray(2)
+
+    /**
+     * Watchtower guards (v4.2.0): two watchers per tower
+     * (door yard + platform), spawned when the player is
+     * within 64 blocks; killed guards stay dead via the
+     * shared persisted mask (bits 16/17, above the
+     * mansion guard bits, so the two never collide).
+     */
+    private fun tickTowerGuards(dt: Float) {
+        val w = state.world
+        if (w.isDimension || w.generatorVersion < 16) return
+        towerGuardTimer -= dt
+        if (towerGuardTimer > 0f) return
+        towerGuardTimer = 1.5f
+        val tower = w.towerNear(
+            floor(state.px).toInt(), floor(state.pz).toInt(), 64
+        ) ?: return
+        val key = MansionState.key(tower[0], tower[2])
+        val killed = synchronized(state.mansionLock) {
+            state.mansionEntries[key] ?: 0
+        }
+        for ((index, anchor) in Watchtower.GUARDS.withIndex()) {
+            val guardIndex = 16 + index
+            if (monsters.size >= Survival.MAX_MONSTERS) return
+            if (killed and (1 shl guardIndex) != 0) continue
+            if (monsters.any {
+                    it.guard && it.guardKey == key &&
+                        it.guardIndex == guardIndex
+                }
+            ) {
+                continue
+            }
+            val off = Watchtower.localToOffset(
+                anchor[0], anchor[1], tower[3]
+            )
+            val ax = tower[0] + off[0]
+            val az = tower[2] + off[1]
+            val ay = tower[1] + anchor[2]
+            if (!w.isChunkLoaded(
+                    w.chunkXOf(ax), w.chunkZOf(az)
+                )
+            ) {
+                continue
+            }
+            val pdx = ax + 0.5f - state.px
+            val pdz = az + 0.5f - state.pz
+            if (pdx * pdx + pdz * pdz < 36f) continue
+            if (Blocks.isSolid(w.get(ax, ay, az)) ||
+                Blocks.isSolid(w.get(ax, ay + 1, az)) ||
+                !Blocks.isSolid(w.get(ax, ay - 1, az))
+            ) {
+                continue
+            }
+            val guard = Monster(
+                ax + 0.5f, ay + 0.01f, az + 0.5f, 3
+            )
+            guard.guard = true
+            guard.guardKey = key
+            guard.guardIndex = guardIndex
+            guard.anchorX = ax + 0.5f
+            guard.anchorY = ay.toFloat()
+            guard.anchorZ = az + 0.5f
+            monsters.add(guard)
+        }
+    }
+
     private fun tickMonsters(dt: Float) {
         val w = state.world
         // Creative mode: no monsters at all (v1.9.0).
@@ -5505,6 +5581,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // a monster is seen coming instead of hitting from behind.
         monsterSpawnTimer -= dt
         tickMansionGuards(dt)
+        tickTowerGuards(dt)
         val spawnWindow = if (w.isDimension) {
             true // ember beasts roam the dusk all day (v1.20.0)
         } else {
@@ -5542,6 +5619,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ) {
                     val kind = when {
                         w.isDimension -> 2
+                        rnd.nextFloat() < 0.12f -> 3
                         rnd.nextFloat() < 0.35f -> 1
                         else -> 0
                     }
@@ -5559,6 +5637,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val m = it.next()
             m.flash = max(0f, m.flash - dt * 5f)
             m.attackCd = max(0f, m.attackCd - dt)
+            m.dashCd = max(0f, m.dashCd - dt)
+            m.dashTimer = max(0f, m.dashTimer - dt)
+            m.retreatTimer = max(0f, m.retreatTimer - dt)
             val dx = state.px - m.x
             val dz = state.pz - m.z
             val distSq = dx * dx + dz * dz
@@ -5646,6 +5727,61 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 moveX = m.vx * dt
                 moveZ = m.vz * dt
+            } else if (m.kind == 3 && dist > 1.1f) {
+                // Watcher (v4.2.0): orbit at mid range,
+                // dash in from 6..10, retreat once when
+                // badly hurt, otherwise chase.
+                val healthFraction = m.health.toFloat() /
+                    Survival.WATCHER_MAX_HEALTH
+                if (!m.retreated &&
+                    healthFraction <=
+                    CombatAi.RETREAT_HEALTH_FRACTION &&
+                    dist < CombatAi.ORBIT_MAX
+                ) {
+                    m.retreated = true
+                    m.retreatTimer = 1.2f
+                }
+                val mode = CombatAi.watcherMode(
+                    dist, healthFraction, m.dashCd,
+                    m.retreatTimer
+                )
+                if (mode == CombatAi.Mode.DASH &&
+                    m.dashTimer <= 0f
+                ) {
+                    m.dashTimer = 0.38f
+                    m.dashCd = Survival.WATCHER_DASH_COOLDOWN
+                    onMonsterWarn?.invoke()
+                }
+                val speed = Survival.WATCHER_SPEED
+                when {
+                    m.dashTimer > 0f -> {
+                        moveX = dx / dist *
+                            Survival.WATCHER_DASH_SPEED * dt
+                        moveZ = dz / dist *
+                            Survival.WATCHER_DASH_SPEED * dt
+                    }
+                    mode == CombatAi.Mode.ORBIT -> {
+                        val sign = CombatAi.orbitSign(m.orbitSeed)
+                        val inward = if (dist > 4.5f) {
+                            0.45f
+                        } else {
+                            0f
+                        }
+                        moveX = (-dz / dist * sign * 0.85f +
+                            dx / dist * inward) * speed * dt
+                        moveZ = (dx / dist * sign * 0.85f +
+                            dz / dist * inward) * speed * dt
+                    }
+                    mode == CombatAi.Mode.RETREAT -> {
+                        moveX = -dx / dist * speed * 1.1f * dt
+                        moveZ = -dz / dist * speed * 1.1f * dt
+                    }
+                    else -> {
+                        moveX = dx / dist * speed * dt
+                        moveZ = dz / dist * speed * dt
+                    }
+                }
+                m.walkPhase += dt * 10f
             } else if (dist > 1.1f) {
                 // Night shade / ember beast: chase; hop when blocked.
                 val speed = if (m.kind == 2) {
@@ -5656,6 +5792,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 moveX = dx / dist * speed * dt
                 moveZ = dz / dist * speed * dt
                 m.walkPhase += dt * 9f
+            }
+            // Separation (v4.2.0): pack members push apart
+            // instead of stacking into one body.
+            for (other in monsters) {
+                if (other === m) continue
+                CombatAi.separationInto(
+                    m.x - other.x, m.z - other.z,
+                    separationScratch
+                )
+                moveX += separationScratch[0] * dt
+                moveZ += separationScratch[1] * dt
             }
             m.vy -= 26f * dt
             if (m.vy < -40f) m.vy = -40f
@@ -5696,6 +5843,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                             when (m.kind) {
                                 1 -> Survival.JUMPER_DAMAGE
                                 2 -> Survival.EMBER_BEAST_DAMAGE
+                                3 -> Survival.WATCHER_DAMAGE
                                 else -> Survival.MONSTER_DAMAGE
                             },
                             m.x, m.z
@@ -5797,7 +5945,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 floor(m.x).toInt(), floor(m.y + 1f).toInt(),
                 floor(m.z).toInt(), Blocks.CRYSTAL, 26
             )
-            val loot = if (m.kind == 2) {
+            val loot = if (m.kind == 3) {
+                if (rnd.nextFloat() < 0.6f) {
+                    Items.IRON_INGOT
+                } else {
+                    Blocks.GOLD.toInt()
+                }
+            } else if (m.kind == 2) {
                 if (rnd.nextFloat() < 0.7f) {
                     Items.EMBER_CRYSTAL
                 } else {
@@ -5820,6 +5974,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 when (m.kind) {
                     1 -> Experience.XP_JUMPER
                     2 -> Experience.XP_EMBER_BEAST
+                    3 -> Experience.XP_WATCHER
                     else -> Experience.XP_MONSTER
                 }
             )
@@ -8600,6 +8755,42 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 emitBox(data, erx, m.y, erz, m.facing, 0.20f, 0.16f,
                     swing * 0.7f, 0.16f, 0.18f, 0.18f,
                     mixFlash(0.28f, flash), mixFlash(0.11f, flash), mixFlash(0.10f, flash))
+                continue
+            }
+            if (m.kind == 3) {
+                // Watcher (v4.2.0): deep-violet armour, gold
+                // trim, one red eye that flares on wind-up
+                // and dash; taller than a shade.
+                emitBox(data, erx, m.y, erz, m.facing, 0f, 0.62f, 0f,
+                    0.40f, 0.50f, 0.27f,
+                    mixFlash(0.30f, flash), mixFlash(0.20f, flash), mixFlash(0.48f, flash))
+                emitBox(data, erx, m.y, erz, m.facing, 0f, 0.86f, 0.28f,
+                    0.30f, 0.05f, 0.02f, 0.95f, 0.75f, 0.25f)
+                emitBox(data, erx, m.y, erz, m.facing, 0f, 0.44f, 0.28f,
+                    0.34f, 0.05f, 0.02f, 0.95f, 0.75f, 0.25f)
+                emitBox(data, erx, m.y, erz, m.facing, 0f, 1.42f, 0f,
+                    0.38f, 0.36f, 0.36f,
+                    mixFlash(0.36f, flash), mixFlash(0.26f, flash), mixFlash(0.55f, flash))
+                // Helmet crest.
+                emitBox(data, erx, m.y, erz, m.facing, 0f, 1.86f, 0f,
+                    0.07f, 0.12f, 0.34f,
+                    mixFlash(0.55f, flash), mixFlash(0.18f, flash), mixFlash(0.22f, flash))
+                val eyeFlare = winding || m.dashTimer > 0f
+                emitBox(data, erx, m.y, erz, m.facing, 0f, 1.48f, 0.37f,
+                    0.16f, 0.16f, 0.04f,
+                    1f, if (eyeFlare) 0.12f else 0.45f, 0.12f)
+                emitBox(data, erx, m.y, erz, m.facing, -0.52f,
+                    0.70f + armLift, swing, 0.13f, 0.48f, 0.15f,
+                    mixFlash(0.26f, flash), mixFlash(0.17f, flash), mixFlash(0.42f, flash))
+                emitBox(data, erx, m.y, erz, m.facing, 0.52f,
+                    0.70f + armLift, -swing, 0.13f, 0.48f, 0.15f,
+                    mixFlash(0.26f, flash), mixFlash(0.17f, flash), mixFlash(0.42f, flash))
+                emitBox(data, erx, m.y, erz, m.facing, -0.20f, 0.16f,
+                    -swing * 0.7f, 0.16f, 0.18f, 0.18f,
+                    mixFlash(0.20f, flash), mixFlash(0.13f, flash), mixFlash(0.34f, flash))
+                emitBox(data, erx, m.y, erz, m.facing, 0.20f, 0.16f,
+                    swing * 0.7f, 0.16f, 0.18f, 0.18f,
+                    mixFlash(0.20f, flash), mixFlash(0.13f, flash), mixFlash(0.34f, flash))
                 continue
             }
             // Body (bright teal, readable at night), head, glowing

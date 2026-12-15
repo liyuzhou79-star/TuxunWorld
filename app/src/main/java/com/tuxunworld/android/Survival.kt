@@ -548,6 +548,14 @@ object Survival {
     const val JUMPER_HOP_SPEED = 5.2f
     const val JUMPER_HOP_PAUSE = 0.55f
 
+    // Watcher (v4.2.0): watchtower guard and rare night
+    // hunter. Tougher than a shade, circles and dashes.
+    const val WATCHER_MAX_HEALTH = 20
+    const val WATCHER_DAMAGE = 4
+    const val WATCHER_SPEED = 3.0f
+    const val WATCHER_DASH_SPEED = 7.5f
+    const val WATCHER_DASH_COOLDOWN = 3.2f
+
     /** Horizontal hop velocity toward a target offset (pure, tested). */
     fun hopVelocity(dx: Float, dz: Float): FloatArray {
         val len = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.01f)
@@ -1163,5 +1171,73 @@ object InfoCapsule {
             }
         }
         return sb.toString()
+    }
+}
+
+/**
+ * Monster combat decisions (v4.2.0) as pure logic: the
+ * watcher circles at mid range, dashes from 6..10 blocks
+ * when its cooldown is ready, and briefly retreats when
+ * badly hurt. Separation steering keeps a pack from
+ * stacking into one body. The renderer applies movement;
+ * attack wind-up/damage rules stay in [Survival].
+ */
+object CombatAi {
+    enum class Mode { CHASE, ORBIT, DASH, RETREAT }
+
+    const val ORBIT_MIN = 2.6f
+    const val ORBIT_MAX = 6.0f
+    const val DASH_MIN = 6.0f
+    const val DASH_MAX = 10.0f
+    const val RETREAT_HEALTH_FRACTION = 0.25f
+    const val SEPARATION_RADIUS = 0.9f
+
+    fun watcherMode(
+        dist: Float,
+        healthFraction: Float,
+        dashCooldown: Float,
+        retreatTimer: Float
+    ): Mode = when {
+        retreatTimer > 0f -> Mode.RETREAT
+        healthFraction <= RETREAT_HEALTH_FRACTION &&
+            dist < ORBIT_MAX -> Mode.RETREAT
+        dist in DASH_MIN..DASH_MAX &&
+            dashCooldown <= 0f -> Mode.DASH
+        dist in ORBIT_MIN..ORBIT_MAX -> Mode.ORBIT
+        else -> Mode.CHASE
+    }
+
+    /** Orbit direction is stable per monster (+1 / -1). */
+    inline fun orbitSign(seed: Int): Float =
+        if (seed and 1 == 0) 1f else -1f
+
+    /**
+     * Separation push for one monster from a neighbour
+     * offset (dx, dz) = self - neighbour: zero beyond
+     * [SEPARATION_RADIUS], stronger the closer they are.
+     * Returns (pushX, pushZ) as a velocity to add.
+     */
+    fun separation(
+        dx: Float, dz: Float
+    ): FloatArray {
+        val out = FloatArray(2)
+        separationInto(dx, dz, out)
+        return out
+    }
+
+    /** Allocation-free [separation] into [out] (x, z). */
+    fun separationInto(dx: Float, dz: Float, out: FloatArray) {
+        val d2 = dx * dx + dz * dz
+        if (d2 >= SEPARATION_RADIUS * SEPARATION_RADIUS ||
+            d2 <= 0.0001f
+        ) {
+            out[0] = 0f
+            out[1] = 0f
+            return
+        }
+        val d = kotlin.math.sqrt(d2)
+        val strength = (1f - d / SEPARATION_RADIUS) * 2.2f
+        out[0] = dx / d * strength
+        out[1] = dz / d * strength
     }
 }

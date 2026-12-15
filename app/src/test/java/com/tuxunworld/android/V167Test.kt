@@ -95,7 +95,7 @@ class V167Test {
         assertEquals(
             mapOf(Blocks.STONE to 6, Blocks.COAL to 1), recipe.cost
         )
-        assertEquals(86, Crafting.RECIPES.size)
+        assertEquals(90, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.STONE, 6)
         inv.add(Blocks.COAL, 1)

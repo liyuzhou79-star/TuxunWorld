@@ -87,6 +87,7 @@ class Experience {
         const val XP_HARVEST = 4
         const val XP_EMBER_ORE = 10
         const val XP_EMBER_BEAST = 8
+        const val XP_WATCHER = 10
         // v1.34.0: villager trades and first chest opening.
         const val XP_TRADE = 3
         const val XP_CHEST = 6

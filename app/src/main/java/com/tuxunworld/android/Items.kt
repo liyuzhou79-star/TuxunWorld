@@ -928,6 +928,28 @@ object Crafting {
         Recipe(
             Items.ARCH_DECK, 2,
             mapOf(Blocks.PLANKS to 5, Items.STICK to 2)
+        ),
+        // Cobblestone chain (v4.2.0): lava-meets-water
+        // cobble and watchtower rubble enter crafting.
+        Recipe(
+            Blocks.STONE_BRICK.toInt(), 2,
+            mapOf(Blocks.COBBLESTONE to 4)
+        ),
+        Recipe(
+            Blocks.STONE_WALL.toInt(), 4,
+            mapOf(Blocks.COBBLESTONE to 6)
+        ),
+        Recipe(
+            Blocks.STONE.toInt(), 2,
+            mapOf(Blocks.COBBLESTONE to 2, Blocks.COAL.toInt() to 1)
+        ),
+        Recipe(
+            Blocks.SIGNAL_LAMP.toInt(), 1,
+            mapOf(
+                Blocks.OBSIDIAN to 2,
+                Blocks.CRYSTAL.toInt() to 1,
+                Blocks.GLASS.toInt() to 2
+            )
         )
     )
 

@@ -1180,3 +1180,155 @@ object MansionState {
     inline fun key(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 }
+
+/**
+ * Watchtower (v4.2.0, generator v16 new saves only): a
+ * 9x9 stone tower about 21 blocks tall with a spiral
+ * stair up the inner wall to a parapet platform, a lit
+ * signal lamp and one loot chest. Pure geometry like
+ * [Mansion]: [blockAt] answers every local cell so the
+ * stamp is identical from every chunk side and unit
+ * tests can walk the stair. Local u/v are centred
+ * (-4..4), dy is above the floor slab (dy 0); the door
+ * is on the +v side before facing rotation.
+ */
+object Watchtower {
+    const val REGION = 384
+    const val RADIUS = 4
+    const val PLATFORM_DY = 19
+    const val TOP_DY = 21
+    const val CHEST_U = 2
+    const val CHEST_V = -2
+    const val CHEST_DY = 20
+
+    /** Guard anchors (u, v, dy): door yard + platform. */
+    val GUARDS = listOf(
+        intArrayOf(0, 6, 1),
+        intArrayOf(-2, 2, 20)
+    )
+
+    /** Light spots (u, v, dy): lamp + corner torches. */
+    val LIGHTS = listOf(
+        intArrayOf(0, 0, 20),
+        intArrayOf(-4, -4, 21), intArrayOf(4, -4, 21),
+        intArrayOf(-4, 4, 21), intArrayOf(4, 4, 21)
+    )
+
+    /**
+     * Inner stair ring (max(|u|,|v|) == 3) in climbing
+     * order from beside the door; step i is a solid block
+     * at dy 1+i for i in 0..17, then the platform.
+     */
+    val STAIR_RING: List<IntArray> = run {
+        val ring = ArrayList<IntArray>()
+        for (u in 1..3) ring.add(intArrayOf(u, 3))
+        for (v in 2 downTo -3) ring.add(intArrayOf(3, v))
+        for (u in 2 downTo -3) ring.add(intArrayOf(u, -3))
+        for (v in -2..2) ring.add(intArrayOf(-3, v))
+        for (u in -2..0) ring.add(intArrayOf(u, 3))
+        ring
+    }
+
+    /** Stair step index of a local cell, or -1. */
+    fun stairIndex(u: Int, v: Int): Int {
+        for ((i, cell) in STAIR_RING.withIndex()) {
+            if (cell[0] == u && cell[1] == v) return i
+        }
+        return -1
+    }
+
+    private fun wallBlock(variant: Int): Int = when (variant) {
+        1 -> Blocks.BRICK
+        2 -> Blocks.SANDSTONE
+        else -> Blocks.STONE_BRICK
+    }
+
+    /**
+     * Block at local (u, v, dy), or [Mansion.LEAVE] when
+     * the tower does not claim the cell. Inside the
+     * footprint every cell is claimed (air included) so
+     * trees and terrain never poke through the shaft.
+     */
+    fun blockAt(u: Int, v: Int, dy: Int, variant: Int): Int {
+        val ring = maxOf(kotlin.math.abs(u), kotlin.math.abs(v))
+        // Door yard apron + path.
+        if (dy == 0 && (ring == 5 ||
+                (v in 5..6 && u in -1..1))
+        ) {
+            return Blocks.GRAVEL
+        }
+        if (ring > RADIUS || dy < 0 || dy > TOP_DY) {
+            return Mansion.LEAVE
+        }
+        val wall = wallBlock(variant)
+        return when {
+            dy == 0 -> wall
+            dy == PLATFORM_DY -> {
+                // Stair holes so the last steps have headroom.
+                val idx = stairIndex(u, v)
+                if (idx == 16 || idx == 17) Blocks.AIR else wall
+            }
+            dy == 20 -> when {
+                ring == RADIUS ->
+                    if (kotlin.math.abs(u) == RADIUS &&
+                        kotlin.math.abs(v) == RADIUS
+                    ) {
+                        wall
+                    } else {
+                        Blocks.STONE_WALL
+                    }
+                u == CHEST_U && v == CHEST_V -> Blocks.CHEST
+                u == 0 && v == 0 -> Blocks.SIGNAL_LAMP_ON
+                else -> Blocks.AIR
+            }
+            dy == TOP_DY ->
+                if (kotlin.math.abs(u) == RADIUS &&
+                    kotlin.math.abs(v) == RADIUS
+                ) {
+                    Blocks.TORCH
+                } else {
+                    Blocks.AIR
+                }
+            ring == RADIUS -> when {
+                // Door opening on the +v side.
+                v == RADIUS && u == 0 && dy <= 2 -> Blocks.AIR
+                // Glass window slits on every side centre.
+                (u == 0 || v == 0) &&
+                    (dy == 5 || dy == 11 || dy == 17) ->
+                    Blocks.GLASS
+                kotlin.math.abs(u) == RADIUS &&
+                    kotlin.math.abs(v) == RADIUS ->
+                    Blocks.STONE
+                else -> wall
+            }
+            else -> {
+                val idx = stairIndex(u, v)
+                if (idx in 0..17 && dy == 1 + idx) {
+                    Blocks.STONE_BRICK
+                } else {
+                    Blocks.AIR
+                }
+            }
+        }
+    }
+
+    /** Rotate centred local (u, v) to a world offset. */
+    inline fun localToOffset(
+        u: Int, v: Int, facing: Int
+    ): IntArray = when (facing and 3) {
+        0 -> intArrayOf(u, v)
+        1 -> intArrayOf(v, -u)
+        2 -> intArrayOf(-u, -v)
+        else -> intArrayOf(-v, u)
+    }
+
+    /** Inverse of [localToOffset]. */
+    inline fun offsetToLocal(
+        dx: Int, dz: Int, facing: Int
+    ): IntArray = when (facing and 3) {
+        0 -> intArrayOf(dx, dz)
+        1 -> intArrayOf(-dz, dx)
+        2 -> intArrayOf(-dx, -dz)
+        else -> intArrayOf(dz, -dx)
+    }
+}

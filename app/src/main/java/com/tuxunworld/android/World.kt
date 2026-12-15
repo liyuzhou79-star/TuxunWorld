@@ -2366,7 +2366,10 @@ class World(
      *  villages, old saves never change);
      *  15 = 32 ecosystems (v3.4.0; climate-centre
      *  scoring, twelve new biomes, round volcano cone,
-     *  crystal cave; new saves only).
+     *  crystal cave; new saves only);
+     *  16 = watchtowers (v4.2.0; terrain formula
+     *  identical to v15, towers stamp like mansions,
+     *  old saves never change).
      *  Each version is only for saves created with it; older
      *  formulas never change. */
     val generatorVersion: Int = 1,
@@ -6505,6 +6508,9 @@ class World(
             stampMansions(data, baseX, baseZ)
             stampGiantPattern(data, baseX, baseZ)
         }
+        if (generatorVersion >= 16) {
+            stampWatchtowers(data, baseX, baseZ)
+        }
         if (yOffset > 0) {
             // Deep underground (v1.75.0): the whole surface
             // column above was generated in legacy
@@ -8079,6 +8085,7 @@ class World(
 
     private val patternCenterCache = HashMap<Long, IntArray>()
     private val mansionCenterCache = HashMap<Long, IntArray>()
+    private val towerCenterCache = HashMap<Long, IntArray>()
 
     // Last-region pattern centre (v1.93.0): on
     // generator v14 every terrainHeight column paid
@@ -8593,12 +8600,220 @@ class World(
     }
 
     /**
+     * Watchtower centre (x, baseY raw, z, facing,
+     * variant) for a 384x384 region, or null (v4.2.0,
+     * generator v16). Hash pass ~60%, then land, gentle
+     * slope, no river, away from spawn/villages and out
+     * of the pattern band. Same seed, same answer.
+     */
+    fun towerCenterRaw(rx: Int, rz: Int): IntArray? {
+        if (generatorVersion < 16 || isDimension) return null
+        val key = (rx.toLong() shl 32) or
+            (rz.toLong() and 0xFFFFFFFFL)
+        synchronized(towerCenterCache) {
+            towerCenterCache[key]?.let {
+                return if (it.isEmpty()) null else it
+            }
+        }
+        val found = computeTowerCenter(rx, rz)
+        synchronized(towerCenterCache) {
+            trimCacheHalf(towerCenterCache)
+            towerCenterCache[key] = found ?: IntArray(0)
+        }
+        return found
+    }
+
+    private fun computeTowerCenter(
+        rx: Int, rz: Int
+    ): IntArray? {
+        if (hash2(rx * 911 + 42001, rz * 911 - 33007) > 0.60f) {
+            return null
+        }
+        val cx = rx * Watchtower.REGION + 48 +
+            (hash2(rx * 613 + 13, rz * 613 + 7) * 288).toInt()
+        val cz = rz * Watchtower.REGION + 48 +
+            (hash2(rx * 457 - 3, rz * 457 + 19) * 288).toInt()
+        val spawn = spawnBlock()
+        val sdx = (cx - spawn[0]).toLong()
+        val sdz = (cz - spawn[2]).toLong()
+        if (sdx * sdx + sdz * sdz < 96L * 96L) return null
+        val h = terrainHeightRaw(cx, cz)
+        if (h < SEA + 2 || h > snowLine() - 4) return null
+        if (riverMask(cx, cz) > 0.25f) return null
+        val slope = maxOf(
+            abs(terrainHeightRaw(cx + 6, cz) - h),
+            abs(terrainHeightRaw(cx - 6, cz) - h),
+            abs(terrainHeightRaw(cx, cz + 6) - h),
+            abs(terrainHeightRaw(cx, cz - 6) - h)
+        )
+        if (slope > 5) return null
+        if (nearVillage(cx, cz, 40)) return null
+        val pc = patternCenterRaw(
+            Math.floorDiv(cx, GiantPattern.REGION),
+            Math.floorDiv(cz, GiantPattern.REGION)
+        )
+        if (GiantPattern.inBandPadded(cx - pc[0], cz - pc[2], 24)) {
+            return null
+        }
+        val facing = (hash2(cx * 3 + 29, cz * 3 - 31) * 4f)
+            .toInt().coerceIn(0, 3)
+        val variant = (hash2(cx * 5 - 37, cz * 5 + 41) * 3f)
+            .toInt().coerceIn(0, 2)
+        return intArrayOf(cx, h, cz, facing, variant)
+    }
+
+    /** Watchtower centre in world coordinates. */
+    fun towerCenter(rx: Int, rz: Int): IntArray? {
+        val raw = towerCenterRaw(rx, rz) ?: return null
+        return intArrayOf(
+            raw[0], raw[1] + yOffset, raw[2], raw[3], raw[4]
+        )
+    }
+
+    /** Nearest watchtower within [radius], world coords. */
+    fun towerNear(x: Int, z: Int, radius: Int): IntArray? {
+        val raw = towerNearRaw(x, z, radius) ?: return null
+        return intArrayOf(
+            raw[0], raw[1] + yOffset, raw[2], raw[3], raw[4]
+        )
+    }
+
+    fun towerNearRaw(
+        x: Int, z: Int, radius: Int
+    ): IntArray? {
+        if (generatorVersion < 16 || isDimension) return null
+        val rx0 = Math.floorDiv(x - radius, Watchtower.REGION)
+        val rx1 = Math.floorDiv(x + radius, Watchtower.REGION)
+        val rz0 = Math.floorDiv(z - radius, Watchtower.REGION)
+        val rz1 = Math.floorDiv(z + radius, Watchtower.REGION)
+        var best: IntArray? = null
+        var bestDist = Long.MAX_VALUE
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val c = towerCenterRaw(rx, rz) ?: continue
+            val dx = (c[0] - x).toLong()
+            val dz = (c[2] - z).toLong()
+            val d = dx * dx + dz * dz
+            if (d <= radius.toLong() * radius && d < bestDist) {
+                bestDist = d
+                best = c
+            }
+        }
+        return best
+    }
+
+    /**
+     * Stamp watchtowers into a generating chunk (raw
+     * coordinates) through the pure [Watchtower.blockAt];
+     * foundation columns fill down to local terrain so
+     * the tower never floats on a slope.
+     */
+    private fun stampWatchtowers(
+        data: ChunkColumn, baseX: Int, baseZ: Int
+    ) {
+        val rx0 = Math.floorDiv(
+            baseX - 12, Watchtower.REGION
+        )
+        val rx1 = Math.floorDiv(
+            baseX + CHUNK + 12, Watchtower.REGION
+        )
+        val rz0 = Math.floorDiv(
+            baseZ - 12, Watchtower.REGION
+        )
+        val rz1 = Math.floorDiv(
+            baseZ + CHUNK + 12, Watchtower.REGION
+        )
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val center = towerCenterRaw(rx, rz) ?: continue
+            if (!stampReaches(
+                    center[0], center[2], baseX, baseZ, 12
+                )
+            ) {
+                continue
+            }
+            val facing = center[3]
+            val baseY = center[1]
+            for (lz in 0 until CHUNK) {
+                for (lx in 0 until CHUNK) {
+                    val x = baseX + lx
+                    val z = baseZ + lz
+                    val local = Watchtower.offsetToLocal(
+                        x - center[0], z - center[2], facing
+                    )
+                    val u = local[0]
+                    val v = local[1]
+                    if (u !in -6..6 || v !in -6..6) continue
+                    if (Watchtower.blockAt(
+                            u, v, 0, center[4]
+                        ) == Mansion.LEAVE
+                    ) {
+                        continue
+                    }
+                    // Foundation down to local terrain.
+                    val ground = terrainHeightRaw(x, z)
+                    var fy = baseY - 1
+                    val floorY = maxOf(ground - 2, baseY - 16)
+                    while (fy >= floorY && fy >= 1) {
+                        data.setLocal(lx, fy, lz, Blocks.STONE)
+                        fy--
+                    }
+                    for (dy in 0..Watchtower.TOP_DY) {
+                        val b = Watchtower.blockAt(
+                            u, v, dy, center[4]
+                        )
+                        if (b == Mansion.LEAVE) continue
+                        val y = baseY + dy
+                        if (y !in 1 until HEIGHT) continue
+                        data.setLocal(lx, y, lz, b)
+                    }
+                }
+            }
+        }
+    }
+
+    /** True when (x, y, z) is a watchtower platform chest. */
+    fun isTowerChest(x: Int, y: Int, z: Int): Boolean {
+        val center = towerNearRaw(x, z, 12) ?: return false
+        val local = Watchtower.offsetToLocal(
+            x - center[0], z - center[2], center[3]
+        )
+        return local[0] == Watchtower.CHEST_U &&
+            local[1] == Watchtower.CHEST_V &&
+            y - yOffset - center[1] == Watchtower.CHEST_DY
+    }
+
+    /** Deterministic watchtower chest loot (v4.2.0). */
+    fun towerLoot(
+        x: Int, y: Int, z: Int
+    ): List<Pair<Int, Int>> {
+        val loot = ArrayList<Pair<Int, Int>>()
+        val r1 = hash3(x * 3 + 211, y, z * 3 - 113)
+        val r2 = hash3(x * 5 - 127, y + 7, z * 5 + 131)
+        val r3 = hash3(x * 7 + 139, y - 3, z * 7 + 149)
+        loot.add(Items.BREAD to 3 + (r1 * 4).toInt())
+        loot.add(Items.IRON_INGOT to 2 + (r2 * 4).toInt())
+        loot.add(Blocks.GOLD.toInt() to 2 + (r3 * 4).toInt())
+        loot.add(
+            Building.placedId(Items.LANTERN, 0) to
+                1 + (r1 * 3).toInt()
+        )
+        loot.add(
+            Blocks.SIGNAL_WIRE.toInt() to 4 + (r2 * 6).toInt()
+        )
+        if (r3 < 0.5f) {
+            loot.add(Blocks.CRYSTAL.toInt() to 1 + (r3 * 3).toInt())
+        }
+        if (r1 < 0.35f) loot.add(Items.EMBER_CRYSTAL to 1)
+        return loot
+    }
+
+    /**
      * Deterministic chest loot for a chest at (x, y, z): item id to count.
      * Same seed and position always give the same loot.
      */
     fun lootFor(x: Int, y: Int, z: Int): List<Pair<Int, Int>> {
         val tier = mansionChestTier(x, y, z)
         if (tier > 0) return mansionLoot(x, y, z, tier)
+        if (isTowerChest(x, y, z)) return towerLoot(x, y, z)
         val loot = ArrayList<Pair<Int, Int>>()
         val r1 = hash3(x * 3 + 17, y, z * 3 - 9)
         val r2 = hash3(x * 5 - 3, y + 7, z * 5 + 21)
@@ -8708,6 +8923,33 @@ class World(
                                 lx + 0.5f,
                                 mansion[1] + yOffset + light[2] + 0.5f,
                                 lz + 0.5f, 1f
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        // Watchtower lamp/torches (v4.2.0), same spots
+        // the stamp places.
+        if (generatorVersion >= 16) {
+            val tower = towerNearRaw(
+                baseX + CHUNK / 2, baseZ + CHUNK / 2, 40
+            )
+            if (tower != null) {
+                for (light in Watchtower.LIGHTS) {
+                    val off = Watchtower.localToOffset(
+                        light[0], light[1], tower[3]
+                    )
+                    val lx = tower[0] + off[0]
+                    val lz = tower[2] + off[1]
+                    if (lx in baseX - 16 until baseX + CHUNK + 16 &&
+                        lz in baseZ - 16 until baseZ + CHUNK + 16
+                    ) {
+                        lights.add(
+                            floatArrayOf(
+                                lx + 0.5f,
+                                tower[1] + yOffset + light[2] + 0.5f,
+                                lz + 0.5f, 1.2f
                             )
                         )
                     }

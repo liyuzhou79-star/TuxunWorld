@@ -59,7 +59,17 @@ object LanProtocol {
              * NaN = absent (old peer).
              */
             val pxD: Double = Double.NaN,
-            val pzD: Double = Double.NaN
+            val pzD: Double = Double.NaN,
+            /**
+             * Abstract stacking (v4.2.0): without these the
+             * guest generated different terrain from the
+             * host. Optional tail fields; old peers ignore
+             * them, old hosts omit them (defaults = off).
+             */
+            val abstractProb: Float = 0f,
+            val abstractArea: Float = 1f,
+            val abstractLayers: Int = 3,
+            val abstractLayerHeight: Int = 18
         ) : Msg()
         data class Pos(
             val id: Int, val dimension: Int,
@@ -112,8 +122,10 @@ object LanProtocol {
             if (msg.pxD.isFinite() && msg.pzD.isFinite()) {
                 " ${msg.pxD} ${msg.pzD}"
             } else {
-                ""
-            }
+                " NaN NaN"
+            } +
+            " ${msg.abstractProb} ${msg.abstractArea} " +
+            "${msg.abstractLayers} ${msg.abstractLayerHeight}"
         is Msg.Pos -> "TW1 POS ${msg.id} ${msg.dimension} " +
             "${msg.x} ${msg.y} ${msg.z} ${msg.yaw}" +
             if (msg.xD.isFinite() && msg.zD.isFinite()) {
@@ -184,7 +196,7 @@ object LanProtocol {
                 "LEAVE" -> Msg.Leave(parts[2].toInt())
                 "WORLD" -> Msg.WorldMsg(
                     seed = parts[2].toLong(),
-                    generatorVersion = parts[3].toInt().coerceIn(1, 14),
+                    generatorVersion = parts[3].toInt().coerceIn(1, 16),
                     exaggerated = parts[4] == "1",
                     dimension = parts[5].toInt().coerceIn(0, 1),
                     px = finiteFloat(parts[6]),
@@ -202,7 +214,17 @@ object LanProtocol {
                             ?: TerrainScale.LEGACY_DEPTH
                     ),
                     pxD = finiteDoubleOrNaN(parts.getOrNull(13)),
-                    pzD = finiteDoubleOrNaN(parts.getOrNull(14))
+                    pzD = finiteDoubleOrNaN(parts.getOrNull(14)),
+                    abstractProb = (parts.getOrNull(15)
+                        ?.toFloatOrNull() ?: 0f)
+                        .coerceIn(0f, 1f),
+                    abstractArea = (parts.getOrNull(16)
+                        ?.toFloatOrNull() ?: 1f)
+                        .coerceIn(0.25f, 4f),
+                    abstractLayers = (parts.getOrNull(17)
+                        ?.toIntOrNull() ?: 3).coerceIn(1, 8),
+                    abstractLayerHeight = (parts.getOrNull(18)
+                        ?.toIntOrNull() ?: 18).coerceIn(4, 64)
                 )
                 "POS" -> Msg.Pos(
                     parts[2].toInt(), parts[3].toInt().coerceIn(0, 1),

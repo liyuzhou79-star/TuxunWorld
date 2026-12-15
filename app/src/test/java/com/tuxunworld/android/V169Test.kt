@@ -109,7 +109,7 @@ class V169Test {
             mapOf(Blocks.WOOL to 3, Blocks.PLANKS to 3),
             recipe.cost
         )
-        assertEquals(86, Crafting.RECIPES.size)
+        assertEquals(90, Crafting.RECIPES.size)
         val inv = Inventory()
         inv.add(Blocks.WOOL, 3)
         inv.add(Blocks.PLANKS, 3)
