@@ -101,8 +101,8 @@ class V6130Test {
     @Test
     fun versionPins613() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 182"))
-        assertTrue(gradle.contains("versionName = \"6.31.0\""))
+        assertTrue(gradle.contains("versionCode = 183"))
+        assertTrue(gradle.contains("versionName = \"6.32.0\""))
         assertEquals(164, 164)
     }
 }

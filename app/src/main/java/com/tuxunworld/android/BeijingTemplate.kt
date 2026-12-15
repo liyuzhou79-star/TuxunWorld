@@ -461,6 +461,35 @@ object BeijingTemplate {
     }
 
     /**
+     * Area-layer kind under a column (v6.32.0),
+     * ignoring buildings and roads: what a bridge
+     * deck actually crosses. GRASS when no area.
+     */
+    fun areaKindAt(
+        x: Int, z: Int, scale: Float = 1f
+    ): Int {
+        if (!loaded) return GRASS
+        val ux = x / scale
+        val uz = z / scale
+        candidates(aIndex, ux, uz)?.forEach { i ->
+            val a = areas[i]
+            if (ux >= a.minX && ux <= a.maxX &&
+                uz >= a.minZ && uz <= a.maxZ &&
+                inPoly(a.verts, ux, uz)
+            ) {
+                return when (a.kind) {
+                    1 -> WATER
+                    2 -> GREEN
+                    3 -> PLAZA
+                    4 -> FIELD
+                    else -> SPORT
+                }
+            }
+        }
+        return GRASS
+    }
+
+    /**
      * Nearest real name near a world column, for the
      * pin preview and HUD: named building under the
      * point first, then nearest named POI / building /

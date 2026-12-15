@@ -7034,9 +7034,38 @@ class World(
                         }
                     }
                     BeijingTemplate.BRIDGE -> {
-                        data.setLocal(
-                            lx, ground, lz, Blocks.GRASS
-                        )
+                        // Ground under the deck follows
+                        // the area layer (v6.32.0):
+                        // water under river bridges,
+                        // not a grass strip.
+                        when (BeijingTemplate.areaKindAt(
+                            x, z, earthScale
+                        )) {
+                            BeijingTemplate.WATER -> {
+                                data.setLocal(
+                                    lx, ground - 1, lz,
+                                    Blocks.GRAVEL
+                                )
+                                data.setLocal(
+                                    lx, ground, lz,
+                                    Blocks.WATER
+                                )
+                            }
+                            BeijingTemplate.PLAZA ->
+                                data.setLocal(
+                                    lx, ground, lz,
+                                    Blocks.PLAZA_TILE
+                                )
+                            BeijingTemplate.FIELD ->
+                                data.setLocal(
+                                    lx, ground, lz,
+                                    Blocks.FIELD_CROP
+                                )
+                            else -> data.setLocal(
+                                lx, ground, lz,
+                                Blocks.GRASS
+                            )
+                        }
                         val deck = ground +
                             (12 * earthScale).toInt()
                                 .coerceAtLeast(6)
