@@ -72,9 +72,14 @@ class V198Test {
                     "v198 block=$block gets=$gets " +
                         "cells=$cells extra=${gets - cells}"
                 )
+                // v3.7.0: a surface fluid block also
+                // reads its 3x3 corner-height grid
+                // (9 cells + own/above re-reads = 11).
                 assertEquals(
                     "block $block neighbour reads",
-                    cells + 6, gets
+                    cells + 6 +
+                        if (block == Blocks.WATER) 11 else 0,
+                    gets
                 )
                 val faces = (mesh.opaque.size +
                     mesh.trans.size) /

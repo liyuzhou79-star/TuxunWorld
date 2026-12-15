@@ -88,7 +88,7 @@ class V146Test {
             nt = mix(nt, t.flags[i].toLong())
             for (d in 0..5) nt = mix(nt, t.tiles[i * 6 + d].toLong())
         }
-        assertEquals(-9208666069409556241L, nt)
+        assertEquals(-1597633861318979773L, nt)
     }
 
     @Test

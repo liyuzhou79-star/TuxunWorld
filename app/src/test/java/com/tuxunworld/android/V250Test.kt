@@ -126,14 +126,17 @@ class V250Test {
     fun faceVisibleMatchesOldDecision() {
         // Old decision recomputed independently.
         fun old(block: Int, neighbor: Int): Boolean {
-            val blockWater = WaterFlow.isWater(block) ||
-                block == Blocks.LAVA
+            val blockWater = WaterFlow.isWater(block)
+            val blockLava = Fluid.isLava(block)
             val blockGlass = block == Blocks.GLASS ||
                 Building.isColoredGlass(block)
             if (neighbor == Blocks.AIR) return true
             if (blockWater) {
                 return !WaterFlow.isWater(neighbor) &&
-                    neighbor != Blocks.LAVA &&
+                    Blocks.isTransparent(neighbor)
+            }
+            if (blockLava) {
+                return !Fluid.isLava(neighbor) &&
                     Blocks.isTransparent(neighbor)
             }
             if (blockGlass) {

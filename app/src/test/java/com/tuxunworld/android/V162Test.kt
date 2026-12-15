@@ -26,9 +26,13 @@ class V162Test {
         // Reference form of the pre-v1.62.0 decision.
         fun reference(block: Int, neighbor: Int): Boolean {
             if (neighbor == Blocks.AIR) return true
-            if (WaterFlow.isWater(block) || block == Blocks.LAVA) {
+            // v3.7.0: same fluid hides, opposite keeps.
+            if (WaterFlow.isWater(block)) {
                 return !WaterFlow.isWater(neighbor) &&
-                    neighbor != Blocks.LAVA &&
+                    Blocks.isTransparent(neighbor)
+            }
+            if (Fluid.isLava(block)) {
+                return !Fluid.isLava(neighbor) &&
                     Blocks.isTransparent(neighbor)
             }
             if (block == Blocks.GLASS ||

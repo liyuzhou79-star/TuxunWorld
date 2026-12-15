@@ -1373,6 +1373,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var flowBudget = 0
     private val flowQueue = ArrayDeque<IntArray>()
     private val flowQueued = HashSet<Long>()
+    // Lava active set (v3.7.0): its own queue, clock and
+    // budgets, so viscous lava never delays water.
+    private var lavaFlowTimer = 0f
+    private var lavaBudget = 0
+    private val lavaQueue = ArrayDeque<IntArray>()
+    private val lavaQueued = HashSet<Long>()
+    private val flowPush = FloatArray(3)
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
@@ -1948,6 +1955,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drops.clear()
         flowQueue.clear()
         flowQueued.clear()
+        lavaQueue.clear()
+        lavaQueued.clear()
+        flowBudget = 0
+        lavaBudget = 0
         monsters.clear()
         animals.clear()
         villagers.clear()
@@ -2528,8 +2539,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             floor(state.pz).toInt()
         )
         val eyeInWater = state.playing && WaterFlow.isWater(eyeBlock)
+        val eyeInLava = state.playing && Fluid.isLava(eyeBlock)
         resetGlWorldState()
-        if (eyeInWater) {
+        if (eyeInLava) {
+            GLES30.glClearColor(0.45f, 0.12f, 0.02f, 1f)
+        } else if (eyeInWater) {
             GLES30.glClearColor(0.05f, 0.22f, 0.42f, 1f)
         } else {
             GLES30.glClearColor(sky[0], sky[1], sky[2], 1f)
@@ -2577,13 +2591,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // atlas UVs, [chunkProgram] draws chunk bands with
         // tile-local UVs. Same values, same look.
         val bright = brightness()
-        val fogR = if (eyeInWater) 0.05f else sky[0]
-        val fogG = if (eyeInWater) 0.22f else sky[1]
-        val fogB = if (eyeInWater) 0.42f else sky[2]
+        val fogR = if (eyeInLava) 0.45f else if (eyeInWater) 0.05f else sky[0]
+        val fogG = if (eyeInLava) 0.12f else if (eyeInWater) 0.22f else sky[1]
+        val fogB = if (eyeInLava) 0.02f else if (eyeInWater) 0.42f else sky[2]
         val viewRadius = state.viewChunks.coerceIn(
             ChunkPipeline.MIN_VIEW_CHUNKS, ChunkPipeline.MAX_VIEW_CHUNKS
         )
-        val fogDensity = if (eyeInWater) {
+        val fogDensity = if (eyeInLava) {
+            0.09f
+        } else if (eyeInWater) {
             0.055f
         } else {
             (0.030f / (viewRadius + 4f))
@@ -2594,7 +2610,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // ungenerated ring beyond the loaded edge at any setting.
         val weatherShrink = weather.fogShrink()
         val fogStart = AtlasTextureState.fogStart(
-            if (eyeInWater) {
+            if (eyeInWater || eyeInLava) {
                 4f
             } else {
                 ChunkPipeline.fogStart(viewRadius) * weatherShrink
@@ -2602,7 +2618,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         )
         val fogEnd = AtlasTextureState.fogEnd(
             fogStart,
-            if (eyeInWater) {
+            if (eyeInLava) {
+                14f
+            } else if (eyeInWater) {
                 26f
             } else {
                 ChunkPipeline.fogEnd(viewRadius) * weatherShrink
@@ -4384,8 +4402,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             floor(state.px).toInt(), floor(state.py + 0.4f).toInt(),
             floor(state.pz).toInt()
         )
-        val inLava = feetBlock == Blocks.LAVA
+        val inLava = Fluid.isLava(feetBlock)
         val inWater = WaterFlow.isWater(feetBlock) || inLava
+        val fluidKind = Fluid.kindOf(feetBlock)
         if (portalCooldown > 0f) portalCooldown -= dt
         // Lava burns (v1.20.0): steady ticks while standing in it,
         // creative immune; buoyancy above still lets you climb out.
@@ -4415,6 +4434,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val speed = when {
             state.fly -> if (state.sprintHeld) 17f else 11f
+            inLava -> 3.4f * Fluid.dragFactor(Fluid.Kind.LAVA)
             inWater -> 3.4f
             sprinting -> 8.4f
             else -> 5.4f
@@ -4429,6 +4449,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (len > 1f) { wishX /= len; wishZ /= len }
         state.vx = wishX * speed + knockX
         state.vz = wishZ * speed + knockZ
+        // Current push (v3.7.0): flowing fluid carries the
+        // player downstream; still source water does not.
+        if (inWater && !state.fly && fluidKind != null) {
+            Fluid.flowVector(
+                floor(state.px).toInt(),
+                floor(state.py + 0.4f).toInt(),
+                floor(state.pz).toInt(),
+                { gx, gy, gz -> w.get(gx, gy, gz) },
+                flowPush
+            )
+            state.vx += flowPush[0]
+            state.vz += flowPush[2]
+        }
         knockX *= max(0f, 1f - dt * 7f)
         knockZ *= max(0f, 1f - dt * 7f)
 
@@ -4475,8 +4508,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // always pushed up, so diving was impossible.
             val headInWater = w.get(
                 floor(state.px).toInt(), floor(state.eyeY()).toInt(), floor(state.pz).toInt()
-            ).let { WaterFlow.isWater(it) }
-            val targetVy = Swim.targetVy(
+            ).let { Fluid.isFluid(it) }
+            val targetVy = Fluid.buoyancyVy(
+                fluidKind ?: Fluid.Kind.WATER,
                 state.downHeld, state.jumpHeld, headInWater
             )
             state.vy += (targetVy - state.vy) * min(1f, dt * 6f)
@@ -9130,7 +9164,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val y = hit.y + hit.ny
         val z = hit.z + hit.nz
         val existing = state.world.get(x, y, z)
-        if (existing != Blocks.AIR && !WaterFlow.isWater(existing)) return
+        if (existing != Blocks.AIR && !Fluid.isFluid(existing)) return
         val item = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
         // Tools/sticks/food are not placeable; placeable blocks
         // above id 100 (cherry leaves, bamboo, pistons) are.
@@ -9384,41 +9418,129 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         state.py = state.py.coerceIn(0.5f, World.HEIGHT + 64f)
     }
 
-    // ---- water flow --------------------------------------------------------
-    // Simple bounded simulation: when a block next to water is dug or
-    // placed, nearby water spreads down first, then sideways over solid
-    // ground. Each edit event may create at most 256 new water blocks,
-    // processed a few per tick so it never stalls a frame.
+    // ---- fluid flow (v3.7.0 unified engine) ------------------------------
+    // Bounded active-set simulation: digging or placing near
+    // fluid wakes the fluid cells around the edit; each fluid
+    // then ticks on its own clock (water fast, lava slow)
+    // with its own per-tick cell budget and per-event
+    // creation budget. Changed cells wake their six
+    // neighbours, so flow crosses chunk borders by plain
+    // coordinates and markDirtyAt remeshes both sides.
+    // Still lakes and lava pools are never queued and cost
+    // nothing.
 
     private inline fun flowKey(x: Int, y: Int, z: Int): Long =
         ((x.toLong() and 0x3FFFFF) shl 42) or
-            ((y.toLong() and 0x3F) shl 36) or (z.toLong() and 0xFFFFFFFFFL)
+            ((y.toLong() and 0x3FF) shl 32) or
+            (z.toLong() and 0xFFFFFFFFL)
 
+    /** Queue a cell on its fluid's active set (no-op if dry). */
     private fun enqueueFlow(x: Int, y: Int, z: Int) {
-        if (flowQueue.size >= ChunkPipeline.MAX_FLOW_QUEUE) return
-        if (flowQueued.add(flowKey(x, y, z))) {
-            flowQueue.addLast(intArrayOf(x, y, z))
+        when (Fluid.kindOf(state.world.get(x, y, z))) {
+            Fluid.Kind.WATER -> {
+                if (flowQueue.size >=
+                    ChunkPipeline.MAX_FLOW_QUEUE
+                ) {
+                    return
+                }
+                if (flowQueued.add(flowKey(x, y, z))) {
+                    flowQueue.addLast(intArrayOf(x, y, z))
+                }
+            }
+            Fluid.Kind.LAVA -> {
+                if (lavaQueue.size >=
+                    ChunkPipeline.MAX_FLOW_QUEUE
+                ) {
+                    return
+                }
+                if (lavaQueued.add(flowKey(x, y, z))) {
+                    lavaQueue.addLast(intArrayOf(x, y, z))
+                }
+            }
+            null -> Unit
         }
     }
 
     private fun queueWaterAround(x: Int, y: Int, z: Int) {
-        // v1.24.0: wider trigger (digging a shore, placing into
-        // water, breaking a waterfall source all wake the water)
-        // and a budget big enough to form a real stream, still
-        // capped so it can never flood the frame or the save.
-        flowBudget = max(flowBudget, WaterFlow.EVENT_BUDGET)
+        // Wider trigger (v1.24.0, now both fluids): digging
+        // a shore, placing into fluid, breaking a waterfall
+        // source or breaching a lava pool all wake the
+        // fluid, with budgets big enough to form a real
+        // stream yet capped so flow can never flood the
+        // frame or the save.
+        flowBudget = max(
+            flowBudget, Fluid.eventBudget(Fluid.Kind.WATER)
+        )
+        lavaBudget = max(
+            lavaBudget, Fluid.eventBudget(Fluid.Kind.LAVA)
+        )
         for (dy in -2..2) for (dx in -2..2) for (dz in -2..2) {
             if (dx * dx + dy * dy + dz * dz > 6) continue
-            if (WaterFlow.isWater(
-                    state.world.get(x + dx, y + dy, z + dz)
-                )
-            ) {
-                enqueueFlow(x + dx, y + dy, z + dz)
-            }
+            enqueueFlow(x + dx, y + dy, z + dz)
         }
     }
 
     private val pendingFlowWake = ArrayDeque<IntArray>()
+
+    /**
+     * One fluid's tick: at most [Fluid.tickCells] active
+     * cells step; creation of new fluid cells draws on the
+     * event budget, while retreat, levelling and
+     * solidifying always run so a rebuilt dam drains and
+     * water on lava always sets. Returns the remaining
+     * budget.
+     */
+    private fun tickFluidQueue(
+        kind: Fluid.Kind,
+        queue: ArrayDeque<IntArray>,
+        queued: HashSet<Long>,
+        budgetIn: Int
+    ): Int {
+        var budget = budgetIn
+        var processed = 0
+        val cap = Fluid.tickCells(kind)
+        while (queue.isNotEmpty() && processed < cap) {
+            val pos = queue.removeFirst()
+            queued.remove(flowKey(pos[0], pos[1], pos[2]))
+            processed++
+            val x = pos[0]; val y = pos[1]; val z = pos[2]
+            if (Fluid.kindOf(state.world.get(x, y, z)) != kind) {
+                // Cell changed fluid since it was queued:
+                // hand it to the other active set.
+                enqueueFlow(x, y, z)
+                continue
+            }
+            val changes = Fluid.step(x, y, z) { gx, gy, gz ->
+                state.world.get(gx, gy, gz)
+            }
+            for (c in changes) {
+                val newBlock = c[3]
+                val old = state.world.get(c[0], c[1], c[2])
+                if (old == newBlock) continue
+                val creating = Fluid.isFluid(newBlock) &&
+                    Fluid.kindOf(old) != Fluid.kindOf(newBlock)
+                if (creating) {
+                    if (budget <= 0) continue
+                    budget--
+                }
+                // Through editBlock so flow syncs to LAN guests.
+                editBlock(c[0], c[1], c[2], newBlock)
+                markDirtyAt(c[0], c[2])
+                onEdit?.invoke()
+                // Wake the changed cell and its neighbours
+                // so the stream keeps spreading / retreating
+                // step by step, across chunk borders too.
+                enqueueFlow(c[0], c[1], c[2])
+                enqueueFlow(c[0] + 1, c[1], c[2])
+                enqueueFlow(c[0] - 1, c[1], c[2])
+                enqueueFlow(c[0], c[1] + 1, c[2])
+                enqueueFlow(c[0], c[1] - 1, c[2])
+                enqueueFlow(c[0], c[1], c[2] + 1)
+                enqueueFlow(c[0], c[1], c[2] - 1)
+            }
+        }
+        return budget
+    }
 
     private fun tickWaterFlow(dt: Float) {
         // Wake cap (v1.84.0): up to 256 remote edits
@@ -9436,51 +9558,28 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             wakes++
             queueWaterAround(p[0], p[1], p[2])
         }
-        if (flowQueue.isEmpty()) return
-        flowTimer -= dt
-        if (flowTimer > 0f) return
-        flowTimer = WaterFlow.TICK_SECONDS
-        var processed = 0
-        // Budget caps new cells per edit event; decay (retreat)
-        // always runs so a rebuilt dam drains its stream even
-        // after the creation budget is spent.
-        while (flowQueue.isNotEmpty() &&
-            processed < WaterFlow.TICK_CELLS
-        ) {
-            val pos = flowQueue.removeFirst()
-            flowQueued.remove(flowKey(pos[0], pos[1], pos[2]))
-            processed++
-            val x = pos[0]; val y = pos[1]; val z = pos[2]
-            if (!WaterFlow.isWater(state.world.get(x, y, z))) continue
-            val changes = WaterFlow.step(x, y, z) { gx, gy, gz ->
-                state.world.get(gx, gy, gz)
-            }
-            for (c in changes) {
-                val newBlock = c[3]
-                val old = state.world.get(c[0], c[1], c[2])
-                if (old == newBlock) continue
-                val creating = WaterFlow.level(newBlock) >
-                    WaterFlow.level(old)
-                if (creating) {
-                    if (flowBudget <= 0) continue
-                    flowBudget--
-                }
-                // Through editBlock so flow syncs to LAN guests.
-                editBlock(c[0], c[1], c[2], newBlock)
-                markDirtyAt(c[0], c[2])
-                onEdit?.invoke()
-                // Wake the changed cell and its neighbours so the
-                // stream keeps spreading / retreating step by step.
-                enqueueFlow(c[0], c[1], c[2])
-                enqueueFlow(c[0] + 1, c[1], c[2])
-                enqueueFlow(c[0] - 1, c[1], c[2])
-                enqueueFlow(c[0], c[1] + 1, c[2])
-                enqueueFlow(c[0], c[1] - 1, c[2])
-                enqueueFlow(c[0], c[1], c[2] + 1)
-                enqueueFlow(c[0], c[1], c[2] - 1)
+        if (flowQueue.isNotEmpty()) {
+            flowTimer -= dt
+            if (flowTimer <= 0f) {
+                flowTimer = Fluid.tickSeconds(Fluid.Kind.WATER)
+                flowBudget = tickFluidQueue(
+                    Fluid.Kind.WATER, flowQueue, flowQueued,
+                    flowBudget
+                )
+                if (flowQueue.isEmpty()) flowBudget = 0
             }
         }
-        if (flowQueue.isEmpty()) flowBudget = 0
+        if (lavaQueue.isNotEmpty()) {
+            lavaFlowTimer -= dt
+            if (lavaFlowTimer <= 0f) {
+                lavaFlowTimer = Fluid.tickSeconds(Fluid.Kind.LAVA)
+                lavaBudget = tickFluidQueue(
+                    Fluid.Kind.LAVA, lavaQueue, lavaQueued,
+                    lavaBudget
+                )
+                if (lavaQueue.isEmpty()) lavaBudget = 0
+            }
+        }
     }
 
     // ---- dropped items -----------------------------------------------------

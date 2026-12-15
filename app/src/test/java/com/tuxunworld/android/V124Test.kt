@@ -128,9 +128,11 @@ class V124Test {
     fun trickleStopsAndBudgetCaps() {
         val g = Grid()
         g.floor(9)
-        g.set(0, 10, 0, Blocks.WATER)
+        g.set(0, 10, 0, WaterFlow.blockForLevel(2))
         g.set(1, 10, 0, Blocks.FLOW_WATER_1)
-        // Level 1 fed by the source does not spread further.
+        // Level 1 at the end of a gradient does not
+        // spread further (v3.7.0 levelling: a level-1
+        // cell beside a source fills up instead).
         assertTrue(WaterFlow.step(1, 10, 0, g::get).isEmpty())
         assertTrue(WaterFlow.EVENT_BUDGET in 128..4096)
         assertTrue(WaterFlow.TICK_CELLS in 16..512)

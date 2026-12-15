@@ -970,6 +970,8 @@ object ChunkMesher {
     private val opaqueScratch = ThreadLocal.withInitial { FloatList(32768) }
     private val transScratch = ThreadLocal.withInitial { FloatList(4096) }
     private val aoScratch = ThreadLocal.withInitial { FloatArray(4) }
+    private val cornerScratch =
+        ThreadLocal.withInitial { FloatArray(4) }
 
     // Greedy-merge scratch (v1.29.0), worker-thread local like
     // the lists above: packed face records, counting-sort order,
@@ -1121,6 +1123,7 @@ object ChunkMesher {
     private const val FLAG_LEAVES_DARK = 16
     private const val FLAG_LEAVES_LIGHT = 32
     private const val FLAG_EMISSIVE = 64
+    private const val FLAG_LAVA = 128
 
     /** Rule tables for every block id, built once and cached. */
     val nativeTables: NativeTables by lazy { buildNativeTables() }
@@ -1147,9 +1150,8 @@ object ChunkMesher {
             var f = 0
             if (Blocks.isTransparent(b)) f = f or FLAG_TRANSPARENT
             if (Blocks.isShape(b)) f = f or FLAG_SHAPE
-            if (WaterFlow.isWater(b) || b == Blocks.LAVA) {
-                f = f or FLAG_WATER
-            }
+            if (WaterFlow.isWater(b)) f = f or FLAG_WATER
+            if (Fluid.isLava(b)) f = f or FLAG_LAVA
             // Coloured glass shares the glass flag (v1.36.0):
             // transparent pass, no inner faces between glass.
             if (b == Blocks.GLASS || Building.isColoredGlass(b)) {
@@ -1159,7 +1161,7 @@ object ChunkMesher {
             if (b == Blocks.LEAVES_LIGHT) f = f or FLAG_LEAVES_LIGHT
             if (b == Blocks.TORCH || b == Blocks.CAMPFIRE ||
                 Building.isLantern(b) ||
-                b == Blocks.EMBER_BLOCK || b == Blocks.LAVA ||
+                b == Blocks.EMBER_BLOCK || Fluid.isLava(b) ||
                 Blocks.isStarGate(b)
             ) {
                 f = f or FLAG_EMISSIVE
@@ -1361,7 +1363,8 @@ object ChunkMesher {
 
     inline fun faceVisible(block: Int, neighbor: Int): Boolean =
         faceVisibleClass(
-            WaterFlow.isWater(block) || block == Blocks.LAVA,
+            WaterFlow.isWater(block),
+            Fluid.isLava(block),
             block == Blocks.GLASS ||
                 Building.isColoredGlass(block),
             neighbor
@@ -1372,12 +1375,19 @@ object ChunkMesher {
     // block instead of once per face. C++ mirrors this
     // through its flags byte.
     @PublishedApi internal inline fun faceVisibleClass(
-        blockWater: Boolean, blockGlass: Boolean, neighbor: Int
+        blockWater: Boolean, blockLava: Boolean,
+        blockGlass: Boolean, neighbor: Int
     ): Boolean {
         if (neighbor == Blocks.AIR) return true
+        // Same fluid hides the shared face; the opposite
+        // fluid keeps it, so a water/lava meeting shows
+        // both surfaces until it solidifies (v3.7.0).
         if (blockWater) {
             return !WaterFlow.isWater(neighbor) &&
-                neighbor != Blocks.LAVA &&
+                Blocks.isTransparent(neighbor)
+        }
+        if (blockLava) {
+            return !Fluid.isLava(neighbor) &&
                 Blocks.isTransparent(neighbor)
         }
         if (blockGlass) {
@@ -1452,8 +1462,8 @@ object ChunkMesher {
                     // surface and the AO gate all read it;
                     // each used to re-judge per face.
                     val blockIsWater = WaterFlow.isWater(b)
-                    val blockWater = blockIsWater ||
-                        b == Blocks.LAVA
+                    val blockIsLava = Fluid.isLava(b)
+                    val blockWater = blockIsWater || blockIsLava
                     val blockGlass = b == Blocks.GLASS ||
                         Building.isColoredGlass(b)
                     val target = if (blockWater || blockGlass) {
@@ -1531,12 +1541,24 @@ object ChunkMesher {
                     // branch recomputed x - x0 / z - z0
                     // per face. Same faces, same order.
                     val topH = if (
-                        blockIsWater &&
-                        !WaterFlow.isWater(nb2)
+                        blockWater &&
+                        Fluid.kindOf(nb2) != Fluid.kindOf(b)
                     ) {
                         WaterFlow.surfaceHeight(b)
                     } else {
                         1f
+                    }
+                    // Smoothed surface corners (v3.7.0):
+                    // top and side upper edges share the
+                    // four corner heights so a stream
+                    // slopes instead of stepping. Null
+                    // when submerged (full-height sides).
+                    val corners = if (blockWater && topH < 1f) {
+                        cornerScratch.get().also {
+                            Fluid.cornerHeights(x, y, z, get, it)
+                        }
+                    } else {
+                        null
                     }
                     val lx = x - x0
                     val lz = z - z0
@@ -1550,7 +1572,8 @@ object ChunkMesher {
                             else -> nb5
                         }
                         if (!faceVisibleClass(
-                                blockWater, blockGlass, nb
+                                blockIsWater, blockIsLava,
+                                blockGlass, nb
                             )
                         ) {
                             continue
@@ -1602,7 +1625,7 @@ object ChunkMesher {
                         } else {
                             emitFace(
                                 target, lx, y, lz, dir,
-                                tile, light, b, topH, ao
+                                tile, light, b, topH, ao, corners
                             )
                         }
                     }
@@ -1626,7 +1649,7 @@ object ChunkMesher {
     }
 
     private inline fun faceGlow(block: Int): Float =
-        if (block == Blocks.EMBER_BLOCK || block == Blocks.LAVA) {
+        if (block == Blocks.EMBER_BLOCK || Fluid.isLava(block)) {
             0.9f
         } else {
             0f
@@ -1853,7 +1876,7 @@ object ChunkMesher {
     private fun emitFace(
         out: FloatList, x: Int, y: Int, z: Int, dir: Int, tile: Int,
         light: Float, block: Int = Blocks.AIR, topH: Float = 1f,
-        ao: FloatArray? = null
+        ao: FloatArray? = null, cornerH: FloatArray? = null
     ) {
         val corners = FACES[dir]
         val baseShade = faceShade(dir, light, block)
@@ -1872,7 +1895,23 @@ object ChunkMesher {
         for (i in ORDER) {
             val c = corners[i]
             arr[at++] = x + c[0]
-            arr[at++] = y + if (c[1] > 0.5f) topH else c[1]
+            // Corner order (0,0) (1,0) (1,1) (0,1).
+            val topYv: Float = if (c[1] > 0.5f) {
+                if (cornerH != null) {
+                    cornerH[
+                        if (c[2] < 0.5f) {
+                            c[0].toInt()
+                        } else {
+                            3 - c[0].toInt()
+                        }
+                    ]
+                } else {
+                    topH
+                }
+            } else {
+                c[1]
+            }
+            arr[at++] = y + topYv
             arr[at++] = z + c[2]
             arr[at++] = if (i == 0 || i == 3) 0f else 1f - UV_EPS
             arr[at++] = if (i < 2) 1f - UV_EPS else 0f

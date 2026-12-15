@@ -474,7 +474,7 @@ class HudView(
                         val b = w.get(bx + dx, by + dy, bz + dz)
                         if (b == Blocks.STALACTITE) {
                             nearStalactite = true
-                        } else if (b == Blocks.LAVA) {
+                        } else if (Fluid.isLava(b)) {
                             nearLava = true
                         } else if (b == Blocks.CRYSTAL &&
                             w.generatorVersion >= 15

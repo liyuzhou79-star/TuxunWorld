@@ -91,7 +91,7 @@ class V147Test {
             nt = mix(nt, t.flags[i].toLong())
             for (d in 0..5) nt = mix(nt, t.tiles[i * 6 + d].toLong())
         }
-        assertEquals(-9208666069409556241L, nt)
+        assertEquals(-1597633861318979773L, nt)
         // Wide rows exist and are sane.
         assertEquals(0, t.flags[256].toInt())
         for (dir in 0..5) assertEquals(124, t.tiles[256 * 6 + dir])

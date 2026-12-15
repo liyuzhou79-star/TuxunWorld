@@ -474,7 +474,9 @@ object Textures {
         Blocks.STAR_SAND -> T_STAR_SAND
         Blocks.EMBER_ROCK -> T_EMBER_ROCK
         Blocks.EMBER_ORE -> T_EMBER_ORE
-        Blocks.LAVA -> T_LAVA
+        Blocks.LAVA, Blocks.FLOW_LAVA_1,
+        (Blocks.FLOW_LAVA_1 + 1), Blocks.FLOW_LAVA_3 -> T_LAVA
+        Blocks.COBBLESTONE -> T_GRAVEL
         Blocks.EMBER_BLOCK -> T_EMBER_BLOCK
         Blocks.SIGNAL_WIRE -> T_SIGNAL_WIRE
         Blocks.SIGNAL_WIRE_ON -> T_SIGNAL_WIRE_ON

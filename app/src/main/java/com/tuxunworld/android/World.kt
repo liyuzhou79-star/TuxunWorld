@@ -169,6 +169,12 @@ object Blocks {
     const val MYCELIUM = 121
     // Giant ground pattern (v1.86.0): carved obsidian band.
     const val OBSIDIAN = 309
+    // Flowing lava levels 1..3 + cobblestone (v3.7.0 fluid
+    // engine): terrain-only flow ids like flowing water;
+    // cobblestone is what flowing lava becomes in water.
+    const val FLOW_LAVA_1 = 310
+    const val FLOW_LAVA_3 = 312
+    const val COBBLESTONE = 313
 
     inline fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -237,7 +243,9 @@ object Blocks {
         STALACTITE to "钟乳石", MAPLE_LEAVES to "枫叶",
         MANGROVE_ROOT to "红树根", BASALT to "玄武岩",
         SNOW_LAYER to "积雪", MUSHROOM_CAP to "菌盖",
-        MYCELIUM to "菌丝土", OBSIDIAN to "黑曜石"
+        MYCELIUM to "菌丝土", OBSIDIAN to "黑曜石",
+        FLOW_LAVA_1 to "流动熔岩", (FLOW_LAVA_1 + 1) to "流动熔岩",
+        FLOW_LAVA_3 to "流动熔岩", COBBLESTONE to "圆石"
     ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
         Rail.allIds().associateWith { Rail.nameOf(it) } +
         Building.allIds().associateWith { Building.nameOf(it) }
@@ -265,7 +273,8 @@ object Blocks {
         FLOW_WATER_7,
         SIGNAL_WIRE_ON, SIGNAL_LEVER_ON, SIGNAL_PLATE_ON, SIGNAL_LAMP_ON,
         CORAL_PINK, CORAL_ORANGE, STALACTITE, MAPLE_LEAVES,
-        MANGROVE_ROOT, BASALT, SNOW_LAYER, MUSHROOM_CAP, MYCELIUM
+        MANGROVE_ROOT, BASALT, SNOW_LAYER, MUSHROOM_CAP, MYCELIUM,
+        FLOW_LAVA_1, (FLOW_LAVA_1 + 1), FLOW_LAVA_3
     ) + Piston.allIds().toSet() + Rail.allIds().toSet() +
         Building.allIds().toSet()
 
@@ -394,6 +403,7 @@ object Blocks {
         Building.isAny(b) -> Building.itemOf(b)
         Signal.isSignalBlock(b) -> Signal.baseItem(b)
         WaterFlow.isFlowing(b) -> WATER.toInt()
+        Fluid.isLava(b) && Fluid.isFlowing(b) -> LAVA.toInt()
         b == CORAL_PINK -> FLOWER.toInt()
         b == CORAL_ORANGE -> FLOWER_YELLOW.toInt()
         b == STALACTITE || b == BASALT -> STONE.toInt()
@@ -454,7 +464,7 @@ object Blocks {
         SIGNAL_LAMP, SIGNAL_LAMP_ON -> 1.6f
         EMBER_ROCK, EMBER_BLOCK -> 2.6f
         EMBER_ORE -> 3.6f
-        LAVA -> 0.3f
+        LAVA, FLOW_LAVA_1, (FLOW_LAVA_1 + 1), FLOW_LAVA_3 -> 0.3f
         WATERFALL -> 0.3f
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE,
         STALACTITE, BASALT -> 2.6f
@@ -462,6 +472,7 @@ object Blocks {
         COAL, GOLD, IRON_ORE -> 3.6f
         CRYSTAL -> 5.0f
         OBSIDIAN -> 5.0f
+        COBBLESTONE -> 2.6f
         BEDROCK -> Float.MAX_VALUE
         else -> 1.2f
     }
@@ -494,7 +505,7 @@ object Blocks {
 
     private fun computeIsSolid(b: Int): Boolean =
         b != AIR && b != WATER && b != WATERFALL &&
-            !WaterFlow.isFlowing(b) && b != TORCH &&
+            !Fluid.isFlowing(b) && b != TORCH &&
             b != LAVA && !isStarGate(b) &&
             !isDoorOpen(b) && !Building.isGateOpen(b) &&
             !isCrop(b) && !isGroundCover(b) &&
@@ -508,7 +519,7 @@ object Blocks {
 
     private fun computeIsTransparent(b: Int): Boolean =
         b == AIR || b == WATER || b == WATERFALL ||
-            WaterFlow.isFlowing(b) || b == LAVA ||
+            Fluid.isFlowing(b) || b == LAVA ||
             isStarGate(b) || b == GLASS ||
             Building.isColoredGlass(b) ||
             b == ICE ||
@@ -776,7 +787,7 @@ object Blocks {
         Building.isChair(b) -> 1f
         b == CAMPFIRE -> 0.5f
         b == TORCH || b == AIR || b == WATER || b == WATERFALL ||
-            b == LAVA || isStarGate(b) ||
+            Fluid.isLava(b) || isStarGate(b) ||
             isDoorOpen(b) || isCrop(b) || isGroundCover(b) ||
             Signal.isWire(b) || Signal.isLever(b) ||
             Signal.isPlate(b) || Rail.isRail(b) -> 0f
@@ -864,7 +875,9 @@ object Blocks {
         STAR_SAND -> 0xFFC9B8E8.toInt()
         EMBER_ROCK -> 0xFF4A3438.toInt()
         EMBER_ORE -> 0xFFFF7A2E.toInt()
-        LAVA -> 0xFFFF5A1E.toInt()
+        LAVA, FLOW_LAVA_1, (FLOW_LAVA_1 + 1),
+        FLOW_LAVA_3 -> 0xFFFF5A1E.toInt()
+        COBBLESTONE -> 0xFF8A8A90.toInt()
         EMBER_BLOCK -> 0xFFFF8A3A.toInt()
         SIGNAL_WIRE -> 0xFF6E5C8C.toInt()
         SIGNAL_WIRE_ON -> 0xFFFFC440.toInt()

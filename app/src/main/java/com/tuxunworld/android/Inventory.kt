@@ -146,7 +146,8 @@ object Drops {
     /** Item id dropped by [block], or null for no drop (bedrock, water, air). */
     inline fun yieldFor(block: Int): Int? = when (block) {
         Blocks.AIR, Blocks.WATER, Blocks.WATERFALL, Blocks.LAVA,
-        Blocks.BEDROCK -> null
+        Blocks.FLOW_LAVA_1, (Blocks.FLOW_LAVA_1 + 1),
+        Blocks.FLOW_LAVA_3, Blocks.BEDROCK -> null
         Blocks.EMBER_ORE -> Items.EMBER_CRYSTAL
         Blocks.GRASS -> Blocks.DIRT.toInt()
         Blocks.JUNGLE_GRASS -> Blocks.DIRT.toInt()

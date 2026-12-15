@@ -136,9 +136,15 @@ class V260Test {
                 else -> 0
             }
             assertEquals(level, WaterFlow.level(b))
+            // v3.7.0: lava ids report lava surface
+            // heights through the unified engine.
+            val wantHeight = if (Fluid.isLava(b)) {
+                Fluid.level(b).coerceAtLeast(1) / 4f * 0.92f
+            } else {
+                level.coerceAtLeast(1) / 8f * 0.88f
+            }
             assertEquals(
-                (level.coerceAtLeast(1) / 8f * 0.88f)
-                    .toRawBits(),
+                wantHeight.toRawBits(),
                 WaterFlow.surfaceHeight(b).toRawBits()
             )
             if (WaterFlow.isWater(b)) water++
@@ -275,15 +281,17 @@ class V260Test {
         var visible = 0
         for (block in 0..Blocks.MAX_ID) {
             for (neighbor in 0..Blocks.MAX_ID) {
-                val blockWater = WaterFlow.isWater(block) ||
-                    block == Blocks.LAVA
+                val blockWater = WaterFlow.isWater(block)
+                val blockLava = Fluid.isLava(block)
                 val blockGlass = block == Blocks.GLASS ||
                     Building.isColoredGlass(block)
                 val want = when {
                     neighbor == Blocks.AIR -> true
                     blockWater ->
                         !WaterFlow.isWater(neighbor) &&
-                            neighbor != Blocks.LAVA &&
+                            Blocks.isTransparent(neighbor)
+                    blockLava ->
+                        !Fluid.isLava(neighbor) &&
                             Blocks.isTransparent(neighbor)
                     blockGlass ->
                         neighbor != Blocks.GLASS &&
@@ -305,7 +313,7 @@ class V260Test {
             "v260 faceVisible checked=$checked " +
                 "visible=$visible"
         )
-        assertEquals(208787, visible)
+        assertEquals(211862, visible)
     }
 
     @Test

@@ -132,9 +132,7 @@ object Piston {
 
     /** Cells the head/chain may overwrite: air and liquids. */
     inline fun isReplaceable(b: Int): Boolean =
-        b == Blocks.AIR || b == Blocks.WATER ||
-            b == Blocks.WATERFALL || b == Blocks.LAVA ||
-            WaterFlow.isFlowing(b)
+        b == Blocks.AIR || Fluid.isFluid(b)
 
     /**
      * Blocks a piston can shove. Multi-cell / stateful blocks are

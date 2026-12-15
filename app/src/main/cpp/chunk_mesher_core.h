@@ -41,6 +41,7 @@ constexpr uint8_t kFlagGlass = 8;
 constexpr uint8_t kFlagLeavesDark = 16;
 constexpr uint8_t kFlagLeavesLight = 32;
 constexpr uint8_t kFlagEmissive = 64;  // torch / campfire self-glow
+constexpr uint8_t kFlagLava = 128;     // lava fluid (v3.7.0)
 
 struct Tables {
     // tileFor[block * 6 + dir]
@@ -208,8 +209,14 @@ inline bool faceVisible(uint8_t blockFlags, uint16_t neighbor,
     if (neighbor == 0) return true;  // air
     const bool neighborTransparent =
         (neighborFlags & kFlagTransparent) != 0;
+    // Same fluid hides the shared face; the opposite
+    // fluid keeps it until the meeting solidifies.
     if ((blockFlags & kFlagWater) != 0) {
         return (neighborFlags & kFlagWater) == 0 &&
+               neighborTransparent;
+    }
+    if ((blockFlags & kFlagLava) != 0) {
+        return (neighborFlags & kFlagLava) == 0 &&
                neighborTransparent;
     }
     if ((blockFlags & kFlagGlass) != 0) {
@@ -349,7 +356,8 @@ inline bool build(int cx, int cz, int topY,
                         int dir, int32_t tile, float shade,
                         float topH = 1.0f,
                         const float* ao = nullptr,
-                        float glow = 0.0f) {
+                        float glow = 0.0f,
+                        const float* corners = nullptr) {
         // No-AO shade is one value for all six vertices
         // (v1.62.0): shade * 1.0f + glow, computed once.
         const float flatShade = shade + glow;
@@ -366,7 +374,15 @@ inline bool build(int cx, int cz, int topY,
             const int i = kOrder[oi];
             const float* c = kFaces[dir][i];
             *w++ = x + c[0];
-            *w++ = y + (c[1] > 0.5f ? topH : c[1]);
+            // Smoothed fluid corners (v3.7.0), order
+            // (0,0) (1,0) (1,1) (0,1); mirrors Kotlin.
+            *w++ = y + (c[1] > 0.5f
+                            ? (corners != nullptr
+                                   ? corners[c[2] < 0.5f
+                                                 ? static_cast<int>(c[0])
+                                                 : 3 - static_cast<int>(c[0])]
+                                   : topH)
+                            : c[1]);
             *w++ = z + c[2];
             *w++ = (i == 0 || i == 3) ? 0.0f : 1.0f - kUvEps;
             *w++ = i < 2 ? 1.0f - kUvEps : 0.0f;
@@ -409,7 +425,8 @@ inline bool build(int cx, int cz, int topY,
                 if (b == 0) continue;
                 const uint8_t flags = tables.flags[b];
                 std::vector<float>& target =
-                    (flags & (kFlagWater | kFlagGlass)) != 0
+                    (flags & (kFlagWater | kFlagLava |
+                              kFlagGlass)) != 0
                         ? out.trans
                         : out.opaque;
                 // Lazy torch light (v1.28.0, mirrors Kotlin):
@@ -510,7 +527,8 @@ inline bool build(int cx, int cz, int topY,
                     nb[dir] = cell[kNeighborOffset[dir]];
                     nbFlags[dir] = tables.flags[nb[dir]];
                 }
-                if ((flags & (kFlagWater | kFlagGlass)) == 0 &&
+                if ((flags & (kFlagWater | kFlagLava |
+                              kFlagGlass)) == 0 &&
                     nb[0] != 0 && nb[1] != 0 && nb[2] != 0 &&
                     nb[3] != 0 && nb[4] != 0 && nb[5] != 0 &&
                     ((nbFlags[0] | nbFlags[1] | nbFlags[2] |
@@ -541,15 +559,87 @@ inline bool build(int cx, int cz, int topY,
                 // flow (v1.24.0; ids: 10/85 source,
                 // 106..112 flow levels 1..7).
                 float topH = 1.0f;
-                if ((flags & kFlagWater) != 0 &&
-                    (nbFlags[2] & kFlagWater) == 0) {
-                    int level = 8;
-                    if (b >= 106 && b <= 112) level = b - 105;
-                    if (b == 10 || b == 85) {
+                const uint8_t fluidFlag =
+                    flags & (kFlagWater | kFlagLava);
+                float cornerH[4];
+                const float* corners = nullptr;
+                if (fluidFlag != 0 &&
+                    (nbFlags[2] & fluidFlag) == 0) {
+                    // Surface height by level (v3.7.0):
+                    // water 8/1..7 over 0.88, lava 4/1..3
+                    // (ids 92, 310..312) over 0.92.
+                    if ((flags & kFlagLava) != 0) {
+                        const int level =
+                            b == 92 ? 4 : b - 309;
+                        topH = level / 4.0f * 0.92f;
+                    } else if (b == 10 || b == 85) {
                         topH = 0.88f;
-                    } else if (level < 8) {
-                        topH = level / 8.0f * 0.88f;
+                    } else {
+                        topH = (b - 105) / 8.0f * 0.88f;
                     }
+                    // Smoothed corners: own height
+                    // double-weighted plus same-fluid
+                    // neighbours touching each corner
+                    // (fluid above counts full height).
+                    // Mirrors Fluid.cornerHeights exactly,
+                    // arithmetic order included.
+                    auto heightAt = [&](int dx, int dz) -> float {
+                        const uint16_t* ncell =
+                            cell + dx + dz * kBorder;
+                        const uint8_t nf =
+                            tables.flags[*ncell];
+                        if ((nf & fluidFlag) == 0) return -1.0f;
+                        const uint16_t above =
+                            ncell[kBorder * kBorder];
+                        if ((tables.flags[above] &
+                             fluidFlag) != 0) {
+                            return 1.0f;
+                        }
+                        const uint16_t nbId = *ncell;
+                        if ((flags & kFlagLava) != 0) {
+                            const int level =
+                                nbId == 92 ? 4 : nbId - 309;
+                            return level / 4.0f * 0.92f;
+                        }
+                        if (nbId == 10 || nbId == 85) {
+                            return 0.88f;
+                        }
+                        return (nbId - 105) / 8.0f * 0.88f;
+                    };
+                    float grid[9];
+                    for (int dz = -1; dz <= 1; dz++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            grid[(dz + 1) * 3 + (dx + 1)] =
+                                heightAt(dx, dz);
+                        }
+                    }
+                    const float own = grid[4];
+                    for (int i = 0; i < 4; i++) {
+                        const int sx =
+                            (i == 1 || i == 2) ? 1 : -1;
+                        const int sz = i >= 2 ? 1 : -1;
+                        float sum = own * 2.0f;
+                        float weight = 2.0f;
+                        const float sideX = grid[3 + (sx + 1)];
+                        if (sideX >= 0.0f) {
+                            sum += sideX;
+                            weight += 1.0f;
+                        }
+                        const float sideZ =
+                            grid[(sz + 1) * 3 + 1];
+                        if (sideZ >= 0.0f) {
+                            sum += sideZ;
+                            weight += 1.0f;
+                        }
+                        const float diag =
+                            grid[(sz + 1) * 3 + (sx + 1)];
+                        if (diag >= 0.0f) {
+                            sum += diag;
+                            weight += 1.0f;
+                        }
+                        cornerH[i] = sum / weight;
+                    }
+                    corners = cornerH;
                 }
                 for (int dir = 0; dir < 6; dir++) {
                     if (!faceVisible(flags, nb[dir],
@@ -652,7 +742,8 @@ inline bool build(int cx, int cz, int topY,
                     } else {
                         emitFace(target, lx, y, lz, dir, tile,
                                  shade, topH,
-                                 useAo ? ao : nullptr, glow);
+                                 useAo ? ao : nullptr, glow,
+                                 corners);
                     }
                 }
             }
