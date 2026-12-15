@@ -173,7 +173,7 @@ class V410Test {
                 (bytes[off + 2].toInt() and 0xFF shl 8) or
                 (bytes[off + 3].toInt() and 0xFF)
         assertEquals(1024, be32(16))
-        assertEquals(2304, be32(20))
+        assertEquals(2432, be32(20))
         assertEquals(6, bytes[25].toInt())
         assertTrue(f.length() in 800_000L..3_000_000L)
         // Pixel style atlas untouched in size class.
@@ -217,7 +217,7 @@ class V410Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 153"))
-        assertTrue(gradle.contains("versionName = \"6.2.0\""))
+        assertTrue(gradle.contains("versionCode = 154"))
+        assertTrue(gradle.contains("versionName = \"6.3.0\""))
     }
 }

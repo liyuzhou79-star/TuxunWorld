@@ -263,7 +263,7 @@ class V126Test {
         assertTrue(Items.PISTON in results)
         assertTrue(Items.STICKY_PISTON in results)
         // Tiles 80..85 in the 8x11 atlas; push face follows facing.
-        assertEquals(18, Textures.ROWS)
+        assertEquals(19, Textures.ROWS)
         val east = Piston.id(false, false, false, 1)
         assertEquals(81, Textures.tileFor(east, 0)) // +x face
         assertEquals(83, Textures.tileFor(east, 1)) // back

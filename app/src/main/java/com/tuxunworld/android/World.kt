@@ -183,6 +183,15 @@ object Blocks {
     const val GLOW_MUSHROOM = 315
     const val TREE_SAPLING = 316
     const val STUMP = 317
+    // Ore expansion (v6.3.0, generator v35): five
+    // depth-layered ores, original names. Bag items
+    // (not VARIANTS) so the creative catalog lists
+    // them; drops yield the ore block itself.
+    const val COPPER_ORE = 318
+    const val AZURE_ORE = 319
+    const val STARLIGHT_ORE = 320
+    const val JADE_ORE = 321
+    const val YAO_DIAMOND_ORE = 322
 
     inline fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -257,7 +266,10 @@ object Blocks {
         FLOW_LAVA_1 to "流动熔岩", (FLOW_LAVA_1 + 1) to "流动熔岩",
         FLOW_LAVA_3 to "流动熔岩", COBBLESTONE to "圆石",
         GLOW_BLOOM to "荧光花", GLOW_MUSHROOM to "荧光菇",
-        TREE_SAPLING to "树苗", STUMP to "树桩"
+        TREE_SAPLING to "树苗", STUMP to "树桩",
+        COPPER_ORE to "铜矿石", AZURE_ORE to "蓝晶矿石",
+        STARLIGHT_ORE to "星辉矿石", JADE_ORE to "翠玉矿石",
+        YAO_DIAMOND_ORE to "曜钻矿石"
     ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
         Rail.allIds().associateWith { Rail.nameOf(it) } +
         Building.allIds().associateWith { Building.nameOf(it) }
@@ -487,7 +499,10 @@ object Blocks {
         STONE, BRICK, STONE_BRICK, SANDSTONE, ICE,
         STALACTITE, BASALT -> 2.6f
         MANGROVE_ROOT, MUSHROOM_CAP, STUMP -> 1.6f
-        COAL, GOLD, IRON_ORE -> 3.6f
+        COAL, GOLD, IRON_ORE, COPPER_ORE -> 3.6f
+        AZURE_ORE, STARLIGHT_ORE -> 4.2f
+        JADE_ORE -> 4.6f
+        YAO_DIAMOND_ORE -> 6.0f
         CRYSTAL -> 5.0f
         OBSIDIAN -> 5.0f
         COBBLESTONE -> 2.6f
@@ -941,6 +956,14 @@ object Blocks {
         GLOW_MUSHROOM -> 0xFF8AE8FF.toInt()
         TREE_SAPLING -> 0xFF6FC85A.toInt()
         STUMP -> 0xFF8A6A42.toInt()
+        COBBLESTONE -> 0xFF8D8D94.toInt()
+        COPPER_ORE -> 0xFFD87A3E.toInt()
+        AZURE_ORE -> 0xFF4070E8.toInt()
+        STARLIGHT_ORE -> 0xFFF2D86E.toInt()
+        JADE_ORE -> 0xFF34C478.toInt()
+        YAO_DIAMOND_ORE -> 0xFF9AE6FF.toInt()
+        LEAVES_DARK -> 0xFF1E5E46.toInt()
+        LEAVES_LIGHT -> 0xFF6FC84A.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 
@@ -2225,6 +2248,13 @@ object Underground {
         val gold: Float,
         val crystal: Float,
         val ember: Float,
+        // Ore expansion (v6.3.0, generator v35);
+        // zero in every pre-v35 table.
+        val copper: Float = 0f,
+        val azure: Float = 0f,
+        val starlight: Float = 0f,
+        val jade: Float = 0f,
+        val yaoDiamond: Float = 0f,
         /** Cave noise threshold; lower = more cave. */
         val caveThreshold: Float,
         val stalactite: Boolean,
@@ -2238,8 +2268,55 @@ object Underground {
     /** Cavern layer top (three quarters). */
     fun cavernTop(depth: Int): Int = depth * 3 / 4
 
-    /** The four layers at [depth], bottom first. */
-    fun layers(depth: Int): List<Layer> = listOf(
+    /**
+     * The four layers at [depth], bottom first.
+     * Generator v35+ (v6.3.0) uses the depth-layered
+     * ore table: shallow coal/copper, mid iron/gold/
+     * azure, deep starlight/jade, lava-layer-only
+     * rare yao diamond, and crystal cut hard (it was
+     * everywhere). Older generators keep the exact
+     * old table, so old saves never change.
+     */
+    fun layers(
+        depth: Int, generatorVersion: Int = 0
+    ): List<Layer> = if (generatorVersion >= 35) {
+        listOf(
+            Layer(
+                "熔岩层", 1, lavaTop(depth),
+                coal = 0f, iron = 0.003f, gold = 0.004f,
+                crystal = 0.004f, ember = 0.008f,
+                starlight = 0.004f, jade = 0.003f,
+                yaoDiamond = 0.0012f,
+                caveThreshold = 0.84f,
+                stalactite = false, lava = true
+            ),
+            Layer(
+                "深层矿层", lavaTop(depth) + 1, deepTop(depth),
+                coal = 0.004f, iron = 0.008f, gold = 0.006f,
+                crystal = 0.003f, ember = 0f,
+                azure = 0.005f, starlight = 0.003f,
+                jade = 0.002f,
+                caveThreshold = 0.82f,
+                stalactite = true, lava = false
+            ),
+            Layer(
+                "溶洞层", deepTop(depth) + 1, cavernTop(depth),
+                coal = 0.010f, iron = 0.010f, gold = 0.003f,
+                crystal = 0.001f, ember = 0f,
+                copper = 0.008f, azure = 0.004f,
+                caveThreshold = 0.80f,
+                stalactite = true, lava = false
+            ),
+            Layer(
+                "浅层", cavernTop(depth) + 1, depth,
+                coal = 0.016f, iron = 0.006f, gold = 0.0005f,
+                crystal = 0f, ember = 0f,
+                copper = 0.012f,
+                caveThreshold = 0.845f,
+                stalactite = false, lava = false
+            )
+        )
+    } else listOf(
         Layer(
             "熔岩层", 1, lavaTop(depth),
             coal = 0f, iron = 0.004f, gold = 0.004f,
@@ -6149,12 +6226,12 @@ class World(
         // slots cover every y the fill can ask.
         val deepDistricts = FloatArray(64)
         val deepLayerByY = IntArray(320)
-        val deepCum = FloatArray(320 * 4)
+        val deepCum = FloatArray(320 * 9)
         // Integer ore cutoffs per y (v1.95.0):
         // five below-thresholds (cumulative four
         // plus coal) and two above-thresholds
         // (0.82 / 0.86 flecks), stride 7.
-        val deepRawCut = IntArray(320 * 7)
+        val deepRawCut = IntArray(320 * 12)
         // Per-y deep layer flags + cave threshold
         // (v1.96.0): bit0 lava, bit1 deep-ore layer,
         // bit2 stalactite; rewritten with the tables
@@ -8378,7 +8455,7 @@ class World(
         val depth = seaLevel
         val top = yOffset - 1
         if (top < 1) return
-        val layers = Underground.layers(depth)
+        val layers = Underground.layers(depth, generatorVersion)
         // Per-y layer table (v1.94.0): the ore loop
         // below runs per cell (depth 128: about
         // 28.7k cells a chunk) and re-derived the
@@ -8406,32 +8483,38 @@ class World(
             val li = Underground.layerIndex(depth, y)
             layerByY[y] = li
             val layer = layers[li]
-            val at = y * 4
-            cum[at] = layer.crystal
-            cum[at + 1] = layer.crystal + layer.ember
-            cum[at + 2] = layer.crystal + layer.ember +
-                layer.gold
-            cum[at + 3] = layer.crystal + layer.ember +
-                layer.gold + layer.iron
+            // Cumulative ore thresholds (v6.3.0):
+            // rarest first -- yao diamond, jade,
+            // starlight, azure, copper, then the
+            // old crystal/ember/gold/iron/coal
+            // order. Pre-v35 layers have zero new
+            // chances, so old worlds are unchanged.
+            val at = y * 9
+            cum[at] = layer.yaoDiamond
+            cum[at + 1] = cum[at] + layer.jade
+            cum[at + 2] = cum[at + 1] + layer.starlight
+            cum[at + 3] = cum[at + 2] + layer.azure
+            cum[at + 4] = cum[at + 3] + layer.copper
+            cum[at + 5] = cum[at + 4] + layer.crystal
+            cum[at + 6] = cum[at + 5] + layer.ember
+            cum[at + 7] = cum[at + 6] + layer.gold
+            cum[at + 8] = cum[at + 7] + layer.iron
             // Integer cutoffs for the same thresholds
             // (v1.95.0): the ore loop compares the
             // raw 24-bit hash against these instead
             // of converting and dividing per cell.
             // The coal bound keeps the old sum order
             // (iron cumulative plus coal).
-            val cutAt = y * 7
-            rawCut[cutAt] = hashRawCutoffBelow(cum[at])
-            rawCut[cutAt + 1] =
-                hashRawCutoffBelow(cum[at + 1])
-            rawCut[cutAt + 2] =
-                hashRawCutoffBelow(cum[at + 2])
-            rawCut[cutAt + 3] =
-                hashRawCutoffBelow(cum[at + 3])
-            rawCut[cutAt + 4] = hashRawCutoffBelow(
-                cum[at + 3] + layer.coal
+            val cutAt = y * 12
+            for (k in 0..8) {
+                rawCut[cutAt + k] =
+                    hashRawCutoffBelow(cum[at + k])
+            }
+            rawCut[cutAt + 9] = hashRawCutoffBelow(
+                cum[at + 8] + layer.coal
             )
-            rawCut[cutAt + 5] = cut82
-            rawCut[cutAt + 6] = cut86
+            rawCut[cutAt + 10] = cut82
+            rawCut[cutAt + 11] = cut86
             // Layer flags + cave threshold per y
             // (v1.96.0): the ore loop compared the
             // layer name string and read the list
@@ -8508,13 +8591,18 @@ class World(
                         segStart = maxOf(segStart, segEnd + 1)
                         continue
                     }
-                    val cutAt = segStart * 7
+                    val cutAt = segStart * 12
                     val flags = flagsByY[segStart]
                     val cut0 = rawCut[cutAt]
                     val cut1 = rawCut[cutAt + 1]
                     val cut2 = rawCut[cutAt + 2]
                     val cut3 = rawCut[cutAt + 3]
                     val cut4 = rawCut[cutAt + 4]
+                    val cut5 = rawCut[cutAt + 5]
+                    val cut6 = rawCut[cutAt + 6]
+                    val cut7 = rawCut[cutAt + 7]
+                    val cut8 = rawCut[cutAt + 8]
+                    val cut9 = rawCut[cutAt + 9]
                     for (y in segStart..segEnd) {
                         // Raw integer compare (v1.95.0):
                         // same decisions as the old float
@@ -8533,12 +8621,19 @@ class World(
                         // their old order; inside the gate
                         // the ore order is the old one.
                         val r = hash3RawFromBase(hashBase, y)
-                        val ore = if (r <= cut4) {
+                        val ore = if (r <= cut9) {
                             when {
-                                r <= cut0 -> Blocks.CRYSTAL
-                                r <= cut1 -> Blocks.EMBER_ORE
-                                r <= cut2 -> Blocks.GOLD
-                                r <= cut3 -> Blocks.IRON_ORE
+                                r <= cut0 ->
+                                    Blocks.YAO_DIAMOND_ORE
+                                r <= cut1 -> Blocks.JADE_ORE
+                                r <= cut2 ->
+                                    Blocks.STARLIGHT_ORE
+                                r <= cut3 -> Blocks.AZURE_ORE
+                                r <= cut4 -> Blocks.COPPER_ORE
+                                r <= cut5 -> Blocks.CRYSTAL
+                                r <= cut6 -> Blocks.EMBER_ORE
+                                r <= cut7 -> Blocks.GOLD
+                                r <= cut8 -> Blocks.IRON_ORE
                                 else -> Blocks.COAL
                             }
                         } else {
@@ -8697,10 +8792,12 @@ class World(
                 continue
             }
             if (generatorVersion >= 15 &&
-                hash3(x * 5 + 2, y, z * 5 + 9) > 0.90f
+                hash3(x * 5 + 2, y, z * 5 + 9) >
+                (if (generatorVersion >= 35) 0.98f else 0.90f)
             ) {
                 data.setLocal(lx, y, lz, Blocks.CRYSTAL)
-                if (hash3(x, y * 5, z) > 0.55f &&
+                if (hash3(x, y * 5, z) >
+                    (if (generatorVersion >= 35) 0.80f else 0.55f) &&
                     data.getLocal(lx, y - 1, lz) == Blocks.AIR
                 ) {
                     data.setLocal(lx, y - 1, lz, Blocks.CRYSTAL)

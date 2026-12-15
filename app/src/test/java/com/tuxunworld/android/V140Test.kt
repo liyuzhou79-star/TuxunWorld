@@ -216,7 +216,7 @@ class V140Test {
 
     @Test
     fun tilesLabelsAndGreedy() {
-        assertEquals(18, Textures.ROWS)
+        assertEquals(19, Textures.ROWS)
         assertEquals(203, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
         for (name in listOf("木桌", "木椅", "长凳")) {
             assertTrue(name in NativeUi.LABELS)

@@ -189,9 +189,13 @@ class MainActivity : Activity() {
         state = GameState(world)
         renderer = Renderer(state)
         renderer.onEdit = { scheduleSave() }
-        renderer.onBreak = { SoundFx.playBreak(); runOnUiThread { glView.performHapticFeedback(1) } }
-        renderer.onPlace = {
-            SoundFx.playPlace()
+        renderer.onBreak = { block ->
+            SoundFx.playBreakBlock(block)
+            runOnUiThread { glView.performHapticFeedback(1) }
+        }
+        renderer.onDigTick = { block -> SoundFx.playDigTick(block) }
+        renderer.onPlace = { block ->
+            SoundFx.playPlaceBlock(block)
             runOnUiThread { glView.performHapticFeedback(1); updateHotbar() }
         }
         renderer.onPickup = { item ->
@@ -1636,8 +1640,8 @@ class MainActivity : Activity() {
         count.setTextColor(Color.WHITE)
         count.typeface = android.graphics.Typeface.DEFAULT_BOLD
         count.setShadowLayer(3f, 0f, 1f, Color.BLACK)
-        count.background = rounded(0xCC0A1620.toInt(), 6)
-        count.setPadding(dp(5), 0, dp(5), 0)
+        count.background = rounded(0x590A1620, 6)
+        count.setPadding(dp(3), 0, dp(3), 0)
         root.addView(
             count,
             FrameLayout.LayoutParams(
@@ -3661,7 +3665,7 @@ class MainActivity : Activity() {
         // Old saves keep their own version, depth and
         // terrain exactly.
         val world = World(
-            seed, generatorVersion = 34, exaggerated = exaggerated,
+            seed, generatorVersion = 35, exaggerated = exaggerated,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel),
             undergroundDepth = TerrainScale.depthFor(
                 exaggerated, exaggeratedLevel

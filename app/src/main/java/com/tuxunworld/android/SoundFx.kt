@@ -21,6 +21,16 @@ import kotlin.random.Random
  * an asset fails to load, so the game is never silent or crashy.
  */
 object SoundFx {
+    // Material ids for playBreakBlock & friends.
+    const val MAT_STONE = 0
+    const val MAT_WOOD = 1
+    const val MAT_SOIL = 2
+    const val MAT_SAND = 3
+    const val MAT_SNOW = 4
+    const val MAT_GLASS = 5
+    const val MAT_ORE = 6
+    const val MAT_LEAF = 7
+
     /** 0..1 master volume from settings; 0 = muted. */
     @Volatile var volume: Float = 0.9f
     // Bounded queue (v1.22.0 audit): the old unbounded executor let
@@ -83,7 +93,9 @@ object SoundFx {
     /** Play a shipped clip; returns false when unavailable. */
     private val lastPlayMs = HashMap<String, Long>()
 
-    private fun playClip(name: String, gain: Float = 1f): Boolean {
+    private fun playClip(
+        name: String, gain: Float = 1f, rate: Float = 1f
+    ): Boolean {
         // Per-clip rate limit (v3.4.0 heap): step /
         // click bursts queued decoder work on the
         // OOM stack; 40ms spacing is inaudible.
@@ -97,7 +109,7 @@ object SoundFx {
         val vol = (volume * gain).coerceIn(0f, 1f)
         if (vol <= 0.01f) return true
         return try {
-            soundPool.play(id, vol, vol, 1, 0, 1f) != 0
+            soundPool.play(id, vol, vol, 1, 0, rate) != 0
         } catch (e: Exception) {
             false
         }
@@ -108,6 +120,80 @@ object SoundFx {
     }
     fun playPlace() {
         if (!playClip("place", 0.9f)) play(tone(180f, 0.07f, 0.6f))
+    }
+
+    /**
+     * Material sounds (v6.3.0): digging used to sound
+     * identical for everything. Each block maps to a
+     * material; break/place/dig-tick pick a clip and
+     * a pitch band per material, with random pitch
+     * inside the band so repeats never sound cloned.
+     * Existing CC0 clips only, no new assets.
+     */
+    fun materialOf(block: Int): Int = when (block) {
+        Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH,
+        Blocks.STUMP, Blocks.BAMBOO -> MAT_WOOD
+        Blocks.DIRT, Blocks.GRASS, Blocks.JUNGLE_GRASS,
+        Blocks.RAIN_GRASS, Blocks.MYCELIUM,
+        Blocks.FARMLAND_DRY, Blocks.FARMLAND_WET -> MAT_SOIL
+        Blocks.SAND, Blocks.GRAVEL, Blocks.STAR_SAND -> MAT_SAND
+        Blocks.SNOW, Blocks.SNOW_LAYER, Blocks.ICE -> MAT_SNOW
+        Blocks.GLASS -> MAT_GLASS
+        Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL,
+        Blocks.IRON_ORE, Blocks.EMBER_ORE,
+        Blocks.COPPER_ORE, Blocks.AZURE_ORE,
+        Blocks.STARLIGHT_ORE, Blocks.JADE_ORE,
+        Blocks.YAO_DIAMOND_ORE -> MAT_ORE
+        Blocks.LEAVES, Blocks.LEAVES_DARK,
+        Blocks.LEAVES_LIGHT, Blocks.CHERRY_LEAVES,
+        Blocks.MAPLE_LEAVES, Blocks.FLOWER,
+        Blocks.GRASS_TUFT, Blocks.VINE,
+        Blocks.BIG_LEAF -> MAT_LEAF
+        else -> MAT_STONE
+    }
+
+    /** Pitch band centre per material (1 = clip as-is). */
+    fun materialRate(material: Int): Float = when (material) {
+        MAT_WOOD -> 0.72f
+        MAT_SOIL -> 0.58f
+        MAT_SAND -> 0.86f
+        MAT_SNOW -> 1.18f
+        MAT_GLASS -> 1.55f
+        MAT_ORE -> 1.28f
+        MAT_LEAF -> 1.42f
+        else -> 0.95f
+    }
+
+    private fun jitterRate(material: Int): Float =
+        materialRate(material) * (0.92f + rnd.nextFloat() * 0.16f)
+
+    fun playBreakBlock(block: Int) {
+        val mat = materialOf(block)
+        val clip = when (mat) {
+            MAT_LEAF, MAT_SNOW -> "step1"
+            MAT_SOIL, MAT_SAND -> "step2"
+            else -> "break"
+        }
+        if (!playClip(clip, 1f, jitterRate(mat))) {
+            play(noiseBurst(0.14f, 900f, 0.85f))
+        }
+    }
+
+    fun playPlaceBlock(block: Int) {
+        val mat = materialOf(block)
+        if (!playClip("place", 0.9f, jitterRate(mat))) {
+            play(tone(180f, 0.07f, 0.6f))
+        }
+    }
+
+    /** Short digging tick while holding dig (throttled). */
+    fun playDigTick(block: Int) {
+        val mat = materialOf(block)
+        val clip = when (mat) {
+            MAT_LEAF, MAT_SNOW, MAT_SOIL, MAT_SAND -> "step0"
+            else -> "break"
+        }
+        playClip(clip, 0.38f, jitterRate(mat))
     }
     fun playClick() {
         if (!playClip("click", 0.7f)) play(tone(660f, 0.045f, 0.22f))

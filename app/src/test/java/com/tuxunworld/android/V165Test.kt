@@ -101,7 +101,7 @@ class V165Test {
         assertTrue(Crafting.craft(inv, recipe))
         assertEquals(4, inv.count(Items.SANDSTONE_STAIRS))
         assertEquals(0, inv.count(Blocks.SANDSTONE))
-        assertEquals(18, Textures.ROWS)
+        assertEquals(19, Textures.ROWS)
         // Label atlas grew a row: 199 labels, old indices
         // unchanged (blue-pattern stairs still 197).
         assertEquals(203, NativeUi.LABELS.size)

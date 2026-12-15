@@ -352,7 +352,8 @@ private class Particle(
 class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onEdit: (() -> Unit)? = null
     var onBreak: ((Int) -> Unit)? = null
-    var onPlace: (() -> Unit)? = null
+    var onPlace: ((Int) -> Unit)? = null
+    var onDigTick: ((Int) -> Unit)? = null
     var onPickup: ((Int) -> Unit)? = null
     var onPlaceDenied: ((Int) -> Unit)? = null
     var onStep: (() -> Unit)? = null
@@ -576,7 +577,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         markDirtyAt(x, z)
         shoveEntities(swept, d)
         spawnParticles(headX, headY, headZ, base, 10)
-        onPlace?.invoke()
+        onPlace?.invoke(base)
         onEdit?.invoke()
         // Moved signal blocks / pistons may have gained or lost
         // power; re-evaluate at their old and new cells.
@@ -623,7 +624,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         spawnParticles(headX, headY, headZ, base, 6)
-        onPlace?.invoke()
+        onPlace?.invoke(base)
         onEdit?.invoke()
         if (pull != null && Signal.isSignalBlock(pull)) {
             recomputeSignal(headX, headY, headZ)
@@ -781,7 +782,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         rideCooldown = 0.6f
         state.fly = false
         Breadcrumbs.add("矿车上车")
-        onPlace?.invoke()
+        onPlace?.invoke(0)
         onToast?.invoke("已上车：摇杆前推加速，跳跃下车")
         refreshCartSnapshot()
         onEdit?.invoke()
@@ -9721,6 +9722,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (particleTimer <= 0f) {
             particleTimer = 0.09f
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 3)
+            onDigTick?.invoke(hit.block)
         }
         if (state.digProgress >= 1f) {
             editBlock(hit.x, hit.y, hit.z, Blocks.AIR)
@@ -10106,7 +10108,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 markDirtyAt(hit.x, hit.z)
                 recomputeSignal(hit.x, hit.y, hit.z)
                 spawnParticles(hit.x, hit.y, hit.z, next, 8)
-                onPlace?.invoke()
+                onPlace?.invoke(next)
                 onToast?.invoke(
                     if (next == Blocks.SIGNAL_LEVER_ON) {
                         "星辉开关：开"
@@ -10127,7 +10129,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     editBlock(hit.x, otherY, hit.z, Blocks.toggledDoor(other))
                 }
                 markDirtyAt(hit.x, hit.z)
-                onPlace?.invoke()
+                onPlace?.invoke(next)
                 onToast?.invoke(if (Blocks.isDoorOpen(next)) "门开了" else "门关了")
                 onEdit?.invoke()
                 return
@@ -10137,7 +10139,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val next = Building.toggledGate(hit.block)
                 editBlock(hit.x, hit.y, hit.z, next)
                 markDirtyAt(hit.x, hit.z)
-                onPlace?.invoke()
+                onPlace?.invoke(next)
                 onToast?.invoke(
                     if (Building.isGateOpen(next)) {
                         "篱笆门开了"
@@ -10215,7 +10217,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
             markDirtyAt(hit.x, hit.z)
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 16)
-            onPlace?.invoke()
+            onPlace?.invoke(hit.block)
             gainXp(Experience.XP_HARVEST)
             onToast?.invoke(
                 "收获：" + yield.entries.joinToString("、") {
@@ -10246,7 +10248,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             markDirtyAt(hit.x, hit.z)
             spawnParticles(hit.x, hit.y, hit.z, Blocks.FARMLAND_DRY, 14)
             wearHeldTool()
-            onPlace?.invoke()
+            onPlace?.invoke(Blocks.FARMLAND_DRY)
             onToast?.invoke(
                 if (moist) "耕好地了，土是湿的，长得快" else "耕好地了，靠近水会更湿润"
             )
@@ -10273,7 +10275,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             editBlock(hit.x, hit.y + 1, hit.z, crop)
             markDirtyAt(hit.x, hit.z)
             spawnParticles(hit.x, hit.y + 1, hit.z, crop, 10)
-            onPlace?.invoke()
+            onPlace?.invoke(crop)
             onToast?.invoke("种下" + Items.name(held) + "，等它长大")
             onEdit?.invoke()
             return
@@ -10326,7 +10328,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             carts.add(cart)
             Breadcrumbs.add("矿车放下")
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 10)
-            onPlace?.invoke()
+            onPlace?.invoke(hit.block)
             onToast?.invoke("矿车放好了，点它乘坐，走过去撞它也能推着走")
             refreshCartSnapshot()
             onEdit?.invoke()
@@ -10475,7 +10477,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (Signal.isSignalBlock(block)) recomputeSignal(x, y, z)
         queueWaterAround(x, y, z)
         placeCooldown = 0.22f
-        onPlace?.invoke()
+        onPlace?.invoke(block)
         onEdit?.invoke()
     }
 
@@ -14450,28 +14452,28 @@ in float vDist;
 out vec4 fragColor;
 void main() {
     vec2 uv = vUv;
-    // Water tile 11 (col 3, row 1 of the 8x18 atlas): ripple UVs
+    // Water tile 11 (col 3, row 1 of the 8x19 atlas): ripple UVs
     // and force translucency. The shipped tile is opaque, which
     // made every lake a solid blue block (v1.24.0 fix); the old
     // ripple bounds also predated the taller atlas.
     float alphaMul = 1.0;
-    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.0556 && uv.y < 0.1111) {
+    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.0526 && uv.y < 0.1053) {
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
-        uv = clamp(uv, vec2(0.378, 0.0586), vec2(0.497, 0.1081));
+        uv = clamp(uv, vec2(0.378, 0.0556), vec2(0.497, 0.1023));
         alphaMul = 0.62;
     }
-    // Waterfall curtain tile 48 (col 0, row 6 of 8x18): scroll,
+    // Waterfall curtain tile 48 (col 0, row 6 of 8x19): scroll,
     // translucent sheet instead of a solid slab.
-    if (uv.x < 0.125 && uv.y > 0.3333 && uv.y < 0.3889) {
-        uv.y = 0.3333 + fract((uv.y - 0.3333) * 18.0 + uTime * 0.35) * 0.0556;
+    if (uv.x < 0.125 && uv.y > 0.3158 && uv.y < 0.3684) {
+        uv.y = 0.3158 + fract((uv.y - 0.3158) * 19.0 + uTime * 0.35) * 0.0526;
         alphaMul = 0.55;
     }
     vec4 c = texture(uTex, uv);
     // Alpha-cutout plant tiles (v4.3.0): transparent
     // pixels discard even in the opaque pass; the grey
     // fallback below turned crossed plants into boards.
-    int cutTile = int(floor(uv.y * 18.0)) * 8 + int(floor(uv.x * 8.0));
+    int cutTile = int(floor(uv.y * 19.0)) * 8 + int(floor(uv.x * 8.0));
     bool cutout = cutTile == 27 ||
         (cutTile >= 35 && cutTile <= 38) ||
         (cutTile >= 40 && cutTile <= 45) ||
@@ -14536,7 +14538,7 @@ void main() {
     // Alpha-cutout plant tiles (v4.3.0): transparent
     // pixels discard even in the opaque pass; the grey
     // fallback below turned crossed plants into boards.
-    int cutTile = int(floor(uv.y * 18.0)) * 8 + int(floor(uv.x * 8.0));
+    int cutTile = int(floor(uv.y * 19.0)) * 8 + int(floor(uv.x * 8.0));
     bool cutout = cutTile == 27 ||
         (cutTile >= 35 && cutTile <= 38) ||
         (cutTile >= 40 && cutTile <= 45) ||
@@ -14670,11 +14672,11 @@ void main() {
         isWater = 1.0;
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
-        uv = clamp(uv, vec2(0.378, 0.0586), vec2(0.497, 0.1081));
+        uv = clamp(uv, vec2(0.378, 0.0556), vec2(0.497, 0.1023));
         alphaMul = 0.62;
     }
     if (int(vTile + 0.5) == 48) {
-        uv.y = 0.3333 + fract((uv.y - 0.3333) * 18.0 + uTime * 0.35) * 0.0556;
+        uv.y = 0.3158 + fract((uv.y - 0.3158) * 19.0 + uTime * 0.35) * 0.0526;
         alphaMul = 0.55;
     }
     vec4 c = textureGrad(uTex, uv, gradX, gradY);

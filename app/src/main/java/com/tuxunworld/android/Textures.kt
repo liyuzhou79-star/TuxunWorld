@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 18
+    const val ROWS = 19
     const val TILE = 128
 
     /**
@@ -262,6 +262,16 @@ object Textures {
     private const val T_GLOW_BLOOM = 139
     private const val T_GLOW_MUSHROOM = 140
     private const val T_TREE_SAPLING = 141
+    // Ore + leaf expansion (v6.3.0): atlas row 18
+    // (8x19), original drawing in both art styles
+    // (tools/paint_v630_tiles.py).
+    private const val T_COPPER_ORE = 144
+    private const val T_AZURE_ORE = 145
+    private const val T_STARLIGHT_ORE = 146
+    private const val T_JADE_ORE = 147
+    private const val T_YAO_DIAMOND_ORE = 148
+    private const val T_LEAVES_DARK = 149
+    private const val T_LEAVES_LIGHT = 150
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -421,7 +431,9 @@ object Textures {
         Blocks.STONE -> T_STONE
         Blocks.SAND -> T_SAND
         Blocks.LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_LOG_SIDE
-        Blocks.LEAVES, Blocks.LEAVES_DARK, Blocks.LEAVES_LIGHT -> T_LEAVES
+        Blocks.LEAVES -> T_LEAVES
+        Blocks.LEAVES_DARK -> T_LEAVES_DARK
+        Blocks.LEAVES_LIGHT -> T_LEAVES_LIGHT
         Blocks.FLOWER -> T_BERRY_BUSH
         Blocks.GRASS_TUFT -> T_SPROUT
         Blocks.PLANKS -> T_PLANKS
@@ -479,6 +491,11 @@ object Textures {
         Blocks.WHEAT_CROP_2 -> T_WHEAT_YOUNG
         Blocks.WHEAT_CROP_3 -> T_WHEAT_MATURE
         Blocks.IRON_ORE -> T_IRON_ORE
+        Blocks.COPPER_ORE -> T_COPPER_ORE
+        Blocks.AZURE_ORE -> T_AZURE_ORE
+        Blocks.STARLIGHT_ORE -> T_STARLIGHT_ORE
+        Blocks.JADE_ORE -> T_JADE_ORE
+        Blocks.YAO_DIAMOND_ORE -> T_YAO_DIAMOND_ORE
         Blocks.MUSHROOM_RED -> T_MUSHROOM_RED
         Blocks.MUSHROOM_BROWN -> T_MUSHROOM_BROWN
         Blocks.FLOWER_YELLOW -> T_FLOWER_YELLOW
@@ -2033,6 +2050,34 @@ object Textures {
                 }
             }
             c.speckle(r, 14, argb(140, 216, 110), 2)
+        }
+
+        // Ore + leaf tiles (v6.3.0) procedural
+        // fallback: stone with coloured specks,
+        // deep-teal and spring-green leaves.
+        fun oreTile(id: Int, r0: Int, g0: Int, b0: Int) {
+            tile(id) { c, r ->
+                c.noisy(122, 122, 128, 10, r)
+                c.speckle(r, 34, argb(r0, g0, b0), 3)
+                c.speckle(r, 18, argb(
+                    minOf(r0 + 60, 255), minOf(g0 + 60, 255),
+                    minOf(b0 + 60, 255)), 2)
+            }
+        }
+        oreTile(T_COPPER_ORE, 216, 122, 62)
+        oreTile(T_AZURE_ORE, 64, 110, 232)
+        oreTile(T_STARLIGHT_ORE, 250, 220, 110)
+        oreTile(T_JADE_ORE, 52, 196, 120)
+        oreTile(T_YAO_DIAMOND_ORE, 150, 230, 255)
+        tile(T_LEAVES_DARK) { c, r ->
+            c.noisy(26, 92, 62, 14, r)
+            c.speckle(r, 90, argb(16, 64, 46), 3)
+            c.speckle(r, 50, argb(44, 128, 84), 2)
+        }
+        tile(T_LEAVES_LIGHT) { c, r ->
+            c.noisy(92, 190, 62, 16, r)
+            c.speckle(r, 90, argb(64, 152, 44), 3)
+            c.speckle(r, 60, argb(140, 224, 96), 2)
         }
 
         // Piston tiles (v1.26.0), procedural fallback: wooden

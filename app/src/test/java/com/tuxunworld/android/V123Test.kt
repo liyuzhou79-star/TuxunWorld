@@ -142,7 +142,7 @@ class V123Test {
             assertTrue("recipe for $id", id in results)
         }
         // Tiles 56..63 in the 8x8 atlas, distinct per state.
-        assertEquals(18, Textures.ROWS) // rows 8-9 added v1.24.0
+        assertEquals(19, Textures.ROWS) // rows 8-9 added v1.24.0
         val tiles = listOf(
             Blocks.SIGNAL_WIRE, Blocks.SIGNAL_WIRE_ON,
             Blocks.SIGNAL_LEVER, Blocks.SIGNAL_LEVER_ON,

@@ -64,7 +64,7 @@ class V350Test {
         // shaders compare tile ids directly.
         val renderer = source("Renderer.kt")
         assertTrue(renderer.contains("uv.y > 0.0556"))
-        assertTrue(renderer.contains("uv.y > 0.3333"))
+        assertTrue(renderer.contains("uv.y > 0.3158"))
         assertTrue(renderer.contains("int(vTile + 0.5) == 11"))
         assertTrue(renderer.contains("int(vTile + 0.5) == 48"))
         assertTrue(!renderer.contains("uv.y > 0.1 && uv.y < 0.2"))
@@ -78,7 +78,7 @@ class V350Test {
             File("app/build.gradle.kts"),
             File("repo/app/build.gradle.kts")
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 153"))
-        assertTrue(gradle.contains("versionName = \"6.2.0\""))
+        assertTrue(gradle.contains("versionCode = 154"))
+        assertTrue(gradle.contains("versionName = \"6.3.0\""))
     }
 }

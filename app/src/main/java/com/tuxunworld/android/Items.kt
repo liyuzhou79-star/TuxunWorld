@@ -123,6 +123,11 @@ object Items {
     // Building expansion XXI (v1.78.0): wooden arch bridge
     // deck, block ids 305..308 (facing variants).
     const val ARCH_DECK = 178
+    // Ore expansion (v6.3.0): copper ingot smelted
+    // from copper ore, yao diamond gem and its pick.
+    const val COPPER_INGOT = 179
+    const val YAO_DIAMOND = 180
+    const val YAO_PICK = 181
 
     val ALL = listOf(
         STICK, WOOD_PICK, STONE_PICK, WOOD_AXE, STONE_AXE, BERRY, BERRY_BREAD,
@@ -142,7 +147,8 @@ object Items {
         DISPLAY_CABINET, BLUESTONE_STAIRS, CHERRY_STAIRS,
         STONE_BRICK_STAIRS, BAMBOO_STAIRS, MOSSY_STAIRS,
         BLUE_PATTERN_STAIRS, SANDSTONE_STAIRS, BASALT_STAIRS,
-        AWNING, BALUSTRADE, ARCH_DECK
+        AWNING, BALUSTRADE, ARCH_DECK,
+        COPPER_INGOT, YAO_DIAMOND, YAO_PICK
     )
 
     val NAMES = mapOf(
@@ -217,7 +223,10 @@ object Items {
         BASALT_STAIRS to "玄武岩台阶",
         AWNING to "木遮阳篷",
         BALUSTRADE to "石栏杆",
-        ARCH_DECK to "木拱桥面"
+        ARCH_DECK to "木拱桥面",
+        COPPER_INGOT to "铜锭",
+        YAO_DIAMOND to "曜钻",
+        YAO_PICK to "曜钻镐"
     )
 
     inline fun name(item: Int): String = when {
@@ -297,6 +306,9 @@ object Items {
         AWNING -> 0xFFC85A4A.toInt()
         BALUSTRADE -> 0xFFB8B8C0.toInt()
         ARCH_DECK -> 0xFFB07F45.toInt()
+        COPPER_INGOT -> 0xFFD87A3E.toInt()
+        YAO_DIAMOND -> 0xFF9AE6FF.toInt()
+        YAO_PICK -> 0xFF7AD8F2.toInt()
         else -> Blocks.color(item)
     }
 
@@ -325,7 +337,8 @@ object Items {
         val base = Enchants.baseItem(item)
         return base == WOOD_PICK || base == STONE_PICK || base == WOOD_AXE ||
             base == STONE_AXE || base == WOOD_HOE || base == STONE_HOE ||
-            base == FISHING_ROD || base == IRON_PICK || base == IRON_AXE ||
+            base == FISHING_ROD || base == IRON_PICK || base == YAO_PICK ||
+            base == IRON_AXE ||
             base == IRON_HOE
     }
 
@@ -352,6 +365,7 @@ object Items {
         STONE_PICK, STONE_AXE, STONE_HOE -> 140
         FISHING_ROD -> 80
         IRON_PICK, IRON_AXE, IRON_HOE -> 320
+        YAO_PICK -> 900
         else -> 0
     }
 
@@ -361,6 +375,10 @@ object Items {
         Blocks.STONE_STAIRS_W, Blocks.STONE_SLAB, Blocks.STONE_WALL,
         Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL, Blocks.GRAVEL,
         Blocks.IRON_ORE, Blocks.EMBER_ROCK, Blocks.EMBER_ORE,
+        Blocks.COPPER_ORE, Blocks.AZURE_ORE,
+        Blocks.STARLIGHT_ORE, Blocks.JADE_ORE,
+        Blocks.YAO_DIAMOND_ORE, Blocks.OBSIDIAN,
+        Blocks.COBBLESTONE,
         Blocks.EMBER_BLOCK -> true
         else -> Piston.isAny(block) || Building.isStoneLike(block)
     }
@@ -395,6 +413,7 @@ object Items {
             base == STONE_AXE && isWoodLike(block) -> 4.2f
             base == WOOD_HOE && isSoilLike(block) -> 2.2f
             base == STONE_HOE && isSoilLike(block) -> 3.2f
+            base == YAO_PICK && isStoneLike(block) -> 9.0f
             base == IRON_PICK && isStoneLike(block) -> 6.5f
             base == IRON_AXE && isWoodLike(block) -> 6.5f
             base == IRON_HOE && isSoilLike(block) -> 4.5f
@@ -421,6 +440,12 @@ object Items {
 
     private fun describePlain(base: Int): String {
         return when {
+            base == YAO_PICK ->
+                "镐 · 曜钻打造，挖石头和矿石飞快"
+            base == COPPER_INGOT ->
+                "材料 · 铜矿石烧炼而成"
+            base == YAO_DIAMOND ->
+                "材料 · 极深处才有的曜钻，做曜钻镐"
             base == WOOD_PICK || base == STONE_PICK || base == IRON_PICK ->
                 "镐 · 挖石头和矿石更快"
             base == WOOD_AXE || base == STONE_AXE || base == IRON_AXE ->
@@ -610,6 +635,20 @@ object Crafting {
         Recipe(
             Items.IRON_PICK, 1,
             mapOf(Items.IRON_INGOT to 3, Items.STICK to 2)
+        ),
+        // Ore expansion (v6.3.0): copper smelting,
+        // yao diamond gem and pick.
+        Recipe(
+            Items.COPPER_INGOT, 1,
+            mapOf(Blocks.COAL.toInt() to 1, Blocks.COPPER_ORE.toInt() to 1)
+        ),
+        Recipe(
+            Items.YAO_DIAMOND, 1,
+            mapOf(Blocks.YAO_DIAMOND_ORE.toInt() to 1, Blocks.COAL.toInt() to 1)
+        ),
+        Recipe(
+            Items.YAO_PICK, 1,
+            mapOf(Items.YAO_DIAMOND to 3, Items.STICK to 2)
         ),
         Recipe(
             Items.IRON_AXE, 1,

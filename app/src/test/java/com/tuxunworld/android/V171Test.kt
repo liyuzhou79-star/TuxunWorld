@@ -107,7 +107,7 @@ class V171Test {
         assertEquals(0, inv.count(Blocks.STONE_BRICK))
         assertEquals(0, inv.count(Items.STICK))
         // Atlas grew to 8x18 for tile 136; labels 202.
-        assertEquals(18, Textures.ROWS)
+        assertEquals(19, Textures.ROWS)
         assertEquals(203, NativeUi.LABELS.size)
         assertEquals("木遮阳篷", NativeUi.LABELS[200])
         assertEquals("石栏杆", NativeUi.LABELS[201])
