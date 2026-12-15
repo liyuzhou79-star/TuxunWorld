@@ -306,7 +306,7 @@ object Blocks {
         (BED_HEAD + facing.coerceIn(0, 3))
 
     /** Offset (dx, dz) from one bed half to its partner. */
-    fun bedPartnerOffset(b: Int): IntArray {
+    inline fun bedPartnerOffset(b: Int): IntArray {
         val dir = when (bedFacing(b)) {
             0 -> intArrayOf(0, 1)
             1 -> intArrayOf(1, 0)
@@ -337,7 +337,7 @@ object Blocks {
     }
 
     /** Facing turn from a look yaw (forward = sin(yaw), -cos(yaw)). */
-    fun facingFromYaw(yaw: Float): Int {
+    inline fun facingFromYaw(yaw: Float): Int {
         val fx = kotlin.math.sin(yaw)
         val fz = -kotlin.math.cos(yaw)
         return if (abs(fz) >= abs(fx)) {
@@ -1041,7 +1041,7 @@ class PackedSection(
     companion object {
         /** Bits per cell for a palette of [size], or 0 when
          *  the section stays unpacked (over 64 kinds). */
-        fun bitsFor(size: Int): Int = when {
+        inline fun bitsFor(size: Int): Int = when {
             size <= 2 -> 1
             size <= 4 -> 2
             size <= 8 -> 3
@@ -9136,6 +9136,6 @@ class World(
             return s
         }
 
-        fun clampPitch(p: Float): Float = min(1.55f, max(-1.55f, p))
+        inline fun clampPitch(p: Float): Float = min(1.55f, max(-1.55f, p))
     }
 }

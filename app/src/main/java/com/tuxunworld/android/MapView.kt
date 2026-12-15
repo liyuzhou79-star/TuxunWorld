@@ -210,7 +210,7 @@ class MapView(context: Context, private val state: GameState) :
         return true
     }
 
-    private fun density(): Float = resources.displayMetrics.density
+    private inline fun density(): Float = resources.displayMetrics.density
 
     private fun handleTap(x: Float, y: Float) {
         val teleport = popupTeleportRect
@@ -263,16 +263,16 @@ class MapView(context: Context, private val state: GameState) :
     // Screen conversion subtracts in Double first
     // (v1.81.0) so markers keep sub-block placement
     // at 10M instead of snapping to whole blocks.
-    private fun screenX(worldX: Double): Float =
+    private inline fun screenX(worldX: Double): Float =
         width / 2f + ((worldX - centerX) * scale).toFloat()
 
-    private fun screenY(worldZ: Double): Float =
+    private inline fun screenY(worldZ: Double): Float =
         height / 2f + ((worldZ - centerZ) * scale).toFloat()
 
-    private fun screenX(worldX: Float): Float =
+    private inline fun screenX(worldX: Float): Float =
         screenX(worldX.toDouble())
 
-    private fun screenY(worldZ: Float): Float =
+    private inline fun screenY(worldZ: Float): Float =
         screenY(worldZ.toDouble())
 
     /** Debounced background re-render of the base bitmap. */
@@ -341,14 +341,14 @@ class MapView(context: Context, private val state: GameState) :
         }
     }
 
-    private fun dim(color: Int): Int {
+    private inline fun dim(color: Int): Int {
         val r = (Color.red(color) * 0.45f).toInt()
         val g = (Color.green(color) * 0.45f).toInt()
         val b = (Color.blue(color) * 0.5f).toInt() + 8
         return Color.rgb(r, g, b.coerceAtMost(255))
     }
 
-    private fun shadeColor(color: Int, factor: Float): Int {
+    private inline fun shadeColor(color: Int, factor: Float): Int {
         val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
         val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
         val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
@@ -739,7 +739,7 @@ class MapView(context: Context, private val state: GameState) :
         const val MAX_GRID = 512
         const val MAX_VILLAGE_MARKERS = 60
 
-        fun clampScale(value: Float): Float =
+        inline fun clampScale(value: Float): Float =
             value.coerceIn(MIN_SCALE, MAX_SCALE)
 
         /**
@@ -750,24 +750,24 @@ class MapView(context: Context, private val state: GameState) :
          * sample grid at mid zoom exceeded the bounded
          * budget the ANR fix relies on.
          */
-        fun cellBlocks(scale: Float): Int {
+        inline fun cellBlocks(scale: Float): Int {
             var cell = 1
             while (cell * scale < 5f && cell < 128) cell *= 2
             return cell
         }
 
         /** Sample cells across a width at [scale] (bounded). */
-        fun gridCells(widthPx: Int, scale: Float): Int =
+        inline fun gridCells(widthPx: Int, scale: Float): Int =
             (widthPx / (cellBlocks(scale) * scale)).toInt() + 2
 
-        fun spanBlocks(widthPx: Int, scale: Float): Int =
+        inline fun spanBlocks(widthPx: Int, scale: Float): Int =
             if (scale <= 0f) 0 else (widthPx / scale).toInt()
 
-        fun isFiniteSpan(widthPx: Int, scale: Float): Boolean =
+        inline fun isFiniteSpan(widthPx: Int, scale: Float): Boolean =
             abs(spanBlocks(widthPx, scale)) > 0
 
         /** Terrain/biome display name (shared RegionLabel). */
-        fun biomeName(
+        inline fun biomeName(
             biome: Survival.Biome, height: Int,
             seaLevel: Int = World.SEA
         ): String =

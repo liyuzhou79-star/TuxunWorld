@@ -174,7 +174,7 @@ class GameState(var world: World) {
         yaw = 0.6f; pitch = -0.08f
     }
 
-    fun eyeY(): Float = py + 1.62f
+    inline fun eyeY(): Float = py + 1.62f
 
     fun lookDir(): FloatArray {
         val cp = cos(pitch)
@@ -1252,7 +1252,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         cartsSnapshotText = Rail.encodeCarts(carts)
     }
 
-    private fun ridingCart(): Rail.Minecart? =
+    private inline fun ridingCart(): Rail.Minecart? =
         carts.firstOrNull { it.id == ride.cartId }
 
     // Weather (v1.4.0) + precipitation particle pool (fixed, reused).
@@ -1711,7 +1711,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * heading (v1.80.0 queue priority): movement
      * direction when moving, facing otherwise.
      */
-    private fun aheadDot(dx: Int, dz: Int): Float {
+    private inline fun aheadDot(dx: Int, dz: Int): Float {
         if (dx == 0 && dz == 0) return 1f
         var hx = state.vx
         var hz = state.vz
@@ -3950,7 +3950,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     /** Squared XZ distance from eye to a chunk box's nearest
      *  point (v1.31.0 fog culling). */
-    private fun nearestChunkDistSq(
+    private inline fun nearestChunkDistSq(
         eyeX: Float, eyeZ: Float, minX: Float, minZ: Float
     ): Float {
         val dx = when {
@@ -3967,7 +3967,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     /** 0..1 fade-in for freshly uploaded chunks (0.4s, v1.13.0). */
-    private fun chunkFade(mesh: ChunkMesh, nowMs: Long): Float {
+    private inline fun chunkFade(mesh: ChunkMesh, nowMs: Long): Float {
         if (mesh.uploadedAtMs == 0L) return 1f
         // Settled meshes (v1.88.0): almost every
         // resident chunk finished fading long ago;
@@ -4225,23 +4225,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
-    private fun sunSin(): Float {
+    private inline fun sunSin(): Float {
         refreshSunCache()
         return sunSinCache
     }
 
-    private fun sunCos(): Float {
+    private inline fun sunCos(): Float {
         refreshSunCache()
         return sunCosCache
     }
 
-    private fun daylight(): Float {
+    private inline fun daylight(): Float {
         // timeOfDay: 0 sunrise, 0.25 noon, 0.5 sunset, 0.75 midnight
         val s = sunSin()
         return ((s + 0.25f) / 1.1f).coerceIn(0f, 1f)
     }
 
-    private fun brightness(): Float =
+    private inline fun brightness(): Float =
         if (state.world.isDimension) {
             // Star-sand dimension: permanent violet dusk (v1.20.0).
             0.66f
@@ -7857,7 +7857,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Hurt-flash colour mix; member function so drawing 28
      *  animals + 10 monsters allocates no capture object per
      *  entity per frame (v1.33.0). Same arithmetic as before. */
-    private fun mixFlash(base: Float, flash: Float): Float =
+    private inline fun mixFlash(base: Float, flash: Float): Float =
         base + (1f - base) * flash
 
     /** Axis-aligned box in monster-local space, rotated to its facing. */
@@ -8641,7 +8641,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     // ---- fishing (v1.12.0) ---------------------------------------------
-    private fun heldItem(): Int =
+    private inline fun heldItem(): Int =
         state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
 
     private fun tickFishing(dt: Float) {
@@ -9328,7 +9328,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // ground. Each edit event may create at most 256 new water blocks,
     // processed a few per tick so it never stalls a frame.
 
-    private fun flowKey(x: Int, y: Int, z: Int): Long =
+    private inline fun flowKey(x: Int, y: Int, z: Int): Long =
         ((x.toLong() and 0x3FFFFF) shl 42) or
             ((y.toLong() and 0x3F) shl 36) or (z.toLong() and 0xFFFFFFFFFL)
 

@@ -191,7 +191,7 @@ object Building {
         "木拱桥面"
     )
 
-    private fun id(unsigned: Int): Int = unsigned
+    @PublishedApi internal inline fun id(unsigned: Int): Int = unsigned
 
     /** Every building variant id (for name/variant tables). */
     fun allIds(): List<Int> =
@@ -445,7 +445,7 @@ object Building {
      * (thin along it, like a door); beams run along the look
      * direction so a row of them forms a ridge or joist line.
      */
-    fun placedId(item: Int, facing: Int): Int {
+    inline fun placedId(item: Int, facing: Int): Int {
         val f = facing.coerceIn(0, 3)
         return when (item) {
             Items.WOOL_RED -> id(194)
@@ -508,13 +508,13 @@ object Building {
     }
 
     /** Representative variant of a bag item (icons, previews). */
-    fun iconBlock(item: Int): Int = placedId(item, 0)
+    inline fun iconBlock(item: Int): Int = placedId(item, 0)
 
-    fun isBuildingItem(item: Int): Boolean =
+    inline fun isBuildingItem(item: Int): Boolean =
         item in Items.WOOL_RED..Items.ARCH_DECK
 
     /** Bag item a variant drops as. */
-    fun itemOf(b: Int): Int = when (kindOf(b)) {
+    inline fun itemOf(b: Int): Int = when (kindOf(b)) {
         WOOL_RED -> Items.WOOL_RED
         WOOL_BLUE -> Items.WOOL_BLUE
         WOOL_YELLOW -> Items.WOOL_YELLOW
@@ -564,11 +564,11 @@ object Building {
         else -> b
     }
 
-    fun nameOf(b: Int): String =
+    inline fun nameOf(b: Int): String =
         KIND_NAMES.getOrElse(kindOf(b)) { "方块" }
 
     /** Bare-hand dig seconds, matching the material families. */
-    fun hardness(b: Int): Float = when (kindOf(b)) {
+    inline fun hardness(b: Int): Float = when (kindOf(b)) {
         WOOL_RED, WOOL_BLUE, WOOL_YELLOW, WOOL_GREEN -> 0.25f
         ROOF_TILE, ROOF_STAIRS, PILLAR -> 2.6f
         WINDOW, BEAM, FENCE_GATE -> 1.6f
@@ -589,7 +589,7 @@ object Building {
         else -> 1.2f
     }
 
-    fun isStoneLike(b: Int): Boolean = when (kindOf(b)) {
+    inline fun isStoneLike(b: Int): Boolean = when (kindOf(b)) {
         ROOF_TILE, ROOF_STAIRS, PILLAR, CHIMNEY_BRICK,
         BRICK_STAIRS, MOSSY_WALL, BRICK_WALL,
         MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK,
@@ -599,7 +599,7 @@ object Building {
         else -> false
     }
 
-    fun isWoodLike(b: Int): Boolean = when (kindOf(b)) {
+    inline fun isWoodLike(b: Int): Boolean = when (kindOf(b)) {
         WINDOW, BEAM, FENCE_GATE, BOOKSHELF, FRAME,
         TABLE, CHAIR, BENCH, CABINET, LOG_STAIRS,
         MAPLE_STAIRS, DISPLAY_CABINET, CHERRY_STAIRS,
@@ -608,7 +608,7 @@ object Building {
     }
 
     /** Hotbar / particle / minimap colour, ARGB. */
-    fun color(b: Int): Int = when (kindOf(b)) {
+    inline fun color(b: Int): Int = when (kindOf(b)) {
         WOOL_RED -> 0xFFC83A3A.toInt()
         WOOL_BLUE -> 0xFF3A5AC8.toInt()
         WOOL_YELLOW -> 0xFFF2C230.toInt()

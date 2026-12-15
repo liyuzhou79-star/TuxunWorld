@@ -19,18 +19,18 @@ enum class TouchRole {
 
 /** Pure pointer-role bookkeeping (unit tested): fingers never steal roles. */
 class PointerTracker {
-    private val roles = HashMap<Int, TouchRole>()
+    @PublishedApi internal val roles = HashMap<Int, TouchRole>()
     fun assign(pointerId: Int, role: TouchRole) {
         roles[pointerId] = role
     }
-    fun roleOf(pointerId: Int): TouchRole? = roles[pointerId]
+    inline fun roleOf(pointerId: Int): TouchRole? = roles[pointerId]
     fun release(pointerId: Int): TouchRole? = roles.remove(pointerId)
     fun clear() = roles.clear()
-    fun hasRole(role: TouchRole): Boolean = roles.values.contains(role)
+    inline fun hasRole(role: TouchRole): Boolean = roles.values.contains(role)
 
     companion object {
         /** Joystick pushed fully forward = sprint. */
-        fun isSprintPush(joyX: Float, joyForward: Float): Boolean {
+        inline fun isSprintPush(joyX: Float, joyForward: Float): Boolean {
             val magnitude = sqrt(joyX * joyX + joyForward * joyForward)
             return magnitude > 0.92f && joyForward > 0.5f
         }
@@ -102,12 +102,12 @@ class HudView(
         get() = state.joyAlpha
         set(value) { state.joyAlpha = value }
 
-    private fun dp(v: Float): Float = v * resources.displayMetrics.density
+    private inline fun dp(v: Float): Float = v * resources.displayMetrics.density
 
     // ---- layout ------------------------------------------------------------
 
-    private fun joyRadius(): Float = dp(64f) * joyScale
-    private fun layoutOff(index: Int): Pair<Float, Float> {
+    private inline fun joyRadius(): Float = dp(64f) * joyScale
+    private inline fun layoutOff(index: Int): Pair<Float, Float> {
         val l = state.hudLayout
         return if (l.size >= (index + 1) * 2) {
             dp(l[index * 2]) to dp(l[index * 2 + 1])
@@ -116,8 +116,8 @@ class HudView(
         }
     }
 
-    private fun joyCenterX(): Float = dp(18f) + joyRadius() + layoutOff(8).first
-    private fun joyCenterY(): Float =
+    private inline fun joyCenterX(): Float = dp(18f) + joyRadius() + layoutOff(8).first
+    private inline fun joyCenterY(): Float =
         height - dp(64f) - joyRadius() + layoutOff(8).second
 
     private fun buttonRect(role: TouchRole): RectF {
@@ -151,7 +151,7 @@ class HudView(
         return rect
     }
 
-    private fun hotbarSlotSize(): Float {
+    private inline fun hotbarSlotSize(): Float {
         val count = state.hotbar.size.coerceAtLeast(1)
         val available = width * 0.56f
         return min(dp(42f), available / count)
