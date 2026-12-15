@@ -1975,3 +1975,72 @@ object CombatAi {
         out[1] = dz / d * strength
     }
 }
+
+/**
+ * Rainforest humus, oasis damp soil and wetland
+ * mudflat (v5.2.0, generator v24, new saves only):
+ * humus patches on flat moist shaded rainforest and
+ * jungle floor, damp soil where oasis ground holds
+ * water, and mud on low flat moist wetland. Biome
+ * identity, shares and patches stay the v17-v23
+ * field; pure functions only.
+ */
+object Nature24 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Rainforest-humus probability: flat ground only
+     * (slope <= 1), more where moist and shaded.
+     * Steep floor is exactly 0.
+     */
+    fun rainHumusChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1) return 0f
+        val m = moisture.coerceIn(0f, 1f)
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.04f + 0.15f * m + 0.07f * shade)
+            .coerceIn(0f, 0.26f)
+    }
+
+    /**
+     * Oasis damp-soil probability: flat ground that
+     * holds water. Dry (moisture <= 0.30) or steep
+     * ground is exactly 0.
+     */
+    fun oasisDampChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 1) return 0f
+        return (0.30f * smoothstep(
+            0.30f, 0.85f, moisture.coerceIn(0f, 1f)
+        )).coerceIn(0f, 0.30f)
+    }
+
+    /**
+     * Wetland-mud probability: low flat ground
+     * (SEA..SEA+3), stronger lower and wetter.
+     * High or steep ground is exactly 0.
+     */
+    fun wetlandMudChance(
+        height: Int, seaLevel: Int,
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 1 || height < seaLevel ||
+            height > seaLevel + 3
+        ) {
+            return 0f
+        }
+        val low = 1f - (height - seaLevel) * 0.18f
+        return (0.34f * low *
+            (0.4f + 0.6f * moisture.coerceIn(0f, 1f)))
+            .coerceIn(0f, 0.34f)
+    }
+}

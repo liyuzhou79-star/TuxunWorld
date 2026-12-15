@@ -3934,6 +3934,44 @@ class World(
             ) {
                 return Blocks.DIRT
             }
+            // Rainforest humus / oasis damp soil /
+            // wetland mud, far form (v5.2.0, v24):
+            // same hashes as chunk generation, cheap
+            // gates before the hash.
+            if (generatorVersion >= 24 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                (biome == Survival.Biome.RAINFOREST ||
+                    biome == Survival.Biome.JUNGLE) &&
+                hash2(x * 139 + 3, z * 139 + 11) <
+                Nature24.rainHumusChance(
+                    kotlin.math.abs(farDropSouth),
+                    moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 24 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                biome == Survival.Biome.OASIS &&
+                hash2(x * 149 + 5, z * 149 + 13) <
+                Nature24.oasisDampChance(
+                    kotlin.math.abs(farDropSouth), moist
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 24 &&
+                h in SEA..SEA + 3 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                biome == Survival.Biome.WETLAND &&
+                hash2(x * 151 + 7, z * 151 + 17) <
+                Nature24.wetlandMudChance(
+                    h, SEA,
+                    kotlin.math.abs(farDropSouth), moist
+                )
+            ) {
+                return Blocks.DIRT
+            }
             if (h in SEA + 1..SEA + 3 &&
                 biome != Survival.Biome.JUNGLE &&
                 biome != Survival.Biome.RAINFOREST &&
@@ -3953,7 +3991,8 @@ class World(
                     Blocks.GRASS
                 }
             }
-            if ((biome == Survival.Biome.PLAINS ||
+            if (temp > 0.58f && moist < 0.50f &&
+                (biome == Survival.Biome.PLAINS ||
                     biome == Survival.Biome.GRASSLAND ||
                     biome == Survival.Biome.FLOWER_PLAINS) &&
                 hash2(x * 73 + 9, z * 73 + 21) <
@@ -6374,6 +6413,44 @@ class World(
                                 Nature23.stoneCreviceChance(
                                     slope, natureMoist
                                 ) -> Blocks.DIRT
+                            // Rainforest humus /
+                            // oasis damp / wetland
+                            // mud (v5.2.0, v24),
+                            // gates before hash.
+                            generatorVersion >= 24 &&
+                                slope <= 1 &&
+                                (biome ==
+                                    Survival.Biome.RAINFOREST ||
+                                    biome ==
+                                    Survival.Biome.JUNGLE) &&
+                                hash2(
+                                    x * 139 + 3, z * 139 + 11
+                                ) <
+                                Nature24.rainHumusChance(
+                                    slope, natureMoist, sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 24 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.OASIS &&
+                                hash2(
+                                    x * 149 + 5, z * 149 + 13
+                                ) <
+                                Nature24.oasisDampChance(
+                                    slope, natureMoist
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 24 &&
+                                hi in SEA..SEA + 3 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.WETLAND &&
+                                hash2(
+                                    x * 151 + 7, z * 151 + 17
+                                ) <
+                                Nature24.wetlandMudChance(
+                                    hi, SEA, slope,
+                                    natureMoist
+                                ) -> Blocks.DIRT
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
@@ -6539,6 +6616,7 @@ class World(
                             // mountain shoulders below the
                             // steep-cliff rule.
                             generatorVersion >= 20 &&
+                                slope >= 1 && hi > SEA + 6 &&
                                 (biome ==
                                     Survival.Biome.PLAINS ||
                                     biome ==
@@ -6639,6 +6717,8 @@ class World(
                                     Blocks.GRASS
                                 }
                             generatorVersion >= 18 &&
+                                colTemp > 0.58f &&
+                                natureMoist < 0.50f &&
                                 (biome ==
                                     Survival.Biome.PLAINS ||
                                     biome ==

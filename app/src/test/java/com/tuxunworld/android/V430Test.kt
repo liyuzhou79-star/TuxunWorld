@@ -381,7 +381,7 @@ class V430Test {
         assertEquals(23, hostile.generatorVersion)
         // Save clamp raised to v17, old saves keep theirs.
         assertEquals(
-            23,
+            24,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
@@ -399,9 +399,9 @@ class V430Test {
         assertTrue(world.contains("generatorVersion >= 17"))
         assertTrue(world.contains("siteChestKind"))
         val main = src("MainActivity.kt")
-        assertTrue(main.contains("generatorVersion = 23"))
+        assertTrue(main.contains("generatorVersion = 24"))
         val save = src("SaveStore.kt")
-        assertTrue(save.contains("coerceIn(1, 23)"))
+        assertTrue(save.contains("coerceIn(1, 24)"))
         val renderer = src("Renderer.kt")
         assertTrue(renderer.contains("springHealedHealth"))
         assertTrue(renderer.contains("ExpeditionSites.SPRING"))
@@ -412,8 +412,8 @@ class V430Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 142"))
-        assertTrue(gradle.contains("versionName = \"5.1.0\""))
+        assertTrue(gradle.contains("versionCode = 143"))
+        assertTrue(gradle.contains("versionName = \"5.2.0\""))
     }
 
     // ---- v4.3.0 defect batch: plants + water ----
