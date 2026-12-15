@@ -199,6 +199,41 @@ object Blocks {
     const val MANGROVE_LOG = 325
     const val PALM_LOG = 326
     const val DEAD_LOG = 327
+    // Template-library model blocks (v6.10.0): ONLY
+    // generated inside template worlds, never in the
+    // bag / crafting / creative catalog (VARIANTS).
+    const val MODEL_FIRST = 328
+    const val HOME_FACADE = 328
+    const val SHOP_FACADE = 329
+    const val SCHOOL_FACADE = 330
+    const val HOSPITAL_FACADE = 331
+    const val GOV_FACADE = 332
+    const val ROOF_FLAT = 333
+    const val ROOF_SLOPE = 334
+    const val SIGN_BLOCK = 335
+    const val BALCONY = 336
+    const val EAVE = 337
+    const val AC_UNIT = 338
+    const val ROLLER_DOOR = 339
+    const val GLASS_WALL = 340
+    const val ASPHALT = 341
+    const val CENTER_YELLOW = 342
+    const val LANE_WHITE = 343
+    const val ZEBRA = 344
+    const val CURB = 345
+    const val SIDEWALK = 346
+    const val GUARDRAIL = 347
+    const val MEDIAN = 348
+    const val BRIDGE_DECK = 349
+    const val INTERSECTION = 350
+    const val PARAPET = 351
+    const val LAMP_POST = 352
+    const val STREET_TREE = 353
+    const val EMBANKMENT = 354
+    const val FIELD_CROP = 355
+    const val PLAZA_TILE = 356
+    const val PARKING = 357
+    const val MODEL_LAST = 357
 
     inline fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -279,7 +314,22 @@ object Blocks {
         YAO_DIAMOND_ORE to "曜钻矿石",
         PINE_LOG to "松木原木", CHERRY_LOG to "樱花原木",
         MANGROVE_LOG to "红树原木", PALM_LOG to "棕榈原木",
-        DEAD_LOG to "枯木原木"
+        DEAD_LOG to "枯木原木",
+        HOME_FACADE to "民居立面", SHOP_FACADE to "商铺立面",
+        SCHOOL_FACADE to "学校立面", HOSPITAL_FACADE to "医院立面",
+        GOV_FACADE to "政务立面", ROOF_FLAT to "平屋顶",
+        ROOF_SLOPE to "坡屋顶", SIGN_BLOCK to "招牌",
+        BALCONY to "阳台", EAVE to "屋檐", AC_UNIT to "空调外机",
+        ROLLER_DOOR to "卷帘门", GLASS_WALL to "玻璃幕墙",
+        ASPHALT to "柏油路", CENTER_YELLOW to "中心黄线",
+        LANE_WHITE to "车道白线", ZEBRA to "斑马线",
+        CURB to "路缘石", SIDEWALK to "人行道砖",
+        GUARDRAIL to "高速护栏", MEDIAN to "隔离带",
+        BRIDGE_DECK to "桥面", INTERSECTION to "路口标线",
+        PARAPET to "女儿墙", LAMP_POST to "路灯",
+        STREET_TREE to "行道树", EMBANKMENT to "河岸堤坝",
+        FIELD_CROP to "田地", PLAZA_TILE to "广场砖",
+        PARKING to "停车位"
     ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
         Rail.allIds().associateWith { Rail.nameOf(it) } +
         Building.allIds().associateWith { Building.nameOf(it) }
@@ -309,7 +359,15 @@ object Blocks {
         CORAL_PINK, CORAL_ORANGE, STALACTITE, MAPLE_LEAVES,
         MANGROVE_ROOT, BASALT, SNOW_LAYER, MUSHROOM_CAP, MYCELIUM,
         FLOW_LAVA_1, (FLOW_LAVA_1 + 1), FLOW_LAVA_3,
-        GLOW_BLOOM, GLOW_MUSHROOM, TREE_SAPLING, STUMP
+        GLOW_BLOOM, GLOW_MUSHROOM, TREE_SAPLING, STUMP,
+        HOME_FACADE, SHOP_FACADE, SCHOOL_FACADE,
+        HOSPITAL_FACADE, GOV_FACADE, ROOF_FLAT, ROOF_SLOPE,
+        SIGN_BLOCK, BALCONY, EAVE, AC_UNIT, ROLLER_DOOR,
+        GLASS_WALL, ASPHALT, CENTER_YELLOW, LANE_WHITE,
+        ZEBRA, CURB, SIDEWALK, GUARDRAIL, MEDIAN,
+        BRIDGE_DECK, INTERSECTION, PARAPET, LAMP_POST,
+        STREET_TREE, EMBANKMENT, FIELD_CROP, PLAZA_TILE,
+        PARKING
     ) + Piston.allIds().toSet() + Rail.allIds().toSet() +
         Building.allIds().toSet()
 
@@ -489,6 +547,7 @@ object Blocks {
         PLANKS, LOG, WORKBENCH, CACTUS, SLAB, FENCE,
         PINE_LOG, CHERRY_LOG, MANGROVE_LOG,
         PALM_LOG, DEAD_LOG -> 1.6f
+        in MODEL_FIRST..MODEL_LAST -> 2.0f
         STAIRS, STAIRS_E, STAIRS_N, STAIRS_W,
         DOOR_CLOSED, DOOR_OPEN, DOOR_CLOSED_E, DOOR_CLOSED_N, DOOR_CLOSED_W,
         DOOR_OPEN_E, DOOR_OPEN_N, DOOR_OPEN_W,
@@ -979,6 +1038,7 @@ object Blocks {
         MANGROVE_LOG -> 0xFF6E3B2E.toInt()
         PALM_LOG -> 0xFF9A7B52.toInt()
         DEAD_LOG -> 0xFF9A958C.toInt()
+        in MODEL_FIRST..MODEL_LAST -> 0xFFB8A88F.toInt()
         LEAVES_DARK -> 0xFF1E5E46.toInt()
         LEAVES_LIGHT -> 0xFF6FC84A.toInt()
         else -> 0xFFFFFFFF.toInt()
@@ -2548,10 +2608,15 @@ class World(
     val abstractLayerHeight: Int = 18,
     /** Real-Earth template id (v6.8.0): 0 = procedural,
      *  1 = Iceland natural skeleton. New saves only. */
-    val earthTemplate: Int = EarthTemplate.NONE
+    val earthTemplate: Int = EarthTemplate.NONE,
+    /** Template generation scale (v6.10.0). */
+    val earthScale: Float = 1f
 ) {
     val isEarth: Boolean
         get() = earthTemplate != EarthTemplate.NONE &&
+            dimension == 0
+    val isShuizhai: Boolean
+        get() = earthTemplate == EarthTemplate.SHUIZHAI &&
             dimension == 0
     val isDimension: Boolean get() = dimension == 1
 
@@ -4602,9 +4667,17 @@ class World(
         if (earthTemplate != EarthTemplate.NONE &&
             dimension == 0
         ) {
-            intArrayOf(
-                EarthTemplate.SPAWN_X, EarthTemplate.SPAWN_Z
-            )
+            if (earthTemplate == EarthTemplate.SHUIZHAI) {
+                intArrayOf(
+                    (ShuizhaiTemplate.SPAWN_X * earthScale).toInt(),
+                    (ShuizhaiTemplate.SPAWN_Z * earthScale).toInt()
+                )
+            } else {
+                intArrayOf(
+                    (EarthTemplate.SPAWN_X * earthScale).toInt(),
+                    (EarthTemplate.SPAWN_Z * earthScale).toInt()
+                )
+            }
         } else if (generatorVersion < 10) {
             intArrayOf(0, 0)
         } else {
@@ -5286,7 +5359,8 @@ class World(
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
         if (isEarth) {
-            EarthTemplate.biomeAt(x, z)
+            if (isShuizhai) Survival.Biome.PLAINS
+            else EarthTemplate.biomeAt(x, z, earthScale)
         } else if (isDimension) {
             Survival.Biome.DESERT
         } else {
@@ -5306,7 +5380,8 @@ class World(
         x: Int, z: Int, height: Int
     ): Survival.Biome =
         if (isEarth) {
-            EarthTemplate.biomeAt(x, z)
+            if (isShuizhai) Survival.Biome.PLAINS
+            else EarthTemplate.biomeAt(x, z, earthScale)
         } else if (isDimension) {
             Survival.Biome.DESERT
         } else biomeForGen(
@@ -5746,7 +5821,11 @@ class World(
     private fun terrainHeightSampled(
         x: Int, z: Int, sample: ColumnSample?
     ): Int {
-        if (isEarth) return EarthTemplate.heightAt(x, z)
+        if (isShuizhai) {
+            val code = ShuizhaiTemplate.codeAt(x, z, earthScale)
+            return if (code == 1) SEA - 2 else SEA + 2
+        }
+        if (isEarth) return EarthTemplate.heightAt(x, z, earthScale)
         if (isDimension) return starHeight(x, z)
         if (generatorVersion < 2) {
             // Legacy formula: old saves keep their exact terrain forever.
@@ -8498,7 +8577,153 @@ class World(
                 stampExpeditionSites(data, baseX, baseZ)
             }
         }
+        if (isShuizhai) stampShuizhai(data, baseX, baseZ)
         return data
+    }
+
+    /**
+     * Shuizhai town stamp (v6.10.0): surface codes ->
+     * template-only model blocks with true 3D parts:
+     * facade bodies, balcony slabs, sign blocks, eaves,
+     * parapets, AC units, roller doors, glass walls;
+     * roads spliced from asphalt / yellow centre /
+     * white lane dashes / zebra / curb / sidewalk /
+     * guardrail / median / bridge deck pieces.
+     */
+    private fun stampShuizhai(
+        data: ChunkColumn, baseX: Int, baseZ: Int
+    ) {
+        val ground = seaLevel + 2
+        fun put(x: Int, y: Int, z: Int, b: Int) {
+            val lx = x - baseX
+            val lz = z - baseZ
+            if (lx in 0 until CHUNK && lz in 0 until CHUNK &&
+                y in 0 until HEIGHT
+            ) {
+                data.setLocal(lx, y, lz, b)
+            }
+        }
+        fun code(x: Int, z: Int): Int =
+            ShuizhaiTemplate.codeAt(x, z, earthScale)
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                val x = baseX + lx
+                val z = baseZ + lz
+                val c = code(x, z)
+                when {
+                    ShuizhaiTemplate.isBuilding(c) -> {
+                        val h = ShuizhaiTemplate
+                            .buildingHeightAt(x, z, earthScale)
+                            .coerceIn(6, 60)
+                        val facade = when (c) {
+                            4 -> Blocks.SHOP_FACADE
+                            5 -> Blocks.SCHOOL_FACADE
+                            6 -> Blocks.HOSPITAL_FACADE
+                            7 -> Blocks.GOV_FACADE
+                            else -> Blocks.HOME_FACADE
+                        }
+                        val edge = !ShuizhaiTemplate.isBuilding(code(x + 1, z)) ||
+                            !ShuizhaiTemplate.isBuilding(code(x - 1, z)) ||
+                            !ShuizhaiTemplate.isBuilding(code(x, z + 1)) ||
+                            !ShuizhaiTemplate.isBuilding(code(x, z - 1))
+                        val roadSide = ShuizhaiTemplate.isRoad(code(x + 1, z)) ||
+                            ShuizhaiTemplate.isRoad(code(x - 1, z)) ||
+                            ShuizhaiTemplate.isRoad(code(x, z + 1)) ||
+                            ShuizhaiTemplate.isRoad(code(x, z - 1))
+                        for (y in ground + 1..ground + h) {
+                            val b = when {
+                                y == ground + h -> Blocks.ROOF_FLAT
+                                y == ground + h - 1 && edge ->
+                                    Blocks.PARAPET
+                                y == ground + 1 && roadSide && c == 4 ->
+                                    Blocks.ROLLER_DOOR
+                                y == ground + 1 && roadSide ->
+                                    Blocks.GLASS_WALL
+                                else -> facade
+                            }
+                            put(x, y, z, b)
+                        }
+                        if (edge && roadSide) {
+                            // 3D parts proud of the facade.
+                            if (c == 4) {
+                                put(x, ground + 4, z, Blocks.SIGN_BLOCK)
+                            }
+                            var fy = ground + 6
+                            while (fy < ground + h - 2) {
+                                put(x, fy, z, Blocks.BALCONY)
+                                fy += 3
+                            }
+                            if (hash2(x * 3, z * 3) > 0.6f) {
+                                put(x, ground + 5, z, Blocks.AC_UNIT)
+                            }
+                        }
+                        if (edge) {
+                            put(x, ground + h + 1, z, Blocks.EAVE)
+                        }
+                    }
+                    ShuizhaiTemplate.isRoad(c) -> {
+                        val nRoad = listOf(
+                            code(x + 1, z), code(x - 1, z),
+                            code(x, z + 1), code(x, z - 1)
+                        ).count { ShuizhaiTemplate.isRoad(it) }
+                        val b = when {
+                            c == 10 -> Blocks.BRIDGE_DECK
+                            nRoad <= 2 -> Blocks.CURB
+                            c == 12 && nRoad == 4 &&
+                                (x + z) % 24 == 0 -> Blocks.MEDIAN
+                            c == 13 && (x % 18 == 0 || z % 18 == 0) ->
+                                Blocks.CENTER_YELLOW
+                            (x + z) % 12 < 5 && nRoad == 4 ->
+                                Blocks.LANE_WHITE
+                            else -> Blocks.ASPHALT
+                        }
+                        put(x, ground, z, b)
+                        if (c == 12 && nRoad <= 3) {
+                            put(x, ground + 1, z, Blocks.GUARDRAIL)
+                        }
+                        if (c != 12 && nRoad <= 2 &&
+                            (x * 7 + z * 13) % 97 == 0
+                        ) {
+                            put(x, ground + 1, z, Blocks.LAMP_POST)
+                            put(x, ground + 2, z, Blocks.LAMP_POST)
+                            put(x, ground + 3, z, Blocks.LAMP_POST)
+                        }
+                    }
+                    c == 1 -> {
+                        put(x, ground - 1, z, Blocks.WATER)
+                        val bank = listOf(
+                            code(x + 1, z), code(x - 1, z),
+                            code(x, z + 1), code(x, z - 1)
+                        ).any { it != 1 }
+                        if (bank) {
+                            put(x, ground, z, Blocks.EMBANKMENT)
+                        }
+                    }
+                    c == 8 -> put(x, ground, z, Blocks.FIELD_CROP)
+                    c == 9 -> {
+                        put(x, ground, z, Blocks.PLAZA_TILE)
+                        if ((x * 5 + z * 11) % 89 == 0) {
+                            put(x, ground + 1, z, Blocks.STREET_TREE)
+                            put(x, ground + 2, z, Blocks.STREET_TREE)
+                        }
+                    }
+                    c == 11 -> put(x, ground, z, Blocks.PARKING)
+                    else -> {
+                        val nearRoad = listOf(
+                            code(x + 1, z), code(x - 1, z),
+                            code(x, z + 1), code(x, z - 1)
+                        ).any { ShuizhaiTemplate.isRoad(it) }
+                        if (nearRoad) {
+                            put(x, ground, z, Blocks.SIDEWALK)
+                            if ((x * 7 + z * 13) % 83 == 0) {
+                                put(x, ground + 1, z, Blocks.STREET_TREE)
+                                put(x, ground + 2, z, Blocks.STREET_TREE)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /**

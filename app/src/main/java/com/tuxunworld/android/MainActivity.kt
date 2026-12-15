@@ -69,6 +69,10 @@ class MainActivity : Activity() {
     private lateinit var hudView: HudView
     private lateinit var settingsOverlay: FrameLayout
     private lateinit var savesOverlay: FrameLayout
+    private lateinit var templateOverlay: FrameLayout
+    private var savesTemplateTab = false
+    private lateinit var savesTabMain: Button
+    private lateinit var savesTabTemplate: Button
     private lateinit var saveListView: ListView
     private lateinit var saveSearch: EditText
     private lateinit var saveTotalText: TextView
@@ -382,6 +386,11 @@ class MainActivity : Activity() {
         root.addView(settingsOverlay, FrameLayout.LayoutParams(-1, -1))
         savesOverlay = buildOverlayGuarded("buildSaves") { buildSaves() }
         root.addView(savesOverlay, FrameLayout.LayoutParams(-1, -1))
+        templateOverlay = buildOverlayGuarded("buildTemplateLibrary") {
+            buildTemplateLibrary()
+        }
+        templateOverlay.visibility = View.GONE
+        root.addView(templateOverlay, FrameLayout.LayoutParams(-1, -1))
         panelLayer = buildPanelLayer()
         root.addView(panelLayer, FrameLayout.LayoutParams(-1, -1))
         panelLayer.visibility = View.GONE
@@ -622,7 +631,7 @@ class MainActivity : Activity() {
         settingsButton.setOnClickListener { onMenuButton(3) }
         panel.addView(settingsButton)
 
-        val helpButton = menuButton("玩法说明")
+        val helpButton = menuButton("模板库")
         helpButton.setOnClickListener { onMenuButton(4) }
         panel.addView(helpButton)
 
@@ -674,7 +683,7 @@ class MainActivity : Activity() {
                 }
             }
             3 -> openSettings()
-            4 -> showHelp()
+            4 -> openTemplateLibrary()
             5 -> showAbout()
         }
     }
@@ -777,8 +786,8 @@ class MainActivity : Activity() {
         }
         panel.addView(respawn)
 
-        val help = menuButton("玩法说明")
-        help.setOnClickListener { showHelp() }
+        val help = menuButton("模板库")
+        help.setOnClickListener { openTemplateLibrary() }
         panel.addView(help)
 
         val lan = menuButton("局域网联机")
@@ -801,65 +810,6 @@ class MainActivity : Activity() {
         scroll.addView(panel)
         overlay.addView(scroll, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         return overlay
-    }
-
-    private fun showHelp() {
-        val text = """
-            左下摇杆移动，另一根手指拖动屏幕转动视角——两只手可以同时操作，挖、放、跳也能同时按。
-            摇杆往前推满自动疾跑（摇杆会变橙），不用再按疾跑键；飞行时推满同样加速。
-            「跳」跳跃；掉进水里会自动浮起来，按住「跳」游得更快，贴着岸边能爬上岸。实在卡住，暂停里有「回到出生点」。
-            右上角「飞行」开关飞行模式：飞行时「跳」上升、「降」下降。
-            准星对准方块，按住「挖」把它挖掉（石头类要按久一点，看准星下面的进度条）；点「放」放方块，按住连放。
-            挖掉的方块掉在地上，走过去自动捡进背包；生存模式放方块消耗数量，创造模式不消耗（背包或暂停里都能切换，即时生效并存档；联机客人不能切换）。
-            右上角「合成」做木板、木棍、工作台和工具；选中镐挖石头矿石更快，选中斧砍木头更快。
-            世界无限大：一直往前走，地形一直生成，没有边界；往上能盖到 1024 格高，摩天楼随便盖。新建世界的地下有 128 到 312 格深（看夸张程度），分浅层、溶洞层、深层矿层和熔岩层，越往下矿越值钱、洞越大，还有钟乳石和熔岩湖；老存档地下深度不变。挖开岸边水会往低处流。
-            往远处走有沙漠（仙人掌、砂岩）和雪原（雪地、松树、结冰的湖面），高山上也是雪。
-            生存模式有血量（左上角红心）：从高处摔下来会扣血，头没在水里太久会溺水扣血（看气泡），安静一会儿会慢慢回血；血扣完回到出生点重生。创造模式不扣血。
-            夜里会刷出夜影怪追着你打，准星对准它按住「挖」就能打它，工具打得更疼；打倒有掉落，天亮它们会自己消散。
-            右上角有小地图：俯视周围地形，白箭头是你和朝向，黄旗是出生点或床；点一下打开全屏地图（双指缩放、拖动平移，村庄和家都有标记），设置里能关掉。
-            镐和斧有耐久：挖方块、打怪都会磨损，快捷栏和背包里看耐久条（变红就是快坏了），用坏会碎掉，创造模式不磨损。
-            合成一张床（木板×3+树叶×3）放在家里：准星对准床点「放」，晚上睡觉直接跳到天亮，白天点床把重生点设在床边，死了就回床边。
-            主菜单「存档列表」里每个世界单独存档，可改名、载入、删除，最多 10000 个；「设置」里能调能看多远、灵敏度、音量和摇杆。
-            红心下面是饥饿值（鸡腿图标）：疾跑、挖方块、回血都会消耗；太饿跑不动也不回血，饿到底会慢慢扣血但不会饿死。丛林和平原有浆果丛，准星对准点「放」采浆果，选中浆果或浆果面包（浆果×3 合成）点「放」吃掉回饥饿。
-            夜里除了夜影怪还有跳跳怪：橙色圆身子、一个大眼睛，蓄力跳着扑过来，打倒掉浆果或木棍。
-            往远处走还有丛林：深绿草地、高大树木和浆果丛；沙漠、雪原、平原、丛林四种地貌都有，偶尔还能碰到几十格高的巨树。
-            新建世界可以自己填种子（数字或任意文字，留空随机），同一种子生成的世界完全一样；勾选「夸张的地形生成器」后山更高、峡谷更深、高原雪峰更壮观，只对新建存档生效，老存档地形不变。
-            白天草原和丛林有小羊和小鸡游荡，准星对准按住「挖」能打，受惊会逃跑；小羊掉羊毛，小鸡掉浆果。
-            天气会变：平原和丛林下雨、雪原下雪、沙漠不下雨，雨天有雨声、雾变浓看得更近；有时雨会升级成雷雨（远处闪电、雷声晚一点到，不伤人），湿润地方会起雾看不远，白天雨停后可能出现彩虹，风会吹得雨雪斜飘、树叶花瓣跟着飘；设置里「天气（雨雪雷雾）」能关掉。樱花林有成群小鸟、沙漠有蜥蜴、雪原有白狐狸，竹林里有圆滚滚的竹熊坐着啃竹子、珊瑚礁水里有成群的彩色珊瑚鱼、火山边有披着发光裂纹的熔纹兽，枫叶林里有角上缀着红枫叶的枫叶鹿成群吃草，蘑菇岛有顶着红白点大菇帽的菇帽兽慢慢溜达，高山草甸有圆滚滚的土拨鼠停下就直立坐起张望，芦苇荡有长腿长喙的芦苇鹭慢慢潜行、低头啄水，受惊会蹬地起飞滑翔，峡谷里有叉尾的岩燕成群蹬地起飞、滑翔着落下，石林里有背着奶油条纹的岩獾低头刨土，红树林里有棕身奶油肚的红树獭在根须间翻找，绿洲泉边有大耳长腿的沙泉跳鼠蹦跳抱食，樱花林落花里有粉褐尖刺的樱花刺猬低头拱食，冰川上有白肚橙脚的冰原企鹅摇摆走路、低头啄冰，沙漠里有大耳朵的沙丘耳狐低头嗅沙、受惊小跳窜开，雨林里有背着苔绿的苔背树獭慢吞吞挪步、低头啃叶，雪原有垂着长毛、背上积雪的长毛牦牛低头拱雪吃草，平原有黄褐身白肚、细角长腿的弹跳羚蹦跳着跑，都是白天出来活动，不伤人，受惊会跑。
-            盖房子多了新材料：木楼梯、木半砖、木栅栏、木门和火把，合成面板里都有配方。楼梯和半砖能直接走上去，栅栏跳不过去适合围院子，准星对准木门点「放」开门关门，火把插在家里夜里周围会亮起来。
-            种田：合成锄头（木板×2+木棍×2），选中锄头对准草方块或泥土点「放」耕地；挖草有机会掉小麦种子，浆果能合成浆果种子。选中种子对准耕地顶面点「放」播种，作物分幼苗、成长、成熟三阶段；成熟后点「放」收获、植株留下继续长，按住「挖」整株收获。耕地靠近水（4 格内）或淋雨会变湿润深色，湿润时长得约快一倍；小麦×3 合成面包。
-            钓鱼：合成钓鱼竿（木棍×3+树叶×2），选中它把准星对准水面点「放」抛竿，红白浮漂落在水面上；等几秒浮漂下沉、水花四溅时再点「放」收竿得鲜鱼，太早收是空竿、太晚鱼会跑，雨天鱼咬钩更快。走太远、切换物品或打开面板会自动收竿。鲜鱼能直接吃，鲜鱼+煤矿石烤成熟鱼更顶饱。
-            铁工具：地下深处有铁矿石（比煤深、比金浅），挖到后在合成面板用煤矿石×1+铁矿石×1 炼成铁锭；铁锭+木棍合成铁镐、铁斧、铁锄，挖得更快、耐久 320，是石工具的两倍多。
-            河流与村庄（新建世界）：弯曲的河流穿过平原和丛林，连着湖泊与大海，河岸有沙滩和芦苇，林下有蘑菇、草原有黄花蓝花，沙漠的河段是干河床、雪原的河面结冰；夸张地形里河流更宽，还会切穿山体成峡谷河。野外村庄现在有人住了：农夫、樵夫、渔夫白天在村里走动，黄昏推门进屋、夜里在屋内、清晨出门；准星对准村民点「放」能聊天和交易，每人四档货（比如农夫 3 小麦换面包、2 浆果换浆果面包），自动选你付得起的最高档成交；常交易涨好感，好感 3 解锁第三档、好感 7 解锁第四档好货（农夫浆果面包、樵夫篱笆门、渔夫熟鱼、石匠烟囱砖），好感高了前两档还便宜，每档每天库存有限、清晨补货。新建世界的村子中心还有广场、集市摊位、水井和路灯，老存档的村子不变。新建世界还会自然生成林间大宅：密林深处的大型宅邸，地下一层加地上三层、四十多个房间、瞭望塔和分档宝箱，有守卫巡逻，靠近时地图有标记、进门会提示区域名。新建世界野外还有瞭望塔：九格见方的石塔，塔顶星辉灯夜里发亮，爬塔内螺旋梯能上平台开宝箱，塔下塔顶有守望者巡逻，它会绕着你走位、还会冲刺，残血会先退开；夜里野外也偶尔能碰见守望者。圆石现在能砌石砖、石墙，也能烧回石头，配方在合成页。更远处还有巨型地面图案：直径约五千格的黑曜石圆环加两条横线刻进大地，山会被切开、海会被黑曜石带穿过，在全屏地图缩到最小时一眼就能认出来，出生点附近几千格内必有一座。盖房新材料：红/蓝地毯铺地踩过去、篱笆门配栅栏围院子点放开合、烟囱砖砌烟囱、青/粉玻璃装彩色窗户，配方都在合成页。室内装饰又添四件：书架正面朝放置方向摆满彩色书脊、画框立在地上挂山水画、花盆摆桌上添绿、砖楼梯砌台阶门廊。家具也能摆了：木桌摆正中、桌面还能再放花盆，木椅椅面朝放置方向围桌摆一圈，长凳沿朝向横放摆院子门廊，配方都在合成页。柜子柜门朝放置方向靠墙摆一排，苔石墙和砖墙围院子跳不过、配篱笆门，原木台阶和暖红的枫木台阶搭门廊楼梯，玻璃门的展示柜靠墙摆一排，青灰的青石台阶砌门廊楼梯，粉褐的樱木台阶带花瓣点缀搭门廊楼梯，地毯又添黄、绿、紫、白四色，羊毛加染料就能织，拼着铺出花纹，配方都在合成页。
-            瀑布（新建世界）：山崖、高原边和峡谷壁上偶尔有瀑布，水帘挂在崖面上、下面是水潭，走近能听见水声、看见水花。瀑布比较稀有，沙漠里没有；水帘能挖断，水源挖掉就不会再流，改动都会存档。
-            经验与附魔：生存模式挖煤、铁、金、水晶矿石，打怪，钓鱼，收获成熟作物，和村民交易、首次开宝箱都能得经验，快捷栏上方绿条是经验进度、数字是等级；升级有飘字和音效，死亡保留等级、进度减半。合成附魔台（水晶矿石×2+木板×4+石头×2）放在家里，准星对准点「放」打开附魔面板：花等级和水晶矿石给工具附魔——疾掘挖得更快、坚韧更耐用、锋芒打怪更疼、聚宝挖矿多掉、熔炼挖铁矿石直接掉铁锭（II 级沙子掉玻璃）、潜息手持时水下憋气更久，每种最高 III 级。一件工具能带两种不同附魔：给已有附魔的工具加另一种会进第二槽，原附魔不丢；两种都满了再加第三种，会覆盖等级较低的那个，面板上会写明覆盖谁。附魔后的工具名字带附魔名、格子左上有金色菱形（双附魔两颗），和普通工具分开堆叠，丢出去捡回来附魔都在；创造模式附魔免费、也不显示经验条。
-            星门与星砂原野：合成星门（水晶矿石×2+石砖×4+金矿石×2）放在地上，走进去就传送到另一个世界「星砂原野」——紫色暮空、星砂平原、熔纹岩丘陵和熔岩池，熔晶矿石挖掉得熔晶，4 个熔晶合成会发光的熔晶块。那里全天有熔岩兽出没（血厚、打人疼，掉熔晶），踩进熔岩会持续烫伤；到达的平台是安全的，平台上有现成的星门走回去。两个世界的位置和方块改动分别保存，退出重进还在原地；在星砂原野里死亡会回到主世界出生点（或床边），下次再进从平台出发；那里的床睡不着、也不设重生点。
-            局域网联机：暂停菜单里点「局域网联机」，一台开房（会显示 IP 和房间码），朋友连同一个 WiFi 后输入房主 IP 加入，就能进入同一个世界一起玩——能看见对方的方块小人和名字，挖/放方块实时同步，还能发一句聊天。客人进入的是房主的世界，改动会存进房主存档；客人自己的存档不受影响，断开或房主退出后自动回到自己的存档。背包、血量、怪物、作物生长和水流各算各的；去星砂原野最好一起走星门，在不同世界时对方的方块改动不会同步。最多房主加 4 名客人。\n            星辉机关：合成星辉线、星辉开关、星辉压力板和星辉灯（配方在合成页）。把星辉线铺在地上连成路，一头接开关或压力板，另一头接灯：准星对准开关点「放」拨动，或踩上压力板，整条线会亮起来、灯也跟着亮；关掉开关或离开压力板就熄灭。线和压力板可以直接踩过去，怪物踩上压力板也会通电。机关状态会存档，联机时拨开关对方也能看见灯亮。
-            矿车轨道：合成轨道（铁锭×2+木棍×3+石头×1，一次 8 根）、动力轨（铁锭×2+水晶矿石×1+木棍×2，一次 4 根）和矿车（铁锭×3+木板×2）。轨道要铺在固体方块上，挨着铺会自动转弯：两段垂直相接成弯轨，接到高一格的轨道自动成上坡轨，支撑被挖掉轨道会掉下来。手持矿车对准轨道点「放」放车，点车乘坐、跳跃或再点「放」下车，摇杆前推加速、后拉刹车；走路撞车也能把车推着走，准星对准车按「挖」把车收回。动力轨接星辉线：通电时车经过会加速，断电时是刹车段、车会停住驻车，所以车站和发车都靠开关控制。轨道尽头车会停住不会飞出去，下坡会越滑越快、上坡会减速甚至溜回来。矿车位置会存档；联机时轨道同步、矿车各开各的（不同步）。
-            活塞机关：合成活塞（木板×3+石头×2+铁锭×1+星辉线×1）和黏性活塞（活塞×1+树叶×2+浆果×1）。放置时活塞朝你看的方向推：平视推向东南西北，抬头看天放置朝上推、低头看地朝下推，放下时有飘字报朝向。把星辉线接到活塞边上，通电就伸出、把前方一列方块（最多 8 格）整体推走一格，站在前面的人和怪物也会被推开；断电缩回。黏性活塞缩回时还会把正前方一格方块拉回来，适合做暗门。推不动的时候（前面是基岩、门、床、星门、另一个活塞，或方块排太长）活塞不会硬伸、也不会吞方块，把障碍挖掉它就会自己伸出来。活塞状态会存档，联机时推方块对方同步看得见（建议双方同版本）。
-            下水游泳：按住「降」潜下去、按住「跳」浮上来，不按会慢慢漂浮；水是半透明的，水下有蓝色雾。水会真的流动：挖开堤坝水往低处扩散、堵住后水面慢慢退回去，瀑布水帘挖断源头也会塌下来。
-            背包：上方分类页签、中间格子阵列滑动查看、下面固定显示选中物品说明和快捷栏；单击物品选中（说明立刻跟随该格子），再点下方快捷栏格子就换进去；长按物品直接丢出一组。箱子能存东西：准星对准箱子点「放」打开，左边是背包、右边是箱子，点格子拿起、再点放下，同类自动堆叠，长按或双击整组转移，两边都能点「整理」；村庄和大宅的宝箱第一次打开奖励就在格子里，拿走后就是普通存取箱，挖掉箱子里面的东西会全掉在地上。创造模式在全屏地图点任意处还能确认传送过去，生存模式不能传送。挖方块要看硬度：石头矿石更耐挖、用对工具快很多，裂纹会随进度一格格变深。
-            新建世界能调夸张程度（0.1 到 10，默认 0.3 就是以前的程度）：程度越高山越高、谷越深、地下越深（128/160/208/256/312 格五档），滑杆右边的圆形问号能看每一档的概率和数值；热带雨林也来了，高大乔木、多层树冠、垂着藤蔓，雨下得勤，还有鹦鹉和林蛙。
-            光影效果（关/基础/精美）：基础档有真光照传播——洞穴和屋里会变暗、火把照亮一圈且隔墙不透光、树下屋檐下有阴影梯度；精美档再加太阳影子、水面反射和雾色，吃性能。关档帧率最高。
-            新建世界多了十五种生态：红树林沼泽、樱花林、竹林、蘑菇岛、冰川、火山、峡谷、地下溶洞、珊瑚礁、沙漠绿洲遗迹、枫叶林、高山草甸、湿地芦苇荡、石林和钟乳石洞（多在山林与峡谷之间）。夸张程度越高，火山、峡谷、石林越大越多，瀑布也更宽更多；山崖破面有碎石岩层过渡，不再光滑直切。
-            下雪时地面和树冠会慢慢积雪、越积越厚，雪停后保留，天晴慢慢融化。花草蘑菇都做了立体造型，不再是贴图方块。白天画面提亮了，设置里还有亮度（标准/明亮/更亮）。
-            生物变多了：羊群、山羊、兔子、螃蟹按生态出没，夜里怪物也更密。
-            创造挖方块默认正常频率（带裂纹节奏），设置「操作」里能切毫秒级秒挖；设置页分画面/操作/声音/游戏四组，点进去调。
-            世界会自动保存：方块改动、背包、位置都会留着，退出重进还在。
-        """.trimIndent()
-        val tv = TextView(this)
-        tv.text = text
-        tv.textSize = fs(17f)
-        tv.setTextColor(Color.WHITE)
-        tv.setPadding(dp(24), dp(16), dp(24), dp(16))
-        tv.setLineSpacing(0f, 1.35f)
-        val scroll = ScrollView(this)
-        scroll.addView(tv)
-        AlertDialog.Builder(this)
-            .setTitle("玩法说明")
-            .setView(scroll)
-            .setPositiveButton("知道了", null)
-            .show()
     }
 
     private fun showAbout() {
@@ -3338,32 +3288,12 @@ class MainActivity : Activity() {
         // showed both selected and neither could be cleared.
         modeGroup.check(survivalRadio.id)
         layout.addView(modeGroup)
-        // Real-Earth mode (v6.8.0): Iceland natural
-        // template with preview, no cities.
-        val earthCheck = android.widget.CheckBox(this)
-        earthCheck.text = "真实地球：冰岛（只自然，不含城市）"
-        earthCheck.textSize = fs(16f)
-        layout.addView(earthCheck)
-        val earthPreview = android.widget.ImageView(this)
-        earthPreview.adjustViewBounds = true
-        earthPreview.visibility = View.GONE
-        try {
-            assets.open("earth/iceland_preview.png").use {
-                earthPreview.setImageBitmap(
-                    android.graphics.BitmapFactory.decodeStream(it)
-                )
-            }
-        } catch (e: Throwable) {
-            // Preview is decoration; creation still works.
-        }
-        layout.addView(
-            earthPreview,
-            LinearLayout.LayoutParams(-1, dp(150))
-        )
-        earthCheck.setOnCheckedChangeListener { _, checked ->
-            earthPreview.visibility =
-                if (checked) View.VISIBLE else View.GONE
-        }
+        // Templates live in the template library
+        // (v6.10.0); new-world creates main worlds only.
+        val templateHint = TextView(this)
+        templateHint.text = "真实地球模板（冰岛、水寨镇）在主菜单「模板库」里创建"
+        templateHint.textSize = fs(14f)
+        layout.addView(templateHint)
         val exaggeratedCheck = android.widget.CheckBox(this)
         exaggeratedCheck.text = "夸张的地形生成器"
         exaggeratedCheck.isChecked = settingExaggerated
@@ -3596,9 +3526,13 @@ class MainActivity : Activity() {
             "同一种子生成的世界完全一样。点滑杆右边的问号看每一档的概率和数值。"
         note.textSize = fs(14f)
         layout.addView(note)
+        val newScroll = ScrollView(this)
+        newScroll.isVerticalScrollBarEnabled = true
+        newScroll.isScrollbarFadingEnabled = false
+        newScroll.addView(layout)
         AlertDialog.Builder(this)
             .setTitle("新建世界")
-            .setView(layout)
+            .setView(newScroll)
             .setPositiveButton("创建") { _, _ ->
                 settingExaggerated = exaggeratedCheck.isChecked
                 settingExaggeratedLevel = levelValue
@@ -3624,12 +3558,7 @@ class MainActivity : Activity() {
                     },
                     abstractAreaValue, abstractLayersValue,
                     abstractLayerHeightValue,
-                    if (earthCheck.isChecked) {
-                        ensureEarthLoaded()
-                        EarthTemplate.ICELAND
-                    } else {
-                        EarthTemplate.NONE
-                    }
+                    EarthTemplate.NONE
                 )
             }
             .setNegativeButton("取消", null)
@@ -3732,7 +3661,21 @@ class MainActivity : Activity() {
     }
 
     /** Load the Iceland template grids from assets once. */
-    private fun ensureEarthLoaded() {
+    private fun ensureEarthLoaded(
+        template: Int = EarthTemplate.ICELAND
+    ) {
+        if (template == EarthTemplate.SHUIZHAI) {
+            if (ShuizhaiTemplate.loaded) return
+            val labels = assets.open(
+                "earth/shuizhai_labels.json"
+            ).bufferedReader().readText()
+            assets.open("earth/shuizhai_surface.gz").use { s ->
+                assets.open("earth/shuizhai_height.gz").use { h ->
+                    ShuizhaiTemplate.load(s, h, labels)
+                }
+            }
+            return
+        }
         if (EarthTemplate.loaded) return
         assets.open("earth/iceland_height").use { h ->
             assets.open("earth/iceland_biome").use { b ->
@@ -3758,7 +3701,8 @@ class MainActivity : Activity() {
         abstractLayers: Int = settingAbstractLayers,
         abstractLayerHeight: Int =
             settingAbstractLayerHeight,
-        earthTemplate: Int = EarthTemplate.NONE
+        earthTemplate: Int = EarthTemplate.NONE,
+        earthScale: Float = 1f
     ) {
         // Blank seed = truly fresh random (v1.27.0 root fix):
         // system entropy, never equal to an existing save seed
@@ -3778,7 +3722,8 @@ class MainActivity : Activity() {
             abstractArea = abstractArea,
             abstractLayers = abstractLayers,
             abstractLayerHeight = abstractLayerHeight,
-            earthTemplate = earthTemplate
+            earthTemplate = earthTemplate,
+            earthScale = earthScale
         )
         mainWorld = world
         dimWorld = null
@@ -3881,6 +3826,7 @@ class MainActivity : Activity() {
                 abstractLayers = main.abstractLayers,
                 abstractLayerHeight = main.abstractLayerHeight,
                 earthTemplate = main.earthTemplate,
+                earthScale = main.earthScale,
                 villagers = state.villagerBook.encode(),
                 experience = state.experience.encode(),
                 dimension = dimension,
@@ -3980,7 +3926,7 @@ class MainActivity : Activity() {
             val seed = World.seedFromEncoded(bytes) ?: entry.seed
             val meta = saveStore.readMeta(entry.id) ?: SaveMeta()
             if (meta.earthTemplate != EarthTemplate.NONE) {
-                ensureEarthLoaded()
+                ensureEarthLoaded(meta.earthTemplate)
             }
             val world = World(
                 seed, meta.generatorVersion, meta.exaggerated,
@@ -3990,7 +3936,8 @@ class MainActivity : Activity() {
                 abstractArea = meta.abstractArea,
                 abstractLayers = meta.abstractLayers,
                 abstractLayerHeight = meta.abstractLayerHeight,
-                earthTemplate = meta.earthTemplate
+                earthTemplate = meta.earthTemplate,
+                earthScale = meta.earthScale
             )
             if (!world.applyEncoded(bytes)) return false
             mainWorld = world
@@ -5299,6 +5246,36 @@ class MainActivity : Activity() {
         saveTotalText.gravity = Gravity.CENTER
         panel.addView(saveTotalText)
 
+        val tabRow = LinearLayout(this)
+        tabRow.orientation = LinearLayout.HORIZONTAL
+        tabRow.gravity = Gravity.CENTER
+        savesTabMain = menuButton("图寻世界", primary = true)
+        savesTabTemplate = menuButton("模板库")
+        fun paintTabs() {
+            savesTabMain.alpha = if (savesTemplateTab) 0.55f else 1f
+            savesTabTemplate.alpha = if (savesTemplateTab) 1f else 0.55f
+        }
+        savesTabMain.setOnClickListener {
+            savesTemplateTab = false; paintTabs(); applySaveFilter()
+        }
+        savesTabTemplate.setOnClickListener {
+            savesTemplateTab = true; paintTabs(); applySaveFilter()
+        }
+        paintTabs()
+        tabRow.addView(
+            savesTabMain,
+            LinearLayout.LayoutParams(dp(260), dp(54)).apply {
+                topMargin = dp(12)
+            }
+        )
+        tabRow.addView(
+            savesTabTemplate,
+            LinearLayout.LayoutParams(dp(260), dp(54)).apply {
+                topMargin = dp(12); leftMargin = dp(14)
+            }
+        )
+        panel.addView(tabRow)
+
         saveSearch = EditText(this)
         saveSearch.hint = "搜索存档名字"
         saveSearch.setTextColor(Color.WHITE)
@@ -5434,11 +5411,15 @@ class MainActivity : Activity() {
     private fun applySaveFilter() {
         if (!::saveSearch.isInitialized) return
         val query = saveSearch.text?.toString()?.trim().orEmpty()
-        filteredSaves = if (query.isEmpty()) saveEntries
-        else saveEntries.filter { it.name.contains(query, ignoreCase = true) }
+        val tabbed = TemplateLibrary.tabSaves(
+            saveEntries, savesTemplateTab
+        )
+        filteredSaves = if (query.isEmpty()) tabbed
+        else tabbed.filter { it.name.contains(query, ignoreCase = true) }
         saveAdapter.notifyDataSetChanged()
         val total = saveStore.totalSize(saveEntries)
-        saveTotalText.text = "共 ${saveEntries.size} 个存档（上限 ${SaveStore.MAX_SAVES}）" +
+        saveTotalText.text = (if (savesTemplateTab) "模板库" else "图寻世界") +
+            " · 共 ${tabbed.size} 个存档（上限 ${SaveStore.MAX_SAVES}）" +
             " · 全部大小 " + SaveStore.formatSize(total)
         if (state.panelKind == NativeUi.PANEL_SAVES) {
             savesWindowStart = PanelLogic.windowStart(
@@ -5486,10 +5467,277 @@ class MainActivity : Activity() {
             .show()
     }
 
+
+    // ---- template library (v6.10.0) -------------------------
+    // Modern full-screen page, new layout: gradient-dark
+    // backdrop, big title, filter chips (continent /
+    // region / city), long capsule cards, detail page
+    // with preview + scale slider, template saves below.
+    private var templateFilter = "全部"
+    private lateinit var templateCards: LinearLayout
+    private lateinit var templateSavesBox: LinearLayout
+
+    private fun openTemplateLibrary() {
+        refreshSaveEntries()
+        refreshTemplateLibrary()
+        templateOverlay.visibility = View.VISIBLE
+        templateOverlay.alpha = 0f
+        templateOverlay.translationY = dp(24).toFloat()
+        templateOverlay.animate().alpha(1f).translationY(0f)
+            .setDuration(220).start()
+    }
+
+    private fun buildTemplateLibrary(): FrameLayout {
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(0xF20B1620.toInt())
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.setPadding(dp(28), dp(22), dp(28), dp(28))
+        val title = TextView(this)
+        title.text = "模板库"
+        title.textSize = fs(34f)
+        title.setTextColor(Color.WHITE)
+        title.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        column.addView(title)
+        val sub = TextView(this)
+        sub.text = "真实地球模板 · 与主世界分开保存"
+        sub.textSize = fs(15f)
+        sub.setTextColor(0xFF9FC6D8.toInt())
+        column.addView(sub)
+        // Filter chips, horizontally scrollable.
+        val chipScroll = android.widget.HorizontalScrollView(this)
+        chipScroll.isHorizontalScrollBarEnabled = false
+        val chipRow = LinearLayout(this)
+        chipRow.orientation = LinearLayout.HORIZONTAL
+        for (chip in TemplateLibrary.filters()) {
+            val b = Button(this)
+            b.text = chip
+            b.isAllCaps = false
+            b.textSize = fs(15f)
+            b.setTextColor(Color.WHITE)
+            b.background = rounded(
+                if (chip == templateFilter) 0xFF2E7DA8.toInt()
+                else 0x33FFFFFF, 999
+            )
+            b.setOnClickListener {
+                templateFilter = chip
+                SoundFx.playClick()
+                rebuildTemplateOverlay()
+            }
+            chipRow.addView(
+                b, LinearLayout.LayoutParams(-2, dp(48)).apply {
+                    rightMargin = dp(10); topMargin = dp(14)
+                }
+            )
+        }
+        chipScroll.addView(chipRow)
+        column.addView(chipScroll)
+        templateCards = LinearLayout(this)
+        templateCards.orientation = LinearLayout.VERTICAL
+        column.addView(templateCards)
+        val savesTitle = TextView(this)
+        savesTitle.text = "我的模板存档"
+        savesTitle.textSize = fs(20f)
+        savesTitle.setTextColor(Color.WHITE)
+        savesTitle.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        savesTitle.setPadding(0, dp(20), 0, dp(8))
+        column.addView(savesTitle)
+        templateSavesBox = LinearLayout(this)
+        templateSavesBox.orientation = LinearLayout.VERTICAL
+        column.addView(templateSavesBox)
+        val close = menuButton("返回")
+        close.setOnClickListener {
+            templateOverlay.visibility = View.GONE
+        }
+        column.addView(
+            close, LinearLayout.LayoutParams(dp(220), dp(54)).apply {
+                topMargin = dp(18)
+            }
+        )
+        val scroll = ScrollView(this)
+        scroll.isVerticalScrollBarEnabled = true
+        scroll.isScrollbarFadingEnabled = false
+        scroll.addView(column)
+        overlay.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        return overlay
+    }
+
+    private fun rebuildTemplateOverlay() {
+        val parent = templateOverlay.parent as? ViewGroup ?: return
+        val index = parent.indexOfChild(templateOverlay)
+        parent.removeView(templateOverlay)
+        templateOverlay = buildTemplateLibrary()
+        parent.addView(
+            templateOverlay, index,
+            FrameLayout.LayoutParams(-1, -1)
+        )
+        refreshTemplateLibrary()
+    }
+
+    private fun refreshTemplateLibrary() {
+        if (!::templateCards.isInitialized) return
+        templateCards.removeAllViews()
+        for (entry in TemplateLibrary.filter(templateFilter)) {
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.HORIZONTAL
+            card.gravity = Gravity.CENTER_VERTICAL
+            card.setPadding(dp(22), dp(18), dp(22), dp(18))
+            card.background = rounded(0xFF16303F.toInt(), 999, 0x44FFFFFF, 1)
+            val texts = LinearLayout(this)
+            texts.orientation = LinearLayout.VERTICAL
+            val name = TextView(this)
+            name.text = entry.name
+            name.textSize = fs(24f)
+            name.setTextColor(Color.WHITE)
+            name.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            texts.addView(name)
+            val meta = TextView(this)
+            meta.text = entry.continent + " · " + entry.region +
+                " · " + entry.city + "\n" + entry.tags
+            meta.textSize = fs(14f)
+            meta.setTextColor(0xFFBFE3F2.toInt())
+            texts.addView(meta)
+            card.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+            val arrow = TextView(this)
+            arrow.text = "›"
+            arrow.textSize = fs(34f)
+            arrow.setTextColor(0xFF9FC6D8.toInt())
+            card.addView(arrow)
+            card.isClickable = true
+            card.setOnClickListener {
+                SoundFx.playClick()
+                card.animate().scaleX(0.98f).scaleY(0.98f)
+                    .setDuration(90).withEndAction {
+                        card.scaleX = 1f; card.scaleY = 1f
+                        showTemplateDetail(entry)
+                    }.start()
+            }
+            templateCards.addView(
+                card, LinearLayout.LayoutParams(-1, -2).apply {
+                    topMargin = dp(14)
+                }
+            )
+        }
+        if (!::templateSavesBox.isInitialized) return
+        templateSavesBox.removeAllViews()
+        val mine = TemplateLibrary.tabSaves(saveEntries, true)
+        if (mine.isEmpty()) {
+            val empty = TextView(this)
+            empty.text = "还没有模板存档，点上面的模板创建第一个"
+            empty.textSize = fs(14f)
+            empty.setTextColor(0xFF9FC6D8.toInt())
+            templateSavesBox.addView(empty)
+        }
+        for (entry in mine) {
+            val row = Button(this)
+            row.text = entry.name + " · 继续游玩"
+            row.isAllCaps = false
+            row.textSize = fs(16f)
+            row.setTextColor(Color.WHITE)
+            row.background = rounded(0xFF1D4257.toInt(), 999)
+            row.setOnClickListener {
+                if (loadSave(entry)) {
+                    templateOverlay.visibility = View.GONE
+                    menuOverlay.visibility = View.GONE
+                    startPlaying()
+                }
+            }
+            templateSavesBox.addView(
+                row, LinearLayout.LayoutParams(-1, dp(56)).apply {
+                    topMargin = dp(10)
+                }
+            )
+        }
+    }
+
+    private fun showTemplateDetail(
+        entry: TemplateLibrary.Entry
+    ) {
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(dp(24), dp(8), dp(24), dp(4))
+        val preview = android.widget.ImageView(this)
+        preview.adjustViewBounds = true
+        try {
+            assets.open(entry.previewAsset).use {
+                preview.setImageBitmap(
+                    android.graphics.BitmapFactory.decodeStream(it)
+                )
+            }
+        } catch (e: Throwable) {
+            // Preview is decoration; creation still works.
+        }
+        layout.addView(preview, LinearLayout.LayoutParams(-1, dp(220)))
+        val tags = TextView(this)
+        tags.text = entry.continent + " · " + entry.region +
+            " · " + entry.city + "\n" + entry.tags
+        tags.textSize = fs(15f)
+        layout.addView(tags)
+        val nameInput = EditText(this)
+        nameInput.hint = "世界名字"
+        nameInput.setText(entry.name + "之旅")
+        layout.addView(nameInput)
+        val modeGroup = android.widget.RadioGroup(this)
+        modeGroup.orientation = LinearLayout.HORIZONTAL
+        val survivalRadio = android.widget.RadioButton(this)
+        survivalRadio.text = "生存"
+        survivalRadio.id = View.generateViewId()
+        val creativeRadio = android.widget.RadioButton(this)
+        creativeRadio.text = "创造"
+        creativeRadio.id = View.generateViewId()
+        modeGroup.addView(survivalRadio)
+        modeGroup.addView(creativeRadio)
+        modeGroup.check(creativeRadio.id)
+        layout.addView(modeGroup)
+        var scale = 1f
+        val scaleLabel = TextView(this)
+        scaleLabel.text = TemplateLibrary.scaleLabel(entry, scale)
+        scaleLabel.textSize = fs(15f)
+        layout.addView(scaleLabel)
+        val scaleSeek = GuardedSeekBar(this)
+        scaleSeek.max = 100
+        scaleSeek.progress = 33
+        scaleSeek.layoutParams = LinearLayout.LayoutParams(-1, dp(56))
+        scaleSeek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    bar: SeekBar?, value: Int, fromUser: Boolean
+                ) {
+                    scale = TemplateLibrary.scaleFromSlider(value)
+                    scaleLabel.text =
+                        TemplateLibrary.scaleLabel(entry, scale)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            }
+        )
+        layout.addView(scaleSeek)
+        val scroll = ScrollView(this)
+        scroll.isVerticalScrollBarEnabled = true
+        scroll.isScrollbarFadingEnabled = false
+        scroll.addView(layout)
+        AlertDialog.Builder(this)
+            .setTitle(entry.name)
+            .setView(scroll)
+            .setPositiveButton("创建并进入") { _, _ ->
+                ensureEarthLoaded(entry.id)
+                templateOverlay.visibility = View.GONE
+                newGame(
+                    nameInput.text.toString(), "",
+                    exaggerated = false,
+                    creative = creativeRadio.isChecked,
+                    earthTemplate = entry.id,
+                    earthScale = scale
+                )
+            }
+            .setNegativeButton("返回", null)
+            .show()
+    }
+
     private fun openSaves() {
         refreshSaveEntries()
         savesWindowStart = 0
-        if (openNativePanel(NativeUi.PANEL_SAVES)) return
+        // Dual-tab saves (v6.10.0) are Kotlin-drawn.
         savesOverlay.visibility = View.VISIBLE
         savesOverlay.alpha = 0f
         savesOverlay.animate().alpha(1f).setDuration(160).start()
@@ -6062,7 +6310,7 @@ class MainActivity : Activity() {
                 title = NativeUi.L_PAUSED
                 val labels = listOf(
                     "继续游戏", "设置", modeLabel(), "回到出生点",
-                    "玩法说明", "局域网联机", "保存并回主菜单"
+                    "模板库", "局域网联机", "保存并回主菜单"
                 )
                 for ((index, text) in labels.withIndex()) {
                     rows.add(
@@ -6359,7 +6607,7 @@ class MainActivity : Activity() {
                         saveGame()
                         resumeGame()
                     }
-                    4 -> showHelp()
+                    4 -> openTemplateLibrary()
                     5 -> showLanDialog()
                     6 -> {
                         saveGame()

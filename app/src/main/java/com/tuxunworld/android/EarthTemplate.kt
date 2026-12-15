@@ -20,6 +20,7 @@ import kotlin.math.pow
 object EarthTemplate {
     const val NONE = 0
     const val ICELAND = 1
+    const val SHUIZHAI = 2
 
     const val WIDTH = 8000
     const val HEIGHT = 5543
@@ -66,9 +67,9 @@ object EarthTemplate {
         biomes = null
     }
 
-    private fun cell(x: Int, z: Int): Int {
-        val tx = x + WIDTH / 2
-        val tz = z + HEIGHT / 2
+    private fun cell(x: Int, z: Int, scale: Float = 1f): Int {
+        val tx = kotlin.math.floor(x / scale).toInt() + WIDTH / 2
+        val tz = kotlin.math.floor(z / scale).toInt() + HEIGHT / 2
         if (tx !in 0 until WIDTH || tz !in 0 until HEIGHT) {
             return -1
         }
@@ -76,15 +77,15 @@ object EarthTemplate {
     }
 
     /** Raw biome code at a world column, 0 = ocean. */
-    fun codeAt(x: Int, z: Int): Int {
-        val i = cell(x, z)
+    fun codeAt(x: Int, z: Int, scale: Float = 1f): Int {
+        val i = cell(x, z, scale)
         if (i < 0) return 0
         return biomes?.get(i)?.toInt()?.and(0xFF) ?: 0
     }
 
     /** Real elevation in metres at a world column. */
-    fun metersAt(x: Int, z: Int): Float {
-        val i = cell(x, z)
+    fun metersAt(x: Int, z: Int, scale: Float = 1f): Float {
+        val i = cell(x, z, scale)
         if (i < 0) return -400f
         val v = heights?.get(i)?.toInt()?.and(0xFF) ?: 0
         // u8 quantization: -200..2100 m over 0..255.
@@ -97,10 +98,10 @@ object EarthTemplate {
      * exaggeration (m/2000)^0.8 * 220; seabed shelves
      * down to -40; lakes and rivers sit below water.
      */
-    fun heightAt(x: Int, z: Int): Int {
-        val code = codeAt(x, z)
+    fun heightAt(x: Int, z: Int, scale: Float = 1f): Int {
+        val code = codeAt(x, z, scale)
         if (code == 9 || code == 10) return World.SEA - 2
-        val m = metersAt(x, z)
+        val m = metersAt(x, z, scale)
         if (code == 0 || m <= 0f) {
             val depth = (-m / 50f).toInt().coerceIn(2, 40)
             return World.SEA - depth
@@ -124,6 +125,6 @@ object EarthTemplate {
         else -> Survival.Biome.PLAINS
     }
 
-    fun biomeAt(x: Int, z: Int): Survival.Biome =
-        biomeForCode(codeAt(x, z))
+    fun biomeAt(x: Int, z: Int, scale: Float = 1f): Survival.Biome =
+        biomeForCode(codeAt(x, z, scale))
 }

@@ -19,7 +19,10 @@ data class SaveEntry(
     /** Minecarts "dim,x,y,z,vx,vz;..." (v1.27.0); old saves empty. */
     var carts: String = "",
     /** Underground depth (v1.75.0); old saves keep 15. */
-    var undergroundDepth: Int = TerrainScale.LEGACY_DEPTH
+    var undergroundDepth: Int = TerrainScale.LEGACY_DEPTH,
+    /** Template id (v6.10.0); old saves 0 = main world. */
+    var earthTemplate: Int = 0,
+    var earthScale: Float = 1f
 )
 
 /** Player + inventory state stored alongside a world's block edits. */
@@ -110,7 +113,8 @@ data class SaveMeta(
     var abstractLayers: Int = 3,
     var abstractLayerHeight: Int = 18,
     /** Real-Earth template id (v6.8.0); old saves 0. */
-    var earthTemplate: Int = 0
+    var earthTemplate: Int = 0,
+    var earthScale: Float = 1f
 )
 
 /**
@@ -160,7 +164,9 @@ class SaveStore(private val dir: File) {
                     id, parsed.name, parsed.seed, parsed.updatedAt,
                     entrySize(id), parsed.exaggerated, parsed.generatorVersion,
                     parsed.exaggeratedLevel,
-                    undergroundDepth = parsed.undergroundDepth
+                    undergroundDepth = parsed.undergroundDepth,
+                    earthTemplate = parsed.earthTemplate,
+                    earthScale = parsed.earthScale
                 )
             )
         }
@@ -328,6 +334,7 @@ class SaveStore(private val dir: File) {
                 "abstractLayerHeight=${meta.abstractLayerHeight}"
             )
             appendLine("earthTemplate=${meta.earthTemplate}")
+            appendLine("earthScale=${meta.earthScale}")
             // Double positions (v1.81.0): only written
             // when present, old readers ignore them.
             if (meta.pxD.isFinite()) {
@@ -414,7 +421,10 @@ class SaveStore(private val dir: File) {
                     ?: 18).coerceIn(6, 48)
             meta.earthTemplate =
                 (map["earthTemplate"]?.toIntOrNull() ?: 0)
-                    .coerceIn(0, 1)
+                    .coerceIn(0, 2)
+            meta.earthScale =
+                (map["earthScale"]?.toFloatOrNull() ?: 1f)
+                    .coerceIn(0.5f, 2f)
             meta.villagers = map["villagers"] ?: ""
             meta.experience = map["experience"] ?: ""
             meta.dimension =

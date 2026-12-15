@@ -245,8 +245,8 @@ class V450Test {
             val row = HashMap<Int, Survival.Biome>()
             var prev: Survival.Biome? = null
             for (gx in 0 until n) {
-                val x = gx * step - 3072
-                val z = gz * step - 3072
+                val x = gx * step - 2560
+                val z = gz * step - 2560
                 val h = fresh.terrainHeight(x, z)
                 if (h < fresh.seaLevel) {
                     prev = null
@@ -348,7 +348,7 @@ class V450Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 160"))
-        assertTrue(gradle.contains("versionName = \"6.9.0\""))
+        assertTrue(gradle.contains("versionCode = 161"))
+        assertTrue(gradle.contains("versionName = \"6.10.0\""))
     }
 }

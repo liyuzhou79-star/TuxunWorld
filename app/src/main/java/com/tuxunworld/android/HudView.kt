@@ -510,7 +510,11 @@ class HudView(
             val inSite = site != null &&
                 state.py >= site[1] - 20f &&
                 state.py <= site[1] + 10f
-            val name = if (inMansion) {
+            val name = if (w.isShuizhai) {
+                ShuizhaiTemplate.placeNameAt(
+                    bx, bz, w.earthScale
+                )
+            } else if (inMansion) {
                 "林间大宅"
             } else if (inSite && site != null) {
                 ExpeditionSites.name(site[4])

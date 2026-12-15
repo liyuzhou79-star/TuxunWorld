@@ -211,8 +211,8 @@ class V560Test {
                 // skips are not neighbours.
                 prev = null
                 for (gx in 0 until 192) {
-                    val x = gx * 32 - 3072
-                    val z = gz * 32 - 3072
+                    val x = gx * 32 - 2560
+                    val z = gz * 32 - 2560
                     val h = fresh.terrainHeight(x, z)
                     if (h < fresh.seaLevel) {
                         prev = null
@@ -575,7 +575,7 @@ class V560Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 160"))
-        assertTrue(gradle.contains("versionName = \"6.9.0\""))
+        assertTrue(gradle.contains("versionCode = 161"))
+        assertTrue(gradle.contains("versionName = \"6.10.0\""))
     }
 }

@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 20
+    const val ROWS = 24
     const val TILE = 128
 
     /**
@@ -278,6 +278,8 @@ object Textures {
     private const val T_MANGROVE_LOG = 153
     private const val T_PALM_LOG = 154
     private const val T_DEAD_LOG = 155
+    // Template model blocks (v6.10.0): tiles 156..185.
+    private const val T_MODEL_FIRST = 156
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -507,6 +509,8 @@ object Textures {
         Blocks.MANGROVE_LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_MANGROVE_LOG
         Blocks.PALM_LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_PALM_LOG
         Blocks.DEAD_LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_DEAD_LOG
+        in Blocks.MODEL_FIRST..Blocks.MODEL_LAST ->
+            T_MODEL_FIRST + (block - Blocks.MODEL_FIRST)
         Blocks.MUSHROOM_RED -> T_MUSHROOM_RED
         Blocks.MUSHROOM_BROWN -> T_MUSHROOM_BROWN
         Blocks.FLOWER_YELLOW -> T_FLOWER_YELLOW
