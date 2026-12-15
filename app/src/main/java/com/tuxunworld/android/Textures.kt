@@ -22,6 +22,19 @@ object Textures {
     const val ROWS = 18
     const val TILE = 128
 
+    /**
+     * Alpha-cutout tiles (v4.3.0): crossed plants and
+     * friends. The fragment shaders discard alpha < 0.5
+     * on these tiles even in the opaque pass, and both
+     * shipped atlases paint them on a transparent
+     * background with thin pointed silhouettes. Keep in
+     * step with the cutout list in Renderer shaders.
+     */
+    val CUTOUT_TILES: List<Int> = listOf(
+        27, 35, 36, 37, 38, 40, 41, 42, 43, 44, 45,
+        64, 67, 68, 70, 72, 73, 74, 76
+    )
+
     private const val T_GRASS_TOP = 0
     private const val T_GRASS_SIDE = 1
     private const val T_DIRT = 2
@@ -1300,9 +1313,20 @@ object Textures {
             }
         }
         tile(T_BERRY_BUSH) { c, r ->
-            c.noisy(46, 110, 40, 17, r)
-            c.speckle(r, 100, argb(30, 80, 28), 3)
-            c.speckle(r, 70, argb(72, 148, 54), 2)
+            // Leaf clusters on transparency (v4.3.0):
+            // crossed flowers/bushes must not be boards.
+            repeat(42) {
+                val x = r.nextInt(PTILE - 6)
+                val y = r.nextInt(PTILE - 6)
+                val g = 92 + r.nextInt(64)
+                for (dy in 0 until 5) for (dx in 0 until 5) {
+                    if ((dx == 0 || dx == 4) &&
+                        (dy == 0 || dy == 4)
+                    ) continue
+                    c.set(x + dx, y + dy,
+                        argb(34 + r.nextInt(24), g, 32))
+                }
+            }
             // Red berries dotted through the leaves.
             repeat(16) {
                 val x = 2 + r.nextInt(PTILE - 5)

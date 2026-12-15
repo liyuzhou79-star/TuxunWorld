@@ -2675,7 +2675,9 @@ class World(
             Survival.biomeForV15(
                 temperature, humidity, height, SEA,
                 snowLineCached, eco, eco2, ecoRare, ecoEx,
-                anchorEntryFor(x, z, eco, eco2)
+                anchorEntryFor(x, z, eco, eco2),
+                rainforestPenalty =
+                    if (generatorVersion >= 17) 0.35f else 0f
             )
         )
         generatorVersion >= 10 -> Survival.biomeForV10(
@@ -2744,7 +2746,9 @@ class World(
             temperatureAt(cx, cz), humidityAt(cx, cz),
             terrainHeightRaw(cx, cz), SEA,
             snowLineCached, ecoNoise(cx, cz),
-            ecoNoise2(cx, cz), ecoRare(cx, cz), ecoEx
+            ecoNoise2(cx, cz), ecoRare(cx, cz), ecoEx,
+            rainforestPenalty =
+                if (generatorVersion >= 17) 0.35f else 0f
         )
         cache.keys[slot] = key
         cache.vals[slot] = entry
@@ -9999,7 +10003,11 @@ class World(
         var t = 0f
         repeat(256) {
             val b = get(x, y, z)
-            if (b != Blocks.AIR && b != Blocks.WATER) {
+            // Fluids are never targeted (v4.3.0): the
+            // crosshair passes through source, flowing
+            // water, waterfall curtain and lava alike,
+            // so long-press digging fluid does nothing.
+            if (b != Blocks.AIR && !Fluid.isFluid(b)) {
                 return Hit(x, y, z, nx, ny, nz, b, t)
             }
             if (tMaxX < tMaxY && tMaxX < tMaxZ) {

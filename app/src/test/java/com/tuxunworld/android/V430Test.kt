@@ -415,4 +415,206 @@ class V430Test {
         assertTrue(gradle.contains("versionCode = 134"))
         assertTrue(gradle.contains("versionName = \"4.3.0\""))
     }
+
+    // ---- v4.3.0 defect batch: plants + water ----
+
+    @Test
+    fun plantTilesAlphaCutoutBothAtlases() {
+        for (name in listOf("atlas.png", "atlas_pixel.png")) {
+            val img = javax.imageio.ImageIO.read(
+                repoFile("app/src/main/assets/textures/$name")
+            )
+            assertNotNull(name, img)
+            for (tile in Textures.CUTOUT_TILES) {
+                val col = tile % 8
+                val row = tile / 8
+                var transparent = 0
+                var total = 0
+                for (y in 0 until 128) {
+                    for (x in 0 until 128) {
+                        val a = img.getRGB(
+                            col * 128 + x, row * 128 + y
+                        ) ushr 24 and 0xFF
+                        if (a < 128) transparent++
+                        total++
+                    }
+                }
+                val frac = transparent.toFloat() / total
+                assertTrue(
+                    "$name tile $tile transparent=$frac",
+                    frac in 0.35f..0.95f
+                )
+            }
+        }
+        // Every fragment variant discards cutout alpha.
+        val renderer = src("Renderer.kt")
+        assertEquals(
+            5,
+            renderer.split("cutout && c.a < 0.5").size - 1
+        )
+    }
+
+    @Test
+    fun airborneWaterDoesNotSpreadSideways() {
+        // Falling column in mid-air: no sideways change
+        // at any height, only the bottom cell falls.
+        val cells = HashMap<Triple<Int, Int, Int>, Int>()
+        for (y in 20..26) {
+            cells[Triple(0, y, 0)] = Blocks.WATERFALL
+        }
+        val get = { x: Int, y: Int, z: Int ->
+            cells[Triple(x, y, z)] ?: Blocks.AIR
+        }
+        for (y in 21..26) {
+            val changes = Fluid.step(0, y, 0, get)
+            assertTrue(
+                "y=$y changes=${changes.size}",
+                changes.all { it[0] == 0 && it[2] == 0 }
+            )
+        }
+        assertTrue(!Fluid.supported(Fluid.Kind.WATER, 0, 26, 0, get))
+        // Supported pool still spreads sideways.
+        val pool = HashMap<Triple<Int, Int, Int>, Int>()
+        for (x in -3..3) for (z in -3..3) {
+            pool[Triple(x, 19, z)] = Blocks.STONE
+        }
+        pool[Triple(0, 20, 0)] = Blocks.WATER
+        val getPool = { x: Int, y: Int, z: Int ->
+            pool[Triple(x, y, z)] ?: Blocks.AIR
+        }
+        assertTrue(
+            Fluid.supported(Fluid.Kind.WATER, 0, 20, 0, getPool)
+        )
+        val spread = Fluid.step(0, 20, 0, getPool)
+        assertTrue(spread.any { it[0] != 0 || it[2] != 0 })
+        assertTrue(spread.all { it[1] == 20 })
+    }
+
+    @Test
+    fun crosshairIgnoresAllFluids() {
+        val w = World(430430L, generatorVersion = 17)
+        val y = 220
+        w.set(3, y, 0, Blocks.FLOW_WATER_1 + 3)
+        w.set(4, y, 0, Blocks.WATERFALL)
+        w.set(5, y, 0, Blocks.LAVA)
+        w.set(6, y, 0, Blocks.STONE)
+        val hit = w.raycastD(0.5, y + 0.5, 0.5, 1f, 0f, 0f, 10f)
+        assertNotNull(hit)
+        assertEquals(6, hit!!.x)
+        assertEquals(Blocks.STONE, hit.block)
+        // Fluid alone: no hit, digging it is invalid.
+        w.set(6, y, 0, Blocks.AIR)
+        assertNull(w.raycastD(0.5, y + 0.5, 0.5, 1f, 0f, 0f, 10f))
+    }
+
+    @Test
+    fun diveControlBeatsAutoFloat() {
+        assertTrue(Swim.DIVE_SPEED <= -3.5f)
+        assertTrue(Swim.DRIFT_UP_SPEED <= 1.5f)
+        assertEquals(
+            Swim.DIVE_SPEED,
+            Fluid.buoyancyVy(Fluid.Kind.WATER, true, false, true),
+            0.001f
+        )
+        assertTrue(
+            Fluid.buoyancyVy(Fluid.Kind.WATER, false, true, true) > 3f
+        )
+        val renderer = src("Renderer.kt")
+        assertTrue(renderer.contains("waistBlock"))
+        assertTrue(renderer.contains("eyeBlock"))
+    }
+
+    @Test
+    fun waterSurfaceSharedCornersAgree() {
+        val cells = HashMap<Triple<Int, Int, Int>, Int>()
+        val levels = intArrayOf(8, 5, 3, 7, 2, 6, 4, 8, 1)
+        var i = 0
+        for (z in -1..1) for (x in -1..1) {
+            cells[Triple(x, 20, z)] =
+                Fluid.blockForLevel(Fluid.Kind.WATER, levels[i++])
+            cells[Triple(x, 19, z)] = Blocks.STONE
+        }
+        val get = { x: Int, y: Int, z: Int ->
+            cells[Triple(x, y, z)] ?: Blocks.AIR
+        }
+        val a = FloatArray(4)
+        val b = FloatArray(4)
+        val c = FloatArray(4)
+        Fluid.cornerHeights(0, 20, 0, get, a)
+        Fluid.cornerHeights(1, 20, 0, get, b)
+        Fluid.cornerHeights(0, 20, 1, get, c)
+        // Shared vertical edge corners: a[1]==b[0], a[2]==b[3].
+        assertEquals(a[1], b[0], 0.000001f)
+        assertEquals(a[2], b[3], 0.000001f)
+        // Shared horizontal edge: a[3]==c[0], a[2]==c[1].
+        assertEquals(a[3], c[0], 0.000001f)
+        assertEquals(a[2], c[1], 0.000001f)
+        // Slope: high side corner above low side corner.
+        assertTrue(a[0] != a[2])
+    }
+
+    @Test
+    fun mansionMarkerFilterAndDiscovery() {
+        assertTrue(
+            MapMarkers.mansionVisible(true, 17, false, 200.0, false)
+        )
+        assertTrue(
+            MapMarkers.mansionVisible(true, 17, false, 900.0, true)
+        )
+        assertTrue(
+            !MapMarkers.mansionVisible(false, 17, false, 10.0, true)
+        )
+        assertTrue(
+            !MapMarkers.mansionVisible(true, 17, false, 900.0, false)
+        )
+        assertTrue(
+            !MapMarkers.mansionVisible(true, 13, false, 10.0, true)
+        )
+        assertTrue(
+            MapMarkers.MANSION_COLOR != MapMarkers.VILLAGE_COLOR
+        )
+        assertTrue(MapMarkers.villageVisible(true, false))
+        assertTrue(!MapMarkers.villageVisible(false, false))
+    }
+
+    @Test
+    fun rainforestShareTrimmedInV17() {
+        fun share(gen: Int): Float {
+            val w = World(430431L, generatorVersion = gen)
+            var land = 0
+            var rain = 0
+            var x = -3000
+            while (x <= 3000) {
+                var z = -3000
+                while (z <= 3000) {
+                    val h = w.terrainHeight(x, z)
+                    if (h >= World.SEA) {
+                        land++
+                        if (w.biomeAtHeight(x, z, h) ==
+                            Survival.Biome.RAINFOREST
+                        ) {
+                            rain++
+                        }
+                    }
+                    z += 40
+                }
+                x += 40
+            }
+            return if (land == 0) 0f else rain * 100f / land
+        }
+        val v16 = share(16)
+        val v17 = share(17)
+        println("V430 rainforest share v16=$v16 v17=$v17")
+        assertTrue("v16=$v16 v17=$v17", v17 < v16)
+        assertTrue("v17=$v17", v17 < 9f)
+    }
+
+    @Test
+    fun musicKeptOnlyGapMicroTuned() {
+        assertEquals(
+            listOf("music_day", "music_night", "music_menu"),
+            Ambience.MUSIC
+        )
+        assertEquals(18, Ambience.MUSIC_GAP_SECONDS)
+    }
 }

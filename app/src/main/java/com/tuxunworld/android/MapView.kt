@@ -31,6 +31,34 @@ import kotlin.math.sin
  * sample cells have an 8px floor (bounded grid), and village
  * markers are capped/aggregated at huge spans.
  */
+/**
+ * Map marker visibility (v4.3.0, pure): a mansion shows
+ * when its legend filter is on and the player is near
+ * (256 blocks) or has explored any chunk of the manor
+ * footprint. The old gate (128 blocks or the exact
+ * centre chunk) hid mansions the player had already
+ * walked around, and the marker matched the village
+ * marker's shape and size.
+ */
+object MapMarkers {
+    const val MANSION_NEAR_BLOCKS = 256.0
+    const val MANSION_EXPLORED_CHUNK_RADIUS = 3
+    const val VILLAGE_COLOR = 0xFFFFC44A.toInt()
+    const val MANSION_COLOR = 0xFFB48AE8.toInt()
+
+    fun mansionVisible(
+        filterOn: Boolean, generatorVersion: Int,
+        isDimension: Boolean, distance: Double,
+        exploredNearCentre: Boolean
+    ): Boolean = filterOn && !isDimension &&
+        generatorVersion >= 14 &&
+        (distance <= MANSION_NEAR_BLOCKS || exploredNearCentre)
+
+    fun villageVisible(
+        filterOn: Boolean, isDimension: Boolean
+    ): Boolean = filterOn && !isDimension
+}
+
 class MapView(context: Context, private val state: GameState) :
     View(context) {
 
@@ -602,17 +630,34 @@ class MapView(context: Context, private val state: GameState) :
                     val dist = hypot(
                         c[0] - state.pxD, c[2] - state.pzD
                     )
-                    val key = (w.chunkXOf(c[0]).toLong() shl 32) or
-                        (w.chunkZOf(c[2]).toLong() and 0xFFFFFFFFL)
+                    val ccx = w.chunkXOf(c[0])
+                    val ccz = w.chunkZOf(c[2])
                     val explored = synchronized(
                         state.exploredChunks
                     ) {
-                        key in state.exploredChunks
+                        var found = false
+                        val rad =
+                            MapMarkers.MANSION_EXPLORED_CHUNK_RADIUS
+                        for (dz in -rad..rad) {
+                            for (dx in -rad..rad) {
+                                val key =
+                                    ((ccx + dx).toLong() shl 32) or
+                                        ((ccz + dz).toLong() and
+                                            0xFFFFFFFFL)
+                                if (key in state.exploredChunks) {
+                                    found = true
+                                }
+                            }
+                        }
+                        found
                     }
-                    if (dist <= 128.0 || explored) {
-                        drawMarker(
-                            canvas, c[0].toFloat(), c[2].toFloat(),
-                            0xFFB48AE8.toInt(), "宅"
+                    if (MapMarkers.mansionVisible(
+                            showMansions, w.generatorVersion,
+                            w.isDimension, dist, explored
+                        )
+                    ) {
+                        drawMansionMarker(
+                            canvas, c[0].toFloat(), c[2].toFloat()
                         )
                         if (scale >= 0.25f) {
                             drawMarkerInfo(
@@ -803,6 +848,41 @@ class MapView(context: Context, private val state: GameState) :
         canvas.drawText(label, x - tw / 2f, y + 4.5f * d, textPaint)
     }
 
+
+    /** Mansion: large purple diamond, white edge. */
+    private fun drawMansionMarker(
+        canvas: Canvas, worldX: Float, worldZ: Float
+    ) {
+        val x = screenX(worldX)
+        val y = screenY(worldZ)
+        if (x < -40f || y < -40f || x > width + 40f ||
+            y > height + 40f
+        ) {
+            return
+        }
+        val d = density()
+        val r = 13f * d
+        val path = Path()
+        path.moveTo(x, y - r)
+        path.lineTo(x + r, y)
+        path.lineTo(x, y + r)
+        path.lineTo(x - r, y)
+        path.close()
+        paint.color = Color.WHITE
+        canvas.drawPath(path, paint)
+        val inner = Path()
+        val ri = r - 2.5f * d
+        inner.moveTo(x, y - ri)
+        inner.lineTo(x + ri, y)
+        inner.lineTo(x, y + ri)
+        inner.lineTo(x - ri, y)
+        inner.close()
+        paint.color = MapMarkers.MANSION_COLOR
+        canvas.drawPath(inner, paint)
+        textPaint.textSize = 12f * d
+        val tw = textPaint.measureText("宅")
+        canvas.drawText("宅", x - tw / 2f, y + 4.5f * d, textPaint)
+    }
 
     // ---- distribution legend (v3.4.0) -------------------
     // Right-edge arrow capsule toggles a legend panel:

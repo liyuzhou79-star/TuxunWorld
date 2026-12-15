@@ -577,9 +577,9 @@ inline bool build(int cx, int cz, int topY,
                     } else {
                         topH = (b - 105) / 8.0f * 0.88f;
                     }
-                    // Smoothed corners: own height
-                    // double-weighted plus same-fluid
-                    // neighbours touching each corner
+                    // Smoothed corners: equal-weight
+                    // average of same-fluid cells touching
+                    // each corner
                     // (fluid above counts full height).
                     // Mirrors Fluid.cornerHeights exactly,
                     // arithmetic order included.
@@ -613,31 +613,34 @@ inline bool build(int cx, int cz, int topY,
                                 heightAt(dx, dz);
                         }
                     }
-                    const float own = grid[4];
+                    // Equal weights in absolute (oz, ox)
+                    // order (v4.3.0), mirroring
+                    // Fluid.cornerHeights: shared corners
+                    // agree exactly, no surface seams.
                     for (int i = 0; i < 4; i++) {
                         const int sx =
                             (i == 1 || i == 2) ? 1 : -1;
                         const int sz = i >= 2 ? 1 : -1;
-                        float sum = own * 2.0f;
-                        float weight = 2.0f;
-                        const float sideX = grid[3 + (sx + 1)];
-                        if (sideX >= 0.0f) {
-                            sum += sideX;
-                            weight += 1.0f;
+                        float sum = 0.0f;
+                        float weight = 0.0f;
+                        const int oz0 = sz < 0 ? -1 : 0;
+                        const int oz1 = sz < 0 ? 0 : 1;
+                        const int ox0 = sx < 0 ? -1 : 0;
+                        const int ox1 = sx < 0 ? 0 : 1;
+                        for (int oz = oz0; oz <= oz1; oz++) {
+                            for (int ox = ox0; ox <= ox1;
+                                 ox++) {
+                                const float h =
+                                    grid[(oz + 1) * 3 +
+                                         (ox + 1)];
+                                if (h >= 0.0f) {
+                                    sum += h;
+                                    weight += 1.0f;
+                                }
+                            }
                         }
-                        const float sideZ =
-                            grid[(sz + 1) * 3 + 1];
-                        if (sideZ >= 0.0f) {
-                            sum += sideZ;
-                            weight += 1.0f;
-                        }
-                        const float diag =
-                            grid[(sz + 1) * 3 + (sx + 1)];
-                        if (diag >= 0.0f) {
-                            sum += diag;
-                            weight += 1.0f;
-                        }
-                        cornerH[i] = sum / weight;
+                        cornerH[i] = weight > 0.0f
+                            ? sum / weight : 1.0f;
                     }
                     corners = cornerH;
                 }

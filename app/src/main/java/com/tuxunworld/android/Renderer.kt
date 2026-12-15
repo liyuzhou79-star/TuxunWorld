@@ -5072,13 +5072,29 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             state.sleepFade = max(0f, state.sleepFade - dt * 1.4f)
         }
         val w = state.world
+        // Immersion at feet/waist/eye (v4.3.0): the old
+        // feet-only check flickered off while floating
+        // at the surface, so dive control fought gravity
+        // and the player auto-floated instead of diving.
         val feetBlock = w.get(
             floor(state.px).toInt(), floor(state.py + 0.4f).toInt(),
             floor(state.pz).toInt()
         )
-        val inLava = Fluid.isLava(feetBlock)
-        val inWater = WaterFlow.isWater(feetBlock) || inLava
+        val waistBlock = w.get(
+            floor(state.px).toInt(), floor(state.py + 1.0f).toInt(),
+            floor(state.pz).toInt()
+        )
+        val eyeBlock = w.get(
+            floor(state.px).toInt(), floor(state.eyeY()).toInt(),
+            floor(state.pz).toInt()
+        )
+        val inLava = Fluid.isLava(feetBlock) ||
+            Fluid.isLava(waistBlock) || Fluid.isLava(eyeBlock)
+        val inWater = Fluid.isFluid(feetBlock) ||
+            Fluid.isFluid(waistBlock) || Fluid.isFluid(eyeBlock)
         val fluidKind = Fluid.kindOf(feetBlock)
+            ?: Fluid.kindOf(waistBlock)
+            ?: Fluid.kindOf(eyeBlock)
         if (portalCooldown > 0f) portalCooldown -= dt
         // Lava burns (v1.20.0): steady ticks while standing in it,
         // creative immune; buoyancy above still lets you climb out.
@@ -5109,7 +5125,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val speed = when {
             state.fly -> if (state.sprintHeld) 17f else 11f
             inLava -> 3.4f * Fluid.dragFactor(Fluid.Kind.LAVA)
-            inWater -> 3.4f
+            inWater -> if (sprinting) 5.4f else 4.2f
             sprinting -> 8.4f
             else -> 5.4f
         }
@@ -5187,8 +5203,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 fluidKind ?: Fluid.Kind.WATER,
                 state.downHeld, state.jumpHeld, headInWater
             )
-            state.vy += (targetVy - state.vy) * min(1f, dt * 6f)
-            state.vy = state.vy.coerceIn(-3.6f, 4.4f)
+            val vyRate = if (state.downHeld) 9f else 6f
+            state.vy += (targetVy - state.vy) *
+                min(1f, dt * vyRate)
+            state.vy = state.vy.coerceIn(-4.2f, 4.4f)
         } else {
             state.vy -= Movement.GRAVITY * dt
             if (state.vy < -44f) state.vy = -44f
@@ -13955,6 +13973,17 @@ void main() {
         alphaMul = 0.55;
     }
     vec4 c = texture(uTex, uv);
+    // Alpha-cutout plant tiles (v4.3.0): transparent
+    // pixels discard even in the opaque pass; the grey
+    // fallback below turned crossed plants into boards.
+    int cutTile = int(floor(uv.y * 18.0)) * 8 + int(floor(uv.x * 8.0));
+    bool cutout = cutTile == 27 ||
+        (cutTile >= 35 && cutTile <= 38) ||
+        (cutTile >= 40 && cutTile <= 45) ||
+        cutTile == 64 || cutTile == 67 || cutTile == 68 ||
+        cutTile == 70 || cutTile == 72 || cutTile == 73 ||
+        cutTile == 74 || cutTile == 76;
+    if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -14008,6 +14037,17 @@ in float vDist;
 out vec4 fragColor;
 void main() {
     vec4 c = texture(uTex, vUv);
+    // Alpha-cutout plant tiles (v4.3.0): transparent
+    // pixels discard even in the opaque pass; the grey
+    // fallback below turned crossed plants into boards.
+    int cutTile = int(floor(uv.y * 18.0)) * 8 + int(floor(uv.x * 8.0));
+    bool cutout = cutTile == 27 ||
+        (cutTile >= 35 && cutTile <= 38) ||
+        (cutTile >= 40 && cutTile <= 45) ||
+        cutTile == 64 || cutTile == 67 || cutTile == 68 ||
+        cutTile == 70 || cutTile == 72 || cutTile == 73 ||
+        cutTile == 74 || cutTile == 76;
+    if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -14141,6 +14181,17 @@ void main() {
         alphaMul = 0.55;
     }
     vec4 c = textureGrad(uTex, uv, gradX, gradY);
+    // Alpha-cutout plant tiles (v4.3.0): transparent
+    // pixels discard even in the opaque pass; the grey
+    // fallback below turned crossed plants into boards.
+    int cutTile = int(vTile + 0.5);
+    bool cutout = cutTile == 27 ||
+        (cutTile >= 35 && cutTile <= 38) ||
+        (cutTile >= 40 && cutTile <= 45) ||
+        cutTile == 64 || cutTile == 67 || cutTile == 68 ||
+        cutTile == 70 || cutTile == 72 || cutTile == 73 ||
+        cutTile == 74 || cutTile == 76;
+    if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -14308,6 +14359,17 @@ void main() {
         alphaMul = 0.55;
     }
     vec4 c = texture(uTex, uv);
+    // Alpha-cutout plant tiles (v4.3.0): transparent
+    // pixels discard even in the opaque pass; the grey
+    // fallback below turned crossed plants into boards.
+    int cutTile = int(vTile + 0.5);
+    bool cutout = cutTile == 27 ||
+        (cutTile >= 35 && cutTile <= 38) ||
+        (cutTile >= 40 && cutTile <= 45) ||
+        cutTile == 64 || cutTile == 67 || cutTile == 68 ||
+        cutTile == 70 || cutTile == 72 || cutTile == 73 ||
+        cutTile == 74 || cutTile == 76;
+    if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -14452,6 +14514,17 @@ void main() {
     if (int(vTile + 0.5) == 11) alphaMul = 0.62;
     if (int(vTile + 0.5) == 48) alphaMul = 0.55;
     vec4 c = texture(uTex, uv);
+    // Alpha-cutout plant tiles (v4.3.0): transparent
+    // pixels discard even in the opaque pass; the grey
+    // fallback below turned crossed plants into boards.
+    int cutTile = int(vTile + 0.5);
+    bool cutout = cutTile == 27 ||
+        (cutTile >= 35 && cutTile <= 38) ||
+        (cutTile >= 40 && cutTile <= 45) ||
+        cutTile == 64 || cutTile == 67 || cutTile == 68 ||
+        cutTile == 70 || cutTile == 72 || cutTile == 73 ||
+        cutTile == 74 || cutTile == 76;
+    if (cutout && c.a < 0.5) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {

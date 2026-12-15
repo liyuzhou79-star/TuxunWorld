@@ -30,7 +30,7 @@ object Ambience {
     val MUSIC = listOf(MUSIC_DAY, MUSIC_NIGHT, MUSIC_MENU)
 
     /** Silence between music tracks, seconds. */
-    const val MUSIC_GAP_SECONDS = 24
+    const val MUSIC_GAP_SECONDS = 18
 
     data class Choice(val loop: String, val gain: Float)
 

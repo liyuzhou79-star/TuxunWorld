@@ -149,8 +149,32 @@ object Fluid {
         intArrayOf(0, 1), intArrayOf(0, -1)
     )
 
-    private fun resting(kind: Kind, below: Int): Boolean =
-        Blocks.isSolid(below) || kindOf(below) == kind
+    /**
+     * Supported from below (v4.3.0): walk down through
+     * same-kind fluid until solid ground or the opposite
+     * fluid. Air anywhere below the column means the
+     * fluid is falling and must not spread sideways —
+     * the old "fluid below counts as resting" rule let
+     * every layer of a waterfall spread horizontally
+     * seven or eight blocks in mid-air.
+     */
+    fun supported(
+        kind: Kind, x: Int, y: Int, z: Int,
+        get: (Int, Int, Int) -> Int
+    ): Boolean {
+        var cy = y - 1
+        var guard = 0
+        while (cy > 0 && guard < 96) {
+            val b = get(x, cy, z)
+            when {
+                kindOf(b) == kind -> cy--
+                b == Blocks.AIR -> return false
+                else -> return true
+            }
+            guard++
+        }
+        return false
+    }
 
     /**
      * Distance (1..[slopeRange]) from the cell at
@@ -278,7 +302,7 @@ object Fluid {
             // Two-bucket pool: water only, resting, open
             // above. Lava never regenerates.
             if (kind == Kind.WATER && sourceNeighbours >= 2 &&
-                resting(kind, below) && !isWater(above)
+                supported(kind, x, y, z, get) && !isWater(above)
             ) {
                 out.add(intArrayOf(x, y, z, Blocks.WATER))
                 return out
@@ -324,7 +348,7 @@ object Fluid {
 
         // 4. Sideways, resting only, toward the nearest
         // drop when one is in range.
-        if (lvl <= 1 || !resting(kind, below)) return out
+        if (lvl <= 1 || !supported(kind, x, y, z, get)) return out
         val nextLevel = if (isSource(here) ||
             here == Blocks.WATERFALL
         ) {
@@ -527,20 +551,26 @@ object Fluid {
                     heightAt(kind, x + dx, y, z + dz, get)
             }
         }
-        val own = grid[4]
         // Corner signs in out order: (-,-) (+,-) (+,+) (-,+).
+        // Equal weights, summed in absolute (oz, ox)
+        // order (v4.3.0): every cell touching a shared
+        // corner computes the identical height, so the
+        // surface has no gaps or overlapping sheets and
+        // level drops become continuous slopes. The old
+        // own-cell double weight made neighbours disagree
+        // on their shared corner.
         for (i in 0..3) {
             val sx = if (i == 1 || i == 2) 1 else -1
             val sz = if (i >= 2) 1 else -1
-            var sum = own * 2f
-            var weight = 2f
-            val sideX = grid[3 + (sx + 1)]
-            if (sideX >= 0f) { sum += sideX; weight += 1f }
-            val sideZ = grid[(sz + 1) * 3 + 1]
-            if (sideZ >= 0f) { sum += sideZ; weight += 1f }
-            val diag = grid[(sz + 1) * 3 + (sx + 1)]
-            if (diag >= 0f) { sum += diag; weight += 1f }
-            out[i] = sum / weight
+            var sum = 0f
+            var weight = 0f
+            for (oz in minOf(0, sz)..maxOf(0, sz)) {
+                for (ox in minOf(0, sx)..maxOf(0, sx)) {
+                    val h = grid[(oz + 1) * 3 + (ox + 1)]
+                    if (h >= 0f) { sum += h; weight += 1f }
+                }
+            }
+            out[i] = if (weight > 0f) sum / weight else 1f
         }
     }
 }

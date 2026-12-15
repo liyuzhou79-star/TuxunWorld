@@ -418,7 +418,7 @@ object Survival {
         temperature: Float, humidity: Float, height: Int,
         seaLevel: Int, snowLine: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
-        anchorEntry: Int = -1
+        anchorEntry: Int = -1, rainforestPenalty: Float = 0f
     ): Biome {
         val ex = exK.coerceIn(0f, 3.5f)
         // Sea floor / shallow coast.
@@ -493,6 +493,13 @@ object Survival {
             // gates still keep incompatible borders at
             // zero.
             if (entryIndex == anchorEntry) score -= 0.2f
+            // Rainforest share trim (v4.3.0, generator
+            // v17): shape/blob/canyon mixing untouched,
+            // only the winning share moves toward the
+            // 4.5% target.
+            if (e.biome == Biome.RAINFOREST) {
+                score += rainforestPenalty
+            }
             if (score < bestScore) {
                 bestScore = score
                 best = e.biome
@@ -754,7 +761,8 @@ object Ecology32 {
     fun bestEntryIndex(
         temperature: Float, humidity: Float, height: Int,
         seaLevel: Int, snowLine: Int,
-        nEco: Float, nEco2: Float, nRare: Float, exK: Float
+        nEco: Float, nEco2: Float, nRare: Float, exK: Float,
+        rainforestPenalty: Float = 0f
     ): Int {
         val ex = exK.coerceIn(0f, 3.5f)
         val elev = (0.42f + (height - seaLevel) * 0.006f)
@@ -788,6 +796,9 @@ object Ecology32 {
                     e.biome == Survival.Biome.BADLANDS)
             ) {
                 score -= 0.05f * ex
+            }
+            if (e.biome == Survival.Biome.RAINFOREST) {
+                score += rainforestPenalty
             }
             if (score < bestScore) {
                 bestScore = score
@@ -985,9 +996,9 @@ object Hunger {
  * nothing underwater and diving was impossible.
  */
 object Swim {
-    const val DIVE_SPEED = -3.2f
+    const val DIVE_SPEED = -3.8f
     const val RISE_SPEED = 4.4f
-    const val DRIFT_UP_SPEED = 2.2f
+    const val DRIFT_UP_SPEED = 1.2f
     const val FLOAT_SPEED = 0.35f
 
     inline fun targetVy(downHeld: Boolean, jumpHeld: Boolean, headInWater: Boolean): Float =
