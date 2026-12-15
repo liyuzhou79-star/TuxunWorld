@@ -139,7 +139,8 @@ class V340Test {
             File(
                 "repo/app/src/main/java/" +
                     "com/tuxunworld/android"
-            )
+            ),
+            File("src/main/java/com/tuxunworld/android")
         ).first { it.exists() }
         val renderer = File(root, "Renderer.kt").readText()
         assertTrue(renderer.contains("genGate.limit"))
@@ -162,13 +163,15 @@ class V340Test {
         assertTrue(sound.contains("lastPlayMs"))
         val gradle = listOf(
             File("app/build.gradle.kts"),
-            File("repo/app/build.gradle.kts")
+            File("repo/app/build.gradle.kts"),
+            File("build.gradle.kts")
         ).first { it.exists() }.readText()
         assertTrue(gradle.contains("versionCode = 124"))
         assertTrue(gradle.contains("versionName = \"3.4.0\""))
         val manifest = listOf(
             File("app/src/main/AndroidManifest.xml"),
-            File("repo/app/src/main/AndroidManifest.xml")
+            File("repo/app/src/main/AndroidManifest.xml"),
+            File("src/main/AndroidManifest.xml")
         ).first { it.exists() }.readText()
         assertTrue(
             manifest.contains(
