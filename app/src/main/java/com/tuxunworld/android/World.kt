@@ -2615,7 +2615,11 @@ class World(
     val earthScale: Float = 1f
 ) {
     val isEarth: Boolean
-        get() = earthTemplate == EarthTemplate.ICELAND &&
+        get() = (earthTemplate == EarthTemplate.ICELAND ||
+            earthTemplate == EarthTemplate.BEIJING) &&
+            dimension == 0
+    val isBeijing: Boolean
+        get() = earthTemplate == EarthTemplate.BEIJING &&
             dimension == 0
     val isDimension: Boolean get() = dimension == 1
 
@@ -4663,7 +4667,14 @@ class World(
     // the seed; values are identical.
     @PublishedApi
     internal val spawnCenterCache: IntArray =
-        if (earthTemplate == EarthTemplate.ICELAND &&
+        if (earthTemplate == EarthTemplate.BEIJING &&
+            dimension == 0
+        ) {
+            intArrayOf(
+                (BeijingTemplate.SPAWN_X * earthScale).toInt(),
+                (BeijingTemplate.SPAWN_Z * earthScale).toInt()
+            )
+        } else if (earthTemplate == EarthTemplate.ICELAND &&
             dimension == 0
         ) {
             intArrayOf(
@@ -5350,7 +5361,9 @@ class World(
     inline fun snowLine(): Int = snowLineCached
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
-        if (isEarth) {
+        if (isBeijing) {
+            Survival.Biome.PLAINS
+        } else if (isEarth) {
             EarthTemplate.biomeAt(x, z, earthScale)
         } else if (isDimension) {
             Survival.Biome.DESERT
@@ -5370,7 +5383,9 @@ class World(
     fun biomeAtHeight(
         x: Int, z: Int, height: Int
     ): Survival.Biome =
-        if (isEarth) {
+        if (isBeijing) {
+            Survival.Biome.PLAINS
+        } else if (isEarth) {
             EarthTemplate.biomeAt(x, z, earthScale)
         } else if (isDimension) {
             Survival.Biome.DESERT
@@ -5811,6 +5826,7 @@ class World(
     private fun terrainHeightSampled(
         x: Int, z: Int, sample: ColumnSample?
     ): Int {
+        if (isBeijing) return BeijingTemplate.GROUND
         if (isEarth) return EarthTemplate.heightAt(x, z, earthScale)
         if (isDimension) return starHeight(x, z)
         if (generatorVersion < 2) {
@@ -6475,6 +6491,135 @@ class World(
     }
 
     /**
+     * Beijing chunk (v6.12.0): superflat grass plain,
+     * real building outlines extruded to their height,
+     * real roads/water/green on top. Template data
+     * only -- no main-world trees, vegetation, ores,
+     * caves, structures or entities (isolation A).
+     * Default 1 block = 0.5 m; height scales with the
+     * template scale slider.
+     */
+    private fun generateBeijingChunk(
+        cx: Int, cz: Int
+    ): ChunkColumn {
+        val data = ChunkColumn()
+        val baseX = cx * CHUNK
+        val baseZ = cz * CHUNK
+        val ground = BeijingTemplate.GROUND + yOffset
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                val x = baseX + lx
+                val z = baseZ + lz
+                val col = BeijingTemplate.columnAt(
+                    x, z, earthScale
+                )
+                data.setLocal(lx, 0, lz, Blocks.BEDROCK)
+                if (ground > 5) {
+                    data.fillColumn(
+                        lx, lz, 1, ground - 4, Blocks.STONE
+                    )
+                }
+                for (y in maxOf(1, ground - 3) until ground) {
+                    data.setLocal(lx, y, lz, Blocks.DIRT)
+                }
+                when (col.kind) {
+                    BeijingTemplate.BUILDING -> {
+                        val hBlocks = (col.heightM * 2 *
+                            earthScale).toInt()
+                            .coerceIn(4, HEIGHT - ground - 8)
+                        val facade = when (col.style) {
+                            1 -> Blocks.HOME_FACADE
+                            2 -> Blocks.SHOP_FACADE
+                            3 -> Blocks.SCHOOL_FACADE
+                            4 -> Blocks.HOSPITAL_FACADE
+                            5 -> Blocks.GOV_FACADE
+                            6 -> Blocks.GLASS_WALL
+                            7 -> Blocks.GOV_FACADE
+                            8 -> Blocks.HOME_FACADE
+                            else -> Blocks.HOME_FACADE
+                        }
+                        data.setLocal(
+                            lx, ground, lz, Blocks.PLAZA_TILE
+                        )
+                        for (y in ground + 1..
+                            ground + hBlocks) {
+                            val rel = y - ground
+                            val b = when {
+                                rel == hBlocks ->
+                                    if (col.style == 7) {
+                                        Blocks.EAVE
+                                    } else {
+                                        Blocks.ROOF_FLAT
+                                    }
+                                rel == hBlocks - 1 &&
+                                    col.style == 7 ->
+                                    Blocks.ROOF_SLOPE
+                                rel <= 2 &&
+                                    (col.style == 2 ||
+                                        col.style == 6) ->
+                                    Blocks.SHOP_FACADE
+                                col.style == 6 &&
+                                    rel % 6 == 0 ->
+                                    Blocks.GLASS_WALL
+                                else -> facade
+                            }
+                            data.setLocal(lx, y, lz, b)
+                        }
+                    }
+                    BeijingTemplate.ROAD -> {
+                        val edge = col.roadHalfU -
+                            col.roadDistU
+                        val b = when {
+                            col.roadDistU < 1f &&
+                                col.roadClass < 5 ->
+                                Blocks.CENTER_YELLOW
+                            edge < 3f &&
+                                col.roadClass < 8 ->
+                                Blocks.SIDEWALK
+                            else -> Blocks.ASPHALT
+                        }
+                        data.setLocal(lx, ground, lz, b)
+                    }
+                    BeijingTemplate.BRIDGE -> {
+                        data.setLocal(
+                            lx, ground, lz, Blocks.GRASS
+                        )
+                        val deck = ground +
+                            (12 * earthScale).toInt()
+                                .coerceAtLeast(6)
+                        data.setLocal(
+                            lx, deck, lz,
+                            if (col.roadDistU < 1f) {
+                                Blocks.CENTER_YELLOW
+                            } else {
+                                Blocks.BRIDGE_DECK
+                            }
+                        )
+                    }
+                    BeijingTemplate.WATER -> {
+                        data.setLocal(
+                            lx, ground - 1, lz, Blocks.GRAVEL
+                        )
+                        data.setLocal(
+                            lx, ground, lz, Blocks.WATER
+                        )
+                    }
+                    BeijingTemplate.PLAZA -> data.setLocal(
+                        lx, ground, lz, Blocks.PLAZA_TILE
+                    )
+                    BeijingTemplate.FIELD -> data.setLocal(
+                        lx, ground, lz, Blocks.FIELD_CROP
+                    )
+                    else -> data.setLocal(
+                        lx, ground, lz, Blocks.GRASS
+                    )
+                }
+            }
+        }
+        return data
+    }
+
+    /**
      * Template chunk (v6.11.0 isolation): ONLY the
      * baked template data -- real height + surface
      * mapping + water. No trees, vegetation, scatter,
@@ -6484,6 +6629,7 @@ class World(
     private fun generateTemplateChunk(
         cx: Int, cz: Int
     ): ChunkColumn {
+        if (isBeijing) return generateBeijingChunk(cx, cz)
         val data = ChunkColumn()
         val baseX = cx * CHUNK
         val baseZ = cz * CHUNK

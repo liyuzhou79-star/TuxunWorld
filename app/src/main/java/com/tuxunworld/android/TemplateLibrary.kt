@@ -28,6 +28,11 @@ object TemplateLibrary {
             EarthTemplate.ICELAND, "冰岛", "欧洲", "北欧",
             "全国", "冰川 · 峡湾 · 黑沙滩 · 火山",
             "earth/iceland_preview.png", 82f, 8000, 5543
+        ),
+        Entry(
+            EarthTemplate.BEIJING, "北京 · 二环", "亚洲", "华北",
+            "北京", "故宫 · 天安门 · 胡同 · 长安街",
+            "earth/beijing_preview.png", 0.5f, 13660, 18860
         )
     )
 

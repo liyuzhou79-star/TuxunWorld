@@ -20,6 +20,7 @@ import kotlin.math.pow
 object EarthTemplate {
     const val NONE = 0
     const val ICELAND = 1
+    const val BEIJING = 3
 
     /**
      * Removed template id (v6.11.0): Shuizhai town was
@@ -32,7 +33,7 @@ object EarthTemplate {
 
     /** Normalise a stored template id (migration). */
     fun migrate(id: Int): Int =
-        if (id == ICELAND) ICELAND else NONE
+        if (id == ICELAND || id == BEIJING) id else NONE
 
     fun isRemoved(id: Int): Boolean = id == REMOVED_SHUIZHAI
 

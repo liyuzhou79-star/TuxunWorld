@@ -1424,7 +1424,9 @@ class MainActivity : Activity() {
      * Position is saved; terrain is never modified.
      */
     private fun confirmMapTeleport(tx: Int, tz: Int) {
-        if (!MapTeleport.canTeleport(state.inventory.creative)) {
+        if (!MapTeleport.canTeleport(state.inventory.creative) &&
+            !state.world.isEarth
+        ) {
             showPickupToast("生存模式不能传送，切到创造模式再试")
             return
         }
@@ -1436,10 +1438,29 @@ class MainActivity : Activity() {
             w.biomeAt(tx, tz), w.terrainHeight(tx, tz),
             w.seaLevel
         )
+        // Pin preview (v6.12.0): the map itself stays
+        // label-free; tapping a pin shows the real
+        // place name first, teleport only on confirm.
+        val placeName = if (w.isBeijing) {
+            BeijingTemplate.nameAt(tx, tz, w.earthScale)
+        } else {
+            ""
+        }
         AlertDialog.Builder(this)
-            .setTitle("传送到标记点？")
+            .setTitle(
+                if (placeName.isNotEmpty()) {
+                    "传送到$placeName？"
+                } else {
+                    "传送到标记点？"
+                }
+            )
             .setMessage(
-                "坐标 $tx, $tz · $terrain · 距你约 $dist 格\n" +
+                (if (placeName.isNotEmpty()) {
+                    "$placeName · "
+                } else {
+                    ""
+                }) +
+                    "坐标 $tx, $tz · $terrain · 距你约 $dist 格\n" +
                     "将落在地表上方的安全位置。"
             )
             .setPositiveButton("传送") { _, _ ->
@@ -3127,7 +3148,7 @@ class MainActivity : Activity() {
     /** Guest: enter the host's world without touching local saves. */
     private fun loadLanWorld(world: LanProtocol.Msg.WorldMsg) {
         if (world.earthTemplate != EarthTemplate.NONE) {
-            ensureEarthLoaded()
+            ensureEarthLoaded(world.earthTemplate)
         }
         val edits = LanProtocol.decodeBytes(world.editsB64)
         if (edits != null && edits.size > LanProtocol.MAX_WORLD_BYTES) {
@@ -3660,19 +3681,24 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Load the Iceland template grids from assets once. */
+    /** Load template data from assets once, per template. */
     private fun ensureEarthLoaded(
         template: Int = EarthTemplate.ICELAND
     ) {
-        if (EarthTemplate.migrate(template) !=
-            EarthTemplate.ICELAND
-        ) {
-            return
-        }
-        if (EarthTemplate.loaded) return
-        assets.open("earth/iceland_height").use { h ->
-            assets.open("earth/iceland_biome").use { b ->
-                EarthTemplate.load(h, b)
+        when (EarthTemplate.migrate(template)) {
+            EarthTemplate.BEIJING -> {
+                if (BeijingTemplate.loaded) return
+                assets.open("earth/beijing_ring2").use {
+                    BeijingTemplate.load(it)
+                }
+            }
+            EarthTemplate.ICELAND -> {
+                if (EarthTemplate.loaded) return
+                assets.open("earth/iceland_height").use { h ->
+                    assets.open("earth/iceland_biome").use { b ->
+                        EarthTemplate.load(h, b)
+                    }
+                }
             }
         }
     }

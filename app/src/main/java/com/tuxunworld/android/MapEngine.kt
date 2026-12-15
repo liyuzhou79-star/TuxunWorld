@@ -245,6 +245,39 @@ object MapEngine {
     fun templateSample(
         w: World, x: Int, z: Int, cell: Int
     ): Cell {
+        if (w.isBeijing) {
+            // High-detail city map (v6.12.0): real
+            // roads/buildings/water, no labels. At
+            // coarse cells supersample 2x2 so roads
+            // and footprints survive zooming out.
+            val col = BeijingTemplate.columnAt(
+                x, z, w.earthScale
+            )
+            if (cell < 8) {
+                return Cell(
+                    BeijingTemplate.mapColor(col), null, null
+                )
+            }
+            val half = cell / 2
+            var best = col
+            for (dx in intArrayOf(-half, half)) {
+                for (dz in intArrayOf(-half, half)) {
+                    val c = BeijingTemplate.columnAt(
+                        x + dx, z + dz, w.earthScale
+                    )
+                    // Buildings and roads win the cell.
+                    if (c.kind == BeijingTemplate.BUILDING ||
+                        (c.kind == BeijingTemplate.ROAD &&
+                            best.kind == BeijingTemplate.GRASS)
+                    ) {
+                        best = c
+                    }
+                }
+            }
+            return Cell(
+                BeijingTemplate.mapColor(best), null, null
+            )
+        }
         val scale = w.earthScale
         val code = EarthTemplate.codeAt(x, z, scale)
         val meters = EarthTemplate.metersAt(x, z, scale)

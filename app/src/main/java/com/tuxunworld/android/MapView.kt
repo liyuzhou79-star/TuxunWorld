@@ -311,7 +311,12 @@ class MapView(context: Context, private val state: GameState) :
         }
         onMarkerChanged?.invoke()
         invalidate()
-        if (MapTeleport.canTeleport(state.inventory.creative)) {
+        // Pin preview + teleport (v6.12.0): template
+        // worlds always allow it (big real maps);
+        // main world keeps the creative rule.
+        if (MapTeleport.canTeleport(state.inventory.creative) ||
+            state.world.isEarth
+        ) {
             onTeleportRequest?.invoke(tx, tz)
         }
     }

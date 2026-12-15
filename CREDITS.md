@@ -348,3 +348,16 @@ Terrarium 地形瓦片（SRTM/GMTED/ETOPO 公开高程合成，
 iceland_biome.gz、iceland_preview.png，2026-12-16 构建。
 
 水寨镇模板已于 v6.11.0 下架（还原度不足），相关数据与资产已删除；旧存档迁移为图寻世界。建筑/道路模型方块贴图为原创程序绘制，保留仅为旧存档编辑兼容。
+
+真实地球·北京二环模板（v6.12.0）：建筑轮廓/道路/水系/绿地/名称数据
+© OpenStreetMap contributors，ODbL 1.0
+（https://www.openstreetmap.org/copyright），经 Geofabrik 北京市提取包
+（OSM 数据时间 2026-12-14）离线烘焙为矢量模板资产
+assets/earth/beijing_ring2 与预览图 beijing_preview.png，
+2026-12-16 构建，脚本 tools/bake_beijing.py。烘焙资产属 ODbL 衍生
+数据库，按 ODbL 相同方式共享，与 GPLv3 代码分开标注；
+高度推断与立面样式为本项目原创规则。开源对照台账（只学思路、
+未移植代码）：Arnis（Apache-2.0）语义烘焙分层、VoxCity（MIT）
+语义网格、OSM2World（MIT）Simple 3D Buildings 标签、
+Tellus（LGPL-3.0）比例尺与标点传送交互、CityBuilder（MIT）
+高清城市地图预览。

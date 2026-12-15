@@ -1,0 +1,445 @@
+package com.tuxunworld.android
+
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * Beijing ring-2 city template (v6.12.0). Real building
+ * outlines, roads, water and green areas baked offline
+ * from OpenStreetMap (c) OpenStreetMap contributors,
+ * ODbL 1.0; see CREDITS.md. The bake pipeline follows
+ * the semantic-layer idea of Arnis (Apache-2.0) and
+ * VoxCity (MIT) and the Simple 3D Buildings tags of
+ * OSM2World (MIT); this code is an original
+ * implementation, no upstream code is included.
+ *
+ * City templates are superflat: one flat grass plain,
+ * no height difference, no plants or creatures; the
+ * buildings and roads stand on it. Default scale is
+ * 1 block = 0.5 m (asset units are 0.5 m), adjustable
+ * through the template scale slider. North is -z,
+ * origin is the ring-2 centre. Outside the ring the
+ * flat grass plain extends forever.
+ */
+object BeijingTemplate {
+    /** Spawn: south side of Tiananmen Square. */
+    const val SPAWN_X = 974
+    const val SPAWN_Z = 998
+
+    /** Flat ground surface y (legacy coordinates). */
+    const val GROUND = World.SEA + 2
+
+    // Column kinds.
+    const val GRASS = 0
+    const val ROAD = 1
+    const val WATER = 2
+    const val GREEN = 3
+    const val PLAZA = 4
+    const val FIELD = 5
+    const val SPORT = 6
+    const val BUILDING = 7
+    const val BRIDGE = 8
+
+    class Col(
+        val kind: Int,
+        val style: Int = 0,
+        val heightM: Int = 0,
+        val roadClass: Int = 0,
+        val roadDistU: Float = 0f,
+        val roadHalfU: Float = 0f,
+        val name: String = ""
+    )
+
+    private class Building(
+        val style: Int, val heightM: Int, val name: Int,
+        val verts: IntArray, val minX: Int, val minZ: Int,
+        val maxX: Int, val maxZ: Int
+    )
+
+    private class Road(
+        val x1: Int, val z1: Int, val x2: Int, val z2: Int,
+        val halfU: Float, val cls: Int, val name: Int
+    )
+
+    private class Area(
+        val kind: Int, val verts: IntArray,
+        val minX: Int, val minZ: Int,
+        val maxX: Int, val maxZ: Int
+    )
+
+    private class Poi(val x: Int, val z: Int, val name: Int)
+
+    @Volatile private var names: Array<String> = emptyArray()
+    @Volatile private var buildings: Array<Building> = emptyArray()
+    @Volatile private var roads: Array<Road> = emptyArray()
+    @Volatile private var areas: Array<Area> = emptyArray()
+    @Volatile private var pois: Array<Poi> = emptyArray()
+
+    // Spatial index: 256-unit (128 m) cells.
+    private const val CELL = 256
+    @Volatile private var bIndex: Map<Long, IntArray> = emptyMap()
+    @Volatile private var rIndex: Map<Long, IntArray> = emptyMap()
+    @Volatile private var aIndex: Map<Long, IntArray> = emptyMap()
+
+    val loaded: Boolean get() = buildings.isNotEmpty()
+    val buildingCount: Int get() = buildings.size
+    val roadCount: Int get() = roads.size
+    val namedBuildings: Int
+        get() = buildings.count { it.name > 0 }
+
+    private fun cellKey(cx: Int, cz: Int): Long =
+        (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
+
+    private fun index(
+        boxes: List<IntArray>
+    ): Map<Long, IntArray> {
+        val map = HashMap<Long, MutableList<Int>>()
+        for ((i, b) in boxes.withIndex()) {
+            val cx0 = Math.floorDiv(b[0], CELL)
+            val cz0 = Math.floorDiv(b[1], CELL)
+            val cx1 = Math.floorDiv(b[2], CELL)
+            val cz1 = Math.floorDiv(b[3], CELL)
+            for (cx in cx0..cx1) for (cz in cz0..cz1) {
+                map.getOrPut(cellKey(cx, cz)) { mutableListOf() }
+                    .add(i)
+            }
+        }
+        return map.mapValues { it.value.toIntArray() }
+    }
+
+    private class Reader(val buf: ByteArray) {
+        var pos = 0
+        fun u8(): Int = buf[pos++].toInt() and 0xFF
+        fun u16(): Int {
+            val v = (buf[pos].toInt() and 0xFF) or
+                ((buf[pos + 1].toInt() and 0xFF) shl 8)
+            pos += 2; return v
+        }
+        fun i16(): Int {
+            val v = u16()
+            return if (v >= 32768) v - 65536 else v
+        }
+        fun u32(): Int {
+            var v = 0
+            for (i in 0 until 4) {
+                v = v or ((buf[pos++].toInt() and 0xFF) shl (8 * i))
+            }
+            return v
+        }
+        fun bytes(n: Int): ByteArray {
+            val b = buf.copyOfRange(pos, pos + n)
+            pos += n; return b
+        }
+    }
+
+    /** Load the baked vector asset (gzipped). */
+    fun load(gz: InputStream) {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            val raw = GZIPInputStream(gz).readBytes()
+            val r = Reader(raw)
+            require(String(r.bytes(4)) == "TWBJ") { "beijing magic" }
+            require(r.u8() == 1) { "beijing version" }
+            val nameCount = r.u32()
+            names = Array(nameCount) {
+                String(r.bytes(r.u16()), Charsets.UTF_8)
+            }
+            val nb = r.u32()
+            buildings = Array(nb) {
+                val style = r.u8(); val h = r.u8()
+                val nm = r.u16(); val nv = r.u16()
+                val verts = IntArray(nv * 2)
+                var minX = Int.MAX_VALUE; var minZ = Int.MAX_VALUE
+                var maxX = Int.MIN_VALUE; var maxZ = Int.MIN_VALUE
+                for (i in 0 until nv) {
+                    val x = r.i16(); val z = r.i16()
+                    verts[i * 2] = x; verts[i * 2 + 1] = z
+                    if (x < minX) minX = x
+                    if (z < minZ) minZ = z
+                    if (x > maxX) maxX = x
+                    if (z > maxZ) maxZ = z
+                }
+                Building(style, h, nm, verts, minX, minZ, maxX, maxZ)
+            }
+            val nr = r.u32()
+            roads = Array(nr) {
+                val x1 = r.i16(); val z1 = r.i16()
+                val x2 = r.i16(); val z2 = r.i16()
+                val w = r.u8(); val cls = r.u8(); val nm = r.u16()
+                Road(x1, z1, x2, z2, w / 2f, cls, nm)
+            }
+            val na = r.u32()
+            areas = Array(na) {
+                val kind = r.u8(); val nv = r.u16()
+                val verts = IntArray(nv * 2)
+                var minX = Int.MAX_VALUE; var minZ = Int.MAX_VALUE
+                var maxX = Int.MIN_VALUE; var maxZ = Int.MIN_VALUE
+                for (i in 0 until nv) {
+                    val x = r.i16(); val z = r.i16()
+                    verts[i * 2] = x; verts[i * 2 + 1] = z
+                    if (x < minX) minX = x
+                    if (z < minZ) minZ = z
+                    if (x > maxX) maxX = x
+                    if (z > maxZ) maxZ = z
+                }
+                Area(kind, verts, minX, minZ, maxX, maxZ)
+            }
+            val np = r.u32()
+            pois = Array(np) {
+                Poi(r.i16(), r.i16(), r.u16())
+            }
+            bIndex = index(buildings.map {
+                intArrayOf(it.minX, it.minZ, it.maxX, it.maxZ)
+            })
+            rIndex = index(roads.map {
+                val m = it.halfU.toInt() + 2
+                intArrayOf(
+                    minOf(it.x1, it.x2) - m, minOf(it.z1, it.z2) - m,
+                    maxOf(it.x1, it.x2) + m, maxOf(it.z1, it.z2) + m
+                )
+            })
+            aIndex = index(areas.map {
+                intArrayOf(it.minX, it.minZ, it.maxX, it.maxZ)
+            })
+        }
+    }
+
+    /** Test hook: one synthetic named building + road. */
+    internal fun injectForTest() {
+        names = arrayOf("", "天安门", "长安街")
+        buildings = arrayOf(
+            Building(
+                5, 34, 1,
+                intArrayOf(-20, -20, 20, -20, 20, 20, -20, 20),
+                -20, -20, 20, 20
+            )
+        )
+        roads = arrayOf(Road(-200, 60, 200, 60, 26f, 2, 2))
+        areas = emptyArray()
+        pois = arrayOf(Poi(0, 0, 1))
+        bIndex = index(listOf(intArrayOf(-20, -20, 20, 20)))
+        rIndex = index(listOf(intArrayOf(-228, 32, 228, 88)))
+        aIndex = emptyMap()
+    }
+
+    internal fun clearForTest() {
+        names = emptyArray(); buildings = emptyArray()
+        roads = emptyArray(); areas = emptyArray()
+        pois = emptyArray()
+        bIndex = emptyMap(); rIndex = emptyMap()
+        aIndex = emptyMap()
+    }
+
+    private fun inPoly(verts: IntArray, x: Float, z: Float): Boolean {
+        var inside = false
+        val n = verts.size / 2
+        var j = n - 1
+        for (i in 0 until n) {
+            val xi = verts[i * 2].toFloat()
+            val zi = verts[i * 2 + 1].toFloat()
+            val xj = verts[j * 2].toFloat()
+            val zj = verts[j * 2 + 1].toFloat()
+            if ((zi > z) != (zj > z) &&
+                x < (xj - xi) * (z - zi) / (zj - zi) + xi
+            ) {
+                inside = !inside
+            }
+            j = i
+        }
+        return inside
+    }
+
+    private fun segDist(
+        px: Float, pz: Float, r: Road
+    ): Float {
+        val dx = (r.x2 - r.x1).toFloat()
+        val dz = (r.z2 - r.z1).toFloat()
+        val len2 = dx * dx + dz * dz
+        val t = if (len2 <= 0f) 0f else
+            (((px - r.x1) * dx + (pz - r.z1) * dz) / len2)
+                .coerceIn(0f, 1f)
+        val cx = r.x1 + t * dx
+        val cz = r.z1 + t * dz
+        return hypot(px - cx, pz - cz)
+    }
+
+    private fun candidates(
+        index: Map<Long, IntArray>, ux: Float, uz: Float
+    ): IntArray? = index[cellKey(
+        Math.floorDiv(ux.toInt(), CELL),
+        Math.floorDiv(uz.toInt(), CELL)
+    )]
+
+    /**
+     * What stands at a world column. Asset units are
+     * 0.5 m; at scale 1 one block is one unit, so
+     * unit = block / scale. Buildings win over roads,
+     * roads over areas, areas over the grass plain;
+     * bridge decks and water lines are roads too.
+     */
+    fun columnAt(x: Int, z: Int, scale: Float = 1f): Col {
+        if (!loaded) return Col(GRASS)
+        val ux = x / scale
+        val uz = z / scale
+        var best: Building? = null
+        candidates(bIndex, ux, uz)?.forEach { i ->
+            val b = buildings[i]
+            if (ux >= b.minX && ux <= b.maxX &&
+                uz >= b.minZ && uz <= b.maxZ &&
+                inPoly(b.verts, ux, uz) &&
+                (best == null || b.heightM > best!!.heightM)
+            ) {
+                best = b
+            }
+        }
+        if (best != null) {
+            return Col(
+                BUILDING, best!!.style, best!!.heightM,
+                name = names.getOrElse(best!!.name) { "" }
+            )
+        }
+        var bestRoad: Road? = null
+        var bestDist = Float.MAX_VALUE
+        candidates(rIndex, ux, uz)?.forEach { i ->
+            val r = roads[i]
+            val d = segDist(ux, uz, r)
+            if (d <= r.halfU && d - r.halfU < bestDist) {
+                bestDist = d - r.halfU
+                bestRoad = r
+            }
+        }
+        if (bestRoad != null) {
+            val r = bestRoad!!
+            val d = segDist(ux, uz, r)
+            val kind = when {
+                r.cls == 200 -> WATER
+                r.cls >= 128 -> BRIDGE
+                else -> ROAD
+            }
+            return Col(
+                kind, roadClass = r.cls and 127,
+                roadDistU = d, roadHalfU = r.halfU,
+                name = names.getOrElse(r.name) { "" }
+            )
+        }
+        candidates(aIndex, ux, uz)?.forEach { i ->
+            val a = areas[i]
+            if (ux >= a.minX && ux <= a.maxX &&
+                uz >= a.minZ && uz <= a.maxZ &&
+                inPoly(a.verts, ux, uz)
+            ) {
+                return Col(
+                    when (a.kind) {
+                        1 -> WATER
+                        2 -> GREEN
+                        3 -> PLAZA
+                        4 -> FIELD
+                        else -> SPORT
+                    }
+                )
+            }
+        }
+        return Col(GRASS)
+    }
+
+    /**
+     * Nearest real name near a world column, for the
+     * pin preview and HUD: named building under the
+     * point first, then nearest named POI / building /
+     * road within [radiusM] metres. Empty when nothing
+     * named is near (the map itself stays label-free).
+     */
+    fun nameAt(
+        x: Int, z: Int, scale: Float = 1f,
+        radiusM: Float = 120f
+    ): String {
+        if (!loaded) return ""
+        val col = columnAt(x, z, scale)
+        if (col.name.isNotEmpty()) return col.name
+        val ux = x / scale
+        val uz = z / scale
+        val radU = radiusM * 2f
+        var bestName = ""
+        var bestD = radU
+        // POIs in the surrounding index cells.
+        val cx = Math.floorDiv(ux.toInt(), CELL)
+        val cz = Math.floorDiv(uz.toInt(), CELL)
+        val span = (radU / CELL).toInt() + 1
+        for (p in pois) {
+            if (abs(p.x - ux) > radU || abs(p.z - uz) > radU) {
+                continue
+            }
+            val d = hypot(p.x - ux, p.z - uz)
+            if (d < bestD) {
+                bestD = d
+                bestName = names.getOrElse(p.name) { "" }
+            }
+        }
+        for (gx in cx - span..cx + span) {
+            for (gz in cz - span..cz + span) {
+                bIndex[cellKey(gx, gz)]?.forEach { i ->
+                    val b = buildings[i]
+                    if (b.name == 0) return@forEach
+                    val bx = (b.minX + b.maxX) / 2f
+                    val bz = (b.minZ + b.maxZ) / 2f
+                    val d = hypot(bx - ux, bz - uz)
+                    if (d < bestD) {
+                        bestD = d
+                        bestName = names.getOrElse(b.name) { "" }
+                    }
+                }
+                rIndex[cellKey(gx, gz)]?.forEach { i ->
+                    val r = roads[i]
+                    if (r.name == 0 || r.cls == 200) return@forEach
+                    val d = segDist(ux, uz, r)
+                    if (d < bestD) {
+                        bestD = d
+                        bestName = names.getOrElse(r.name) { "" }
+                    }
+                }
+            }
+        }
+        return bestName
+    }
+
+    /** Surface word for the HUD when no real name is near. */
+    fun surfaceName(kind: Int): String = when (kind) {
+        ROAD, BRIDGE -> "道路"
+        WATER -> "水面"
+        GREEN -> "绿地"
+        PLAZA -> "广场"
+        FIELD -> "田地"
+        SPORT -> "运动场"
+        BUILDING -> "建筑"
+        else -> "草地"
+    }
+
+    /**
+     * High-detail city map colour: real roads, building
+     * footprints shaded by height, water and green --
+     * the city itself, no legend, no labels.
+     */
+    fun mapColor(col: Col): Int = when (col.kind) {
+        BUILDING -> {
+            val v = (235 - col.heightM * 2).coerceIn(110, 235)
+            if (col.style == 7) {
+                (0xFF shl 24) or (190 shl 16) or (150 shl 8) or 70
+            } else {
+                (0xFF shl 24) or (v shl 16) or
+                    ((v - 18) shl 8) or (v - 42)
+            }
+        }
+        ROAD, BRIDGE ->
+            if (col.roadClass < 3) 0xFFFAF0C8.toInt()
+            else 0xFFF5F5F0.toInt()
+        WATER -> 0xFF6EAADE.toInt()
+        GREEN -> 0xFF8CBE78.toInt()
+        PLAZA -> 0xFFC8C8C3.toInt()
+        FIELD -> 0xFFDCCDA0.toInt()
+        SPORT -> 0xFFA8CDA0.toInt()
+        else -> 0xFFA8C68C.toInt()
+    }
+}

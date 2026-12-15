@@ -510,7 +510,17 @@ class HudView(
             val inSite = site != null &&
                 state.py >= site[1] - 20f &&
                 state.py <= site[1] + 10f
-            val name = if (w.isEarth) {
+            val name = if (w.isBeijing) {
+                BeijingTemplate.nameAt(
+                    bx, bz, w.earthScale
+                ).ifEmpty {
+                    BeijingTemplate.surfaceName(
+                        BeijingTemplate.columnAt(
+                            bx, bz, w.earthScale
+                        ).kind
+                    )
+                }
+            } else if (w.isEarth) {
                 TemplateMap.surfaceName(
                     EarthTemplate.codeAt(bx, bz, w.earthScale)
                 )
