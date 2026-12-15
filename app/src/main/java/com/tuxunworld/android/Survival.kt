@@ -1294,6 +1294,105 @@ object Nature19 {
 }
 
 /**
+ * Landform microclimate (v4.7.0, generator v20, new
+ * saves only): scree aprons under mountain shoulders,
+ * frost hollows where cold air pools in valley bottoms,
+ * silt-rich floodplain flats beside rivers, and denser
+ * alpine meadow bloom. Biome identity, shares and
+ * patches stay the v17-v19 field; pure functions only.
+ */
+object Nature20 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Scree (talus) probability on a grassy mountain
+     * shoulder: slope 2..4 (below the steep-cliff rule
+     * at 5), above SEA+10, more where steeper, higher
+     * and drier. Flat or low ground is exactly 0.
+     */
+    fun screeChance(
+        slope: Int, height: Int, seaLevel: Int,
+        moisture: Float
+    ): Float {
+        if (slope < 2 || height <= seaLevel + 10) return 0f
+        val bySlope = (slope.coerceAtMost(4) - 1) * 0.11f
+        val byHeight = 0.35f + 0.65f * smoothstep(
+            (seaLevel + 10).toFloat(),
+            (seaLevel + 34).toFloat(),
+            height.toFloat()
+        )
+        val dry = 1f - 0.35f * moisture.coerceIn(0f, 1f)
+        return (bySlope * byHeight * dry)
+            .coerceIn(0f, 0.45f)
+    }
+
+    /**
+     * Frost-hollow snow probability in a valley bottom:
+     * cold air pools low, so cold low valleys hold
+     * patchy snow even below the snow line. Warm or
+     * high ground is exactly 0.
+     */
+    fun frostHollow(
+        temperature: Float, height: Int, seaLevel: Int
+    ): Float {
+        if (temperature >= 0.42f ||
+            height <= seaLevel + 1 ||
+            height > seaLevel + 9
+        ) {
+            return 0f
+        }
+        val cold = (0.42f - temperature) * 1.7f
+        val low = 1f - smoothstep(
+            (seaLevel + 5).toFloat(),
+            (seaLevel + 9).toFloat(),
+            height.toFloat()
+        ) * 0.6f
+        return (cold * low).coerceIn(0f, 0.5f)
+    }
+
+    /**
+     * Silt-dirt share inside the riverbank green belt:
+     * flat floodplain (slope <= 1) is silt-rich, steep
+     * banks keep the v18 0.45 mix.
+     */
+    fun siltChance(slope: Int, riparian: Float): Float =
+        if (slope <= 1) {
+            (0.45f + 0.35f * riparian.coerceIn(0f, 1f))
+                .coerceIn(0f, 0.8f)
+        } else {
+            0.45f
+        }
+
+    /**
+     * Alpine meadow bloom roll bonus: above SEA+14
+     * the flower carpet thickens with moisture, up to
+     * +0.05. Low meadows are exactly 0. The stampEco
+     * early-reject (reedAt - 0.09) still covers
+     * meadowAt - groundBonus - this bonus.
+     */
+    fun alpineBloom(
+        height: Int, seaLevel: Int, moisture: Float
+    ): Float {
+        if (height <= seaLevel + 14) return 0f
+        val high = smoothstep(
+            (seaLevel + 14).toFloat(),
+            (seaLevel + 30).toFloat(),
+            height.toFloat()
+        )
+        return (0.05f * high *
+            (0.4f + 0.6f * moisture.coerceIn(0f, 1f)))
+            .coerceIn(0f, 0.05f)
+    }
+}
+
+/**
  * Minimap coordinate maths (pure, unit tested). The map samples a square
  * of [SIZE] x [SIZE] block columns centred on the player; north (-Z) is
  * up, east (+X) is right.

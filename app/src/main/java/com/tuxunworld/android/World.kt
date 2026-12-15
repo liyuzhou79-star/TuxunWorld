@@ -2382,7 +2382,11 @@ class World(
      *  identical to v18, slope aspect grades snow,
      *  moisture and planting, ground cover follows
      *  moisture and riverbanks, reed fringe on low
-     *  banks, old saves frozen).
+     *  banks, old saves frozen);
+     *  20 = landform microclimate (v4.7.0; biome field
+     *  identical to v19, scree aprons, frost hollows,
+     *  floodplain silt and alpine bloom, old saves
+     *  frozen).
      *  Each version is only for saves created with it; older
      *  formulas never change. */
     val generatorVersion: Int = 1,
@@ -3740,13 +3744,17 @@ class World(
             // high ground where snow/arid grading can
             // read it; flat 0.5 elsewhere (and for
             // every v18 cell, keeping v18 exact).
+            val farDropSouth = if (
+                generatorVersion >= 19 && grassy && h > SEA + 3
+            ) {
+                h - (terrainHeight(x, z + 1) - yOffset)
+            } else {
+                0
+            }
             val sunlit = if (generatorVersion >= 19 &&
                 grassy && h > SEA + 3
             ) {
-                Nature19.sunlit(
-                    0,
-                    h - (terrainHeight(x, z + 1) - yOffset)
-                )
+                Nature19.sunlit(0, farDropSouth)
             } else {
                 0.5f
             }
@@ -3805,6 +3813,18 @@ class World(
                 Nature18.aridExposure(temp, moist)
             ) {
                 return Blocks.SANDSTONE
+            }
+            // Scree apron, far form (v4.7.0, v20): the
+            // south drop already sampled for aspect is
+            // the slope proxy, no extra sampling.
+            if (generatorVersion >= 20 && grassy &&
+                hash2(x * 83 + 7, z * 83 + 13) <
+                Nature20.screeChance(
+                    kotlin.math.abs(farDropSouth), h, SEA,
+                    moist
+                )
+            ) {
+                return Blocks.GRAVEL
             }
         }
         return when {
@@ -6004,8 +6024,23 @@ class World(
                 } else {
                     colHumidity
                 }
+                // Snow-cover chain only where its branch
+                // can read it (v4.7.0 audit): SEA+6 and
+                // the nine grassy biomes; every other
+                // column held a value no branch could
+                // reach. Same values, exact 0 elsewhere.
                 val natureSnow = if (
-                    generatorVersion >= 18
+                    generatorVersion >= 18 &&
+                    hi > SEA + 6 &&
+                    (biome == Survival.Biome.PLAINS ||
+                        biome == Survival.Biome.OAK_FOREST ||
+                        biome == Survival.Biome.GRASSLAND ||
+                        biome == Survival.Biome.CONIFER_FOREST ||
+                        biome == Survival.Biome.MEADOW ||
+                        biome == Survival.Biome.CHERRY ||
+                        biome == Survival.Biome.MAPLE ||
+                        biome == Survival.Biome.FLOWER_PLAINS ||
+                        biome == Survival.Biome.TUNDRA)
                 ) {
                     Nature18.snowCover(
                         colTemp, hi, SEA, snowLineLocal,
@@ -6079,6 +6114,17 @@ class World(
                                     colTemp >= 0.46f) &&
                                 !(generatorVersion >= 4 && slope >= 4) ->
                                 Blocks.SNOW
+                            // Frost hollow (v4.7.0, v20):
+                            // cold air pools in valley
+                            // bottoms, patchy snow below
+                            // the snow line.
+                            generatorVersion >= 20 && valley &&
+                                biome != Survival.Biome.DESERT &&
+                                biome != Survival.Biome.SAVANNA &&
+                                hash2(x * 89 + 5, z * 89 + 11) <
+                                Nature20.frostHollow(
+                                    colTemp, hi, SEA
+                                ) -> Blocks.SNOW
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
@@ -6232,7 +6278,16 @@ class World(
                                     Survival.Biome.JUNGLE ->
                                     Blocks.JUNGLE_GRASS
                                 hash2(x * 67 + 3, z * 67 + 11) <
-                                    0.45f -> Blocks.DIRT
+                                    if (generatorVersion >= 20) {
+                                        Nature20.siltChance(
+                                            slope,
+                                            Nature18.riparian(
+                                                river, hi, SEA
+                                            )
+                                        )
+                                    } else {
+                                        0.45f
+                                    } -> Blocks.DIRT
                                 else -> Blocks.GRASS
                             }
                             generatorVersion >= 18 &&
@@ -6303,6 +6358,33 @@ class World(
                             } else {
                                 Blocks.GRAVEL
                             }
+                            // Scree apron (v4.7.0, v20):
+                            // gravel talus on grassy
+                            // mountain shoulders below the
+                            // steep-cliff rule.
+                            generatorVersion >= 20 &&
+                                (biome ==
+                                    Survival.Biome.PLAINS ||
+                                    biome ==
+                                    Survival.Biome.OAK_FOREST ||
+                                    biome ==
+                                    Survival.Biome.GRASSLAND ||
+                                    biome ==
+                                    Survival.Biome.CONIFER_FOREST ||
+                                    biome ==
+                                    Survival.Biome.MEADOW ||
+                                    biome ==
+                                    Survival.Biome.CHERRY ||
+                                    biome ==
+                                    Survival.Biome.MAPLE ||
+                                    biome ==
+                                    Survival.Biome.FLOWER_PLAINS ||
+                                    biome ==
+                                    Survival.Biome.TUNDRA) &&
+                                hash2(x * 83 + 7, z * 83 + 13) <
+                                Nature20.screeChance(
+                                    slope, hi, SEA, natureMoist
+                                ) -> Blocks.GRAVEL
                             // Shore transition: patchy sand one block
                             // above the beach line (v4).
                             generatorVersion >= 4 && hi == SEA + 2 &&
@@ -10059,7 +10141,11 @@ class World(
                         if (roll > 0.95f) put(gx, hi + 2, gz, Blocks.REED)
                     }
                     Survival.Biome.MEADOW -> if (hi > SEA + 1 &&
-                        roll > meadowAt
+                        roll + if (generatorVersion >= 20) {
+                            Nature20.alpineBloom(hi, SEA, moist)
+                        } else {
+                            0f
+                        } > meadowAt
                     ) {
                         put(
                             gx, hi + 1, gz,
