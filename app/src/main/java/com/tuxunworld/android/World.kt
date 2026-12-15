@@ -6954,6 +6954,22 @@ class World(
                                         else ->
                                             Blocks.STONE_BRICK
                                     }
+                                // Station vault
+                                // (v6.38.0).
+                                recipe != null &&
+                                    recipe.shell == 21 ->
+                                    when {
+                                        rel >= hBlocks - 2 ->
+                                            if (rel % 12 < 3) {
+                                                Blocks.PARAPET
+                                            } else {
+                                                Blocks.GLASS_WALL
+                                            }
+                                        rel <= 3 && edge ->
+                                            Blocks.SHOP_FACADE
+                                        else ->
+                                            Blocks.GOV_FACADE
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {
