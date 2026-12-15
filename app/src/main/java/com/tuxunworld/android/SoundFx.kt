@@ -132,7 +132,10 @@ object SoundFx {
      */
     fun materialOf(block: Int): Int = when (block) {
         Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH,
-        Blocks.STUMP, Blocks.BAMBOO -> MAT_WOOD
+        Blocks.STUMP, Blocks.BAMBOO,
+        Blocks.PINE_LOG, Blocks.CHERRY_LOG,
+        Blocks.MANGROVE_LOG, Blocks.PALM_LOG,
+        Blocks.DEAD_LOG -> MAT_WOOD
         Blocks.DIRT, Blocks.GRASS, Blocks.JUNGLE_GRASS,
         Blocks.RAIN_GRASS, Blocks.MYCELIUM,
         Blocks.FARMLAND_DRY, Blocks.FARMLAND_WET -> MAT_SOIL

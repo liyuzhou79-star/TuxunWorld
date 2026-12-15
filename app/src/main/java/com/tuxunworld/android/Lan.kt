@@ -199,7 +199,7 @@ object LanProtocol {
                 "LEAVE" -> Msg.Leave(parts[2].toInt())
                 "WORLD" -> Msg.WorldMsg(
                     seed = parts[2].toLong(),
-                    generatorVersion = parts[3].toInt().coerceIn(1, 36),
+                    generatorVersion = parts[3].toInt().coerceIn(1, 37),
                     exaggerated = parts[4] == "1",
                     dimension = parts[5].toInt().coerceIn(0, 1),
                     px = finiteFloat(parts[6]),

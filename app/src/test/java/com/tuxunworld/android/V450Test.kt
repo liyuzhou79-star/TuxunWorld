@@ -323,12 +323,12 @@ class V450Test {
         // LAN clamp; old generator values preserved.
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 36")
+                .contains("generatorVersion = 37")
         )
         assertTrue(
-            src("SaveStore.kt").contains("coerceIn(1, 36)")
+            src("SaveStore.kt").contains("coerceIn(1, 37)")
         )
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 36)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 37)"))
         assertTrue(src("World.kt").contains("Nature18."))
         assertTrue(
             src("Survival.kt").contains("object Nature18")
@@ -348,7 +348,7 @@ class V450Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 159"))
-        assertTrue(gradle.contains("versionName = \"6.8.0\""))
+        assertTrue(gradle.contains("versionCode = 160"))
+        assertTrue(gradle.contains("versionName = \"6.9.0\""))
     }
 }

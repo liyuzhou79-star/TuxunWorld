@@ -1351,7 +1351,7 @@ class MainActivity : Activity() {
         }
         val cols = BagLayout.cols(contentWDp)
         val cellDp = (BagLayout.cellPitch(contentWDp) - BagLayout.GAP)
-            .toInt().coerceAtLeast(36)
+            .toInt().coerceAtLeast(37)
         var row: LinearLayout? = null
         for ((index, item) in items.withIndex()) {
             if (index % cols == 0) {
@@ -2247,7 +2247,7 @@ class MainActivity : Activity() {
             }
         }
         val hotbarCellDp = ((screenWDp - 60f) / 12f).toInt()
-            .coerceIn(36, 64)
+            .coerceIn(37, 64)
         for ((slot, item) in state.hotbar.withIndex()) {
             val cell = chestHotbarCells[slot]
             cell.root.layoutParams = LinearLayout.LayoutParams(
@@ -3769,7 +3769,7 @@ class MainActivity : Activity() {
         // Old saves keep their own version, depth and
         // terrain exactly.
         val world = World(
-            seed, generatorVersion = 36, exaggerated = exaggerated,
+            seed, generatorVersion = 37, exaggerated = exaggerated,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel),
             undergroundDepth = TerrainScale.depthFor(
                 exaggerated, exaggeratedLevel

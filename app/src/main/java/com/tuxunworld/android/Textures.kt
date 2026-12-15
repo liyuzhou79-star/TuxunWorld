@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 19
+    const val ROWS = 20
     const val TILE = 128
 
     /**
@@ -272,6 +272,12 @@ object Textures {
     private const val T_YAO_DIAMOND_ORE = 148
     private const val T_LEAVES_DARK = 149
     private const val T_LEAVES_LIGHT = 150
+    // Trunk materials (v6.9.0): atlas row 19 (8x20).
+    private const val T_PINE_LOG = 151
+    private const val T_CHERRY_LOG = 152
+    private const val T_MANGROVE_LOG = 153
+    private const val T_PALM_LOG = 154
+    private const val T_DEAD_LOG = 155
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -496,6 +502,11 @@ object Textures {
         Blocks.STARLIGHT_ORE -> T_STARLIGHT_ORE
         Blocks.JADE_ORE -> T_JADE_ORE
         Blocks.YAO_DIAMOND_ORE -> T_YAO_DIAMOND_ORE
+        Blocks.PINE_LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_PINE_LOG
+        Blocks.CHERRY_LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_CHERRY_LOG
+        Blocks.MANGROVE_LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_MANGROVE_LOG
+        Blocks.PALM_LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_PALM_LOG
+        Blocks.DEAD_LOG -> if (dir == 2 || dir == 3) T_LOG_TOP else T_DEAD_LOG
         Blocks.MUSHROOM_RED -> T_MUSHROOM_RED
         Blocks.MUSHROOM_BROWN -> T_MUSHROOM_BROWN
         Blocks.FLOWER_YELLOW -> T_FLOWER_YELLOW
@@ -2075,6 +2086,24 @@ object Textures {
         oreTile(T_STARLIGHT_ORE, 250, 220, 110)
         oreTile(T_JADE_ORE, 52, 196, 120)
         oreTile(T_YAO_DIAMOND_ORE, 150, 230, 255)
+        // Trunk tiles (v6.9.0) procedural fallback:
+        // vertical bark streaks per family.
+        fun trunkTile(id: Int, r0: Int, g0: Int, b0: Int) {
+            tile(id) { c, r ->
+                c.noisy(r0, g0, b0, 10, r)
+                c.speckle(r, 40, argb(
+                    (r0 * 0.62).toInt(), (g0 * 0.62).toInt(),
+                    (b0 * 0.62).toInt()), 4)
+                c.speckle(r, 26, argb(
+                    minOf(r0 + 42, 255), minOf(g0 + 42, 255),
+                    minOf(b0 + 42, 255)), 3)
+            }
+        }
+        trunkTile(T_PINE_LOG, 74, 52, 33)
+        trunkTile(T_CHERRY_LOG, 90, 58, 58)
+        trunkTile(T_MANGROVE_LOG, 110, 59, 46)
+        trunkTile(T_PALM_LOG, 154, 123, 82)
+        trunkTile(T_DEAD_LOG, 154, 149, 140)
         tile(T_LEAVES_DARK) { c, r ->
             c.noisy(24, 98, 66, 12, r)
             c.speckle(r, 42, argb(14, 68, 48), 5)

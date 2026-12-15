@@ -384,7 +384,9 @@ object Items {
     }
 
     @PublishedApi internal inline fun isWoodLike(block: Int): Boolean = when (block) {
-        Blocks.LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES,
+        Blocks.LOG, Blocks.PINE_LOG, Blocks.CHERRY_LOG,
+        Blocks.MANGROVE_LOG, Blocks.PALM_LOG,
+        Blocks.DEAD_LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES,
         Blocks.SLAB, Blocks.FENCE -> true
         else -> ((Blocks.isStairs(block) &&
             block < Blocks.STONE_STAIRS && !Building.isAny(block)) ||

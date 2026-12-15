@@ -50,6 +50,29 @@ object Plants {
         else -> 0xFF4CAF50.toInt()
     }
 
+    /**
+     * Trunk material per biome (v6.9.0): pine for
+     * cold conifers, cherry dark bark, mangrove wet
+     * red wood, palm fibre rings on warm shores,
+     * weathered dead wood on volcanic ground.
+     */
+    fun trunkBlockFor(biome: Survival.Biome): Int =
+        when (biome) {
+            Survival.Biome.CONIFER_FOREST,
+            Survival.Biome.SNOW, Survival.Biome.GLACIER,
+            Survival.Biome.TUNDRA -> Blocks.PINE_LOG
+            Survival.Biome.CHERRY -> Blocks.CHERRY_LOG
+            Survival.Biome.MANGROVE,
+            Survival.Biome.SWAMP -> Blocks.MANGROVE_LOG
+            Survival.Biome.OASIS,
+            Survival.Biome.BLACK_SAND -> Blocks.PALM_LOG
+            Survival.Biome.VOLCANO -> Blocks.DEAD_LOG
+            else -> Blocks.LOG
+        }
+
+    /** Fluffy canopy edge-tuft probability. */
+    const val FLUFF_CHANCE = 0.30f
+
     /** Shed cadence: one probe every this many seconds. */
     const val SHED_INTERVAL = 0.22f
 

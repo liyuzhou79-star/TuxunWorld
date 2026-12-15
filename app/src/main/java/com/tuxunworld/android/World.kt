@@ -192,6 +192,13 @@ object Blocks {
     const val STARLIGHT_ORE = 320
     const val JADE_ORE = 321
     const val YAO_DIAMOND_ORE = 322
+    // Trunk materials (v6.9.0, generator v37):
+    // five family trunks, bag items, drops self.
+    const val PINE_LOG = 323
+    const val CHERRY_LOG = 324
+    const val MANGROVE_LOG = 325
+    const val PALM_LOG = 326
+    const val DEAD_LOG = 327
 
     inline fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -269,7 +276,10 @@ object Blocks {
         TREE_SAPLING to "树苗", STUMP to "树桩",
         COPPER_ORE to "铜矿石", AZURE_ORE to "蓝晶矿石",
         STARLIGHT_ORE to "星辉矿石", JADE_ORE to "翠玉矿石",
-        YAO_DIAMOND_ORE to "曜钻矿石"
+        YAO_DIAMOND_ORE to "曜钻矿石",
+        PINE_LOG to "松木原木", CHERRY_LOG to "樱花原木",
+        MANGROVE_LOG to "红树原木", PALM_LOG to "棕榈原木",
+        DEAD_LOG to "枯木原木"
     ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
         Rail.allIds().associateWith { Rail.nameOf(it) } +
         Building.allIds().associateWith { Building.nameOf(it) }
@@ -476,7 +486,9 @@ object Blocks {
         GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS, RAIN_GRASS,
         MYCELIUM,
         FARMLAND_DRY, FARMLAND_WET -> 0.8f
-        PLANKS, LOG, WORKBENCH, CACTUS, SLAB, FENCE -> 1.6f
+        PLANKS, LOG, WORKBENCH, CACTUS, SLAB, FENCE,
+        PINE_LOG, CHERRY_LOG, MANGROVE_LOG,
+        PALM_LOG, DEAD_LOG -> 1.6f
         STAIRS, STAIRS_E, STAIRS_N, STAIRS_W,
         DOOR_CLOSED, DOOR_OPEN, DOOR_CLOSED_E, DOOR_CLOSED_N, DOOR_CLOSED_W,
         DOOR_OPEN_E, DOOR_OPEN_N, DOOR_OPEN_W,
@@ -962,6 +974,11 @@ object Blocks {
         STARLIGHT_ORE -> 0xFFF2D86E.toInt()
         JADE_ORE -> 0xFF34C478.toInt()
         YAO_DIAMOND_ORE -> 0xFF9AE6FF.toInt()
+        PINE_LOG -> 0xFF4A3421.toInt()
+        CHERRY_LOG -> 0xFF5A3A3A.toInt()
+        MANGROVE_LOG -> 0xFF6E3B2E.toInt()
+        PALM_LOG -> 0xFF9A7B52.toInt()
+        DEAD_LOG -> 0xFF9A958C.toInt()
         LEAVES_DARK -> 0xFF1E5E46.toInt()
         LEAVES_LIGHT -> 0xFF6FC84A.toInt()
         else -> 0xFFFFFFFF.toInt()
@@ -11921,7 +11938,9 @@ class World(
         val trunkBlock = when (family.shape) {
             Nature28.BAMBOO_CLUSTER -> Blocks.BAMBOO
             Nature28.CRYSTAL_CLUSTER -> Blocks.CRYSTAL
-            else -> if (biome == Survival.Biome.VOLCANO ||
+            else -> if (generatorVersion >= 37) {
+                Plants.trunkBlockFor(biome)
+            } else if (biome == Survival.Biome.VOLCANO ||
                 biome == Survival.Biome.BLACK_SAND
             ) {
                 Blocks.BASALT
@@ -11969,6 +11988,21 @@ class World(
                     continue
                 }
                 canopyCell(x + dx, cy, z + dz)
+                // Fluffy canopy (v6.9.0): sparse leaf
+                // tufts one cell past the disc edge so
+                // crowns stop looking knife-cut.
+                if (edge && generatorVersion >= 37 &&
+                    hash3(x + dx * 7, cy * 3, z + dz * 7) <
+                    Plants.FLUFF_CHANCE
+                ) {
+                    val fx = x + dx + when {
+                        dx == r -> 1; dx == -r -> -1; else -> 0
+                    }
+                    val fz = z + dz + when {
+                        dz == r -> 1; dz == -r -> -1; else -> 0
+                    }
+                    canopyCell(fx, cy, fz)
+                }
                 if (droop > 0 && edge) {
                     for (i in 1..droop) {
                         if (hash3(
@@ -12384,7 +12418,12 @@ class World(
                 }
             }
         }
-        for (dy in 0 until trunk) put(x, baseY + dy, z, Blocks.LOG, onlyAir = false)
+        val trunkBlock = if (pine && generatorVersion >= 37) {
+            Blocks.PINE_LOG
+        } else {
+            Blocks.LOG
+        }
+        for (dy in 0 until trunk) put(x, baseY + dy, z, trunkBlock, onlyAir = false)
         // Vines hang from the skirt edge, 2..5 long.
         for ((dx, dz) in arrayOf(
             intArrayOf(3, 0), intArrayOf(-3, 1), intArrayOf(1, 3),
@@ -12457,7 +12496,12 @@ class World(
                 }
             }
         }
-        for (dy in 0 until trunk) put(x, baseY + dy, z, Blocks.LOG, onlyAir = false)
+        val trunkBlock = if (pine && generatorVersion >= 37) {
+            Blocks.PINE_LOG
+        } else {
+            Blocks.LOG
+        }
+        for (dy in 0 until trunk) put(x, baseY + dy, z, trunkBlock, onlyAir = false)
     }
 
     // ---- raycast (voxel DDA) -------------------------------------------
