@@ -321,8 +321,13 @@ class V560Test {
         )
         val map = src("MapView.kt")
         assertTrue(map.contains("maybeScanMarkers"))
-        assertTrue(map.contains("cacheHighlight"))
-        assertTrue(map.contains("MapHighlight.matches"))
+        // v6.4.0: overlay mask replaces baked
+        // highlight; display-or-parent rule lives in
+        // MapEngine.highlightMask (V640Test guards it).
+        assertTrue(map.contains("highlightBitmap"))
+        assertTrue(
+            src("MapEngine.kt").contains("fun highlightMask(")
+        )
         assertFalse(map.contains("stride++"))
         // Contrast pushes channels apart.
         val raw = 0xFFF082B4.toInt()
@@ -369,8 +374,10 @@ class V560Test {
             )
         )
         assertTrue(src("Renderer.kt").contains("mapSurfaceColor"))
-        assertTrue(src("HudView.kt").contains("mapSurfaceColor"))
-        assertTrue(src("MapView.kt").contains("mapSurfaceColor"))
+        // v6.4.0: minimap + big map share the engine
+        // sampler, which reads the actual surface.
+        assertTrue(src("HudView.kt").contains("MapEngine.colorAt("))
+        assertTrue(src("MapEngine.kt").contains("mapSurfaceColor"))
     }
 
     @Test

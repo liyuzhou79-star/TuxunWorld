@@ -68,7 +68,7 @@ object MapEngine {
         val dz = (heightSouth - height).toFloat() /
             maxOf(1, step)
         // NW light: rising toward SE faces the light.
-        val facing = (-dx - dz) * 0.045f
+        val facing = (dx + dz) * 0.045f
         val byHeight = (height - sea).coerceIn(-24, 90) *
             0.0016f
         return (1f + facing + byHeight).coerceIn(0.68f, 1.34f)

@@ -122,12 +122,14 @@ class V480Test {
     @Test
     fun mapHighlightLabelFilterWiring() {
         val m = src("MapView.kt")
-        // In-flight render voided on highlight tap.
-        assertTrue(m.contains("renderGeneration++"))
-        // Highlight overlay covers sea + old generators.
-        assertTrue(m.contains("fun highlightOverlay"))
+        // v6.4.0: highlight is an overlay mask over
+        // the sampled grid (sea + old generators
+        // included by the sampler), never baked into
+        // the base bitmap, so no render can cover it.
+        assertTrue(m.contains("rebuildHighlightMask()"))
+        assertTrue(m.contains("highlightBitmap"))
         assertTrue(
-            m.contains("highlightOverlay(\n                w, x, z, Blocks.color(Blocks.WATER)")
+            src("MapEngine.kt").contains("fun highlightMask(")
         )
         // Full village name, drawn beside the dot.
         assertTrue(m.contains("\"村庄\""))

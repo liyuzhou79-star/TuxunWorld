@@ -427,7 +427,7 @@ class V360Test {
         assertTrue(world.contains("Biome.FLOWER_PLAINS"))
         assertTrue(world.contains("Biome.BLACK_SAND"))
         val map = source("MapView.kt")
-        assertTrue(map.contains("Ecology32.mapColor"))
+        assertTrue(source("MapEngine.kt").contains("Ecology32.mapColor"))
         assertTrue(map.contains("drawLegend"))
         assertTrue(map.contains("legendButtonRect"))
         assertTrue(map.contains("MapLegend.shouldResample"))

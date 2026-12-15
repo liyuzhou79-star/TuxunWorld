@@ -273,8 +273,11 @@ class V330Test {
         assertTrue(map.contains("private inline fun density"))
         assertTrue(map.contains("private inline fun screenX"))
         assertTrue(map.contains("private inline fun screenY"))
-        assertTrue(map.contains("private inline fun dim("))
-        assertTrue(map.contains("private inline fun shadeColor"))
+        // v6.4.0: dim/shade moved into the unified
+        // map engine as unexplored()/shade().
+        val engine = source("MapEngine.kt")
+        assertTrue(engine.contains("fun unexplored("))
+        assertTrue(engine.contains("fun shade("))
         assertTrue(map.contains("inline fun clampScale"))
         assertTrue(map.contains("inline fun cellBlocks"))
         assertTrue(map.contains("inline fun gridCells"))

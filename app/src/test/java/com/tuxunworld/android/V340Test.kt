@@ -155,9 +155,14 @@ class V340Test {
             renderer.contains("neighbourDueScratch")
         )
         assertTrue(renderer.contains("dirtyScratch"))
-        val map = File(root, "MapView.kt").readText()
+        // v6.4.0: pattern sampling lives in the
+        // unified engine, scratch is per-band.
+        val map = File(root, "MapEngine.kt").readText()
         assertTrue(map.contains("patternCenterInto"))
-        assertTrue(map.contains("patternScratch"))
+        assertTrue(
+            File(root, "MapView.kt").readText()
+                .contains("val scratch = IntArray(3)")
+        )
         val sound = File(root, "SoundFx.kt").readText()
         assertTrue(sound.contains("setMaxStreams(6)"))
         assertTrue(sound.contains("lastPlayMs"))

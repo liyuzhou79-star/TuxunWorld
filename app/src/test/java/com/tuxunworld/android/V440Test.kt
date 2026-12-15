@@ -145,7 +145,7 @@ class V440Test {
         assertTrue(map.contains("drawWatchtowerMarkers"))
         assertTrue(map.contains("buildingsVisible"))
         assertTrue(map.contains("highlightBiome"))
-        assertTrue(map.contains("parentBiomeAt"))
+        assertTrue(src("MapEngine.kt").contains("parentBiomeOf"))
     }
 
     @Test
