@@ -2449,6 +2449,18 @@ class World(
     private val ecoRareFreq: Float =
         if (generatorVersion >= 10) 0.0016f else 0.0024f
 
+    // Height-formula constants, third batch
+    // (v2.2.0): the plateau branch recomputed
+    // coldLevel - warmLevel per sampled cell
+    // though it depends only on constructor
+    // inputs. Same expression on the same field
+    // values, computed once; the biome/height
+    // formulas also read snowLineCached/exKCached
+    // directly instead of through snowLine()/exK()
+    // on every decision and cell.
+    private val v3LevelSpan: Float =
+        v3ColdLevel - v3WarmLevel
+
     /**
      * Ecosystem patch noises: district / medium / rare.
      * v10 (v1.27.0) uses lower frequencies so patches are
@@ -2496,18 +2508,29 @@ class World(
         temperature: Float, humidity: Float, height: Int,
         eco: Float, eco2: Float, ecoRare: Float
     ): Survival.Biome = when {
+        // Field-direct constants (v2.2.0): this
+        // decision runs about 512 times a chunk
+        // (main column plus jitter) and paid two
+        // getter calls per run for values that
+        // never change after construction.
         generatorVersion >= 10 -> Survival.biomeForV10(
-            temperature, humidity, height, SEA, snowLine(),
-            eco, eco2, ecoRare, exK()
+            temperature, humidity, height, SEA,
+            snowLineCached, eco, eco2, ecoRare, exKCached
         )
         generatorVersion >= 9 -> Survival.biomeForV9(
-            temperature, humidity, height, SEA, snowLine(),
-            eco, eco2, ecoRare, exK()
+            temperature, humidity, height, SEA,
+            snowLineCached, eco, eco2, ecoRare, exKCached
         )
         generatorVersion >= 8 ->
-            Survival.biomeForV8(temperature, humidity, height, SEA, snowLine())
+            Survival.biomeForV8(
+                temperature, humidity, height, SEA,
+                snowLineCached
+            )
         else ->
-            Survival.biomeFor(temperature, humidity, height, SEA, snowLine())
+            Survival.biomeFor(
+                temperature, humidity, height, SEA,
+                snowLineCached
+            )
     }
 
     /**
@@ -3202,6 +3225,64 @@ class World(
             )
         }
         return surfaceBlockAt(x, z, terrainHeight(x, z))
+    }
+
+    /**
+     * Far-terrain height with the chunk's pattern
+     * centre already resolved (v2.2.0): a far chunk
+     * asked [terrainHeight] for 81 corners and
+     * [farSurfaceBlock] for 64 cells, and every call
+     * re-resolved the same region's pattern centre
+     * through the memo (key build, ThreadLocal,
+     * compare, count). The chunk edge (16) divides
+     * the region edge (16384), so cell centres sit
+     * in the chunk's region; only right/bottom
+     * edge corners can cross into the next region,
+     * and those fall back to the exact old path.
+     * A null centre (pre-v14 or the dimension)
+     * is the old path for every column.
+     */
+    internal fun terrainHeightFar(
+        x: Int, z: Int, center: IntArray?,
+        regionX: Int, regionZ: Int
+    ): Int {
+        if (center != null &&
+            GiantPattern.regionOf(x) == regionX &&
+            GiantPattern.regionOf(z) == regionZ
+        ) {
+            if (GiantPattern.inBand(
+                    x - center[0], z - center[2]
+                )
+            ) {
+                return center[1] + yOffset
+            }
+            return terrainHeightRaw(x, z) + yOffset
+        }
+        return terrainHeight(x, z)
+    }
+
+    /** [farSurfaceBlock] with the centre resolved
+     *  once per far chunk (v2.2.0, see
+     *  [terrainHeightFar]). */
+    internal fun farSurfaceBlock(
+        x: Int, z: Int, center: IntArray?,
+        regionX: Int, regionZ: Int
+    ): Int {
+        if (center != null &&
+            GiantPattern.regionOf(x) == regionX &&
+            GiantPattern.regionOf(z) == regionZ
+        ) {
+            if (GiantPattern.inBand(
+                    x - center[0], z - center[2]
+                )
+            ) {
+                return Blocks.OBSIDIAN
+            }
+            return surfaceBlockCore(
+                x, z, terrainHeightRaw(x, z) + yOffset
+            )
+        }
+        return farSurfaceBlock(x, z)
     }
 
     private fun surfaceBlockCore(
@@ -4415,7 +4496,7 @@ class World(
         // k scales every exaggerated parameter (v8 slider); k=0 is
         // normal terrain and k=1 the classic exaggerated terrain,
         // so older generators reproduce exactly.
-        val k = exK()
+        val k = exKCached
         val warpAmp = v3WarpAmp
         val wx = x + (valueNoise(x * 0.004f + 900f, z * 0.004f + 900f) - 0.5f) * warpAmp
         val wz = z + (valueNoise(x * 0.004f + 1300f, z * 0.004f + 1300f) - 0.5f) * warpAmp
@@ -4427,10 +4508,18 @@ class World(
         val mountain = sample?.mountain ?: mountainMask(x, z)
         if (mountain > 0f) {
             val ridgeFreq = v3RidgeFreq
+            // Ridge products once (v2.2.0): wx *
+            // ridgeFreq fed both octaves (the second
+            // as (wx * ridgeFreq) * 2.3f), so the
+            // same two products in locals keep every
+            // float operation and its order.
+            val wxRidge = wx * ridgeFreq
+            val wzRidge = wz * ridgeFreq
             val ridgeRaw = valueNoise(
-                wx * ridgeFreq + 100f, wz * ridgeFreq + 100f
+                wxRidge + 100f, wzRidge + 100f
             ) * 0.7f + valueNoise(
-                wx * ridgeFreq * 2.3f + 300f, wz * ridgeFreq * 2.3f + 300f
+                wxRidge * 2.3f + 300f,
+                wzRidge * 2.3f + 300f
             ) * 0.3f
             val ridge = 1f - abs(2f * ridgeRaw - 1f)
             val crest = ridge * sqrt(ridge)
@@ -4449,7 +4538,10 @@ class World(
             } else {
                 SEA + 1.5f + hills * 2.5f
             }
-            h = h * (1f - valley * 0.85f) + floor * (valley * 0.85f)
+            // Blend amount once (v2.2.0): the same
+            // product fed both terms.
+            val valleyBlend = valley * 0.85f
+            h = h * (1f - valleyBlend) + floor * valleyBlend
         }
         // Plateaus: whole districts blended to a slowly varying level.
         // Snow plateaus sit higher; the rim follows the wide mask edge.
@@ -4461,10 +4553,8 @@ class World(
                 0.34f, 0.52f,
                 sample?.temperature ?: temperatureAt(x, z)
             )
-            val warmLevel = v3WarmLevel
-            val coldLevel = v3ColdLevel
-            val baseLevel = warmLevel +
-                (coldLevel - warmLevel) * coldFactor
+            val baseLevel = v3WarmLevel +
+                v3LevelSpan * coldFactor
             val level = baseLevel +
                 (valueNoise(x * 0.003f + 8000f, z * 0.003f + 8000f) - 0.5f) * 7f
             val blend = plateau * 0.9f
@@ -6034,63 +6124,85 @@ class World(
         }
         // Ores + ember rock flecks: one hash per cell,
         // writes only where an ore lands.
+        // Layer segments (v2.2.0): flags and the five
+        // ore cutoffs depend only on the layer, so
+        // they are constant across each layer's y
+        // range, yet every cell (about 28.4k a chunk
+        // at depth 128) read flagsByY[y] and the
+        // coal bound from the tables, and the fleck
+        // bounds rawCut[+5/+6] are the same cut82 /
+        // cut86 constants in every row. Segment
+        // bounds are the layer tops layerIndex uses;
+        // each segment loads its flags/cutoffs once
+        // per column into locals and the flecks
+        // compare the constants directly. Same
+        // values, same order, same writes.
+        val segEnds = intArrayOf(
+            minOf(top, Underground.lavaTop(depth)),
+            minOf(top, Underground.deepTop(depth)),
+            minOf(top, Underground.cavernTop(depth)),
+            top
+        )
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
                 val z = baseZ + lz
                 val hashBase = hash3ColumnBase(x, z)
-                // Cutoff cursor (v1.99.0): cutAt walks
-                // y * 7 without the multiply a cell;
-                // same slots.
-                var cutAt = 14
-                for (y in 2..top) {
-                    // Layer and thresholds from the
-                    // per-y table (v1.94.0); the coal
-                    // bound is the iron bound plus coal,
-                    // the old sum's last addition.
-                    val flags = flagsByY[y]
-                    // Raw integer compare (v1.95.0):
-                    // same decisions as the old float
-                    // quotient against the cumulative
-                    // thresholds, no division per cell.
-                    // Widest gate first (v1.99.0): the
-                    // coal bound is the widest ore
-                    // cutoff (cumulative chance at most
-                    // about 0.043), so about 96% of
-                    // cells paid five table reads and
-                    // compares only to reach the fleck
-                    // checks. Cutoffs are monotone
-                    // (cumulative thresholds), so past
-                    // the coal bound only the fleck
-                    // branches could ever match, in
-                    // their old order; inside the gate
-                    // the ore order is the old one.
-                    val r = hash3RawFromBase(hashBase, y)
-                    val ore = if (r <= rawCut[cutAt + 4]) {
-                        when {
-                            r <= rawCut[cutAt] ->
-                                Blocks.CRYSTAL
-                            r <= rawCut[cutAt + 1] ->
-                                Blocks.EMBER_ORE
-                            r <= rawCut[cutAt + 2] ->
-                                Blocks.GOLD
-                            r <= rawCut[cutAt + 3] ->
-                                Blocks.IRON_ORE
-                            else -> Blocks.COAL
+                var segStart = 2
+                for (segEnd in segEnds) {
+                    if (segStart > segEnd) {
+                        segStart = maxOf(segStart, segEnd + 1)
+                        continue
+                    }
+                    val cutAt = segStart * 7
+                    val flags = flagsByY[segStart]
+                    val cut0 = rawCut[cutAt]
+                    val cut1 = rawCut[cutAt + 1]
+                    val cut2 = rawCut[cutAt + 2]
+                    val cut3 = rawCut[cutAt + 3]
+                    val cut4 = rawCut[cutAt + 4]
+                    for (y in segStart..segEnd) {
+                        // Raw integer compare (v1.95.0):
+                        // same decisions as the old float
+                        // quotient against the cumulative
+                        // thresholds, no division per cell.
+                        // Widest gate first (v1.99.0): the
+                        // coal bound is the widest ore
+                        // cutoff (cumulative chance at most
+                        // about 0.043), so about 96% of
+                        // cells paid five table reads and
+                        // compares only to reach the fleck
+                        // checks. Cutoffs are monotone
+                        // (cumulative thresholds), so past
+                        // the coal bound only the fleck
+                        // branches could ever match, in
+                        // their old order; inside the gate
+                        // the ore order is the old one.
+                        val r = hash3RawFromBase(hashBase, y)
+                        val ore = if (r <= cut4) {
+                            when {
+                                r <= cut0 -> Blocks.CRYSTAL
+                                r <= cut1 -> Blocks.EMBER_ORE
+                                r <= cut2 -> Blocks.GOLD
+                                r <= cut3 -> Blocks.IRON_ORE
+                                else -> Blocks.COAL
+                            }
+                        } else {
+                            when {
+                                flags and 1 != 0 &&
+                                    r > cut82 ->
+                                    Blocks.EMBER_ROCK
+                                flags and 2 != 0 &&
+                                    r > cut86 ->
+                                    Blocks.STONE
+                                else -> -1
+                            }
                         }
-                    } else {
-                        when {
-                            flags and 1 != 0 &&
-                                r > rawCut[cutAt + 5] ->
-                                Blocks.EMBER_ROCK
-                            flags and 2 != 0 &&
-                                r > rawCut[cutAt + 6] ->
-                                Blocks.STONE
-                            else -> -1
+                        if (ore >= 0) {
+                            data.setLocal(lx, y, lz, ore)
                         }
                     }
-                    if (ore >= 0) data.setLocal(lx, y, lz, ore)
-                    cutAt += 7
+                    segStart = segEnd + 1
                 }
             }
         }

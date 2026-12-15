@@ -255,24 +255,46 @@ object ChunkMesher {
         data: FloatArray, faceAt: Int,
         maxBands: Int, surfaceMinY: Int
     ): Int {
-        val band = bandIndex(data, faceAt)
+        // Corners 0/1 read once (v2.2.0): bandIndex
+        // read the pair to place the band, the deep
+        // verdict read the same pair again, and
+        // faceTopAboveLimit then rescanned from
+        // corner 0 -- about 6669 faces a chunk at
+        // depth 128. One read pair now places the
+        // band (same minY, same reciprocal scale as
+        // bandIndex) and seeds the deep verdict:
+        // both corners at or below the limit plus
+        // corners 2..5 at or below it is exactly
+        // faceTopY <= limit, and the scan still
+        // stops at the first vertex over it. Same
+        // verdict, same slot.
+        val y0 = data[faceAt + 1]
+        val y1 = data[faceAt + VERTEX_FLOATS + 1]
+        val minY = if (y0 < y1) y0 else y1
+        val band = (minY * (1f / BAND_HEIGHT)).toInt()
+            .coerceAtLeast(0)
             .coerceAtMost(maxBands - 1)
-        // Deep early-out (v1.97.0): isDeepBand asks
-        // faceTopY <= surfaceMinY - 2. The face
-        // bottom (corners 0/1, the lowest) already
-        // over the limit settles it without the
-        // six-vertex scan, and the scan itself
-        // stops at the first vertex over the
-        // limit. Same verdict, same slot.
         val deep = if (surfaceMinY == Int.MIN_VALUE) {
             false
         } else {
             val limit = surfaceMinY - 2f
-            val y0 = data[faceAt + 1]
-            val y1 = data[faceAt + VERTEX_FLOATS + 1]
-            val minY = if (y0 < y1) y0 else y1
-            minY <= limit &&
-                !faceTopAboveLimit(data, faceAt, limit)
+            val maxCorner = if (y0 > y1) y0 else y1
+            if (!(minY <= limit) || maxCorner > limit) {
+                false
+            } else {
+                var above = false
+                var v = 2
+                while (v <= 5) {
+                    if (data[faceAt + v * VERTEX_FLOATS + 1] >
+                        limit
+                    ) {
+                        above = true
+                        break
+                    }
+                    v++
+                }
+                !above
+            }
         }
         return band * 2 + if (deep) 0 else 1
     }

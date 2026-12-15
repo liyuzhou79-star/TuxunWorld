@@ -69,6 +69,22 @@ object FarTerrain {
         // seaLevel + 0.88f computed once.
         val seaLevel = world.seaLevel
         val seaY = seaLevel + 0.88f
+        // Pattern centre once per far chunk
+        // (v2.2.0): 81 corner heights and 64 cell
+        // blocks each re-resolved the same region
+        // centre through the memo. Resolved here
+        // once; edge corners in the next region
+        // fall back inside the overloads.
+        val regionX = GiantPattern.regionOf(x0)
+        val regionZ = GiantPattern.regionOf(z0)
+        val patternCenter = if (
+            world.generatorVersion >= 14 &&
+            !world.isDimension
+        ) {
+            world.patternCenterRaw(regionX, regionZ)
+        } else {
+            null
+        }
         val cornerStride = cells + 1
         for (gz in 0..cells) {
             var at = gz * cornerStride
@@ -78,7 +94,9 @@ object FarTerrain {
                 // Height only (v1.28.0): surfaceEstimate also
                 // resolved biome/temperature/humidity per corner
                 // and the block was thrown away here.
-                val h = world.terrainHeight(wx, wz)
+                val h = world.terrainHeightFar(
+                    wx, wz, patternCenter, regionX, regionZ
+                )
                 val y = if (h < seaLevel) {
                     seaY
                 } else {
@@ -141,7 +159,9 @@ object FarTerrain {
                 // One pattern verdict (v1.93.0): the
                 // old height+block pair judged the
                 // carved band twice per cell.
-                val block = world.farSurfaceBlock(cx, cz)
+                val block = world.farSurfaceBlock(
+                    cx, cz, patternCenter, regionX, regionZ
+                )
                 if (block.toInt() != lastBlock) {
                     lastBlock = block.toInt()
                     Textures.uvInto(Textures.tileFor(block, 2), uv)

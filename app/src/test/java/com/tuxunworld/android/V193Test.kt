@@ -286,7 +286,7 @@ class V193Test {
         assertTrue(world.contains("fun farSurfaceBlock("))
         assertTrue(world.contains("GiantPattern.regionOf(x)"))
         val far = source("FarTerrain.kt")
-        assertTrue(far.contains("world.farSurfaceBlock(cx, cz)"))
+        assertTrue(far.contains("world.farSurfaceBlock("))
         val mesher = source("ChunkMesher.kt")
         assertTrue(mesher.contains("torchKept"))
         assertTrue(mesher.contains("scratch.opaqueCounts"))
