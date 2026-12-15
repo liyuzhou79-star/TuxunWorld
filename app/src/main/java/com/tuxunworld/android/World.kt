@@ -12418,12 +12418,7 @@ class World(
                 }
             }
         }
-        val trunkBlock = if (pine && generatorVersion >= 37) {
-            Blocks.PINE_LOG
-        } else {
-            Blocks.LOG
-        }
-        for (dy in 0 until trunk) put(x, baseY + dy, z, trunkBlock, onlyAir = false)
+        for (dy in 0 until trunk) put(x, baseY + dy, z, Blocks.LOG, onlyAir = false)
         // Vines hang from the skirt edge, 2..5 long.
         for ((dx, dz) in arrayOf(
             intArrayOf(3, 0), intArrayOf(-3, 1), intArrayOf(1, 3),
