@@ -56,7 +56,7 @@ object Rail {
     @PublishedApi internal const val BASE_UNSIGNED = 164
     @PublishedApi internal const val SHAPE_COUNT = 10
 
-    fun id(powered: Boolean, on: Boolean, shape: Int): Int {
+    inline fun id(powered: Boolean, on: Boolean, shape: Int): Int {
         val group = when {
             !powered -> 0
             on -> 2
@@ -99,7 +99,7 @@ object Rail {
     }
 
     /** The two directions a shape connects to. */
-    fun connections(shape: Int): IntArray = when (shape) {
+    inline fun connections(shape: Int): IntArray = when (shape) {
         SHAPE_NS -> intArrayOf(2, 0)
         SHAPE_EW -> intArrayOf(1, 3)
         2 -> intArrayOf(2, 1)
@@ -112,31 +112,31 @@ object Rail {
         else -> intArrayOf(3, 1)
     }
 
-    fun connectsTo(shape: Int, dir: Int): Boolean =
+    inline fun connectsTo(shape: Int, dir: Int): Boolean =
         connections(shape).contains(dir)
 
     inline fun opposite(dir: Int): Int = (dir + 2) % 4
 
     /** Same rail with a new shape (kind/power preserved). */
-    fun withShape(b: Int, shape: Int): Int =
+    inline fun withShape(b: Int, shape: Int): Int =
         if (isRail(b)) id(isPoweredRail(b), isPoweredOn(b), shape) else b
 
     /** Same powered rail with a new power state. */
-    fun withPower(b: Int, on: Boolean): Int =
+    inline fun withPower(b: Int, on: Boolean): Int =
         if (isPoweredRail(b)) id(true, on, shapeOf(b)) else b
 
     /** Bag item a rail variant drops as. */
     inline fun itemOf(b: Int): Int =
         if (isPoweredRail(b)) Items.POWERED_RAIL else Items.RAIL
 
-    fun nameOf(b: Int): String =
+    inline fun nameOf(b: Int): String =
         if (isPoweredRail(b)) "动力轨" else "轨道"
 
     /** A rail needs a solid block underneath (not another rail). */
     inline fun canSupport(below: Int): Boolean =
         Blocks.isSolid(below) && !isRail(below)
 
-    private fun curveShape(a: Int, b: Int): Int {
+    @PublishedApi internal inline fun curveShape(a: Int, b: Int): Int {
         val dirs = setOf(a, b)
         return when (dirs) {
             setOf(2, 1) -> 2
@@ -146,7 +146,7 @@ object Rail {
         }
     }
 
-    private fun slopeShape(dir: Int): Int = when (dir) {
+    @PublishedApi internal inline fun slopeShape(dir: Int): Int = when (dir) {
         2 -> 6
         1 -> 7
         0 -> 8

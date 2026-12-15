@@ -69,7 +69,7 @@ class WeatherSystem(seed: Long = 20261213L) {
     }
 
     /** Precipitation form for a biome; desert never precipitates. */
-    fun formFor(biome: Survival.Biome): Kind = when (biome) {
+    inline fun formFor(biome: Survival.Biome): Kind = when (biome) {
         Survival.Biome.DESERT, Survival.Biome.VOLCANO,
         Survival.Biome.CANYON -> Kind.CLEAR
         Survival.Biome.SNOW, Survival.Biome.GLACIER -> Kind.SNOW
@@ -77,7 +77,7 @@ class WeatherSystem(seed: Long = 20261213L) {
     }
 
     /** Chance a rain episode turns into a thunderstorm (v1.32.0). */
-    fun thunderChance(biome: Survival.Biome): Float = when (biome) {
+    inline fun thunderChance(biome: Survival.Biome): Float = when (biome) {
         Survival.Biome.RAINFOREST, Survival.Biome.JUNGLE,
         Survival.Biome.MANGROVE, Survival.Biome.WETLAND -> 0.35f
         Survival.Biome.PLAINS, Survival.Biome.MEADOW,
@@ -90,7 +90,7 @@ class WeatherSystem(seed: Long = 20261213L) {
     }
 
     /** Chance a clear episode turns to fog instead of rain. */
-    fun fogChance(biome: Survival.Biome): Float = when (biome) {
+    inline fun fogChance(biome: Survival.Biome): Float = when (biome) {
         Survival.Biome.WETLAND, Survival.Biome.MANGROVE,
         Survival.Biome.REEF, Survival.Biome.MEADOW,
         Survival.Biome.MUSHROOM_ISLE -> 0.35f
@@ -251,7 +251,7 @@ class WeatherSystem(seed: Long = 20261213L) {
     }
 
     /** Extra fog density (fog thickest, then thunder/rain). */
-    fun fogBonus(): Float = when (kind) {
+    inline fun fogBonus(): Float = when (kind) {
         Kind.FOG -> 0.020f * intensity
         Kind.THUNDER -> 0.013f * intensity
         Kind.RAIN -> 0.010f * intensity
@@ -260,7 +260,7 @@ class WeatherSystem(seed: Long = 20261213L) {
     }
 
     /** Fog-window shrink factor for the view-distance fog. */
-    fun fogShrink(): Float = when (kind) {
+    inline fun fogShrink(): Float = when (kind) {
         Kind.FOG -> 1f - 0.55f * intensity
         Kind.THUNDER -> 1f - 0.32f * intensity
         Kind.RAIN -> 1f - 0.25f * intensity
@@ -269,7 +269,7 @@ class WeatherSystem(seed: Long = 20261213L) {
     }
 
     /** Sky darkening factor 0..1 multiplied into daylight colour. */
-    fun skyDim(): Float = when (kind) {
+    inline fun skyDim(): Float = when (kind) {
         Kind.THUNDER -> 1f - 0.48f * intensity
         Kind.RAIN -> 1f - 0.38f * intensity
         Kind.FOG -> 1f - 0.18f * intensity
@@ -278,12 +278,12 @@ class WeatherSystem(seed: Long = 20261213L) {
     }
 
     /** Rain-sound level: thunder rains too, fog is silent. */
-    fun rainLevel(): Float = when (kind) {
+    inline fun rainLevel(): Float = when (kind) {
         Kind.RAIN, Kind.THUNDER -> intensity
         else -> 0f
     }
 
-    fun label(): String = when (kind) {
+    inline fun label(): String = when (kind) {
         Kind.THUNDER -> "雷雨"
         Kind.RAIN -> "雨天"
         Kind.SNOW -> "雪天"
@@ -317,7 +317,7 @@ object SnowCover {
     const val TICK_SECONDS = 0.5f
     const val RADIUS = 24
 
-    fun canSettle(biome: Survival.Biome): Boolean =
+    inline fun canSettle(biome: Survival.Biome): Boolean =
         biome != Survival.Biome.DESERT &&
             biome != Survival.Biome.VOLCANO &&
             biome != Survival.Biome.CANYON &&
@@ -333,7 +333,7 @@ object SnowCover {
      * above the surface when settling fresh, or the snow cell
      * itself when thickening (renderer passes both cases).
      */
-    fun settle(top: Int, below: Int): Int? = when {
+    inline fun settle(top: Int, below: Int): Int? = when {
         top == Blocks.SNOW_LAYER -> Blocks.SNOW
         top == Blocks.AIR && below == Blocks.SNOW -> Blocks.SNOW_LAYER
         top == Blocks.AIR && (below == Blocks.GRASS ||
@@ -351,7 +351,7 @@ object SnowCover {
     }
 
     /** Melt step for a snow cell; null = stays. */
-    fun melt(top: Int, below: Int): Int? = when {
+    inline fun melt(top: Int, below: Int): Int? = when {
         top == Blocks.SNOW_LAYER -> Blocks.AIR
         top == Blocks.SNOW && (below == Blocks.LEAVES ||
             below == Blocks.LEAVES_DARK ||
@@ -456,12 +456,12 @@ object Animals {
      * v1.38.0 gives the volcano its lava beast and the reef its
      * fish, so only the unlit cave biomes stay empty.
      */
-    fun canSpawnIn(biome: Survival.Biome): Boolean =
+    inline fun canSpawnIn(biome: Survival.Biome): Boolean =
         biome != Survival.Biome.CAVE &&
             biome != Survival.Biome.STALACTITE
 
     /** Reef fish and turtles live in water; the rest walk. */
-    fun isSwimmer(kind: Int): Boolean =
+    inline fun isSwimmer(kind: Int): Boolean =
         kind == REEF_FISH || kind == REEF_TURTLE
 
     /**
@@ -469,12 +469,12 @@ object Animals {
      * the fish cell and the cell below must both be water, so a
      * school never appears on a beach or inside coral rock.
      */
-    fun fishWaterOk(atFish: Int, below: Int): Boolean =
+    inline fun fishWaterOk(atFish: Int, below: Int): Boolean =
         (atFish == Blocks.WATER || WaterFlow.isFlowing(atFish)) &&
             (below == Blocks.WATER || WaterFlow.isFlowing(below))
 
     /** Biome fauna table: which kind a [roll] in 0..1 produces. */
-    fun kindFor(biome: Survival.Biome, roll: Float): Int = when (biome) {
+    inline fun kindFor(biome: Survival.Biome, roll: Float): Int = when (biome) {
         // Rainforest toucan (v1.67.0) hops the forest floor;
         // moss sloth (v1.53.0) keeps a share.
         Survival.Biome.RAINFOREST -> when {
@@ -624,7 +624,7 @@ object Animals {
     }
 
     /** Herd size for a spawn event (v1.27.0: bigger groups). */
-    fun herdSize(kind: Int, roll: Float): Int = when (kind) {
+    inline fun herdSize(kind: Int, roll: Float): Int = when (kind) {
         SHEEP, GOAT -> when {
             roll < 0.30f -> 5
             roll < 0.60f -> 4
@@ -728,12 +728,12 @@ object Animals {
     }
 
     /** Expected animal spawns per minute at full candidate success. */
-    fun spawnsPerMinute(successRate: Float): Float =
+    inline fun spawnsPerMinute(successRate: Float): Float =
         60f / SPAWN_INTERVAL_SECONDS * successRate *
             herdSize(SHEEP, 0.5f)
 
     /** Daytime window for animal spawning (not the monster night). */
-    fun spawnWindow(timeOfDay: Float): Boolean = !Survival.isNight(timeOfDay)
+    inline fun spawnWindow(timeOfDay: Float): Boolean = !Survival.isNight(timeOfDay)
 
     /**
      * Unit flee direction away from the attacker at ([fromX], [fromZ]).
@@ -750,7 +750,7 @@ object Animals {
     }
 
     /** Loot item id dropped by an animal kind. */
-    fun lootFor(kind: Int): Int = when (kind) {
+    inline fun lootFor(kind: Int): Int = when (kind) {
         SHEEP, GOAT, FOX -> Blocks.WOOL.toInt()
         PARROT -> Blocks.RAIN_FLOWER.toInt()
         BIRD -> Items.BERRY_SEEDS
@@ -793,7 +793,7 @@ object Animals {
     }
 
     /** Health per kind (v1.32.0 table; sheep/chicken unchanged). */
-    fun healthFor(kind: Int): Int = when (kind) {
+    inline fun healthFor(kind: Int): Int = when (kind) {
         SHEEP, GOAT -> SHEEP_HEALTH
         FOX -> 6
         BIRD, REEF_FISH -> 3
@@ -835,7 +835,7 @@ object Animals {
     }
 
     /** Wander speed per kind: lizards dart, foxes trot. */
-    fun wanderSpeed(kind: Int): Float = when (kind) {
+    inline fun wanderSpeed(kind: Int): Float = when (kind) {
         LIZARD -> 2.1f
         BIRD -> 1.6f
         FOX -> 1.5f
@@ -878,7 +878,7 @@ object Animals {
     }
 
     /** Flee speed per kind: the new kinds are quick. */
-    fun fleeSpeed(kind: Int): Float = when (kind) {
+    inline fun fleeSpeed(kind: Int): Float = when (kind) {
         BIRD -> 5.2f
         LIZARD -> 4.6f
         FOX -> 4.4f
@@ -926,7 +926,7 @@ object Animals {
     // launch speed, for every animal every tick. Zero
     // means the kind does not hop; every nonzero value
     // is the old when's value for that kind, unchanged.
-    private val HOP_VY = floatArrayOf(
+    @PublishedApi internal val HOP_VY = floatArrayOf(
         0f, 0f, 6.4f, 5.2f, 5.8f, 0f, 0f, 7.2f, 0f, 0f,
         0f, 0f, 0f, 0f, 0f, 0f, 6.8f, 7.6f, 0f, 0f,
         6.0f, 0f, 4.6f, 5.0f, 0f, 0f, 6.4f, 0f, 0f, 5.6f,
@@ -935,6 +935,6 @@ object Animals {
     )
 
     /** Hop launch speed for [kind], 0f when it never hops. */
-    fun hopVy(kind: Int): Float =
+    inline fun hopVy(kind: Int): Float =
         if (kind in HOP_VY.indices) HOP_VY[kind] else 0f
 }

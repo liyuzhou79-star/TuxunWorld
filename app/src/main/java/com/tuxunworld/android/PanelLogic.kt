@@ -17,7 +17,7 @@ object PanelLogic {
      * The window keeps a margin above the visible area so small scrolls
      * do not need a refill.
      */
-    fun windowStart(totalRows: Int, firstVisible: Int): Int {
+    inline fun windowStart(totalRows: Int, firstVisible: Int): Int {
         if (totalRows <= WINDOW_ROWS) return 0
         val margin = WINDOW_ROWS / 4
         val start = (firstVisible - margin).coerceIn(0, totalRows - WINDOW_ROWS)
@@ -25,7 +25,7 @@ object PanelLogic {
     }
 
     /** True when scrolling to [firstVisible] needs a fresh window. */
-    fun needsRefill(totalRows: Int, windowStart: Int, firstVisible: Int, visibleRows: Int): Boolean {
+    inline fun needsRefill(totalRows: Int, windowStart: Int, firstVisible: Int, visibleRows: Int): Boolean {
         if (totalRows <= WINDOW_ROWS) return false
         val margin = 6
         val windowEnd = windowStart + WINDOW_ROWS
@@ -37,30 +37,30 @@ object PanelLogic {
     }
 
     /** Clamp a scroll offset (px) for [contentPx] of rows in [viewportPx]. */
-    fun clampScroll(scrollPx: Float, contentPx: Float, viewportPx: Float): Float {
+    inline fun clampScroll(scrollPx: Float, contentPx: Float, viewportPx: Float): Float {
         val maxScroll = max(0f, contentPx - viewportPx)
         return scrollPx.coerceIn(0f, maxScroll)
     }
 
     /** Slider fraction 0..1 -> value in [min, max]. */
-    fun sliderToValue(fraction: Float, min: Float, max: Float): Float =
+    inline fun sliderToValue(fraction: Float, min: Float, max: Float): Float =
         min + fraction.coerceIn(0f, 1f) * (max - min)
 
     /** Value in [min, max] -> slider fraction 0..1. */
-    fun valueToSlider(value: Float, min: Float, max: Float): Float {
+    inline fun valueToSlider(value: Float, min: Float, max: Float): Float {
         if (max <= min) return 0f
         return ((value - min) / (max - min)).coerceIn(0f, 1f)
     }
 
     /** Stepped slider: snap [value] to [steps] equal steps in [min, max]. */
-    fun snapStepped(value: Float, min: Float, max: Float, steps: Int): Float {
+    inline fun snapStepped(value: Float, min: Float, max: Float, steps: Int): Float {
         if (steps <= 0) return value.coerceIn(min, max)
         val stepSize = (max - min) / steps
         val snapped = min + Math.round((value - min) / stepSize) * stepSize
         return snapped.coerceIn(min, max)
     }
 
-    fun visibleRowCount(viewportPx: Float, rowPx: Float): Int {
+    inline fun visibleRowCount(viewportPx: Float, rowPx: Float): Int {
         if (rowPx <= 0f) return 1
         return min(64, max(1, (viewportPx / rowPx).toInt() + 2))
     }
@@ -73,10 +73,10 @@ object HudLayout {
     const val IDLE_FADE_START_SECONDS = 4f
     const val IDLE_ALPHA = 0.45f
 
-    fun clampButtonScale(scale: Float): Float =
+    inline fun clampButtonScale(scale: Float): Float =
         scale.coerceIn(BUTTON_SCALE_MIN, BUTTON_SCALE_MAX)
 
-    fun buttonSize(baseDp: Float, scale: Float): Float =
+    inline fun buttonSize(baseDp: Float, scale: Float): Float =
         baseDp * clampButtonScale(scale)
 
     // Custom button layout: offsets (dp) from default positions.
@@ -87,9 +87,9 @@ object HudLayout {
         "跳", "挖", "放", "降", "合成", "背包", "飞行", "暂停", "摇杆", "快捷栏"
     )
 
-    fun defaultLayout(): FloatArray = FloatArray(LAYOUT_COUNT * 2)
+    inline fun defaultLayout(): FloatArray = FloatArray(LAYOUT_COUNT * 2)
 
-    fun encodeLayout(layout: FloatArray): String =
+    inline fun encodeLayout(layout: FloatArray): String =
         layout.joinToString(",") { it.toInt().toString() }
 
     fun decodeLayout(text: String?): FloatArray {
@@ -142,7 +142,7 @@ object HudLayout {
     }
 
     /** Clamp an offset so the item stays inside the safe area. */
-    fun clampOffset(
+    inline fun clampOffset(
         rect: FloatArray, dx: Float, dy: Float,
         widthDp: Float, heightDp: Float, margin: Float = 4f
     ): FloatArray {
@@ -152,7 +152,7 @@ object HudLayout {
     }
 
     /** Hotbar alpha: full while touched, fades after idle time. */
-    fun idleAlpha(idleSeconds: Float): Float {
+    inline fun idleAlpha(idleSeconds: Float): Float {
         if (idleSeconds <= IDLE_FADE_START_SECONDS) return 1f
         val t = (idleSeconds - IDLE_FADE_START_SECONDS).coerceIn(0f, 1f)
         return 1f - (1f - IDLE_ALPHA) * t
@@ -333,12 +333,12 @@ object BagLayout {
     const val HOTBAR_SLOTS = 12
 
     /** Text-zone growth with the font setting (capped). */
-    fun textScale(fontScale: Float): Float =
+    inline fun textScale(fontScale: Float): Float =
         1f + (fontScale.coerceIn(0.8f, 1.6f) - 1f) * 0.7f
 
-    fun panelW(screenWDp: Float): Float = min(920f, screenWDp - 12f)
-    fun panelH(screenHDp: Float): Float = min(640f, screenHDp - 8f)
-    fun contentW(panelWDp: Float): Float = panelWDp - SIDE_PAD * 2f
+    inline fun panelW(screenWDp: Float): Float = min(920f, screenWDp - 12f)
+    inline fun panelH(screenHDp: Float): Float = min(640f, screenHDp - 8f)
+    inline fun contentW(panelWDp: Float): Float = panelWDp - SIDE_PAD * 2f
 
     /**
      * Compact zone scale for short panels (v1.74.0): in
@@ -348,54 +348,54 @@ object BagLayout {
      * shrink proportionally (floor 0.55) so the zones
      * never overlap and the viewport keeps >= 48dp.
      */
-    fun compact(panelHDp: Float): Float =
+    inline fun compact(panelHDp: Float): Float =
         (panelHDp / 560f).coerceIn(0.55f, 1f)
 
-    fun modeH(fontScale: Float, panelHDp: Float = 640f): Float =
+    inline fun modeH(fontScale: Float, panelHDp: Float = 640f): Float =
         38f * textScale(fontScale) * compact(panelHDp)
-    fun tabsH(fontScale: Float, panelHDp: Float = 640f): Float =
+    inline fun tabsH(fontScale: Float, panelHDp: Float = 640f): Float =
         40f * textScale(fontScale) * compact(panelHDp)
-    fun infoH(fontScale: Float, panelHDp: Float = 640f): Float =
+    inline fun infoH(fontScale: Float, panelHDp: Float = 640f): Float =
         38f * textScale(fontScale) * compact(panelHDp)
-    fun hotbarH(fontScale: Float, panelHDp: Float = 640f): Float =
+    inline fun hotbarH(fontScale: Float, panelHDp: Float = 640f): Float =
         (50f + 6f * (textScale(fontScale) - 1f)) * compact(panelHDp)
 
     /** Y (panel space) of each fixed zone. */
-    fun modeY(): Float = TITLE_H + 4f
-    fun tabsY(fontScale: Float, panelHDp: Float = 640f): Float =
+    inline fun modeY(): Float = TITLE_H + 4f
+    inline fun tabsY(fontScale: Float, panelHDp: Float = 640f): Float =
         modeY() + modeH(fontScale, panelHDp) + GAP
-    fun gridY(fontScale: Float, panelHDp: Float = 640f): Float =
+    inline fun gridY(fontScale: Float, panelHDp: Float = 640f): Float =
         tabsY(fontScale, panelHDp) + tabsH(fontScale, panelHDp) + 8f
-    fun footerY(panelHDp: Float): Float = panelHDp - FOOTER_H
-    fun hotbarY(panelHDp: Float, fontScale: Float): Float =
+    inline fun footerY(panelHDp: Float): Float = panelHDp - FOOTER_H
+    inline fun hotbarY(panelHDp: Float, fontScale: Float): Float =
         footerY(panelHDp) - GAP - hotbarH(fontScale, panelHDp)
-    fun infoY(panelHDp: Float, fontScale: Float): Float =
+    inline fun infoY(panelHDp: Float, fontScale: Float): Float =
         hotbarY(panelHDp, fontScale) - GAP - infoH(fontScale, panelHDp)
 
     /** Height of the scrolling array viewport (never negative). */
-    fun gridH(panelHDp: Float, fontScale: Float): Float =
+    inline fun gridH(panelHDp: Float, fontScale: Float): Float =
         max(
             48f,
             infoY(panelHDp, fontScale) - 8f -
                 gridY(fontScale, panelHDp)
         )
 
-    fun cols(contentWDp: Float): Int =
+    inline fun cols(contentWDp: Float): Int =
         (contentWDp / CELL_TARGET).toInt().coerceIn(MIN_COLS, MAX_COLS)
 
     /** Square cell pitch: cell + gap, same across and down. */
-    fun cellPitch(contentWDp: Float): Float =
+    inline fun cellPitch(contentWDp: Float): Float =
         contentWDp / cols(contentWDp)
 
-    fun rows(itemCount: Int, contentWDp: Float): Int =
+    inline fun rows(itemCount: Int, contentWDp: Float): Int =
         if (itemCount <= 0) 0
         else (itemCount + cols(contentWDp) - 1) / cols(contentWDp)
 
-    fun gridContentH(itemCount: Int, contentWDp: Float): Float =
+    inline fun gridContentH(itemCount: Int, contentWDp: Float): Float =
         if (itemCount <= 0) 0f
         else rows(itemCount, contentWDp) * cellPitch(contentWDp) - GAP
 
-    fun maxScroll(
+    inline fun maxScroll(
         itemCount: Int, contentWDp: Float,
         panelHDp: Float, fontScale: Float
     ): Float = max(
@@ -403,7 +403,7 @@ object BagLayout {
         gridContentH(itemCount, contentWDp) - gridH(panelHDp, fontScale)
     )
 
-    fun clampScroll(
+    inline fun clampScroll(
         scroll: Float, itemCount: Int, contentWDp: Float,
         panelHDp: Float, fontScale: Float
     ): Float = scroll.coerceIn(
@@ -416,7 +416,7 @@ object BagLayout {
      * overlap each other or the fixed zones once clipped to
      * the grid viewport [gridY, gridY + gridH].
      */
-    fun cellRect(
+    inline fun cellRect(
         index: Int, scroll: Float,
         contentWDp: Float, fontScale: Float
     ): FloatArray {
@@ -432,7 +432,7 @@ object BagLayout {
     }
 
     /** Rect of hotbar slot [slot] (fixed zone, never scrolls). */
-    fun hotbarRect(
+    inline fun hotbarRect(
         slot: Int, contentWDp: Float,
         panelHDp: Float, fontScale: Float
     ): FloatArray {
@@ -445,15 +445,15 @@ object BagLayout {
     }
 
     /** Hotbar name text height that fits a slot at any font. */
-    fun hotbarNameH(contentWDp: Float, fontScale: Float): Float =
+    inline fun hotbarNameH(contentWDp: Float, fontScale: Float): Float =
         min(13f * fontScale, contentWDp / HOTBAR_SLOTS * 0.24f)
 
     /** Category tab text height that fits a tab. */
-    fun tabTextH(contentWDp: Float, fontScale: Float): Float =
+    inline fun tabTextH(contentWDp: Float, fontScale: Float): Float =
         min(24f * fontScale, contentWDp / 4f * 0.16f)
 
     /** Icon size inside a cell: large and clear (v1.73.0). */
-    fun iconSize(cellDp: Float): Float = cellDp * 0.88f
+    inline fun iconSize(cellDp: Float): Float = cellDp * 0.88f
 }
 
 /**
@@ -521,7 +521,7 @@ object MapZoom {
      * point under the focus stays under the focus (no jump).
      * Returns [centerX, centerZ].
      */
-    fun anchoredCenter(
+    inline fun anchoredCenter(
         centerX: Float, centerZ: Float,
         oldScale: Float, newScale: Float,
         focusX: Float, focusY: Float,
@@ -543,7 +543,7 @@ object MapZoom {
      * a Float centre snapped to whole blocks at 10M,
      * so pinch zoom jumped. Returns [centerX, centerZ].
      */
-    fun anchoredCenter(
+    inline fun anchoredCenter(
         centerX: Double, centerZ: Double,
         oldScale: Float, newScale: Float,
         focusX: Float, focusY: Float,
@@ -563,7 +563,7 @@ object MapZoom {
     }
 
     /** World point under a screen point (px -> blocks). */
-    fun worldAt(
+    inline fun worldAt(
         centerX: Float, centerZ: Float, scale: Float,
         xPx: Float, yPx: Float, widthPx: Float, heightPx: Float
     ): FloatArray = floatArrayOf(
@@ -576,7 +576,7 @@ object MapZoom {
      * higher and steeper ground reads brighter, deep water
      * darker. Bounded so colours never blow out.
      */
-    fun shade(height: Int, slope: Int, sea: Int): Float {
+    inline fun shade(height: Int, slope: Int, sea: Int): Float {
         val byHeight = 1f + (height - sea).coerceIn(-24, 90) * 0.0022f
         val bySlope = 1f + slope.coerceIn(0, 24) * 0.006f
         return (byHeight * bySlope).coerceIn(0.72f, 1.28f)
@@ -586,9 +586,9 @@ object MapZoom {
 /** Creative/survival switching rules (v1.73.0). */
 object ModeSwitch {
     /** LAN guests may not switch: the host world sets the mode. */
-    fun canSwitch(lanGuest: Boolean): Boolean = !lanGuest
+    inline fun canSwitch(lanGuest: Boolean): Boolean = !lanGuest
 
-    fun label(creative: Boolean, lanGuest: Boolean): String = when {
+    inline fun label(creative: Boolean, lanGuest: Boolean): String = when {
         lanGuest && creative -> "模式：创造（联机客人不能切换）"
         lanGuest -> "模式：生存（联机客人不能切换）"
         creative -> "模式：创造（放方块不消耗）"
@@ -607,7 +607,7 @@ object ModeSwitch {
      * to creative keeps the current flight state (flight
      * becomes available immediately).
      */
-    fun toggle(creative: Boolean, fly: Boolean): Result {
+    inline fun toggle(creative: Boolean, fly: Boolean): Result {
         val next = !creative
         return Result(
             creative = next,
@@ -619,7 +619,7 @@ object ModeSwitch {
 
 /** Creative map teleport rules (v1.73.0). */
 object MapTeleport {
-    fun canTeleport(creative: Boolean): Boolean = creative
+    inline fun canTeleport(creative: Boolean): Boolean = creative
 
     /**
      * Safe landing feet Y for a map point: one block above
@@ -627,7 +627,7 @@ object MapTeleport {
      * building top, whichever is higher), never below the
      * water surface. [topSolidY] is -1 when unloaded.
      */
-    fun landingY(terrainH: Int, topSolidY: Int, sea: Int): Float {
+    inline fun landingY(terrainH: Int, topSolidY: Int, sea: Int): Float {
         val surface = max(terrainH, topSolidY)
         return max(surface, sea) + 1.01f
     }

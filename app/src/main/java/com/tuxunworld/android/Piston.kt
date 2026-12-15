@@ -46,7 +46,7 @@ object Piston {
     @PublishedApi internal const val BASE_UNSIGNED = 128
     @PublishedApi internal const val GROUP_COUNT = 6
 
-    fun id(sticky: Boolean, extended: Boolean, head: Boolean, facing: Int): Int {
+    inline fun id(sticky: Boolean, extended: Boolean, head: Boolean, facing: Int): Int {
         val group = when {
             head -> if (sticky) 5 else 2
             extended -> if (sticky) 4 else 1
@@ -95,16 +95,16 @@ object Piston {
         return (unsigned - BASE_UNSIGNED) % 6
     }
 
-    fun dirOf(b: Int): IntArray = DIRS[facingOf(b)]
+    inline fun dirOf(b: Int): IntArray = DIRS[facingOf(b)]
 
     /** Bag item a piston variant drops as. */
     inline fun itemOf(b: Int): Int =
         if (isSticky(b)) Items.STICKY_PISTON else Items.PISTON
 
-    fun nameOf(b: Int): String =
+    inline fun nameOf(b: Int): String =
         if (isSticky(b)) "黏性活塞" else "活塞"
 
-    fun facingName(facing: Int): String = when (facing) {
+    inline fun facingName(facing: Int): String = when (facing) {
         0 -> "南"
         1 -> "东"
         2 -> "北"
@@ -118,20 +118,20 @@ object Piston {
      * (past ~52 degrees) pushes up/down, otherwise the yaw quadrant.
      * The piston pushes away from the player, the way they face.
      */
-    fun facingFromLook(yaw: Float, pitch: Float): Int = when {
+    inline fun facingFromLook(yaw: Float, pitch: Float): Int = when {
         pitch > 0.9f -> 4
         pitch < -0.9f -> 5
         else -> Blocks.facingFromYaw(yaw)
     }
 
     /** Desired base id for a power state (head/foreign ids unchanged). */
-    fun desiredId(b: Int, powered: Boolean): Int {
+    inline fun desiredId(b: Int, powered: Boolean): Int {
         if (!isPiston(b)) return b
         return id(isSticky(b), powered, false, facingOf(b))
     }
 
     /** Cells the head/chain may overwrite: air and liquids. */
-    fun isReplaceable(b: Int): Boolean =
+    inline fun isReplaceable(b: Int): Boolean =
         b == Blocks.AIR || b == Blocks.WATER ||
             b == Blocks.WATERFALL || b == Blocks.LAVA ||
             WaterFlow.isFlowing(b)
@@ -142,7 +142,7 @@ object Piston {
      * pistons (any state, head included) never move, and rails
      * (v1.27.0) stay put so a push cannot break a track.
      */
-    fun isPushable(b: Int): Boolean =
+    inline fun isPushable(b: Int): Boolean =
         !isReplaceable(b) && b != Blocks.BEDROCK && !isAny(b) &&
             !Blocks.isStarGate(b) && !Blocks.isDoor(b) &&
             !Blocks.isBed(b) && !Rail.isRail(b)

@@ -35,16 +35,16 @@ object Perf {
         kotlin.math.sin(seg * Math.PI.toFloat() * 2f / 12f)
     }
 
-    private val FRUSTUM_AXES = intArrayOf(0, 0, 1, 1, 2, 2)
-    private val FRUSTUM_SIGNS = floatArrayOf(1f, -1f, 1f, -1f, 1f, -1f)
+    @PublishedApi internal val FRUSTUM_AXES = intArrayOf(0, 0, 1, 1, 2, 2)
+    @PublishedApi internal val FRUSTUM_SIGNS = floatArrayOf(1f, -1f, 1f, -1f, 1f, -1f)
 
     /** Frame-rate cap choices in settings; 0 means unlimited. */
     val FPS_CAPS = listOf(60, 90, 120, 144, 0)
 
-    fun fpsCapLabel(cap: Int): String = if (cap <= 0) "不限" else cap.toString()
+    inline fun fpsCapLabel(cap: Int): String = if (cap <= 0) "不限" else cap.toString()
 
     /** Next cap when the settings row is tapped. */
-    fun nextFpsCap(cap: Int): Int {
+    inline fun nextFpsCap(cap: Int): Int {
         val idx = FPS_CAPS.indexOf(cap)
         return FPS_CAPS[(idx + 1).mod(FPS_CAPS.size)]
     }
@@ -59,13 +59,13 @@ object Perf {
     val FONT_SCALE_LABELS = listOf("标准", "大", "特大")
     const val DEFAULT_FONT_SCALE_INDEX = 1
 
-    fun fontScale(index: Int): Float =
+    inline fun fontScale(index: Int): Float =
         FONT_SCALES[index.coerceIn(0, FONT_SCALES.size - 1)]
 
-    fun nextFontScaleIndex(index: Int): Int =
+    inline fun nextFontScaleIndex(index: Int): Int =
         (index + 1).mod(FONT_SCALES.size)
 
-    fun nextRenderScaleIndex(index: Int): Int =
+    inline fun nextRenderScaleIndex(index: Int): Int =
         (index + 1).mod(RENDER_SCALES.size)
 
     /** Anti-aliasing choices (v1.24.0): off / 2x / 4x MSAA samples.
@@ -74,7 +74,7 @@ object Perf {
     val MSAA_LABELS = listOf("关（最省电）", "2x（均衡）", "4x（最清晰·吃性能）")
     const val DEFAULT_MSAA_INDEX = 1
 
-    fun msaaSamples(index: Int): Int =
+    inline fun msaaSamples(index: Int): Int =
         MSAA_SAMPLES[index.coerceIn(0, MSAA_SAMPLES.size - 1)]
 
     // ---- lighting quality (v1.24.0): off / basic / fine --------
@@ -88,7 +88,7 @@ object Perf {
     const val DEFAULT_LIGHTING_INDEX = 1
     val LIGHTING_AO = floatArrayOf(0f, 0.55f, 0.8f)
 
-    fun lightingAo(index: Int): Float =
+    inline fun lightingAo(index: Int): Float =
         LIGHTING_AO[index.coerceIn(0, LIGHTING_AO.size - 1)]
 
     // ---- brightness / exposure (v1.25.0 calibration) ------------
@@ -98,10 +98,10 @@ object Perf {
     const val DEFAULT_BRIGHTNESS_INDEX = 1
     val BRIGHTNESS_FACTORS = floatArrayOf(1.0f, 1.12f, 1.24f)
 
-    fun brightnessFactor(index: Int): Float =
+    inline fun brightnessFactor(index: Int): Float =
         BRIGHTNESS_FACTORS[index.coerceIn(0, BRIGHTNESS_FACTORS.size - 1)]
 
-    fun nextBrightnessIndex(index: Int): Int =
+    inline fun nextBrightnessIndex(index: Int): Int =
         (index + 1).mod(BRIGHTNESS_LABELS.size)
 
     // Creative dig speed (v1.25.0): normal rhythm by default so a
@@ -109,29 +109,29 @@ object Perf {
     val DIG_SPEED_LABELS = arrayOf("正常频率（推荐）", "毫秒级秒挖")
     const val DEFAULT_DIG_SPEED_INDEX = 0
 
-    fun nextDigSpeedIndex(index: Int): Int =
+    inline fun nextDigSpeedIndex(index: Int): Int =
         (index + 1).mod(DIG_SPEED_LABELS.size)
 
     /** Seconds to break any creative block (bedrock excluded). */
-    fun creativeDigSeconds(index: Int): Float =
+    inline fun creativeDigSeconds(index: Int): Float =
         if (index == 1) 0.03f else 0.28f
 
     /** Pause before the next block can start breaking. */
-    fun digCooldownSeconds(index: Int, creative: Boolean): Float =
+    inline fun digCooldownSeconds(index: Int, creative: Boolean): Float =
         when {
             !creative -> 0.12f
             index == 1 -> 0.05f
             else -> 0.22f
         }
 
-    fun nextLightingIndex(index: Int): Int =
+    inline fun nextLightingIndex(index: Int): Int =
         (index + 1).mod(LIGHTING_LABELS.size)
 
-    fun nextMsaaIndex(index: Int): Int =
+    inline fun nextMsaaIndex(index: Int): Int =
         (index + 1).mod(MSAA_SAMPLES.size)
 
     /** Surface pixel size for a view size at [scale], at least 1x1. */
-    fun scaledSize(width: Int, height: Int, scale: Float): IntArray {
+    inline fun scaledSize(width: Int, height: Int, scale: Float): IntArray {
         val s = scale.coerceIn(0.5f, 1f)
         return intArrayOf(
             max(1, (width * s).roundToInt()),
@@ -170,7 +170,7 @@ object Perf {
     }
 
     /** Highest refresh rate among [rates], or 60 when unknown. */
-    fun maxRefreshRate(rates: List<Float>): Float =
+    inline fun maxRefreshRate(rates: List<Float>): Float =
         rates.maxOrNull()?.takeIf { it > 0f } ?: 60f
 
     /**
@@ -178,7 +178,7 @@ object Perf {
      * [capFps]. [elapsedMs] is time since the previous frame start.
      * Unlimited (cap <= 0) never sleeps; a slow frame never sleeps.
      */
-    fun paceSleepMs(capFps: Int, elapsedMs: Float): Long {
+    inline fun paceSleepMs(capFps: Int, elapsedMs: Float): Long {
         if (capFps <= 0) return 0L
         val targetMs = 1000f / capFps
         val remaining = targetMs - elapsedMs
@@ -191,7 +191,7 @@ object Perf {
      * (v1.16.0). [out] receives 24 floats: plane i is
      * (a, b, c, d) with a*x + b*y + c*z + d >= 0 inside.
      */
-    fun frustumPlanes(mvp: FloatArray, out: FloatArray) {
+    inline fun frustumPlanes(mvp: FloatArray, out: FloatArray) {
         // Column-major storage: row r is
         // (mvp[r], mvp[4+r], mvp[8+r], mvp[12+r]). Each plane is
         // row3 +/- rowAxis (Gribb-Hartmann).
@@ -221,7 +221,7 @@ object Perf {
      * inside (p-vertex test). Exact enough to cull whole chunks
      * behind or beside the camera (v1.16.0).
      */
-    fun aabbVisible(
+    inline fun aabbVisible(
         planes: FloatArray,
         minX: Float, minY: Float, minZ: Float,
         maxX: Float, maxY: Float, maxZ: Float
@@ -248,7 +248,7 @@ object Perf {
      * floats: per plane the a*x and c*z products with x/z
      * chosen exactly as [aabbVisible] chooses them.
      */
-    fun frustumColumnTerms(
+    inline fun frustumColumnTerms(
         planes: FloatArray,
         minX: Float, minZ: Float,
         maxX: Float, maxZ: Float,
@@ -269,7 +269,7 @@ object Perf {
      * ((a*x + b*y) + c*z) + d with the same products, so
      * the verdict is bit-identical for every box.
      */
-    fun aabbColumnVisible(
+    inline fun aabbColumnVisible(
         planes: FloatArray,
         terms: FloatArray,
         minY: Float, maxY: Float
@@ -298,7 +298,7 @@ object Perf {
      * columns fully inside, band tests 1425 -> 597
      * per frame at 3 bands per column.
      */
-    fun frustumColumnNearTerms(
+    inline fun frustumColumnNearTerms(
         planes: FloatArray,
         minX: Float, minZ: Float,
         maxX: Float, maxZ: Float,
@@ -320,7 +320,7 @@ object Perf {
      * is false for columns crossing a plane, which
      * keep the per-band tests exactly as before.
      */
-    fun aabbColumnFullyInside(
+    inline fun aabbColumnFullyInside(
         planes: FloatArray,
         nearTerms: FloatArray,
         minY: Float, maxY: Float
@@ -353,7 +353,7 @@ object Perf {
      * scatter that consumes these offsets is stable:
      * equal-distance bands keep cull order.
      */
-    fun bucketOffsets(
+    inline fun bucketOffsets(
         dists: IntArray, count: Int,
         buckets: Int, out: IntArray
     ) {
@@ -381,11 +381,11 @@ object Perf {
      * keeps each pass's order identical and scans
      * only its own bands.
      */
-    fun bandPassMask(opaqueCount: Int, transCount: Int): Int =
+    inline fun bandPassMask(opaqueCount: Int, transCount: Int): Int =
         (if (opaqueCount > 0) 1 else 0) or
             (if (transCount > 0) 2 else 0)
 
-    fun chunkVisible(
+    inline fun chunkVisible(
         camX: Float, camY: Float, camZ: Float,
         forwardX: Float, forwardY: Float, forwardZ: Float,
         centerX: Float, centerY: Float, centerZ: Float,
