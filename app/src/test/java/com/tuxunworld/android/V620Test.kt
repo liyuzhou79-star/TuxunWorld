@@ -65,7 +65,7 @@ class V620Test {
             2026L, 555L, 8888L, 271828L
         )) {
             val old = World(
-                seed, generatorVersion = 34,
+                seed, generatorVersion = 33,
                 exaggerated = true
             )
             val fresh = World(
