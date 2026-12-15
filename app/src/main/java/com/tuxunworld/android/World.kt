@@ -6942,6 +6942,18 @@ class World(
                                         else ->
                                             Blocks.STONE_BRICK
                                     }
+                                // Hutong grey tile
+                                // (v6.37.0).
+                                recipe != null &&
+                                    recipe.shell == 20 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.EAVE
+                                        rel >= hBlocks - 2 ->
+                                            Blocks.ROOF_SLOPE
+                                        else ->
+                                            Blocks.STONE_BRICK
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {

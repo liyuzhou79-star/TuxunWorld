@@ -715,6 +715,8 @@ object BeijingTemplate {
     const val LM_GATE = 21
     // Old-town shikumen roofs (v6.35.0).
     const val LM_SHIKUMEN = 22
+    // Beijing hutong grey-tile roofs (v6.37.0).
+    const val LM_HUTONG = 23
     const val OLDTOWN_RADIUS_U = 1100f
 
     // Yuyuan garden centre (Huxinting), asset units,
@@ -780,6 +782,17 @@ object BeijingTemplate {
     ): Int {
         val named = landmarkOf(name)
         if (named != LM_NONE) return named
+        // Beijing hutong (v6.37.0): low grey-tile
+        // courtyard houses in both ring assets.
+        if (loadedId == EarthTemplate.BEIJING ||
+            loadedId == EarthTemplate.BEIJING5
+        ) {
+            return if (heightM <= 7 && style <= 1) {
+                LM_HUTONG
+            } else {
+                LM_NONE
+            }
+        }
         if (loadedId != EarthTemplate.SHANGHAI) {
             return LM_NONE
         }
@@ -1041,6 +1054,12 @@ object BeijingTemplate {
                     abs(u - 0.5f), abs(v - 0.5f)
                 ) * 2f
                 Recipe(1f - 0.34f * e * e, 0f, 19)
+            }
+            LM_HUTONG -> {
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                Recipe(1f - 0.34f * e * e, 0f, 20)
             }
             else -> null
         }
