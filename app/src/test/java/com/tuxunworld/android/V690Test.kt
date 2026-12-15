@@ -65,7 +65,7 @@ class V690Test {
         assertTrue(world.contains("Plants.FLUFF_CHANCE"))
         assertTrue(world.contains("generatorVersion >= 37"))
         val textures = src("Textures.kt")
-        assertTrue(textures.contains("const val ROWS = 20"))
+        assertTrue(textures.contains("const val ROWS = 24"))
         assertTrue(textures.contains("T_DEAD_LOG = 155"))
         val gradle = repoFile("app/build.gradle.kts").readText()
         assertTrue(gradle.contains("versionCode = 161"))
