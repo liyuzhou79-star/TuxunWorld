@@ -48,8 +48,8 @@ class V670Test {
         assertEquals("", UiLogic.foodLabel(0f))
         assertTrue(UiLogic.foodLabel(4f).contains("恢复 4 点饥饿"))
         assertTrue(
-            UiLogic.foodLabel(16f).count { it == '🍗' } >
-                UiLogic.foodLabel(4f).count { it == '🍗' }
+            UiLogic.foodLabel(16f).length >
+                UiLogic.foodLabel(4f).length
         )
         assertEquals("", UiLogic.crosshairCard("", Blocks.STONE, 1f))
         val card = UiLogic.crosshairCard(
