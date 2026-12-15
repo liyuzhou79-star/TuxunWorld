@@ -99,12 +99,13 @@ class V330Test {
                         MapView.gridCells(w, scale)
                     )
                     // Sample grid stays bounded at every
-                    // real zoom (clampScale floor 0.045;
-                    // the ANR-fix promise).
+                    // real zoom (v5.6.0 4px cell floor;
+                    // the ANR-fix promise, render cols
+                    // also coerce to MAX_GRID).
                     if (scale >= MapView.MIN_SCALE) {
                         assertTrue(
                             MapView.gridCells(w, scale) <=
-                                w / 5 + 3
+                                w / 4 + 3
                         )
                     }
                 }
