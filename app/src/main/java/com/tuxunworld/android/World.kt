@@ -1894,6 +1894,40 @@ class FlatChunkSnapshot(
     }
 
     /**
+     * Border-plane hashes (v3.9.0): one per side
+     * (W, E, N, S), over the neighbour touching
+     * plane exactly as captured (missing neighbour =
+     * air plane), y 0..topY+1, along-axis inner.
+     * [World.borderPlaneHash] walks the live
+     * neighbour column in the same order, so equal
+     * planes hash equal. Worker thread, before
+     * [release].
+     */
+    fun borderHashes(): LongArray {
+        val out = LongArray(4)
+        for (side in 0..3) {
+            var h = ChunkPipeline.BORDER_HASH_SEED
+            for (y in 0..topY + 1) {
+                for (along in 0 until World.CHUNK) {
+                    val id = when (side) {
+                        ChunkPipeline.SIDE_WEST ->
+                            getLocal(-1, y, along)
+                        ChunkPipeline.SIDE_EAST ->
+                            getLocal(World.CHUNK, y, along)
+                        ChunkPipeline.SIDE_NORTH ->
+                            getLocal(along, y, -1)
+                        else ->
+                            getLocal(along, y, World.CHUNK)
+                    }
+                    h = ChunkPipeline.borderHashMix(h, id)
+                }
+            }
+            out[side] = h
+        }
+        return out
+    }
+
+    /**
      * Return the backing array to [SnapshotPool] (v1.50.0).
      * Idempotent: a double release must never hand the same
      * array to two borrowers at once. After release the
@@ -3051,6 +3085,48 @@ class World(
     inline fun isChunkLoaded(cx: Int, cz: Int): Boolean =
         columnAt(cx, cz) != null
     fun loadedChunkCount(): Int = chunks.size
+
+    /**
+     * Live border-plane hash (v3.9.0): hash of the
+     * plane of chunk ([cx], [cz]) that touches the
+     * neighbour on [side] of that neighbour -- i.e.
+     * called with the installed neighbour's coords
+     * and the side facing the meshed chunk, it
+     * reproduces the plane the meshed chunk's
+     * snapshot captured, in the same cell order as
+     * [FlatChunkSnapshot.borderHashes], over
+     * y 0..[topY]+1 (the meshed chunk's snapshot
+     * top). Returns null when the chunk is not
+     * loaded; callers then take the old remesh path.
+     */
+    fun borderPlaneHash(
+        cx: Int, cz: Int, side: Int, topY: Int
+    ): Long? {
+        val column = columnAt(cx, cz) ?: return null
+        var h = ChunkPipeline.BORDER_HASH_SEED
+        for (y in 0..topY + 1) {
+            for (along in 0 until World.CHUNK) {
+                // Above the world cap the snapshot
+                // plane is air; match it exactly.
+                val id = if (y >= HEIGHT) {
+                    Blocks.AIR
+                } else when (side) {
+                    // Plane touching the west neighbour
+                    // is this chunk's lx=0 column, etc.
+                    ChunkPipeline.SIDE_WEST ->
+                        column.getLocal(0, y, along)
+                    ChunkPipeline.SIDE_EAST ->
+                        column.getLocal(CHUNK - 1, y, along)
+                    ChunkPipeline.SIDE_NORTH ->
+                        column.getLocal(along, y, 0)
+                    else ->
+                        column.getLocal(along, y, CHUNK - 1)
+                }
+                h = ChunkPipeline.borderHashMix(h, id)
+            }
+        }
+        return h
+    }
 
     /**
      * Resident voxel bytes estimate (v1.86.0 heap

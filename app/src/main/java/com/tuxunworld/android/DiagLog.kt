@@ -424,7 +424,12 @@ class FrameStats {
         vaoBinds: Int = 0, packedFallback: Int = 0,
         gpuMeshMB: Long = 0, guardHits: Int = 0,
         packedOom: Int = 0,
-        packedPath: Int = 1
+        packedPath: Int = 1,
+        // Stage-5 counters (v3.9.0), appended at
+        // the tail so every older field keeps its
+        // position for same-settings comparison.
+        meshWait: Int = 0, waitReady: Int = 0,
+        waitTimeout: Int = 0, borderSkip: Int = 0
     ): String {
         val means = drainPhaseMeansMs()
         val maxes = drainPhaseMaxMs()
@@ -491,7 +496,11 @@ class FrameStats {
             " snapRetry=" + snapRetry +
             " scanPasses=" + scanPasses +
             " texReadUs=" + texReadUs +
-            " heapMb=" + heapUsedMb + "/" + heapMaxMb
+            " heapMb=" + heapUsedMb + "/" + heapMaxMb +
+            " meshWait=" + meshWait +
+            " waitReady=" + waitReady +
+            " waitTimeout=" + waitTimeout +
+            " borderSkip=" + borderSkip
     }
 
     private fun fmt(v: Float): String =

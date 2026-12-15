@@ -95,6 +95,94 @@ object ChunkPipeline {
         if (distance <= 2) 0L else nowMs + NEIGHBOUR_REMESH_DELAY_MS
 
     /**
+     * First-mesh neighbour wait (v3.9.0, stage 5):
+     * a chunk whose neighbours have not generated yet
+     * used to mesh at once against air borders, then
+     * remesh and re-upload whole when the neighbours
+     * landed -- about two builds and two uploads per
+     * chunk all the way round the loading ring, which
+     * is the main worker/upload tax at radius 16.
+     * A non-urgent first mesh farther than the near
+     * ring now waits up to [MESH_WAIT_MS] for its
+     * in-circle neighbours; the far placeholder covers
+     * it meanwhile (placeholder-worthwhile already
+     * keys on "no mesh building"), the install of the
+     * last neighbour pulls the submit forward, and
+     * the timeout submits anyway so a neighbour held
+     * back by the heap guard can never deadlock the
+     * ring (its later install remeshes as before).
+     * Neighbours outside the stream circle never
+     * block: the ring edge meshes immediately.
+     * Target radius and loaded counting are unchanged.
+     */
+    const val MESH_WAIT_MS = 500L
+
+    /** Neighbour sides for wait/border logic: W, E, N, S. */
+    const val SIDE_WEST = 0
+    const val SIDE_EAST = 1
+    const val SIDE_NORTH = 2
+    const val SIDE_SOUTH = 3
+
+    /**
+     * Should this first mesh wait for neighbours?
+     * [loadedMask] bit per side: neighbour voxel data
+     * present. [inCircleMask] bit per side: neighbour
+     * inside the stream circle (will generate).
+     * [waitedMs] time already waited; negative means
+     * not yet waiting. Urgent (edit) and near chunks
+     * never wait.
+     */
+    inline fun meshShouldWait(
+        distance: Int,
+        urgent: Boolean,
+        loadedMask: Int,
+        inCircleMask: Int,
+        waitedMs: Long
+    ): Boolean {
+        if (urgent || distance <= 2) return false
+        if (waitedMs >= MESH_WAIT_MS) return false
+        val missingInCircle = inCircleMask and
+            loadedMask.inv() and 0xF
+        return missingInCircle != 0
+    }
+
+    /**
+     * Neighbour border-plane hash (v3.9.0): the mesh
+     * worker hashes the four border planes captured
+     * in its snapshot (the touching column/row of
+     * each neighbour, exact block ids, y 0..topY+1).
+     * When a neighbour installs after the snapshot
+     * but its touching plane hashes identical --
+     * deterministic regeneration after an unload /
+     * walk-back reinstall -- the border faces the
+     * mesh already has are exactly right and the
+     * coalesced remesh is skipped. Any difference,
+     * a missing hash, or a mesh still building takes
+     * the old remesh path; the hash only ever skips
+     * work, never changes a picture verdict. Placed
+     * lights are not covered by the hash and do not
+     * need to be: light edits dirty the 3x3 around
+     * them, structure lights are seed-determined.
+     */
+    const val BORDER_HASH_SEED = -3750763034362895579L
+
+    /** One cell into a border hash (FNV-1a style). */
+    inline fun borderHashMix(hash: Long, blockId: Int): Long {
+        var h = hash xor (blockId.toLong() and 0xFFFFL)
+        h *= 1099511628211L
+        h = h xor (h ushr 29)
+        return h
+    }
+
+    /** Far in-flight cap by heap tier (v3.9.0). */
+    inline fun farCap(heapUsedRatio: Float): Int =
+        if (heapUsedRatio >= HEAP_CRITICAL_RATIO) {
+            12
+        } else {
+            32
+        }
+
+    /**
      * Upload slice planning (v1.81.0): the old gate
      * let the first upload of a frame through whole,
      * so a 1M-float mountain mesh (4MB) uploaded in

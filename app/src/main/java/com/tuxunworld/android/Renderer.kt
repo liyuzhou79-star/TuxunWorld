@@ -281,6 +281,14 @@ private class ChunkMesh {
      *  installing before it does not, so the
      *  neighbour remesh can be skipped entirely. */
     var snapshotAtMs = 0L
+    /** Border-plane hashes of the snapshot behind
+     *  this mesh (v3.9.0, W/E/N/S): a neighbour
+     *  installing later with an identical touching
+     *  plane needs no remesh of this chunk. Null
+     *  until the first upload lands. */
+    var borderHashes: LongArray? = null
+    /** Snapshot topY the border hashes cover. */
+    var snapshotTopY = 0
     /** Deep faces stripped for delayed upload
      *  (v1.88.0); 0 = full mesh resident. The
      *  missing scan restores them near/underground. */
@@ -1566,6 +1574,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             var i = 0
             for (mesh in chunks.values) chunkSnapshot[i++] = mesh
+            // Clear the tail (v3.9.0): stale slots
+            // pinned unloaded mesh objects for the
+            // whole session after a radius shrink.
+            for (t in i until chunkSnapshotCount) {
+                chunkSnapshot[t] = null
+            }
             chunkSnapshotCount = i
             chunkSnapshotDirty = false
         }
@@ -1579,6 +1593,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
             var i = 0
             for (far in farChunks.values) farSnapshot[i++] = far
+            for (t in i until farSnapshotCount) {
+                farSnapshot[t] = null
+            }
             farSnapshotCount = i
             farSnapshotDirty = false
         }
@@ -1771,7 +1788,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         /** Deep faces stripped on the worker for
          *  delayed upload (v1.88.0); bands and face
          *  counts above cover only what uploads. */
-        val deepDeferredFaces: Int = 0
+        val deepDeferredFaces: Int = 0,
+        /** Border-plane hashes of the snapshot
+         *  (v3.9.0, W/E/N/S), computed on the worker. */
+        val borderHashes: LongArray? = null
     ) {
         // Sliced-upload progress (v1.81.0): band index,
         // pass (0 opaque, 1 trans), float offset in the
@@ -1824,6 +1844,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var neighbourEarliestDueMs = Long.MAX_VALUE
     private val neighbourRetry = ArrayList<Long>()
     private val neighbourDueScratch = ArrayList<Long>()
+    // First-mesh neighbour wait (v3.9.0): chunk key
+    // -> timeout due time. Entries leave on submit,
+    // timeout, edit, unload-range exit or world
+    // switch; the table is bounded by installs
+    // inside one wait window. GL thread only.
+    private val meshWaitDue = HashMap<Long, Long>()
+    private var meshWaitEarliestMs = Long.MAX_VALUE
+    private val meshWaitScratch = ArrayList<Long>()
     // Per-second stream sub-counters for the perf line
     // (v1.81.0); plain ints, reset in diagTick.
     private var cntGenInstall = 0
@@ -1831,6 +1859,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var cntUploadFloats = 0
     private var cntDupSkip = 0
     private var cntCoalesced = 0
+    // Stage-5 counters (v3.9.0): first meshes
+    // deferred for neighbours, released by the last
+    // neighbour landing, released by timeout, and
+    // neighbour remeshes skipped by border hash.
+    private var cntMeshWait = 0
+    private var cntWaitReady = 0
+    private var cntWaitTimeout = 0
+    private var cntBorderSkip = 0
     private var cntFarSub = 0
     private var cntFarUp = 0
     private var cntFarSkip = 0
@@ -1898,7 +1934,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     )
     private val farChunks = HashMap<Long, FarMesh>()
     private val farResults = ConcurrentLinkedQueue<FarResult>()
-    private val farGate = ChunkTaskGate(24)
+    // Far in-flight cap (v3.9.0): 24 -> 32 so the
+    // placeholder cover keeps up while first meshes
+    // wait for neighbours; diagTick lowers the limit
+    // to 12 under critical heap pressure. Far task
+    // priority stays behind detail work.
+    private val farGate = ChunkTaskGate(32)
     private var farCenterX = Int.MIN_VALUE
     private var farCenterZ = Int.MIN_VALUE
     private var farRadius = -1
@@ -1996,6 +2037,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         pendingMeshUploads.clear()
         pendingMeshKeys.clear()
         neighbourRemeshDue.clear()
+        meshWaitDue.clear()
+        meshWaitEarliestMs = Long.MAX_VALUE
         neighbourEarliestDueMs = Long.MAX_VALUE
         unloadQueueCount = 0
         unloadQueueAt = 0
@@ -2071,6 +2114,141 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
+
+    /**
+     * Neighbour masks for the first-mesh wait
+     * (v3.9.0): packed loadedMask | inCircleMask<<4,
+     * bit per side W/E/N/S. In-circle judges the
+     * neighbour offset against the stream circle,
+     * so ring-edge chunks never wait for a neighbour
+     * that will not generate.
+     */
+    private fun neighbourMasks(
+        w: World, cx: Int, cz: Int
+    ): Int {
+        var loaded = 0
+        var inCircle = 0
+        // W, E, N, S offsets.
+        val dxs = intArrayOf(-1, 1, 0, 0)
+        val dzs = intArrayOf(0, 0, -1, 1)
+        for (side in 0..3) {
+            val nx = cx + dxs[side]
+            val nz = cz + dzs[side]
+            if (w.isChunkLoaded(nx, nz)) {
+                loaded = loaded or (1 shl side)
+            }
+            if (ChunkPipeline.inStreamCircle(
+                    nx - streamCenterX,
+                    nz - streamCenterZ,
+                    streamRadius
+                )
+            ) {
+                inCircle = inCircle or (1 shl side)
+            }
+        }
+        return loaded or (inCircle shl 4)
+    }
+
+    /** Defer a first mesh until neighbours land. */
+    private fun deferMeshWait(k: Long, nowMs: Long) {
+        if (meshWaitDue.put(
+                k, nowMs + ChunkPipeline.MESH_WAIT_MS
+            ) == null
+        ) {
+            cntMeshWait++
+        }
+        val due = meshWaitDue[k] ?: return
+        if (due < meshWaitEarliestMs) {
+            meshWaitEarliestMs = due
+        }
+    }
+
+    /**
+     * A chunk just installed (v3.9.0): any waiting
+     * neighbour whose in-circle neighbours are now
+     * all present is pulled due immediately, so the
+     * wait costs no extra frame once the ring closes.
+     */
+    private fun pullMeshWaitNeighbours(
+        w: World, cx: Int, cz: Int, nowMs: Long
+    ) {
+        if (meshWaitDue.isEmpty()) return
+        val dxs = intArrayOf(-1, 1, 0, 0)
+        val dzs = intArrayOf(0, 0, -1, 1)
+        for (side in 0..3) {
+            val nx = cx + dxs[side]
+            val nz = cz + dzs[side]
+            val k = key(nx, nz)
+            if (k !in meshWaitDue) continue
+            val masks = neighbourMasks(w, nx, nz)
+            val dist = ChunkPipeline.distance(
+                nx, nz, streamCenterX, streamCenterZ
+            )
+            if (!ChunkPipeline.meshShouldWait(
+                    dist, urgent = false,
+                    loadedMask = masks and 0xF,
+                    inCircleMask = (masks shr 4) and 0xF,
+                    waitedMs = 0L
+                )
+            ) {
+                meshWaitDue[k] = nowMs
+                if (nowMs < meshWaitEarliestMs) {
+                    meshWaitEarliestMs = nowMs
+                }
+            }
+        }
+    }
+
+
+    /**
+     * Border-hash skip (v3.9.0): true when the
+     * installed chunk's touching plane iscell-for-cell
+     * identical to the plane this mesh's snapshot
+     * captured, so its border faces are already
+     * right. [neighbourIndex] is the offset index
+     * in markMeshedNeighboursDirty (0=E mesh,
+     * 1=W mesh, 2=S mesh, 3=N mesh). A mesh still
+     * building, a missing hash, or any difference
+     * returns false and the old remesh path runs.
+     */
+    private fun borderHashUnchanged(
+        mesh: ChunkMesh, meshKey: Long,
+        installedCx: Int, installedCz: Int,
+        neighbourIndex: Int
+    ): Boolean {
+        val hashes = mesh.borderHashes ?: return false
+        if (meshGate.isInFlight(meshKey)) return false
+        // Mesh side facing the installed chunk, and
+        // the installed plane side facing the mesh.
+        val meshSide: Int
+        val planeSide: Int
+        when (neighbourIndex) {
+            0 -> {
+                meshSide = ChunkPipeline.SIDE_WEST
+                planeSide = ChunkPipeline.SIDE_EAST
+            }
+            1 -> {
+                meshSide = ChunkPipeline.SIDE_EAST
+                planeSide = ChunkPipeline.SIDE_WEST
+            }
+            2 -> {
+                meshSide = ChunkPipeline.SIDE_NORTH
+                planeSide = ChunkPipeline.SIDE_SOUTH
+            }
+            else -> {
+                meshSide = ChunkPipeline.SIDE_SOUTH
+                planeSide = ChunkPipeline.SIDE_NORTH
+            }
+        }
+        val live = state.world.borderPlaneHash(
+            installedCx, installedCz, planeSide,
+            mesh.snapshotTopY
+        ) ?: return false
+        if (live != hashes[meshSide]) return false
+        cntBorderSkip++
+        return true
+    }
+
     /**
      * Remesh meshed neighbours of ([cx], [cz]) whose
      * border faces were culled against the previously
@@ -2106,7 +2284,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (mesh != null &&
                 (mesh.drawable || mesh.meshedEmpty) &&
                 (mesh.snapshotAtMs < nowMs ||
-                    meshGate.isInFlight(k))
+                    meshGate.isInFlight(k)) &&
+                !borderHashUnchanged(mesh, k, cx, cz, i / 2)
             ) {
                 val dist = ChunkPipeline.distance(
                     nx, nz, streamCenterX, streamCenterZ
@@ -2343,6 +2522,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         pendingMeshUploads.clear()
         pendingMeshKeys.clear()
         neighbourRemeshDue.clear()
+        meshWaitDue.clear()
+        meshWaitEarliestMs = Long.MAX_VALUE
         neighbourEarliestDueMs = Long.MAX_VALUE
         unloadQueueCount = 0
         unloadQueueAt = 0
@@ -3112,6 +3293,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         GLES30.glDepthMask(false)
         drawBandPass(trans = true, nowMs)
+        // Clear visible-list tails (v3.9.0): slots
+        // past this frame's counts pinned last
+        // frame's meshes/bands after a shrink.
+        for (t in 0 until visibleBandCount) {
+            visibleBandMeshes[t] = null
+            visibleBandList[t] = null
+            sortBandMeshes[t] = null
+            sortBandList[t] = null
+        }
+        for (t in 0 until visibleTransCount) {
+            visibleTransMeshes[t] = null
+            visibleTransList[t] = null
+            sortTransMeshes[t] = null
+            sortTransList[t] = null
+        }
         GLES30.glDepthMask(true)
         GLES30.glDisable(GLES30.GL_BLEND)
 
@@ -3230,6 +3426,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ChunkPipeline.genCap(heapRatioCache)
             meshGate.limit =
                 ChunkPipeline.meshCap(heapRatioCache)
+            farGate.limit =
+                ChunkPipeline.farCap(heapRatioCache)
             if (heapRatioCache >=
                 ChunkPipeline.HEAP_CRITICAL_RATIO
             ) {
@@ -3422,7 +3620,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     1
                 } else {
                     0
-                }
+                },
+                cntMeshWait, cntWaitReady,
+                cntWaitTimeout, cntBorderSkip
             )
         )
         if (texLine != null) DiagLog.add(texLine)
@@ -3509,7 +3709,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         heapRatioCache >=
                             ChunkPipeline.HEAP_HIGH_RATIO -> 1
                         else -> 0
-                    }
+                    } +
+                    " waitDue=" + meshWaitDue.size
             )
         }
         cntGenInstall = 0
@@ -3517,6 +3718,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         cntUploadFloats = 0
         cntDupSkip = 0
         cntCoalesced = 0
+        cntMeshWait = 0
+        cntWaitReady = 0
+        cntWaitTimeout = 0
+        cntBorderSkip = 0
         cntFarSub = 0
         cntFarUp = 0
         cntFarSkip = 0
@@ -3696,6 +3901,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         pendingMeshUploads.clear()
         pendingMeshKeys.clear()
         neighbourRemeshDue.clear()
+        meshWaitDue.clear()
+        meshWaitEarliestMs = Long.MAX_VALUE
         neighbourEarliestDueMs = Long.MAX_VALUE
         unloadQueueCount = 0
         unloadQueueAt = 0
@@ -10676,9 +10883,46 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     result.cx.toString() + "," + result.cz
                 )
             }
-            if (submitMesh(result.cx, result.cz, dist, urgent = false)) {
+            // First-mesh neighbour wait (v3.9.0):
+            // building now against air borders would
+            // cost a whole second build+upload when
+            // the neighbours land. Defer briefly; the
+            // far placeholder covers, the last
+            // neighbour install pulls it due, and the
+            // timeout submits regardless. A chunk
+            // that already has a drawable mesh (edit
+            // remesh territory) never waits.
+            val existingMesh =
+                chunks[key(result.cx, result.cz)]
+            val firstMesh = existingMesh == null ||
+                (!existingMesh.drawable &&
+                    !existingMesh.meshedEmpty &&
+                    !existingMesh.needsRemesh)
+            val waitMasks = if (firstMesh) {
+                neighbourMasks(w, result.cx, result.cz)
+            } else {
+                0
+            }
+            if (firstMesh && ChunkPipeline.meshShouldWait(
+                    dist, urgent = false,
+                    loadedMask = waitMasks and 0xF,
+                    inCircleMask = (waitMasks shr 4) and 0xF,
+                    waitedMs = -1L
+                )
+            ) {
+                deferMeshWait(
+                    key(result.cx, result.cz), nowMs
+                )
+            } else if (submitMesh(
+                    result.cx, result.cz, dist,
+                    urgent = false
+                )
+            ) {
                 submits++
             }
+            pullMeshWaitNeighbours(
+                w, result.cx, result.cz, nowMs
+            )
             if (!wasLoaded) {
                 // Neighbours may have culled border faces
                 // against the previously missing chunk:
@@ -10952,6 +11196,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 continue
             }
             chunks[k]?.meshedEmpty = false
+            // An edit remesh never waits (v3.9.0).
+            meshWaitDue.remove(k)
             if (submits >= budget.submits) {
                 synchronized(dirty) { dirty.add(k) }
                 continue
@@ -10963,6 +11209,78 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // Gate full: keep it dirty for the next frame.
                 synchronized(dirty) { dirty.add(k) }
             }
+        }
+
+        // First-mesh waits due (v3.9.0): neighbours
+        // all landed (pulled due by the install) or
+        // the wait timed out. Same submit budget and
+        // slice as neighbour remeshes; a gate-full
+        // retry requeues briefly instead of dropping
+        // the chunk back to the missing scan.
+        if (meshWaitDue.isNotEmpty() &&
+            nowMs >= meshWaitEarliestMs
+        ) {
+            meshWaitScratch.clear()
+            var nextWaitEarliest = Long.MAX_VALUE
+            val waitIt = meshWaitDue.entries.iterator()
+            while (waitIt.hasNext()) {
+                val entry = waitIt.next()
+                if (entry.value > nowMs) {
+                    if (entry.value < nextWaitEarliest) {
+                        nextWaitEarliest = entry.value
+                    }
+                    continue
+                }
+                meshWaitScratch.add(entry.key)
+                waitIt.remove()
+            }
+            for (waitKey in meshWaitScratch) {
+                val wx = (waitKey shr 32).toInt()
+                val wz = waitKey.toInt()
+                val dist = ChunkPipeline.distance(
+                    wx, wz, ccx, ccz
+                )
+                val mesh = chunks[waitKey]
+                if (!ChunkPipeline.isNear(dist, radius) ||
+                    !w.isChunkLoaded(wx, wz) ||
+                    (mesh != null && (mesh.drawable ||
+                        mesh.meshedEmpty ||
+                        mesh.needsRemesh)) ||
+                    meshGate.isInFlight(waitKey) ||
+                    waitKey in pendingMeshKeys
+                ) {
+                    continue
+                }
+                if (submits >= budget.submits) {
+                    meshWaitDue[waitKey] = nowMs
+                    if (nowMs < nextWaitEarliest) {
+                        nextWaitEarliest = nowMs
+                    }
+                    continue
+                }
+                val masks = neighbourMasks(w, wx, wz)
+                val ready = !ChunkPipeline.meshShouldWait(
+                    dist, urgent = false,
+                    loadedMask = masks and 0xF,
+                    inCircleMask = (masks shr 4) and 0xF,
+                    waitedMs = 0L
+                )
+                if (submitMesh(
+                        wx, wz, dist, urgent = false
+                    )
+                ) {
+                    submits++
+                    if (ready) cntWaitReady++
+                    else cntWaitTimeout++
+                } else {
+                    val retryDue = nowMs + 150L
+                    meshWaitDue[waitKey] = retryDue
+                    if (retryDue < nextWaitEarliest) {
+                        nextWaitEarliest = retryDue
+                    }
+                }
+            }
+            meshWaitEarliestMs = nextWaitEarliest
         }
 
         // Coalesced neighbour remeshes whose window
@@ -11168,6 +11486,32 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     // also self-heals any chunk whose mesh
                     // came back empty or failed to upload.
                     if (meshGate.isInFlight(k)) continue
+                    // First-mesh wait (v3.9.0): a waiting
+                    // chunk submits from the wait table,
+                    // not from this scan; a first mesh
+                    // whose neighbours are still missing
+                    // defers here too (loaded before the
+                    // wait existed, or a failed build).
+                    if (k in meshWaitDue) continue
+                    val firstMesh = mesh == null ||
+                        (!mesh.drawable &&
+                            !mesh.meshedEmpty &&
+                            !mesh.needsRemesh)
+                    if (firstMesh && dist > 1) {
+                        val masks = neighbourMasks(w, cx, cz)
+                        if (ChunkPipeline.meshShouldWait(
+                                dist, urgent = false,
+                                loadedMask = masks and 0xF,
+                                inCircleMask =
+                                    (masks shr 4) and 0xF,
+                                waitedMs = -1L
+                            )
+                        ) {
+                            deferMeshWait(k, nowMs)
+                            missingCycleSubmitted = true
+                            continue
+                        }
+                    }
                     if (submitMesh(
                             cx, cz, dist, urgent = dist <= 1
                         )
@@ -11811,6 +12155,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         attempt++
                     }
                     val snapshot = snapshot!!
+                    // Border-plane hashes (v3.9.0) from
+                    // the exact snapshot being meshed,
+                    // before it returns to the pool.
+                    val borderHashes =
+                        snapshot.borderHashes()
                     val mesh = ChunkMesher.buildFlat(
                         snapshot, torches, state.nativeMeshing
                     )
@@ -11869,7 +12218,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                             snapshotAtMs = snapshotAtMs,
                             plan = plan,
                             deepDeferredFaces =
-                                stripped.deferredFaces
+                                stripped.deferredFaces,
+                            borderHashes = borderHashes
                         )
                     )
                 } catch (e: Throwable) {
@@ -12231,6 +12581,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         mesh.topY = result.topY
             mesh.snapshotAtMs = result.snapshotAtMs
+        mesh.borderHashes = result.borderHashes
+        mesh.snapshotTopY = result.topY
         if (mesh.uploadedAtMs == 0L) {
             mesh.uploadedAtMs = System.nanoTime() / 1_000_000L
         }
@@ -12458,6 +12810,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         mesh.topY = result.topY
             mesh.snapshotAtMs = result.snapshotAtMs
+        mesh.borderHashes = result.borderHashes
+        mesh.snapshotTopY = result.topY
         if (mesh.uploadedAtMs == 0L) {
             mesh.uploadedAtMs = System.nanoTime() / 1_000_000L
         }

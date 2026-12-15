@@ -3060,6 +3060,10 @@ class MainActivity : Activity() {
         state.vx = 0f; state.vy = 0f; state.vz = 0f
         lanGuestMode = true
         currentSaveName = "联机世界"
+        // Same flush-before-clear rule as newGame
+        // (v3.9.0): a queued own-world save must not
+        // capture the guest's blank explored map.
+        saveWriter.flush()
         // Guest explored map starts blank in the host world.
         setExplored(emptyList())
         // Minecarts are local-only (not synced); start with none.
@@ -3589,6 +3593,10 @@ class MainActivity : Activity() {
         state.wearCounter.reset()
         state.fortuneCounter.reset()
         state.smeltCounter.reset()
+        // Queued saves capture explored/mansion/chest
+        // on the worker (v3.9.0): land them before
+        // these shared tables are cleared below.
+        saveWriter.flush()
         // New world: explored map starts blank (v1.27.0).
         setExplored(emptyList())
         synchronized(state.mansionLock) {
@@ -3687,26 +3695,36 @@ class MainActivity : Activity() {
             val mainSeed = main.seed
             val dim = dimWorld
             val dimSeed = dim?.seed ?: 0L
-            // Only the prefix the encoder writes
-            // (v1.88.0): copying the whole 40000-entry
-            // set on the main thread for a 6000-entry
-            // encoding was pure save-frame cost.
-            val exploredCopy = synchronized(state.exploredChunks) {
-                ExploredMap.snapshotForSave(state.exploredChunks)
-            }
-            // Snapshot under lock, encode on the save
-            // worker (v1.89.0): chest encoding formats
-            // up to 512x27 slots and used to run whole
-            // on the main thread inside the save frame.
-            // Bytes are identical (encodeSnapshot).
-            val mansionCopy = synchronized(state.mansionLock) {
-                LinkedHashMap(state.mansionEntries)
-            }
-            val chestCopy = synchronized(state.chestLock) {
-                state.chestStore.snapshot()
-            }
+            // Capture + encode on the save worker
+            // (v3.9.0): the explored prefix copy (up
+            // to 6000 entries), the mansion table copy
+            // and the chest snapshot (up to 512x27
+            // slots) still ran on the main thread
+            // inside the save frame. They now capture
+            // under the same locks on the worker, the
+            // same capture-point shift editsSnapshot
+            // took in v3.5.0; encoded bytes keep the
+            // same format and order. World switches
+            // flush the queue before clearing these
+            // collections (loadSave, newGame, LAN
+            // join), so a queued save can never
+            // capture the next world's tables.
             val store = saveStore
+            val exploredRef = state.exploredChunks
+            val mansionRef = state.mansionEntries
+            val mansionLockRef = state.mansionLock
+            val chestRef = state.chestStore
+            val chestLockRef = state.chestLock
             saveWriter.enqueue(id) {
+                val exploredCopy = synchronized(exploredRef) {
+                    ExploredMap.snapshotForSave(exploredRef)
+                }
+                val mansionCopy = synchronized(mansionLockRef) {
+                    LinkedHashMap(mansionRef)
+                }
+                val chestCopy = synchronized(chestLockRef) {
+                    chestRef.snapshot()
+                }
                 // Edit-table copy on the save worker, not
                 // in the frame (v3.5.0): the snapshot is
                 // lock-guarded and order-preserving, so
