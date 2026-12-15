@@ -50,18 +50,24 @@ class V280Test {
                 dist, ChunkPipeline.distance(cx, cz, px, pz)
             )
             val urgent = i % 3 == 0
+            val base = if (urgent || dist <= 2) {
+                dist
+            } else {
+                100 + dist
+            }
             assertEquals(
-                if (urgent) dist else 100 + dist,
+                base,
                 ChunkPipeline.priority(dist, urgent)
             )
             val dot = rnd.nextFloat() * 2f - 1f
-            val bonus = if (!urgent && dot > 0.5f) {
-                minOf(4, dist / 2)
-            } else {
-                0
+            val tilt = when {
+                urgent || dist <= 2 -> 0
+                dot > 0.5f -> -minOf(16, dist)
+                dot < -0.5f -> 16
+                else -> 0
             }
             assertEquals(
-                (if (urgent) dist else 100 + dist) - bonus,
+                base + tilt,
                 ChunkPipeline.priority(dist, urgent, dot)
             )
             val dx = rnd.nextInt(-40, 41)

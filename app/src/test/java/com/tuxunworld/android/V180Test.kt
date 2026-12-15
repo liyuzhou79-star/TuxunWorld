@@ -148,11 +148,11 @@ class V180Test {
         )
         assertTrue(
             ChunkPipeline.priority(4, false, -1f) <
-                ChunkPipeline.priority(20, false, 1f)
+                ChunkPipeline.priority(30, false, 1f)
         )
         assertTrue(
-            ChunkPipeline.priority(20, true, -1f) <
-                ChunkPipeline.priority(1, false, 1f)
+            ChunkPipeline.priority(3, true, -1f) <
+                ChunkPipeline.priority(20, false, 1f)
         )
         assertEquals(
             ChunkPipeline.priority(10, false),

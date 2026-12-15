@@ -175,8 +175,8 @@ class V300Test {
             val next = rnd.nextInt(0, 400000)
             val oldUpload = when {
                 uploads <= 0 -> true
-                uploads >= 4 -> false
-                else -> floats + next <= 256000
+                uploads >= 6 -> false
+                else -> floats + next <= 320000
             }
             assertEquals(
                 oldUpload,

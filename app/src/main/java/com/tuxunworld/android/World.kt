@@ -1815,8 +1815,9 @@ class ChunkColumn {
 
 /**
  * Immutable voxel snapshot for background meshing (v1.9.0): the centre
- * chunk plus its four neighbours (missing neighbours read as air, so
- * border faces are emitted instead of culled into a hole).
+ * chunk plus its four neighbours (missing neighbours read as opaque
+ * stone since v4.8.0, so interior faces are culled instead of
+ * x-raying the mountain cross-section).
  */
 class ChunkSnapshot(
     val cx: Int,
@@ -1830,7 +1831,8 @@ class ChunkSnapshot(
     val topY: Int get() = centre.actualTopY()
 
     fun get(x: Int, y: Int, z: Int): Int {
-        if (y !in 0 until World.HEIGHT) return Blocks.AIR
+        if (y < 0) return Blocks.STONE
+        if (y >= World.HEIGHT) return Blocks.AIR
         // CHUNK is 16: shifts/masks are floorDiv/floorMod
         // exactly, negatives included (v1.41.0).
         val chunkX = x shr 4
@@ -1840,7 +1842,7 @@ class ChunkSnapshot(
         } else {
             neighbours[
                 (chunkX.toLong() shl 32) or (chunkZ.toLong() and 0xFFFFFFFFL)
-            ] ?: return Blocks.AIR
+            ] ?: return Blocks.STONE
         }
         return data.getLocal(x and 15, y, z and 15)
     }

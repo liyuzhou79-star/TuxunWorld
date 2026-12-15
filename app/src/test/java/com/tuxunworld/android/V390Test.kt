@@ -162,23 +162,23 @@ class V390Test {
     }
 
     @Test
-    fun borderHashMissingNeighbourIsAirPlane() {
+    fun borderHashMissingNeighbourIsStonePlane() {
         val w = World(390391L, generatorVersion = 15)
         w.installChunk(0, 0, w.generateChunkData(0, 0))
         val snap = w.chunkFlatSnapshot(0, 0)!!
         val hashes = snap.borderHashes()
         val topY = snap.topY
         snap.release()
-        var air = ChunkPipeline.BORDER_HASH_SEED
+        var stone = ChunkPipeline.BORDER_HASH_SEED
         for (y in 0..topY + 1) {
             for (along in 0 until World.CHUNK) {
-                air = ChunkPipeline.borderHashMix(
-                    air, Blocks.AIR
+                stone = ChunkPipeline.borderHashMix(
+                    stone, Blocks.STONE
                 )
             }
         }
         for (side in 0..3) {
-            assertEquals(air, hashes[side])
+            assertEquals(stone, hashes[side])
         }
     }
 

@@ -124,6 +124,7 @@ class V184Test {
                 for (lz in -1..16) {
                     for (lx in -1..16) {
                         val expected = if (
+                            y == -1 ||
                             (lx == -1 || lx == 16) &&
                             (lz == -1 || lz == 16)
                         ) {

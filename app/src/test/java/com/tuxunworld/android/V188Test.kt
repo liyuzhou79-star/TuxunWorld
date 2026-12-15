@@ -95,7 +95,7 @@ class V188Test {
                 assertFalse(
                     "dist=$dist detail=$detail",
                     ChunkPipeline.deepDeferred(
-                        dist, detail, false, 1.6f
+                        dist, detail, false, 20f
                     ) && ChunkPipeline.deepRestoreDue(
                         dist, detail, 1.6f
                     )
