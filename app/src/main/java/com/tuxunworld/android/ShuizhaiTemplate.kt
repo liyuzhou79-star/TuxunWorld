@@ -100,8 +100,8 @@ object ShuizhaiTemplate {
         var best: Label? = null
         var bestD = Double.MAX_VALUE
         for (l in labels) {
-            val dx = l.x * scale - x
-            val dz = l.z * scale - z
+            val dx = (l.x * scale - x).toDouble()
+            val dz = (l.z * scale - z).toDouble()
             val d = dx * dx + dz * dz
             if (d < bestD) { bestD = d; best = l }
         }
