@@ -1866,6 +1866,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
     private val genResults = ConcurrentLinkedQueue<GenResult>()
     private val meshResults = ConcurrentLinkedQueue<MeshResult>()
+    // Edit remesh fast lane (v4.8.0): a broken block
+    // used to wait behind generation/mesh work on the
+    // shared pool, then behind up to 16 queued results
+    // at intake, then behind ordinary uploads -- sound
+    // and vibration landed 0.1-0.2s before the block
+    // vanished. Urgent meshes now run on a dedicated
+    // thread, land in a dedicated queue polled first,
+    // and upload ahead of the ordinary float budget.
+    private val urgentMeshResults =
+        ConcurrentLinkedQueue<MeshResult>()
+    private val urgentExecutor =
+        java.util.concurrent.Executors
+            .newSingleThreadExecutor { r ->
+                Thread(r, "edit-remesh").apply {
+                    isDaemon = true
+                    priority = Thread.NORM_PRIORITY
+                }
+            }
+    @Volatile private var editLagMaxMs = 0L
     private val pendingMeshUploads = ArrayList<MeshResult>()
     /** Pending-upload chunk keys (v1.88.0): O(1)
      *  duplicate check in submitMesh instead of a
@@ -2056,6 +2075,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         onRainLevel?.invoke(0f)
         genResults.clear()
         meshResults.clear()
+        urgentMeshResults.clear()
         // Far terrain + structure lights are per-world: clearing them
         // here stops the old world's horizon/lights showing through
         // after a world or dimension switch.
@@ -2680,6 +2700,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         farUnloadQueueAt = 0
         genResults.clear()
         meshResults.clear()
+        urgentMeshResults.clear()
         farResults.clear()
         genGate.clear()
         meshGate.clear()
@@ -3931,7 +3952,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                             ChunkPipeline.HEAP_HIGH_RATIO -> 1
                         else -> 0
                     } +
-                    " waitDue=" + meshWaitDue.size
+                    " waitDue=" + meshWaitDue.size +
+                    " editLagMs=" + editLagMaxMs
             )
         }
         cntGenInstall = 0
@@ -4118,6 +4140,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         farGate.clear()
         genResults.clear()
         meshResults.clear()
+        urgentMeshResults.clear()
         farResults.clear()
         pendingMeshUploads.clear()
         pendingMeshKeys.clear()
@@ -11838,7 +11861,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         while (meshPolled <
             ChunkPipeline.MAX_MESH_RESULTS_PER_FRAME
         ) {
-            val result = meshResults.poll() ?: break
+            val result = urgentMeshResults.poll()
+                ?: meshResults.poll() ?: break
             meshPolled++
             meshGate.release(key(result.cx, result.cz))
             if (result.world !== w || result.token != worldToken) continue
@@ -11905,7 +11929,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         if (meshPolled >=
             ChunkPipeline.MAX_MESH_RESULTS_PER_FRAME &&
-            meshResults.peek() != null
+            (meshResults.peek() != null ||
+                urgentMeshResults.peek() != null)
         ) {
             cntDrainCap++
         }
@@ -11976,7 +12001,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ChunkPipeline.MAX_UPLOAD_TIME_US * 1000L
             val iterator = pendingMeshUploads.iterator()
             while (iterator.hasNext()) {
-                if (floats >= budget.uploadFloats) break
+                if (floats >= budget.uploadFloats &&
+                    pendingMeshUploads.none { it.urgent }
+                ) {
+                    break
+                }
                 if (floats > 0 &&
                     System.nanoTime() >= sliceDeadlineNs
                 ) {
@@ -12004,7 +12033,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 val uploadStartNs = System.nanoTime()
                 val used = uploadMeshSlice(
-                    result, budget.uploadFloats - floats,
+                    result,
+                    if (result.urgent) {
+                        maxOf(
+                            budget.uploadFloats - floats,
+                            result.uploadFloats
+                        )
+                    } else {
+                        budget.uploadFloats - floats
+                    },
                     uploadDeadlineNs
                 )
                 cntUploadUs +=
@@ -12017,6 +12054,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         key(result.cx, result.cz)
                     )
                     cntMeshUpload++
+                    if (result.urgent &&
+                        result.snapshotAtMs > 0L
+                    ) {
+                        val lag = System
+                            .currentTimeMillis() -
+                            result.snapshotAtMs
+                        if (lag > editLagMaxMs) {
+                            editLagMaxMs = lag
+                        }
+                    }
                     if (DiagLog.detailOn) {
                         DiagLog.detail(
                             "meshUpload",
@@ -12987,12 +13034,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             dist, detailRadius, urgent, heightAboveCache
         )
         val token = worldToken
-        submitChunkTask(
-            ChunkPipeline.priority(
-                dist, urgent,
-                aheadDot(cx - streamCenterX, cz - streamCenterZ)
-            )
-        ) {
+        val taskBody: () -> Unit = {
             if (token != worldToken) {
                 meshGate.release(k)
             } else if (!urgent &&
@@ -13076,7 +13118,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     // thread, float arrays are released
                     // here. Null plan = float fallback.
                     val plan = ChunkMesher.packBands(bands)
-                    meshResults.add(
+                    (if (urgent) {
+                        urgentMeshResults
+                    } else {
+                        meshResults
+                    }).add(
                         MeshResult(
                             w, token, cx, cz, urgent,
                             snapshot.topY,
@@ -13113,6 +13159,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     snapshot?.release()
                 }
             }
+        }
+        if (urgent) {
+            urgentExecutor.execute(taskBody)
+        } else {
+            submitChunkTask(
+                ChunkPipeline.priority(
+                    dist, urgent,
+                    aheadDot(
+                        cx - streamCenterX,
+                        cz - streamCenterZ
+                    )
+                ),
+                taskBody
+            )
         }
         return true
     }

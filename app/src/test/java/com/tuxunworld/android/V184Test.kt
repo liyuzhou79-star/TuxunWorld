@@ -127,7 +127,7 @@ class V184Test {
                             (lx == -1 || lx == 16) &&
                             (lz == -1 || lz == 16)
                         ) {
-                            Blocks.AIR
+                            Blocks.STONE
                         } else {
                             world.get(lx, y, lz)
                         }
@@ -142,8 +142,9 @@ class V184Test {
         } finally {
             snap.release()
         }
-        // Missing neighbours: borders read as air
-        // even from a poisoned array.
+        // Missing neighbours: borders read as opaque
+        // stone (v4.8.0 x-ray fix), even from a
+        // poisoned array.
         val lone = World(777L, 13)
         lone.ensureChunk(5, 5)
         val loneFirst = lone.chunkFlatSnapshot(5, 5)!!
@@ -160,16 +161,16 @@ class V184Test {
         try {
             for (y in -1..loneSnap.topY + 1) {
                 assertEquals(
-                    Blocks.AIR, loneSnap.getLocal(-1, y, 3)
+                    Blocks.STONE, loneSnap.getLocal(-1, y, 3)
                 )
                 assertEquals(
-                    Blocks.AIR, loneSnap.getLocal(16, y, 3)
+                    Blocks.STONE, loneSnap.getLocal(16, y, 3)
                 )
                 assertEquals(
-                    Blocks.AIR, loneSnap.getLocal(3, y, -1)
+                    Blocks.STONE, loneSnap.getLocal(3, y, -1)
                 )
                 assertEquals(
-                    Blocks.AIR, loneSnap.getLocal(3, y, 16)
+                    Blocks.STONE, loneSnap.getLocal(3, y, 16)
                 )
             }
         } finally {

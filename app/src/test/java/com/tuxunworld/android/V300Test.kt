@@ -139,7 +139,7 @@ class V300Test {
             )
             val urgent = rnd.nextBoolean()
             assertEquals(
-                !urgent && dist > defer && above > 0.5f,
+                !urgent && dist > defer && above > 6f,
                 ChunkPipeline.deepDeferred(
                     dist, detail, urgent, above
                 )

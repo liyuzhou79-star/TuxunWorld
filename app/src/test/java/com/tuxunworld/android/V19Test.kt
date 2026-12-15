@@ -66,7 +66,7 @@ class V19Test {
     fun urgentWorkRunsBeforeDistantWork() {
         assertTrue(
             ChunkPipeline.priority(3, urgent = true) <
-                ChunkPipeline.priority(0, urgent = false)
+                ChunkPipeline.priority(5, urgent = false)
         )
         assertTrue(
             ChunkPipeline.priority(1, urgent = false) <

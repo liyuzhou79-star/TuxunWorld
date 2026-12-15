@@ -297,7 +297,10 @@ object ChunkPipeline {
         urgent: Boolean, heightAbove: Float
     ): Boolean = !urgent &&
         distance > deepDeferRadius(detailRadius) &&
-        heightAbove > 0.5f
+        // Near the ground a stripped deep band is a
+        // visible hole into the mountain (v4.8.0
+        // x-ray fix); only defer well above ground.
+        heightAbove > 6f
 
     /**
      * Restore a deferred chunk's deep bands?
@@ -656,16 +659,16 @@ object ChunkPipeline {
     const val MAX_MESHING = 12
 
     /** Finished generations installed per frame at most. */
-    const val MAX_INSTALLS_PER_FRAME = 4
+    const val MAX_INSTALLS_PER_FRAME = 6
 
     /** Finished meshes uploaded per frame at most. */
-    const val MAX_UPLOADS_PER_FRAME = 4
+    const val MAX_UPLOADS_PER_FRAME = 6
 
     /** Uploaded vertex floats per frame at most (both mesh passes). */
-    const val MAX_UPLOAD_FLOATS_PER_FRAME = 256_000
+    const val MAX_UPLOAD_FLOATS_PER_FRAME = 320_000
 
     /** New background tasks submitted per frame at most. */
-    const val MAX_SUBMITS_PER_FRAME = 12
+    const val MAX_SUBMITS_PER_FRAME = 16
 
     /** View-distance slider range in chunks (v1.16.0). */
     const val MIN_VIEW_CHUNKS = 3
@@ -688,7 +691,14 @@ object ChunkPipeline {
      * sooner. [urgent] is for player edits and self-healing rebuilds.
      */
     inline fun priority(distance: Int, urgent: Boolean): Int =
-        if (urgent) distance else 100 + distance
+        // Near work never queues behind far work
+        // (v4.8.0): a chunk at the player's face used
+        // to wait behind distant meshes at 100+dist.
+        if (urgent || distance <= 2) {
+            distance
+        } else {
+            100 + distance
+        }
 
     /**
      * Heading-aware priority (v1.80.0): chunks ahead of
@@ -704,12 +714,17 @@ object ChunkPipeline {
     inline fun priority(
         distance: Int, urgent: Boolean, aheadDot: Float
     ): Int {
-        val bonus = if (!urgent && aheadDot > 0.5f) {
-            minOf(4, distance / 2)
-        } else {
-            0
+        // Heading tilt (v4.8.0): ahead chunks jump a
+        // full ring band, behind chunks drop one, so
+        // flying into new country fills the view first
+        // instead of the ring closing uniformly.
+        val tilt = when {
+            urgent || distance <= 2 -> 0
+            aheadDot > 0.5f -> -minOf(16, distance)
+            aheadDot < -0.5f -> 16
+            else -> 0
         }
-        return priority(distance, urgent) - bonus
+        return priority(distance, urgent) + tilt
     }
 
     /**

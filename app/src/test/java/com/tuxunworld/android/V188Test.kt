@@ -48,7 +48,7 @@ class V188Test {
     fun deepDeferredTruthTable() {
         // Far, above ground, non-urgent: defer.
         assertTrue(
-            ChunkPipeline.deepDeferred(26, 26, false, 1.6f)
+            ChunkPipeline.deepDeferred(26, 26, false, 20f)
         )
         assertTrue(
             ChunkPipeline.deepDeferred(14, 26, false, 200f)

@@ -3446,13 +3446,19 @@ class World(
             )
         }
         // Borders: only the touching column/row of each
-        // neighbour; a missing neighbour's border is air,
-        // zeroed explicitly (v1.84.0).
+        // neighbour. A missing neighbour's border is
+        // opaque stone, never air (v4.8.0 x-ray fix):
+        // air borders drew every interior face of the
+        // mountain cross-section while the neighbour
+        // was still loading. Stone culls those faces
+        // and blocks light leaks; when the neighbour
+        // installs, the border hash differs and the
+        // neighbour remesh restores the true faces.
         fun zeroSide(dstLx: Int) {
             for (lz in 0 until CHUNK) {
                 var dst = ((18 + lz + 1) * 18) + dstLx + 1
                 for (y in 0..topY + 1) {
-                    out[dst] = 0
+                    out[dst] = Blocks.STONE.toShort()
                     dst += 324
                 }
             }
@@ -3460,7 +3466,9 @@ class World(
         fun zeroRow(dstLz: Int) {
             for (y in 0..topY + 1) {
                 val dst = ((y + 1) * 18 + (dstLz + 1)) * 18 + 1
-                out.fill(0, dst, dst + CHUNK)
+                out.fill(
+                    Blocks.STONE.toShort(), dst, dst + CHUNK
+                )
             }
         }
         val west = source.west
@@ -3481,13 +3489,14 @@ class World(
         // else was copied or zeroed above, so the
         // snapshot is cell-for-cell the old
         // pre-zeroed one (poisoned-pool test).
-        out.fill(0, 0, 324)
+        out.fill(Blocks.STONE.toShort(), 0, 324)
         for (layer in 1..topY + 2) {
             val base = layer * 324
-            out[base] = 0
-            out[base + 17] = 0
-            out[base + 17 * 18] = 0
-            out[base + 17 * 18 + 17] = 0
+            out[base] = Blocks.STONE.toShort()
+            out[base + 17] = Blocks.STONE.toShort()
+            out[base + 17 * 18] = Blocks.STONE.toShort()
+            out[base + 17 * 18 + 17] =
+                Blocks.STONE.toShort()
         }
         val topBase = (topY + 2) * 324
         for (lz in 0 until CHUNK) {

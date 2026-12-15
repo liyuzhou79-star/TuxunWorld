@@ -305,6 +305,14 @@ class MapView(context: Context, private val state: GameState) :
                             }
                         highlightTapMs = event.eventTime
                         // Force re-render with highlight.
+                        // Bumping the generation voids any
+                        // in-flight render (v4.8.0): it
+                        // used to land after the tap, cover
+                        // the view, and startRender then
+                        // judged a cache hit and skipped --
+                        // the highlight never reached the
+                        // bitmap until the player panned.
+                        renderGeneration++
                         cacheBitmap = null
                         scheduleRender()
                         invalidate()
@@ -523,7 +531,11 @@ class MapView(context: Context, private val state: GameState) :
             abs(h - w.terrainHeight(x, z + 2))
         )
         val shade = MapZoom.shade(h, slope, w.seaLevel)
-        if (h < w.seaLevel) return Blocks.color(Blocks.WATER)
+        if (h < w.seaLevel) {
+            return highlightOverlay(
+                w, x, z, Blocks.color(Blocks.WATER)
+            )
+        }
         // 32-ecosystem map (v3.4.0): vivid biome colour
         // blocks like the approved preview, height shade
         // kept mild so colours stay distinct. One
@@ -536,37 +548,27 @@ class MapView(context: Context, private val state: GameState) :
             val base = shadeColor(
                 Ecology32.mapColor(w.displayBiomeAt(x, z)), mild
             )
-            // Distribution highlight (v4.4.0): solid
-            // translucent fill over the parent biome's
-            // whole fused region, never an outline.
-            val hl = highlightBiome
-            if (hl != null && w.parentBiomeAt(x, z) == hl) {
-                val hc = Ecology32.mapColor(hl)
-                return Color.rgb(
-                    (Color.red(base) * 0.35f +
-                        Color.red(hc) * 0.35f + 76f)
-                        .toInt().coerceIn(0, 255),
-                    (Color.green(base) * 0.35f +
-                        Color.green(hc) * 0.35f + 76f)
-                        .toInt().coerceIn(0, 255),
-                    (Color.blue(base) * 0.35f +
-                        Color.blue(hc) * 0.35f + 76f)
-                        .toInt().coerceIn(0, 255)
-                )
-            }
-            return base
+            return highlightOverlay(w, x, z, base)
         }
         if (w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
             val b = w.topBlockAt(x, z)
             if (b != Blocks.AIR) {
-                return shadeColor(Blocks.color(b), shade)
+                return highlightOverlay(
+                    w, x, z,
+                    shadeColor(Blocks.color(b), shade)
+                )
             }
-            return Blocks.color(Blocks.WATER)
+            return highlightOverlay(
+                w, x, z, Blocks.color(Blocks.WATER)
+            )
         }
         if (h <= w.seaLevel + 1) {
-            return shadeColor(Blocks.color(Blocks.SAND), shade)
+            return highlightOverlay(
+                w, x, z,
+                shadeColor(Blocks.color(Blocks.SAND), shade)
+            )
         }
-        return shadeColor(when (w.biomeAt(x, z)) {
+        return highlightOverlay(w, x, z, shadeColor(when (w.biomeAt(x, z)) {
             Survival.Biome.DESERT -> Blocks.color(Blocks.SAND)
             Survival.Biome.SNOW -> Blocks.color(Blocks.SNOW)
             Survival.Biome.RAINFOREST -> Blocks.color(Blocks.RAIN_GRASS)
@@ -577,7 +579,36 @@ class MapView(context: Context, private val state: GameState) :
             Survival.Biome.MAPLE -> Blocks.color(Blocks.MAPLE_LEAVES)
             Survival.Biome.CANYON -> Blocks.color(Blocks.SANDSTONE)
             else -> Blocks.color(Blocks.GRASS)
-        }, shade)
+        }, shade))
+    }
+
+    /**
+     * Distribution highlight (v4.4.0, fixed v4.8.0):
+     * solid translucent fill over the parent biome's
+     * whole fused region, never an outline. Applies
+     * to every generator and to sea rows (reef /
+     * mangrove) -- the old shape only ran inside the
+     * generator>=15 land branch, so older worlds and
+     * ocean rows tapped to nothing.
+     */
+    private fun highlightOverlay(
+        w: World, x: Int, z: Int, base: Int
+    ): Int {
+        val hl = highlightBiome ?: return base
+        if (w.isDimension) return base
+        if (w.parentBiomeAt(x, z) != hl) return base
+        val hc = Ecology32.mapColor(hl)
+        return Color.rgb(
+            (Color.red(base) * 0.25f +
+                Color.red(hc) * 0.45f + 90f)
+                .toInt().coerceIn(0, 255),
+            (Color.green(base) * 0.25f +
+                Color.green(hc) * 0.45f + 90f)
+                .toInt().coerceIn(0, 255),
+            (Color.blue(base) * 0.25f +
+                Color.blue(hc) * 0.45f + 90f)
+                .toInt().coerceIn(0, 255)
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -641,11 +672,11 @@ class MapView(context: Context, private val state: GameState) :
             )
             paint.style = Paint.Style.FILL
             paint.color = 0xD9182028.toInt()
-            canvas.drawRoundRect(rect, 10f * d, 10f * d, paint)
+            canvas.drawRoundRect(rect, 6f * d, 6f * d, paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 1f * d
             paint.color = 0x66FFFFFF
-            canvas.drawRoundRect(rect, 10f * d, 10f * d, paint)
+            canvas.drawRoundRect(rect, 6f * d, 6f * d, paint)
             paint.style = Paint.Style.FILL
             textPaint.color = Color.WHITE
             canvas.drawText(text, 20f * d, top + 21f * d, textPaint)
@@ -688,7 +719,7 @@ class MapView(context: Context, private val state: GameState) :
                 if (c != null) {
                     drawMarker(
                         canvas, c[0].toFloat(), c[2].toFloat(),
-                        0xFFFFC44A.toInt(), "村"
+                        MapMarkers.VILLAGE_COLOR, "村庄"
                     )
                     // Village info only when zoomed in enough
                     // that labels cannot pile up (v1.27.0).
@@ -955,6 +986,18 @@ class MapView(context: Context, private val state: GameState) :
             MapMarkers.dotRadiusDp(scale, false) * density(),
             paint
         )
+        // Full name beside the dot (v4.8.0): the label
+        // parameter used to be accepted and never
+        // drawn, so villages were an anonymous dot
+        // until zoomed far in.
+        if (label.isNotEmpty()) {
+            val d = density()
+            textPaint.textSize = 13f * d
+            textPaint.color = Color.WHITE
+            canvas.drawText(
+                label, x + 9f * d, y + 4.5f * d, textPaint
+            )
+        }
     }
 
     /** Mansion: larger solid purple dot (v4.4.0). */
@@ -1004,7 +1047,7 @@ class MapView(context: Context, private val state: GameState) :
                 val c = w.towerCenter(rx, rz) ?: continue
                 drawMarker(
                     canvas, c[0].toFloat(), c[2].toFloat(),
-                    MapMarkers.WATCHTOWER_COLOR, "塔"
+                    MapMarkers.WATCHTOWER_COLOR, "瞭望塔"
                 )
                 if (scale >= 0.25f) {
                     drawMarkerInfo(
@@ -1162,13 +1205,13 @@ class MapView(context: Context, private val state: GameState) :
             paint.style = Paint.Style.FILL
             paint.color = 0xE6182028.toInt()
             canvas.drawRoundRect(
-                panel, 16f * d, 16f * d, paint
+                panel, 10f * d, 10f * d, paint
             )
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 1f * d
             paint.color = 0x66FFFFFF
             canvas.drawRoundRect(
-                panel, 16f * d, 16f * d, paint
+                panel, 10f * d, 10f * d, paint
             )
             paint.style = Paint.Style.FILL
             val rows = legendRows
@@ -1205,7 +1248,7 @@ class MapView(context: Context, private val state: GameState) :
                         panel.right - 10f * d,
                         y + filterRowH - 3f * d
                     ),
-                    10f * d, 10f * d, paint
+                    6f * d, 6f * d, paint
                 )
                 // Same solid dot colour as the map marker.
                 paint.color = if (item.second) {
@@ -1263,7 +1306,7 @@ class MapView(context: Context, private val state: GameState) :
                             panel.right - 8f * d,
                             y + rowH - 2f * d
                         ),
-                        8f * d, 8f * d, paint
+                        4f * d, 4f * d, paint
                     )
                 }
                 paint.color = row.color
@@ -1272,7 +1315,7 @@ class MapView(context: Context, private val state: GameState) :
                         panel.left + 14f * d, y + 6f * d,
                         panel.left + 32f * d, y + 24f * d
                     ),
-                    5f * d, 5f * d, paint
+                    3f * d, 3f * d, paint
                 )
                 textPaint.color = Color.WHITE
                 canvas.drawText(
@@ -1299,18 +1342,21 @@ class MapView(context: Context, private val state: GameState) :
             }
             canvas.restore()
         }
-        // Arrow capsule button on the right edge.
+        // Expand button (v4.8.0 redo): dark
+        // translucent, thin border, small radius --
+        // the old full capsule read as a cartoon pill
+        // against the restrained panel.
         val btn = legendButtonRect()
         paint.style = Paint.Style.FILL
         paint.color = 0xE6182028.toInt()
         canvas.drawRoundRect(
-            btn, btn.height() / 2f, btn.height() / 2f, paint
+            btn, 8f * d, 8f * d, paint
         )
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f * d
         paint.color = 0x66FFFFFF
         canvas.drawRoundRect(
-            btn, btn.height() / 2f, btn.height() / 2f, paint
+            btn, 8f * d, 8f * d, paint
         )
         paint.style = Paint.Style.FILL
         paint.color = 0xFFD8E4EC.toInt()
