@@ -93,10 +93,10 @@ class V680Test {
         assertTrue(credits.contains("Natural Earth"))
         assertTrue(credits.contains("Terrarium"))
         val heightAsset = repoFile(
-            "app/src/main/assets/earth/iceland_height.gz"
+            "app/src/main/assets/earth/iceland_height"
         )
         val biomeAsset = repoFile(
-            "app/src/main/assets/earth/iceland_biome.gz"
+            "app/src/main/assets/earth/iceland_biome"
         )
         assertTrue(heightAsset.length() > 1_000_000)
         assertTrue(biomeAsset.length() > 100_000)

@@ -3734,8 +3734,8 @@ class MainActivity : Activity() {
     /** Load the Iceland template grids from assets once. */
     private fun ensureEarthLoaded() {
         if (EarthTemplate.loaded) return
-        assets.open("earth/iceland_height.gz").use { h ->
-            assets.open("earth/iceland_biome.gz").use { b ->
+        assets.open("earth/iceland_height").use { h ->
+            assets.open("earth/iceland_biome").use { b ->
                 EarthTemplate.load(h, b)
             }
         }
