@@ -713,6 +713,9 @@ object BeijingTemplate {
     const val LM_EGG = 19
     const val LM_MONUMENT = 20
     const val LM_GATE = 21
+    // Old-town shikumen roofs (v6.35.0).
+    const val LM_SHIKUMEN = 22
+    const val OLDTOWN_RADIUS_U = 1100f
 
     // Yuyuan garden centre (Huxinting), asset units,
     // verified in the shanghai_inner pack.
@@ -781,11 +784,19 @@ object BeijingTemplate {
             return LM_NONE
         }
         if (style == 7) return LM_EAVES
+        val distYuyuan =
+            hypot(ux - YUYUAN_CX, uz - YUYUAN_CZ)
         if (heightM <= 16 &&
-            hypot(ux - YUYUAN_CX, uz - YUYUAN_CZ) <=
-            YUYUAN_RADIUS_U
+            distYuyuan <= YUYUAN_RADIUS_U
         ) {
             return LM_EAVES
+        }
+        // Old-town ring (v6.35.0): low shikumen
+        // lane houses get sloped tile roofs.
+        if (heightM <= 9 && style <= 2 &&
+            distYuyuan <= OLDTOWN_RADIUS_U
+        ) {
+            return LM_SHIKUMEN
         }
         return LM_NONE
     }
@@ -1023,6 +1034,13 @@ object BeijingTemplate {
                     else -> 0.48f
                 }
                 Recipe(h, 0f, 3)
+            }
+            LM_SHIKUMEN -> {
+                // Sloped tile roof, ridge to eave.
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                Recipe(1f - 0.34f * e * e, 0f, 19)
             }
             else -> null
         }

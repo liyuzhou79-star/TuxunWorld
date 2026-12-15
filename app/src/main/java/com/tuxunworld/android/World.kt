@@ -6927,6 +6927,21 @@ class World(
                                         else ->
                                             Blocks.PARAPET
                                     }
+                                // Shikumen roofs
+                                // (v6.35.0): grey brick
+                                // walls, dark tile slope.
+                                recipe != null &&
+                                    recipe.shell == 19 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.EAVE
+                                        rel >= hBlocks - 2 ->
+                                            Blocks.ROOF_SLOPE
+                                        rel <= 2 && edge ->
+                                            Blocks.SHOP_FACADE
+                                        else ->
+                                            Blocks.STONE_BRICK
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {
