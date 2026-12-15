@@ -6515,6 +6515,29 @@ class World(
         val baseX = cx * CHUNK
         val baseZ = cz * CHUNK
         val ground = BeijingTemplate.GROUND + yOffset
+        // CCTV cantilever overhang (v6.18.0): the top
+        // segment hangs over columns outside the baked
+        // footprint, air underneath.
+        fun cantilever(lx: Int, lz: Int, x: Int, z: Int) {
+            val hm = BeijingTemplate.cantileverHeightM(
+                x, z, earthScale
+            )
+            if (hm <= 0) return
+            val hFull = (hm * 2 * earthScale).toInt()
+                .coerceIn(4, HEIGHT - ground - 8)
+            val base = (hFull * 0.72f).toInt()
+            for (y in ground + base..ground + hFull) {
+                val rel = y - ground
+                data.setLocal(
+                    lx, y, lz,
+                    if ((x + rel) % 8 == 0) {
+                        Blocks.PARAPET
+                    } else {
+                        Blocks.GLASS_WALL
+                    }
+                )
+            }
+        }
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
@@ -6533,9 +6556,27 @@ class World(
                 }
                 when (col.kind) {
                     BeijingTemplate.BUILDING -> {
-                        val hBlocks = (col.heightM * 2 *
+                        val hFull = (col.heightM * 2 *
                             earthScale).toInt()
                             .coerceIn(4, HEIGHT - ground - 8)
+                        // Handmade landmark recipe
+                        // (v6.18.0): bowl / cantilever /
+                        // eaved tiers reshape the column.
+                        val recipe =
+                            BeijingTemplate.landmarkRecipe(
+                                col.landmark, col.u, col.v
+                            )
+                        val hBlocks = if (recipe == null) {
+                            hFull
+                        } else {
+                            (hFull * recipe.heightFrac)
+                                .toInt().coerceAtLeast(3)
+                        }
+                        val baseRel = if (recipe == null) {
+                            0
+                        } else {
+                            (hFull * recipe.baseFrac).toInt()
+                        }
                         val facade = when (col.style) {
                             1 -> Blocks.HOME_FACADE
                             2 -> Blocks.SHOP_FACADE
@@ -6565,7 +6606,9 @@ class World(
                             )
                         val lowRise = col.heightM <= 7 &&
                             (col.style == 0 || col.style == 1)
-                        if (!edge && hBlocks > 2) {
+                        if (!edge && hBlocks > 2 &&
+                            recipe == null
+                        ) {
                             // Interior column fast path
                             // (v6.15.0): one fill + roof.
                             data.fillColumn(
@@ -6583,11 +6626,47 @@ class World(
                                 }
                             )
                         }
-                        for (y in ground + 1..
+                        for (y in ground + 1 + baseRel..
                             ground + hBlocks) {
-                            if (!edge && hBlocks > 2) break
+                            if (!edge && hBlocks > 2 &&
+                                recipe == null
+                            ) {
+                                break
+                            }
                             val rel = y - ground
                             val b = when {
+                                // Landmark shells first.
+                                recipe != null &&
+                                    col.landmark ==
+                                    BeijingTemplate.LM_QINIAN &&
+                                    rel >= hBlocks - 1 ->
+                                    Blocks.GLASS_WALL
+                                recipe != null &&
+                                    col.landmark ==
+                                    BeijingTemplate.LM_QINIAN &&
+                                    rel == hBlocks - 2 ->
+                                    Blocks.EAVE
+                                recipe != null &&
+                                    col.landmark ==
+                                    BeijingTemplate.LM_BIRDNEST &&
+                                    rel == hBlocks &&
+                                    BeijingTemplate.radial(
+                                        col.u, col.v
+                                    ) < 0.45f -> Blocks.GRASS
+                                recipe != null &&
+                                    recipe.shell == 1 ->
+                                    if ((x + z + rel) % 6 < 2) {
+                                        Blocks.PARAPET
+                                    } else {
+                                        Blocks.GLASS_WALL
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 2 ->
+                                    if ((x + rel) % 8 == 0) {
+                                        Blocks.PARAPET
+                                    } else {
+                                        Blocks.GLASS_WALL
+                                    }
                                 rel == hBlocks && edge &&
                                     col.style != 7 &&
                                     !lowRise ->
@@ -6712,15 +6791,21 @@ class World(
                             }
                         )
                     }
-                    BeijingTemplate.PLAZA -> data.setLocal(
-                        lx, ground, lz, Blocks.PLAZA_TILE
-                    )
+                    BeijingTemplate.PLAZA -> {
+                        data.setLocal(
+                            lx, ground, lz, Blocks.PLAZA_TILE
+                        )
+                        cantilever(lx, lz, x, z)
+                    }
                     BeijingTemplate.FIELD -> data.setLocal(
                         lx, ground, lz, Blocks.FIELD_CROP
                     )
-                    else -> data.setLocal(
-                        lx, ground, lz, Blocks.GRASS
-                    )
+                    else -> {
+                        data.setLocal(
+                            lx, ground, lz, Blocks.GRASS
+                        )
+                        cantilever(lx, lz, x, z)
+                    }
                 }
             }
         }

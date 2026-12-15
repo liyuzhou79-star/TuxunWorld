@@ -57,7 +57,12 @@ object BeijingTemplate {
         val roadClass: Int = 0,
         val roadDistU: Float = 0f,
         val roadHalfU: Float = 0f,
-        val name: String = ""
+        val name: String = "",
+        /** Normalised position in the footprint box. */
+        val u: Float = 0.5f,
+        val v: Float = 0.5f,
+        /** Handmade landmark recipe id, 0 = none. */
+        val landmark: Int = 0
     )
 
     private class Building(
@@ -84,6 +89,8 @@ object BeijingTemplate {
     @Volatile private var roads: Array<Road> = emptyArray()
     @Volatile private var areas: Array<Area> = emptyArray()
     @Volatile private var pois: Array<Poi> = emptyArray()
+    /** CCTV boxes only, for the cantilever pass. */
+    @Volatile private var cctv: Array<Building> = emptyArray()
 
     // Spatial index: 256-unit (128 m) cells.
     private const val CELL = 256
@@ -200,6 +207,10 @@ object BeijingTemplate {
             pois = Array(np) {
                 Poi(r.i16(), r.i16(), r.u16())
             }
+            cctv = buildings.filter {
+                landmarkOf(names.getOrElse(it.name) { "" }) ==
+                    LM_CCTV
+            }.toTypedArray()
             bIndex = index(buildings.map {
                 intArrayOf(it.minX, it.minZ, it.maxX, it.maxZ)
             })
@@ -237,7 +248,7 @@ object BeijingTemplate {
     internal fun clearForTest() {
         names = emptyArray(); buildings = emptyArray()
         roads = emptyArray(); areas = emptyArray()
-        pois = emptyArray()
+        pois = emptyArray(); cctv = emptyArray()
         bIndex = emptyMap(); rIndex = emptyMap()
         aIndex = emptyMap(); loadedId = 0
     }
@@ -305,9 +316,16 @@ object BeijingTemplate {
             }
         }
         if (best != null) {
+            val b = best!!
+            val nm = names.getOrElse(b.name) { "" }
+            val w = (b.maxX - b.minX).coerceAtLeast(1)
+            val d = (b.maxZ - b.minZ).coerceAtLeast(1)
             return Col(
-                BUILDING, best!!.style, best!!.heightM,
-                name = names.getOrElse(best!!.name) { "" }
+                BUILDING, b.style, b.heightM,
+                name = nm,
+                u = ((ux - b.minX) / w).coerceIn(0f, 1f),
+                v = ((uz - b.minZ) / d).coerceIn(0f, 1f),
+                landmark = landmarkOf(nm)
             )
         }
         var bestRoad: Road? = null
@@ -466,6 +484,115 @@ object BeijingTemplate {
     fun pierAt(x: Int, z: Int): Boolean =
         Math.floorMod(x, 48) == 0 &&
             Math.floorMod(z, 48) == 0
+
+    // ---- Handmade landmark recipes (v6.18.0) ----
+    // Named landmarks are not plain extrusions: the
+    // Bird's Nest is a steel-lattice bowl, CCTV is two
+    // leaning legs joined by a cantilever with a real
+    // hole under it, and the Temple of Heaven hall is
+    // a three-tier eaved circle. Recipes are pure
+    // functions of the normalised footprint position,
+    // so they are unit-tested without the asset.
+
+    const val LM_NONE = 0
+    const val LM_BIRDNEST = 1
+    const val LM_CCTV = 2
+    const val LM_QINIAN = 3
+
+    /** Landmark recipe id for a real building name. */
+    fun landmarkOf(name: String): Int = when {
+        name.contains("国家体育场") ||
+            name.contains("鸟巢") -> LM_BIRDNEST
+        name.contains("中央电视台") -> LM_CCTV
+        name.contains("祈年殿") -> LM_QINIAN
+        else -> LM_NONE
+    }
+
+    /** Radial distance in footprint space, 0 centre. */
+    fun radial(u: Float, v: Float): Float =
+        hypot((u - 0.5f) * 2f, (v - 0.5f) * 2f)
+
+    /**
+     * One column of a landmark: [heightFrac] of the
+     * baked height to build up to, [baseFrac] below
+     * which the column stays air (cantilever hole),
+     * [shell] 1 lattice, 2 diagonal glass, 3 eaves.
+     */
+    class Recipe(
+        val heightFrac: Float,
+        val baseFrac: Float,
+        val shell: Int
+    )
+
+    fun landmarkRecipe(
+        landmark: Int, u: Float, v: Float
+    ): Recipe? {
+        val r = radial(u, v)
+        return when (landmark) {
+            LM_BIRDNEST -> {
+                // Bowl: low field in the middle, stands
+                // rising outward, full-height lattice
+                // shell; long-axis ends a touch higher
+                // for the saddle silhouette.
+                val t = minOf(r, 1f)
+                val saddle = 0.06f * abs(u - 0.5f) * 2f
+                val h = (0.18f + 0.82f * t * t + saddle)
+                    .coerceAtMost(1f)
+                Recipe(h, 0f, if (r > 0.70f) 1 else 0)
+            }
+            LM_CCTV -> {
+                // Two legs land, the middle only carries
+                // the top cantilever; air underneath.
+                if (u < 0.30f || u > 0.70f) {
+                    Recipe(1f, 0f, 2)
+                } else {
+                    Recipe(1f, 0.72f, 2)
+                }
+            }
+            LM_QINIAN -> {
+                // Three eaved tiers stepping down
+                // outward over the round footprint.
+                val h = when {
+                    r <= 0.38f -> 1f
+                    r <= 0.64f -> 0.72f
+                    r <= 0.88f -> 0.45f
+                    else -> 0.28f
+                }
+                Recipe(h, 0f, 3)
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * CCTV cantilever outside the baked footprint:
+     * inside the landmark box's middle band but not
+     * on a building column, the top segment still
+     * hangs over. Returns its height in metres, or
+     * 0 when this column is not under the cantilever.
+     */
+    fun cantileverHeightM(
+        x: Int, z: Int, scale: Float = 1f
+    ): Int {
+        if (!loaded) return 0
+        val ux = x / scale
+        val uz = z / scale
+        for (b in cctv) {
+            if (ux < b.minX || ux > b.maxX ||
+                uz < b.minZ || uz > b.maxZ
+            ) {
+                continue
+            }
+            val w = (b.maxX - b.minX).coerceAtLeast(1)
+            val d = (b.maxZ - b.minZ).coerceAtLeast(1)
+            val u = (ux - b.minX) / w
+            val v = (uz - b.minZ) / d
+            if (u in 0.30f..0.70f && v in 0.12f..0.88f) {
+                return b.heightM
+            }
+        }
+        return 0
+    }
 
     /** Surface word for the HUD when no real name is near. */
     fun surfaceName(kind: Int): String = when (kind) {
