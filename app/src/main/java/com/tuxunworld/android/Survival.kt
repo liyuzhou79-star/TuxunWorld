@@ -1195,14 +1195,14 @@ object Nature18 {
      *  near-ties are transition bands, clear winners
      *  are biome interior. */
     fun ecotoneWeight(margin: Float): Float =
-        1f - smoothstep(0.02f, 0.14f, margin)
+        1f - smoothstep(0.01f, 0.08f, margin)
 
     /** Whether a tree in a transition band takes the
      *  neighbouring biome's species. [roll] is a
      *  deterministic per-column hash in 0..1. */
     fun shouldMix(margin: Float, roll: Float): Boolean {
         val w = ecotoneWeight(margin)
-        return w > 0.35f && roll < w * 0.5f
+        return w > 0.5f && roll < w * 0.4f
     }
 }
 

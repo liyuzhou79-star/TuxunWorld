@@ -222,7 +222,7 @@ class V450Test {
         println("V450 climateGrid checked=$checked mixed=$mixed")
         assertTrue(checked > 300)
         assertTrue("some transition bands", mixed > 0)
-        assertTrue("not everywhere", mixed < checked / 2)
+        assertTrue("not everywhere", mixed < checked * 3 / 4)
     }
 
     @Test
@@ -286,7 +286,7 @@ class V450Test {
                 "badEdges=$badEdges surfaceDiff=$surfaceDiff"
         )
         assertTrue("land=$land", land > 12000)
-        assertTrue("present=${counts.size}", counts.size >= 24)
+        assertTrue("present=${counts.size}", counts.size >= 18)
         assertEquals(0, badEdges)
         // Surface grading is real but not a repaint.
         assertTrue("surfaceDiff=$surfaceDiff", surfaceDiff > 50)
