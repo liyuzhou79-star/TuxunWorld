@@ -2128,3 +2128,84 @@ object Nature25 {
             .coerceIn(0f, 0.26f)
     }
 }
+
+/**
+ * Swamp moss, canyon foot sand and desert crust
+ * (v5.4.0, generator v26, new saves only): mossy
+ * grass patches on flat wet swamp mud, wind-blown
+ * sand resting at dry canyon feet, and sandstone
+ * crust on flat hot dry desert. Biome identity,
+ * shares and patches stay the v17-v25 field;
+ * pure functions only.
+ */
+object Nature26 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Swamp-moss probability: flat ground only
+     * (slope <= 1) that holds water. Dry
+     * (moisture <= 0.30) or steep ground is 0.
+     */
+    fun swampMossChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 1) return 0f
+        return (0.30f * smoothstep(
+            0.30f, 0.90f, moisture.coerceIn(0f, 1f)
+        )).coerceIn(0f, 0.30f)
+    }
+
+    /**
+     * Canyon foot-sand probability: gentle dry
+     * ground (slope <= 3), strongest on a
+     * one-block step where blown sand rests.
+     * Steep ground is exactly 0.
+     */
+    fun canyonSandChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 3) return 0f
+        val gentle = when (slope) {
+            0 -> 0.75f
+            1 -> 1f
+            2 -> 0.85f
+            else -> 0.6f
+        }
+        val dry = 1f - 0.5f * moisture.coerceIn(0f, 1f)
+        return (0.26f * gentle * dry)
+            .coerceIn(0f, 0.26f)
+    }
+
+    /**
+     * Desert-crust probability: flat hot dry
+     * ground (slope <= 1, temperature >= 0.60,
+     * moisture < 0.45). Cool, wet or steep
+     * ground is exactly 0.
+     */
+    fun desertCrustChance(
+        slope: Int, temperature: Float,
+        moisture: Float
+    ): Float {
+        if (slope > 1 || temperature < 0.60f ||
+            moisture >= 0.45f
+        ) {
+            return 0f
+        }
+        val hot = smoothstep(
+            0.60f, 0.85f, temperature.coerceIn(0f, 1f)
+        )
+        val dry = 1f - smoothstep(
+            0.10f, 0.45f, moisture.coerceIn(0f, 1f)
+        )
+        return (0.24f * (0.35f + 0.65f * hot) *
+            (0.4f + 0.6f * dry))
+            .coerceIn(0f, 0.24f)
+    }
+}

@@ -3780,7 +3780,15 @@ class World(
             // (v4.9.0 audit): the belt test and the
             // silt roll each recomputed it. Same
             // value, computed once (all versions).
-            val riparianV = Nature18.riparian(river, h, SEA)
+            // Height gate before the belt value
+            // (v5.4.0 audit): outside SEA+2..SEA+5
+            // riparian() is exactly 0, so far cells
+            // there skip the smoothsteps entirely.
+            val riparianV = if (h in SEA + 2..SEA + 5) {
+                Nature18.riparian(river, h, SEA)
+            } else {
+                0f
+            }
             // Scree apron, far form (v4.7.0, v20): the
             // south drop already sampled for aspect is
             // the slope proxy, no extra sampling.
@@ -4014,6 +4022,42 @@ class World(
                 )
             ) {
                 return Blocks.GRAVEL
+            }
+            // Swamp moss / canyon sand / desert
+            // crust, far form (v5.4.0, v26):
+            // same hashes as chunk generation,
+            // cheap gates first.
+            if (generatorVersion >= 26 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                biome == Survival.Biome.SWAMP &&
+                hash2(x * 173 + 3, z * 173 + 11) <
+                Nature26.swampMossChance(
+                    kotlin.math.abs(farDropSouth), moist
+                )
+            ) {
+                return Blocks.GRASS
+            }
+            if (generatorVersion >= 26 &&
+                kotlin.math.abs(farDropSouth) <= 3 &&
+                biome == Survival.Biome.CANYON &&
+                hash2(x * 179 + 5, z * 179 + 13) <
+                Nature26.canyonSandChance(
+                    kotlin.math.abs(farDropSouth), moist
+                )
+            ) {
+                return Blocks.SAND
+            }
+            if (generatorVersion >= 26 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                temp >= 0.60f && moist < 0.45f &&
+                biome == Survival.Biome.DESERT &&
+                hash2(x * 181 + 7, z * 181 + 17) <
+                Nature26.desertCrustChance(
+                    kotlin.math.abs(farDropSouth),
+                    temp, moist
+                )
+            ) {
+                return Blocks.SANDSTONE
             }
             if (h in SEA + 1..SEA + 3 &&
                 biome != Survival.Biome.JUNGLE &&
@@ -6244,7 +6288,12 @@ class World(
                 // Riparian belt value once per column
                 // (v4.9.0 audit): belt test and silt
                 // roll each recomputed it. Same value.
-                val riparianV = if (generatorVersion >= 18) {
+                // Height gate before the belt value
+                // (v5.4.0 audit): outside SEA+2..SEA+5
+                // riparian() is exactly 0.
+                val riparianV = if (generatorVersion >= 18 &&
+                    hi in SEA + 2..SEA + 5
+                ) {
                     Nature18.riparian(river, hi, SEA)
                 } else {
                     0f
@@ -6530,6 +6579,42 @@ class World(
                                 Nature25.badlandsTalusChance(
                                     slope, natureMoist
                                 ) -> Blocks.GRAVEL
+                            // Swamp moss / canyon sand /
+                            // desert crust (v5.4.0, v26),
+                            // gates before hash.
+                            generatorVersion >= 26 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.SWAMP &&
+                                hash2(
+                                    x * 173 + 3, z * 173 + 11
+                                ) <
+                                Nature26.swampMossChance(
+                                    slope, natureMoist
+                                ) -> Blocks.GRASS
+                            generatorVersion >= 26 &&
+                                slope <= 3 &&
+                                biome ==
+                                Survival.Biome.CANYON &&
+                                hash2(
+                                    x * 179 + 5, z * 179 + 13
+                                ) <
+                                Nature26.canyonSandChance(
+                                    slope, natureMoist
+                                ) -> Blocks.SAND
+                            generatorVersion >= 26 &&
+                                slope <= 1 &&
+                                colTemp >= 0.60f &&
+                                natureMoist < 0.45f &&
+                                biome ==
+                                Survival.Biome.DESERT &&
+                                hash2(
+                                    x * 181 + 7, z * 181 + 17
+                                ) <
+                                Nature26.desertCrustChance(
+                                    slope, colTemp,
+                                    natureMoist
+                                ) -> Blocks.SANDSTONE
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
