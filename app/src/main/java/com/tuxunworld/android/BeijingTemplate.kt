@@ -794,6 +794,11 @@ object BeijingTemplate {
         name == "武康大楼" -> LM_WUKANG
         name == "上海大厦" -> LM_BROADWAY
         name == "河滨大楼" -> LM_BUND_CLASSIC
+        // Beijing classical stone facades (v6.43.0)
+        // reuse the Bund shell.
+        name == "北京展览馆" || name == "民族文化宫" ||
+            name == "北京饭店" || name == "民族饭店" ||
+            name == "昆仑饭店" -> LM_BUND_CLASSIC
         else -> LM_NONE
     }
 
