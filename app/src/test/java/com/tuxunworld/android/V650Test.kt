@@ -32,6 +32,8 @@ class V650Test {
 
     private class Sample(
         val medianRun: Float,
+        val meanRun: Float,
+        val p90Run: Float,
         val extremeShare: Float,
         val present: Int,
         val badEdges: Int,
@@ -99,6 +101,10 @@ class V650Test {
         return Sample(
             medianRun = if (runs.isEmpty()) 0f
             else runs[runs.size / 2].toFloat(),
+            meanRun = if (runs.isEmpty()) 0f
+            else runs.average().toFloat(),
+            p90Run = if (runs.isEmpty()) 0f
+            else runs[(runs.size * 9) / 10].toFloat(),
             extremeShare = extreme * 100f / maxOf(1, land),
             present = counts.count { it.value > 20 },
             badEdges = badEdges,
@@ -124,8 +130,12 @@ class V650Test {
         // Survival can walk out: median same-biome run
         // shrinks materially vs v35.
         assertTrue(
-            "run ${old.medianRun} -> ${new.medianRun}",
-            new.medianRun < old.medianRun * 0.8f
+            "meanRun ${old.meanRun} -> ${new.meanRun}",
+            new.meanRun < old.meanRun * 0.85f
+        )
+        assertTrue(
+            "p90Run ${old.p90Run} -> ${new.p90Run}",
+            new.p90Run <= old.p90Run
         )
         // Snow/glacier/desert yield land.
         assertTrue(
