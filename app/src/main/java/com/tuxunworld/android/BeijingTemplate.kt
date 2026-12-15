@@ -620,6 +620,12 @@ object BeijingTemplate {
     const val LM_BUND_CLASSIC = 10
     // Yuyuan / Shanghai old-town eaves (v6.25.0).
     const val LM_EAVES = 11
+    // Old Shanghai / Expo landmarks (v6.28.0).
+    const val LM_DECO = 12
+    const val LM_DASHIJIE = 13
+    const val LM_CHINA_PAV = 14
+    const val LM_MUSEUM = 15
+    const val LM_THEATRE = 16
 
     // Yuyuan garden centre (Huxinting), asset units,
     // verified in the shanghai_inner pack.
@@ -654,6 +660,14 @@ object BeijingTemplate {
         name.contains("上海海关") -> LM_BUND_CLOCK
         name.contains("和平饭店") -> LM_BUND_PEACE
         name in BUND_CLASSIC_NAMES -> LM_BUND_CLASSIC
+        // Exact names: Beijing has its own
+        // international hotel, and the museum east
+        // hall / shop must not wear the dome.
+        name == "国际饭店" -> LM_DECO
+        name == "大世界" -> LM_DASHIJIE
+        name.contains("中华艺术宫") -> LM_CHINA_PAV
+        name == "上海博物馆" -> LM_MUSEUM
+        name.contains("上海大剧院") -> LM_THEATRE
         else -> LM_NONE
     }
 
@@ -838,6 +852,50 @@ object BeijingTemplate {
                         .coerceAtMost(1f),
                     0f, 3
                 )
+            }
+            LM_DECO -> {
+                // Park Hotel art-deco setbacks.
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                val h = when {
+                    e <= 0.18f -> 1f
+                    e <= 0.38f -> 0.88f
+                    e <= 0.62f -> 0.76f
+                    else -> 0.64f
+                }
+                Recipe(h, 0f, 10)
+            }
+            LM_DASHIJIE -> {
+                // Great World centre tower over a
+                // two-step podium.
+                val h = when {
+                    r <= 0.22f -> 1f
+                    r <= 0.45f -> 0.55f
+                    else -> 0.38f
+                }
+                Recipe(h, 0f, 11)
+            }
+            LM_CHINA_PAV -> {
+                // China Pavilion inverted pyramid:
+                // columns rise toward the rim crown.
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                Recipe(0.52f + 0.48f * e, 0f, 12)
+            }
+            LM_MUSEUM -> {
+                // Shanghai Museum round dome.
+                val s = sqrt(
+                    maxOf(0f, 1f - minOf(r, 1f) *
+                        minOf(r, 1f))
+                )
+                Recipe(0.62f + 0.38f * s, 0f, 13)
+            }
+            LM_THEATRE -> {
+                // Grand Theatre curved roof rising
+                // to one side.
+                Recipe(0.55f + 0.45f * u, 0f, 14)
             }
             else -> null
         }

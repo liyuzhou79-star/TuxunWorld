@@ -6830,6 +6830,60 @@ class World(
                                 // Qinian (shell 3 too)
                                 // is matched above by
                                 // landmark first.
+                                // Old Shanghai / Expo
+                                // shells (v6.28.0).
+                                recipe != null &&
+                                    recipe.shell == 10 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.PARAPET
+                                        (x + z) % 6 == 0 ->
+                                            Blocks.GOV_FACADE
+                                        rel % 16 < 2 ->
+                                            Blocks.PARAPET
+                                        else -> Blocks.BRICK
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 11 ->
+                                    when {
+                                        relFrac > 0.80f ->
+                                            Blocks.GLASS_WALL
+                                        rel == hBlocks ->
+                                            Blocks.EAVE
+                                        rel <= 3 && edge ->
+                                            Blocks.SHOP_FACADE
+                                        else ->
+                                            Blocks.HOME_FACADE
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 12 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.PARAPET
+                                        rel % 10 < 2 ->
+                                            Blocks.PARAPET
+                                        else -> Blocks.BRICK
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 13 ->
+                                    when {
+                                        relFrac > 0.72f ->
+                                            Blocks.GLASS_WALL
+                                        rel % 12 < 2 ->
+                                            Blocks.PARAPET
+                                        else ->
+                                            Blocks.GOV_FACADE
+                                    }
+                                recipe != null &&
+                                    recipe.shell == 14 ->
+                                    when {
+                                        rel >= hBlocks - 2 ->
+                                            Blocks.GLASS_WALL
+                                        rel <= 3 && edge ->
+                                            Blocks.SHOP_FACADE
+                                        else ->
+                                            Blocks.GOV_FACADE
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {
