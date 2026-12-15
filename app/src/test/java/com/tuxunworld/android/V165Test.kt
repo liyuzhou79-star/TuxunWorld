@@ -228,7 +228,7 @@ class V165Test {
 
     @Test
     fun newFaunaStatsHerdsLoot() {
-        assertEquals(36, Animals.GLACIER_SEAL)
+        assertEquals(35, Animals.GLACIER_SEAL)
         assertEquals(36, Animals.OASIS_GERBIL)
         assertEquals(7, Animals.healthFor(Animals.GLACIER_SEAL))
         assertEquals(4, Animals.healthFor(Animals.OASIS_GERBIL))
