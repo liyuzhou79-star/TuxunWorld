@@ -3792,7 +3792,15 @@ class World(
                 biome != Survival.Biome.SNOW
             ) {
                 return if (
-                    hash2(x * 67 + 3, z * 67 + 11) < 0.45f
+                    hash2(x * 67 + 3, z * 67 + 11) <
+                    if (generatorVersion >= 20) {
+                        Nature20.siltChance(
+                            kotlin.math.abs(farDropSouth),
+                            Nature18.riparian(river, h, SEA)
+                        )
+                    } else {
+                        0.45f
+                    }
                 ) {
                     Blocks.DIRT
                 } else {
