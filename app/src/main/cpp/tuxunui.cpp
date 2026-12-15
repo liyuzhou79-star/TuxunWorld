@@ -14,7 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
-#include <chrono>
+#include <ctime>
 #include <vector>
 
 #include "panel_gesture.h"
@@ -1345,10 +1345,9 @@ double gPanelSampleMs = 0.0;
 float gPanelPrevSampleY = 0.0f;
 double gPanelPrevSampleMs = 0.0;
 double panelNowMs() {
-    return std::chrono::duration<double, std::milli>(
-               std::chrono::steady_clock::now()
-                   .time_since_epoch())
-        .count();
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
 }
 
 struct PanelLayout {
