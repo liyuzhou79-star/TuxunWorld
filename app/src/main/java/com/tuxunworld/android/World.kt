@@ -6596,14 +6596,14 @@ class World(
                         // shopfront where the building
                         // meets a road, window bands,
                         // slope roof on low-rise homes.
-                        val edge = BeijingTemplate.isEdge(
-                            x, z, earthScale,
-                            BeijingTemplate.BUILDING
+                        val nbrs = BeijingTemplate
+                            .neighborKinds(x, z, earthScale)
+                        val edge = BeijingTemplate.edgeOf(
+                            nbrs, BeijingTemplate.BUILDING
                         )
                         val shopfront = edge &&
-                            BeijingTemplate.touchesRoad(
-                                x, z, earthScale
-                            )
+                            BeijingTemplate
+                                .touchesRoadOf(nbrs)
                         val lowRise = col.heightM <= 7 &&
                             (col.style == 0 || col.style == 1)
                         if (!edge && hBlocks > 2 &&
@@ -6780,8 +6780,11 @@ class World(
                         // shoreline (v6.13.0).
                         data.setLocal(
                             lx, ground, lz,
-                            if (BeijingTemplate.isEdge(
-                                    x, z, earthScale,
+                            if (BeijingTemplate.edgeOf(
+                                    BeijingTemplate
+                                        .neighborKinds(
+                                            x, z, earthScale
+                                        ),
                                     BeijingTemplate.WATER
                                 )
                             ) {
@@ -6831,8 +6834,9 @@ class World(
                 val x = baseX + lx
                 val z = baseZ + lz
                 val code = EarthTemplate.codeAt(x, z, earthScale)
-                val hi = (EarthTemplate.heightAt(x, z, earthScale) +
-                    yOffset).coerceIn(2, HEIGHT - 8)
+                val hi = (EarthTemplate.heightAtCode(
+                    x, z, earthScale, code
+                ) + yOffset).coerceIn(2, HEIGHT - 8)
                 val surface = when (code) {
                     1 -> Blocks.BASALT
                     3 -> Blocks.GRASS

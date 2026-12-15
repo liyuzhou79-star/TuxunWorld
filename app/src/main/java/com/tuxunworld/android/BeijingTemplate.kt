@@ -444,6 +444,29 @@ object BeijingTemplate {
             columnAt(x, z + 1, scale).kind != kind ||
             columnAt(x, z - 1, scale).kind != kind
 
+    /**
+     * Four neighbour kinds in one pass (v6.20.0):
+     * building columns used to run columnAt nine
+     * times (self + isEdge 4 + touchesRoad 4); now
+     * self + this one pass of four.
+     */
+    fun neighborKinds(
+        x: Int, z: Int, scale: Float
+    ): IntArray = intArrayOf(
+        columnAt(x + 1, z, scale).kind,
+        columnAt(x - 1, z, scale).kind,
+        columnAt(x, z + 1, scale).kind,
+        columnAt(x, z - 1, scale).kind
+    )
+
+    /** Edge test on a [neighborKinds] table. */
+    fun edgeOf(kinds: IntArray, kind: Int): Boolean =
+        kinds.any { it != kind }
+
+    /** Road-touch test on a [neighborKinds] table. */
+    fun touchesRoadOf(kinds: IntArray): Boolean =
+        kinds.any { it == ROAD }
+
     /** True when any neighbour column is a road. */
     fun touchesRoad(x: Int, z: Int, scale: Float): Boolean =
         columnAt(x + 1, z, scale).kind == ROAD ||

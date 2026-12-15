@@ -147,9 +147,8 @@ object EarthTemplate {
         return if (top - hi >= 8) top else hi
     }
 
-    fun heightAt(x: Int, z: Int, scale: Float = 1f): Int {
-        val code = codeAt(x, z, scale)
-        val m = metersAt(x, z, scale)
+    /** Height for a known code + elevation (pure). */
+    fun heightForCode(code: Int, m: Float): Int {
         if (code == 10) return riverBedHeight(m)
         if (code == 9) return lakeBedHeight(m)
         if (code == 0 || m <= 0f) {
@@ -159,6 +158,19 @@ object EarthTemplate {
         val glacierBonus = if (code == 5) 6 else 0
         return landHeight(m) + glacierBonus
     }
+
+    fun heightAt(x: Int, z: Int, scale: Float = 1f): Int =
+        heightForCode(
+            codeAt(x, z, scale), metersAt(x, z, scale)
+        )
+
+    /**
+     * Height when the caller already sampled the code
+     * (v6.20.0): one grid lookup instead of two.
+     */
+    fun heightAtCode(
+        x: Int, z: Int, scale: Float, code: Int
+    ): Int = heightForCode(code, metersAt(x, z, scale))
 
     /** Game biome for a template biome code. */
     fun biomeForCode(code: Int): Survival.Biome = when (code) {
