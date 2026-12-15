@@ -637,6 +637,18 @@ object BeijingTemplate {
         return Math.floorMod(x + z, 12) < 6
     }
 
+    /**
+     * Rooftop clutter (v6.34.0): 0 none, 1 AC unit,
+     * 2 water tank. Sparse deterministic hash so
+     * flat roofs read as real city roofs from above.
+     */
+    fun rooftopAt(x: Int, z: Int): Int =
+        when (Math.floorMod(x * 31 + z * 17, 89)) {
+            0 -> 1
+            1 -> 2
+            else -> 0
+        }
+
     /** Bridge pier spacing (v6.17.0), deterministic. */
     fun pierAt(x: Int, z: Int): Boolean =
         Math.floorMod(x, 48) == 0 &&

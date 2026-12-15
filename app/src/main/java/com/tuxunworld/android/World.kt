@@ -6999,6 +6999,32 @@ class World(
                             }
                             data.setLocal(lx, y, lz, b)
                         }
+                        // Rooftop clutter (v6.34.0) on
+                        // ordinary flat roofs only.
+                        if (recipe == null && !edge &&
+                            !lowRise && col.style != 7 &&
+                            hBlocks >= 12
+                        ) {
+                            when (BeijingTemplate
+                                .rooftopAt(x, z)) {
+                                1 -> data.setLocal(
+                                    lx, ground + hBlocks + 1,
+                                    lz, Blocks.AC_UNIT
+                                )
+                                2 -> {
+                                    data.setLocal(
+                                        lx,
+                                        ground + hBlocks + 1,
+                                        lz, Blocks.PARAPET
+                                    )
+                                    data.setLocal(
+                                        lx,
+                                        ground + hBlocks + 2,
+                                        lz, Blocks.PARAPET
+                                    )
+                                }
+                            }
+                        }
                     }
                     BeijingTemplate.ROAD -> {
                         val edge = col.roadHalfU -
