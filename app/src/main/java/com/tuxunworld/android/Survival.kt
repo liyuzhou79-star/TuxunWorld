@@ -2404,6 +2404,40 @@ object Nature27 {
 }
 
 /**
+ * Natural harmony sixteen (v6.2.0, generator
+ * v34, new saves only): oak dry leaf soil,
+ * cherry shade flower soil and maple wet
+ * leaf soil, the dry/shade complements to
+ * the v31 forest floor. Pure probabilities;
+ * column and far forms share them.
+ */
+object Nature34 {
+    private fun smoothstep(e0:Float,e1:Float,v:Float):Float{
+        val t=((v-e0)/(e1-e0)).coerceIn(0f,1f)
+        return t*t*(3f-2f*t)
+    }
+    /** Oak dry leaf: gentle dry sunlit (slope<=2, moisture<0.60). */
+    fun oakDryLeafChance(slope:Int,moisture:Float,sunlit:Float):Float{
+        if(slope>2||moisture>=0.60f)return 0f
+        val dry=1f-smoothstep(0.15f,0.60f,moisture.coerceIn(0f,1f))
+        return (0.24f*dry*(0.55f+0.45f*sunlit.coerceIn(0f,1f))).coerceIn(0f,0.24f)
+    }
+    /** Cherry shade flower soil: flat moist shaded (slope<=1, moisture>0.40). */
+    fun cherryShadeSoilChance(slope:Int,moisture:Float,sunlit:Float):Float{
+        if(slope>1||moisture<=0.40f)return 0f
+        val wet=smoothstep(0.40f,0.85f,moisture.coerceIn(0f,1f))
+        return (0.24f*wet*(1f-0.55f*sunlit.coerceIn(0f,1f))).coerceIn(0f,0.24f)
+    }
+    /** Maple wet leaf: gentle moist shaded (slope<=2, moisture>0.45). */
+    fun mapleWetLeafChance(slope:Int,moisture:Float,sunlit:Float):Float{
+        if(slope>2||moisture<=0.45f)return 0f
+        val wet=smoothstep(0.45f,0.90f,moisture.coerceIn(0f,1f))
+        val drift=0.7f+0.15f*slope.coerceIn(0,2)
+        return (0.24f*wet*drift*(1f-0.45f*sunlit.coerceIn(0f,1f))).coerceIn(0f,0.24f)
+    }
+}
+
+/**
  * Natural harmony fifteen (v6.1.0, generator
  * v33, new saves only): meadow flower soil,
  * tundra moss soil and flower-plains petal

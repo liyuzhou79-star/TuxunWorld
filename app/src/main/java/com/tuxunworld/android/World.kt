@@ -4027,8 +4027,11 @@ class World(
             // gates before the hash.
             if (generatorVersion >= 24 &&
                 farSlope <= 1 &&
-                (biome == Survival.Biome.RAINFOREST ||
-                    biome == Survival.Biome.JUNGLE) &&
+                when (biome) {
+                    Survival.Biome.RAINFOREST,
+                    Survival.Biome.JUNGLE -> true
+                    else -> false
+                } &&
                 hash2(x * 139 + 3, z * 139 + 11) <
                 Nature24.rainHumusChance(
                     farSlope,
@@ -4334,6 +4337,27 @@ class World(
             ) {
                 return Blocks.DIRT
             }
+            // Oak dry leaf / cherry shade soil /
+            // maple wet leaf, far form (v6.2.0,
+            // v34): same hashes, gates first.
+            if (generatorVersion >= 34 &&
+                farSlope <= 2 && moist < 0.60f &&
+                biome == Survival.Biome.OAK_FOREST &&
+                hash2(x * 283 + 3, z * 283 + 11) <
+                Nature34.oakDryLeafChance(farSlope, moist, sunlit)
+            ) { return Blocks.DIRT }
+            if (generatorVersion >= 34 &&
+                farSlope <= 1 && moist > 0.40f &&
+                biome == Survival.Biome.CHERRY &&
+                hash2(x * 293 + 5, z * 293 + 13) <
+                Nature34.cherryShadeSoilChance(farSlope, moist, sunlit)
+            ) { return Blocks.DIRT }
+            if (generatorVersion >= 34 &&
+                farSlope <= 2 && moist > 0.45f &&
+                biome == Survival.Biome.MAPLE &&
+                hash2(x * 307 + 7, z * 307 + 17) <
+                Nature34.mapleWetLeafChance(farSlope, moist, sunlit)
+            ) { return Blocks.DIRT }
             if (h in SEA + 1..SEA + 3 &&
                 !when (biome) {
                     Survival.Biome.JUNGLE,
@@ -5193,11 +5217,16 @@ class World(
         x: Int, z: Int, heightRaw: Int, temperature: Float,
         biome: Survival.Biome
     ): Survival.Biome {
-        val wet = biome == Survival.Biome.RAINFOREST ||
-            biome == Survival.Biome.JUNGLE ||
-            biome == Survival.Biome.MANGROVE ||
-            biome == Survival.Biome.SWAMP ||
-            biome == Survival.Biome.WETLAND
+        // Wet dispatch once (v6.2.0 audit):
+        // five compares became one when.
+        val wet = when (biome) {
+            Survival.Biome.RAINFOREST,
+            Survival.Biome.JUNGLE,
+            Survival.Biome.MANGROVE,
+            Survival.Biome.SWAMP,
+            Survival.Biome.WETLAND -> true
+            else -> false
+        }
         if (!wet || heightRaw < plateauMinHeight) return biome
         if (plateauMask(x, z) <= 0.55f) return biome
         return if (temperature < 0.34f ||
@@ -6846,10 +6875,11 @@ class World(
                             // gates before hash.
                             generatorVersion >= 24 &&
                                 slope <= 1 &&
-                                (biome ==
-                                    Survival.Biome.RAINFOREST ||
-                                    biome ==
-                                    Survival.Biome.JUNGLE) &&
+                                when (biome) {
+                                    Survival.Biome.RAINFOREST,
+                                    Survival.Biome.JUNGLE -> true
+                                    else -> false
+                                } &&
                                 hash2(
                                     x * 139 + 3, z * 139 + 11
                                 ) <
@@ -7181,6 +7211,36 @@ class World(
                                 Nature33.flowerPetalDriftChance(
                                     slope, natureMoist,
                                     sunlit
+                                ) -> Blocks.DIRT
+                            // Oak dry leaf / cherry
+                            // shade / maple wet leaf
+                            // (v6.2.0, v34).
+                            generatorVersion >= 34 &&
+                                slope <= 2 &&
+                                natureMoist < 0.60f &&
+                                biome ==
+                                Survival.Biome.OAK_FOREST &&
+                                hash2(x * 283 + 3, z * 283 + 11) <
+                                Nature34.oakDryLeafChance(
+                                    slope, natureMoist, sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 34 &&
+                                slope <= 1 &&
+                                natureMoist > 0.40f &&
+                                biome ==
+                                Survival.Biome.CHERRY &&
+                                hash2(x * 293 + 5, z * 293 + 13) <
+                                Nature34.cherryShadeSoilChance(
+                                    slope, natureMoist, sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 34 &&
+                                slope <= 2 &&
+                                natureMoist > 0.45f &&
+                                biome ==
+                                Survival.Biome.MAPLE &&
+                                hash2(x * 307 + 7, z * 307 + 17) <
+                                Nature34.mapleWetLeafChance(
+                                    slope, natureMoist, sunlit
                                 ) -> Blocks.DIRT
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
