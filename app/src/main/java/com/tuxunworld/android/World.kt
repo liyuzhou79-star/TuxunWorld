@@ -6565,8 +6565,27 @@ class World(
                             )
                         val lowRise = col.heightM <= 7 &&
                             (col.style == 0 || col.style == 1)
+                        if (!edge && hBlocks > 2) {
+                            // Interior column fast path
+                            // (v6.15.0): one fill + roof.
+                            data.fillColumn(
+                                lx, lz, ground + 1,
+                                ground + hBlocks - 1, facade
+                            )
+                            data.setLocal(
+                                lx, ground + hBlocks, lz,
+                                if (col.style == 7) {
+                                    Blocks.EAVE
+                                } else if (lowRise) {
+                                    Blocks.ROOF_SLOPE
+                                } else {
+                                    Blocks.ROOF_FLAT
+                                }
+                            )
+                        }
                         for (y in ground + 1..
                             ground + hBlocks) {
+                            if (!edge && hBlocks > 2) break
                             val rel = y - ground
                             val b = when {
                                 rel == hBlocks && edge &&

@@ -265,7 +265,22 @@ STYLE = {'residential':1,'apartments':1,'house':1,'detached':1,'dormitory':1,
          'public':5,'civic':5,'temple':7,'church':7,'mosque':7,
          'industrial':8,'warehouse':8,'train_station':5,'stadium':6,
          'museum':5,'library':5,'theatre':5}
-def style_of(t):
+HERITAGE_ZONES = [  # tight palace/temple precincts
+    (116.3905, 39.9100, 116.4005, 39.9200),  # 故宫城墙内
+    (116.4080, 39.8790, 116.4140, 39.8850),  # 天坛祈年殿
+    (116.4150, 39.9450, 116.4190, 39.9490),  # 雍和宫
+    (116.3860, 39.9220, 116.3920, 39.9270),  # 北海白塔
+    (116.3920, 39.9390, 116.3960, 39.9430),  # 鼓楼钟楼
+    (116.2720, 39.9970, 116.2780, 40.0030),  # 颐和园佛香阁
+]
+def style_of(t, coords=None):
+    if coords and t.get('building', 'yes') in (
+            'yes', 'public', 'civic', 'government', 'temple',
+            'church', 'mosque', 'museum', 'gatehouse'):
+        c = cent(coords)
+        for x0, y0, x1, y1 in HERITAGE_ZONES:
+            if x0 <= c[0] <= x1 and y0 <= c[1] <= y1:
+                return 7
     b = t.get('building', 'yes')
     if b in STYLE: return STYLE[b]
     if t.get('amenity') in ('school','university','kindergarten'): return 3
@@ -339,7 +354,7 @@ def add_building(t, coords):
     if len(r) < 3 or len(r) > 600: return
     a = area_m2(coords)
     if a < (25 if RING == '5' else 12): return
-    buildings.append((style_of(t), min(255, height_of(t, a)),
+    buildings.append((style_of(t, coords), min(255, height_of(t, a)),
                       nid(t.get('name', '')), r))
 
 def add_area(kind, coords, tol=None):
