@@ -1548,6 +1548,78 @@ object Nature22 {
 }
 
 /**
+ * Bamboo humus, flower-plain loam and stone-forest
+ * crevice soil (v5.1.0, generator v23, new saves
+ * only): humus patches on flat moist shaded bamboo
+ * floor, loam under flat mild moist flower plains,
+ * and soil settled in gentle moist stone-forest
+ * crevices. Biome identity, shares and patches stay
+ * the v17-v22 field; pure functions only.
+ */
+object Nature23 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Bamboo-humus probability: flat ground only
+     * (slope <= 1), more where moist and shaded.
+     * Steep floor is exactly 0.
+     */
+    fun bambooHumusChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1) return 0f
+        val m = moisture.coerceIn(0f, 1f)
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.03f + 0.17f * m + 0.08f * shade)
+            .coerceIn(0f, 0.28f)
+    }
+
+    /**
+     * Flower-plain loam probability: flat, mild
+     * (temperature 0.35..0.75) and moist ground.
+     * Cold, hot or steep ground is exactly 0.
+     */
+    fun flowerLoamChance(
+        slope: Int, temperature: Float, moisture: Float
+    ): Float {
+        if (slope > 1 || temperature < 0.35f ||
+            temperature > 0.75f
+        ) {
+            return 0f
+        }
+        val mild = smoothstep(0.35f, 0.50f, temperature) *
+            (1f - smoothstep(0.62f, 0.75f, temperature))
+        return (0.24f * mild *
+            (0.35f + 0.65f * moisture.coerceIn(0f, 1f)))
+            .coerceIn(0f, 0.24f)
+    }
+
+    /**
+     * Stone-crevice soil probability: gentle stone
+     * forest (slope <= 2) where moisture lets soil
+     * settle between pillars. Dry or steep is 0
+     * at the dry end and exactly 0 when steep.
+     */
+    fun stoneCreviceChance(
+        slope: Int, moisture: Float
+    ): Float {
+        if (slope > 2) return 0f
+        val m = moisture.coerceIn(0f, 1f)
+        val gentle = if (slope == 0) 1f else
+            if (slope == 1) 0.8f else 0.55f
+        return (0.22f * gentle * smoothstep(0.25f, 0.80f, m))
+            .coerceIn(0f, 0.22f)
+    }
+}
+
+/**
  * Minimap coordinate maths (pure, unit tested). The map samples a square
  * of [SIZE] x [SIZE] block columns centred on the player; north (-Z) is
  * up, east (+X) is right.

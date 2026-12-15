@@ -3785,6 +3785,8 @@ class World(
             // south drop already sampled for aspect is
             // the slope proxy, no extra sampling.
             if (generatorVersion >= 20 && grassy &&
+                kotlin.math.abs(farDropSouth) >= 1 &&
+                h > SEA + 6 &&
                 hash2(x * 83 + 7, z * 83 + 13) <
                 Nature20.screeChance(
                     kotlin.math.abs(farDropSouth), h, SEA,
@@ -3898,6 +3900,39 @@ class World(
                 )
             ) {
                 return Blocks.GRAVEL
+            }
+            // Bamboo humus / flower loam / stone
+            // crevice soil, far form (v5.1.0, v23):
+            // same hashes as chunk generation, cheap
+            // gates before the hash.
+            if (generatorVersion >= 23 &&
+                kotlin.math.abs(farDropSouth) <= 1 &&
+                biome == Survival.Biome.BAMBOO &&
+                hash2(x * 127 + 3, z * 127 + 11) <
+                Nature23.bambooHumusChance(
+                    kotlin.math.abs(farDropSouth),
+                    moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 23 &&
+                temp in 0.35f..0.75f &&
+                biome == Survival.Biome.FLOWER_PLAINS &&
+                hash2(x * 131 + 5, z * 131 + 13) <
+                Nature23.flowerLoamChance(0, temp, moist)
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 23 &&
+                kotlin.math.abs(farDropSouth) <= 2 &&
+                biome == Survival.Biome.STONE_FOREST &&
+                hash2(x * 137 + 7, z * 137 + 17) <
+                Nature23.stoneCreviceChance(
+                    kotlin.math.abs(farDropSouth), moist
+                )
+            ) {
+                return Blocks.DIRT
             }
             if (h in SEA + 1..SEA + 3 &&
                 biome != Survival.Biome.JUNGLE &&
@@ -6227,6 +6262,8 @@ class World(
                             // bottoms, patchy snow below
                             // the snow line.
                             generatorVersion >= 20 && valley &&
+                                colTemp < 0.42f &&
+                                hi in SEA + 2..SEA + 9 &&
                                 biome != Survival.Biome.DESERT &&
                                 biome != Survival.Biome.SAVANNA &&
                                 hash2(x * 89 + 5, z * 89 + 11) <
@@ -6301,6 +6338,42 @@ class World(
                                     hi, SEA, colTemp,
                                     natureMoist
                                 ) -> Blocks.GRAVEL
+                            // Bamboo humus / flower
+                            // loam / stone crevice
+                            // (v5.1.0, v23), gates
+                            // before hash.
+                            generatorVersion >= 23 &&
+                                slope <= 1 &&
+                                biome ==
+                                Survival.Biome.BAMBOO &&
+                                hash2(
+                                    x * 127 + 3, z * 127 + 11
+                                ) <
+                                Nature23.bambooHumusChance(
+                                    slope, natureMoist, sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 23 &&
+                                slope <= 1 &&
+                                colTemp in 0.35f..0.75f &&
+                                biome ==
+                                Survival.Biome.FLOWER_PLAINS &&
+                                hash2(
+                                    x * 131 + 5, z * 131 + 13
+                                ) <
+                                Nature23.flowerLoamChance(
+                                    slope, colTemp,
+                                    natureMoist
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 23 &&
+                                slope <= 2 &&
+                                biome ==
+                                Survival.Biome.STONE_FOREST &&
+                                hash2(
+                                    x * 137 + 7, z * 137 + 17
+                                ) <
+                                Nature23.stoneCreviceChance(
+                                    slope, natureMoist
+                                ) -> Blocks.DIRT
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
