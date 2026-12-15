@@ -2404,6 +2404,90 @@ object Nature27 {
 }
 
 /**
+ * Natural harmony fifteen (v6.1.0, generator
+ * v33, new saves only): meadow flower soil,
+ * tundra moss soil and flower-plains petal
+ * drift. Pure probabilities; column and far
+ * forms share them.
+ */
+object Nature33 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Meadow flower soil probability: flat
+     * moist sunlit ground (slope <= 1,
+     * moisture > 0.35) shows rich soil at
+     * flower roots. Dry, shaded or steep
+     * ground is exactly 0.
+     */
+    fun meadowFlowerSoilChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1 || moisture <= 0.35f) {
+            return 0f
+        }
+        val wet = smoothstep(
+            0.35f, 0.80f, moisture.coerceIn(0f, 1f)
+        )
+        return (0.24f * wet * (0.45f + 0.55f *
+            sunlit.coerceIn(0f, 1f)))
+            .coerceIn(0f, 0.24f)
+    }
+
+    /**
+     * Tundra moss soil probability: flat
+     * moist shaded ground (slope <= 1,
+     * moisture > 0.40) holds dark humus
+     * under the moss, complementing the
+     * dry stone rings. Dry, sunlit or steep
+     * ground is exactly 0.
+     */
+    fun tundraMossSoilChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1 || moisture <= 0.40f) {
+            return 0f
+        }
+        val wet = smoothstep(
+            0.40f, 0.85f, moisture.coerceIn(0f, 1f)
+        )
+        return (0.26f * wet * (1f - 0.55f *
+            sunlit.coerceIn(0f, 1f)))
+            .coerceIn(0f, 0.26f)
+    }
+
+    /**
+     * Flower petal drift probability: gentle
+     * dry sunlit slopes (slope <= 3,
+     * moisture < 0.60) collect wind-blown
+     * petals, complementing the moist loam.
+     * Wet or steep ground is exactly 0.
+     */
+    fun flowerPetalDriftChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 3 || moisture >= 0.60f) {
+            return 0f
+        }
+        val dry = 1f - smoothstep(
+            0.15f, 0.60f, moisture.coerceIn(0f, 1f)
+        )
+        val drift = 0.7f + 0.1f *
+            slope.coerceIn(0, 3)
+        return (0.24f * dry * drift *
+            (0.55f + 0.45f * sunlit.coerceIn(0f, 1f)))
+            .coerceIn(0f, 0.24f)
+    }
+}
+
+/**
  * Natural harmony fourteen (v6.0.0, generator
  * v32, new saves only): conifer needle duff,
  * bamboo dry leaf drift and savanna termite

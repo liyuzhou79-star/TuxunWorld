@@ -3911,9 +3911,12 @@ class World(
             // low ground, where litter lives).
             if (generatorVersion >= 21 &&
                 farSlope <= 1 &&
-                (biome == Survival.Biome.OAK_FOREST ||
-                    biome == Survival.Biome.MAPLE ||
-                    biome == Survival.Biome.CHERRY) &&
+                when (biome) {
+                    Survival.Biome.OAK_FOREST,
+                    Survival.Biome.MAPLE,
+                    Survival.Biome.CHERRY -> true
+                    else -> false
+                } &&
                 hash2(x * 97 + 3, z * 97 + 11) <
                 Nature21.litterChance(
                     farSlope,
@@ -3924,9 +3927,12 @@ class World(
             }
             if (generatorVersion >= 21 && h > SEA + 10 &&
                 temp < 0.55f &&
-                (biome == Survival.Biome.MEADOW ||
-                    biome == Survival.Biome.PLAINS ||
-                    biome == Survival.Biome.GRASSLAND) &&
+                when (biome) {
+                    Survival.Biome.MEADOW,
+                    Survival.Biome.PLAINS,
+                    Survival.Biome.GRASSLAND -> true
+                    else -> false
+                } &&
                 hash2(x * 101 + 5, z * 101 + 13) <
                 Nature21.heathChance(h, SEA, temp, moist)
             ) {
@@ -4294,6 +4300,40 @@ class World(
             ) {
                 return Blocks.DIRT
             }
+            // Meadow flower soil / tundra moss
+            // soil / flower petal drift, far form
+            // (v6.1.0, v33): same hashes as chunk
+            // generation, cheap gates first.
+            if (generatorVersion >= 33 &&
+                farSlope <= 1 && moist > 0.35f &&
+                biome == Survival.Biome.MEADOW &&
+                hash2(x * 271 + 3, z * 271 + 11) <
+                Nature33.meadowFlowerSoilChance(
+                    farSlope, moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 33 &&
+                farSlope <= 1 && moist > 0.40f &&
+                biome == Survival.Biome.TUNDRA &&
+                hash2(x * 277 + 5, z * 277 + 13) <
+                Nature33.tundraMossSoilChance(
+                    farSlope, moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 33 &&
+                farSlope <= 3 && moist < 0.60f &&
+                biome == Survival.Biome.FLOWER_PLAINS &&
+                hash2(x * 281 + 7, z * 281 + 17) <
+                Nature33.flowerPetalDriftChance(
+                    farSlope, moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
             if (h in SEA + 1..SEA + 3 &&
                 !when (biome) {
                     Survival.Biome.JUNGLE,
@@ -4317,9 +4357,12 @@ class World(
                 }
             }
             if (temp > 0.58f && moist < 0.50f &&
-                (biome == Survival.Biome.PLAINS ||
-                    biome == Survival.Biome.GRASSLAND ||
-                    biome == Survival.Biome.FLOWER_PLAINS) &&
+                when (biome) {
+                    Survival.Biome.PLAINS,
+                    Survival.Biome.GRASSLAND,
+                    Survival.Biome.FLOWER_PLAINS -> true
+                    else -> false
+                } &&
                 hash2(x * 73 + 9, z * 73 + 21) <
                 Nature18.aridExposure(temp, moist)
             ) {
@@ -7097,6 +7140,47 @@ class World(
                                 Nature32.savannaTermiteChance(
                                     slope, colTemp,
                                     natureMoist
+                                ) -> Blocks.DIRT
+                            // Meadow flower soil /
+                            // tundra moss soil /
+                            // flower petal drift
+                            // (v6.1.0, v33), gates
+                            // before hash.
+                            generatorVersion >= 33 &&
+                                slope <= 1 &&
+                                natureMoist > 0.35f &&
+                                biome ==
+                                Survival.Biome.MEADOW &&
+                                hash2(
+                                    x * 271 + 3, z * 271 + 11
+                                ) <
+                                Nature33.meadowFlowerSoilChance(
+                                    slope, natureMoist,
+                                    sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 33 &&
+                                slope <= 1 &&
+                                natureMoist > 0.40f &&
+                                biome ==
+                                Survival.Biome.TUNDRA &&
+                                hash2(
+                                    x * 277 + 5, z * 277 + 13
+                                ) <
+                                Nature33.tundraMossSoilChance(
+                                    slope, natureMoist,
+                                    sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 33 &&
+                                slope <= 3 &&
+                                natureMoist < 0.60f &&
+                                biome ==
+                                Survival.Biome.FLOWER_PLAINS &&
+                                hash2(
+                                    x * 281 + 7, z * 281 + 17
+                                ) <
+                                Nature33.flowerPetalDriftChance(
+                                    slope, natureMoist,
+                                    sunlit
                                 ) -> Blocks.DIRT
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
