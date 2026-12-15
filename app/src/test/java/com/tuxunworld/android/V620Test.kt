@@ -115,8 +115,8 @@ class V620Test {
             }
             if (fx != Int.MIN_VALUE) {
                 target++
-                for (dz in -128..128 step 4) {
-                    for (dx in -128..128 step 4) {
+                for (dz in -256..256 step 2) {
+                    for (dx in -256..256 step 2) {
                         val x = fx + dx
                         val z = fz + dz
                         val h = fresh.terrainHeight(x, z)
