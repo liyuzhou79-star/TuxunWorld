@@ -2617,11 +2617,20 @@ class World(
     val isEarth: Boolean
         get() = (earthTemplate == EarthTemplate.ICELAND ||
             earthTemplate == EarthTemplate.BEIJING ||
-            earthTemplate == EarthTemplate.BEIJING5) &&
+            earthTemplate == EarthTemplate.BEIJING5 ||
+            earthTemplate == EarthTemplate.SHANGHAI) &&
             dimension == 0
+
+    /**
+     * City template (Beijing ring2/ring5, Shanghai
+     * inner ring v6.22.0): one vector city engine,
+     * superflat, template data only. The legacy
+     * name stays for the many call sites.
+     */
     val isBeijing: Boolean
         get() = (earthTemplate == EarthTemplate.BEIJING ||
-            earthTemplate == EarthTemplate.BEIJING5) &&
+            earthTemplate == EarthTemplate.BEIJING5 ||
+            earthTemplate == EarthTemplate.SHANGHAI) &&
             dimension == 0
     val isDimension: Boolean get() = dimension == 1
 
@@ -4669,7 +4678,16 @@ class World(
     // the seed; values are identical.
     @PublishedApi
     internal val spawnCenterCache: IntArray =
-        if (earthTemplate == EarthTemplate.BEIJING5 &&
+        if (earthTemplate == EarthTemplate.SHANGHAI &&
+            dimension == 0
+        ) {
+            intArrayOf(
+                (BeijingTemplate.SPAWN_SH_X * earthScale)
+                    .toInt(),
+                (BeijingTemplate.SPAWN_SH_Z * earthScale)
+                    .toInt()
+            )
+        } else if (earthTemplate == EarthTemplate.BEIJING5 &&
             dimension == 0
         ) {
             intArrayOf(

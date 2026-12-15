@@ -3708,6 +3708,30 @@ class MainActivity : Activity() {
                 }
                 mergeFootwayPack(template)
             }
+            EarthTemplate.SHANGHAI -> {
+                // On-demand pack (v6.22.0): load the
+                // downloaded Shanghai data when present;
+                // absent/corrupt pack leaves a superflat
+                // plain instead of blocking entry.
+                if (BeijingTemplate.loaded &&
+                    BeijingTemplate.loadedId ==
+                    EarthTemplate.SHANGHAI
+                ) {
+                    return
+                }
+                val f = shanghaiPackFile()
+                if (f.isFile && f.length() > 0L) {
+                    try {
+                        f.inputStream().use {
+                            BeijingTemplate.load(
+                                it, EarthTemplate.SHANGHAI
+                            )
+                        }
+                    } catch (e: Throwable) {
+                        // Corrupt pack must never block.
+                    }
+                }
+            }
             EarthTemplate.ICELAND -> {
                 if (EarthTemplate.loaded) return
                 assets.open("earth/iceland_height").use { h ->
@@ -3723,6 +3747,11 @@ class MainActivity : Activity() {
     private fun footwayPackFile(): File = File(
         File(filesDir, "template-packs"),
         BeijingTemplate.FOOTWAY_PACK_FILE
+    )
+
+    private fun shanghaiPackFile(): File = File(
+        File(filesDir, "template-packs"),
+        BeijingTemplate.SHANGHAI_PACK_FILE
     )
 
     /**
@@ -3745,11 +3774,14 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Download the footway pack in the background,
+     * Download a template pack in the background,
      * reporting progress percent (or -1 on failure)
      * on the UI thread.
      */
-    private fun downloadFootwayPack(
+    private fun downloadTemplatePack(
+        url: String,
+        dest: File,
+        tmpName: String,
         onProgress: (Int) -> Unit
     ) {
         Thread {
@@ -3757,10 +3789,9 @@ class MainActivity : Activity() {
             try {
                 val dir = File(filesDir, "template-packs")
                 dir.mkdirs()
-                val tmp = File(dir, "footway.tmp")
-                val conn = java.net.URL(
-                    BeijingTemplate.FOOTWAY_PACK_URL
-                ).openConnection()
+                val tmp = File(dir, tmpName)
+                val conn = java.net.URL(url)
+                    .openConnection()
                     as java.net.HttpURLConnection
                 conn.connectTimeout = 15000
                 conn.readTimeout = 60000
@@ -3786,13 +3817,27 @@ class MainActivity : Activity() {
                     }
                 }
                 ok = tmp.length() > 0 &&
-                    tmp.renameTo(footwayPackFile())
+                    tmp.renameTo(dest)
             } catch (e: Throwable) {
                 ok = false
             }
             runOnUiThread { onProgress(if (ok) 100 else -1) }
         }.start()
     }
+
+    private fun downloadFootwayPack(
+        onProgress: (Int) -> Unit
+    ) = downloadTemplatePack(
+        BeijingTemplate.FOOTWAY_PACK_URL,
+        footwayPackFile(), "footway.tmp", onProgress
+    )
+
+    private fun downloadShanghaiPack(
+        onProgress: (Int) -> Unit
+    ) = downloadTemplatePack(
+        BeijingTemplate.SHANGHAI_PACK_URL,
+        shanghaiPackFile(), "shanghai.tmp", onProgress
+    )
 
     private fun newGame(
         name: String = "",
@@ -5931,6 +5976,44 @@ class MainActivity : Activity() {
             layout.addView(packLabel)
             layout.addView(packButton)
         }
+        if (entry.id == EarthTemplate.SHANGHAI) {
+            val packLabel = TextView(this)
+            packLabel.textSize = fs(15f)
+            val packButton = Button(this)
+            fun refreshShanghaiPack() {
+                if (shanghaiPackFile().isFile) {
+                    packLabel.text =
+                        "上海数据包已下载，进世界自动加载" +
+                            "（内环建筑/道路/地名）"
+                    packButton.visibility = View.GONE
+                } else {
+                    packLabel.text =
+                        "上海数据包：内环建筑、道路、地名" +
+                            "（约 1.1MB，按需下载，不占安装包）"
+                    packButton.text = "下载上海数据包"
+                    packButton.visibility = View.VISIBLE
+                }
+            }
+            packButton.setOnClickListener {
+                packButton.isEnabled = false
+                packLabel.text = "正在下载上海数据包…"
+                downloadShanghaiPack { pct ->
+                    when {
+                        pct < 0 -> {
+                            packButton.isEnabled = true
+                            packLabel.text =
+                                "下载失败，检查网络后重试"
+                        }
+                        pct >= 100 -> refreshShanghaiPack()
+                        else -> packLabel.text =
+                            "正在下载上海数据包… " + pct + "%"
+                    }
+                }
+            }
+            refreshShanghaiPack()
+            layout.addView(packLabel)
+            layout.addView(packButton)
+        }
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = true
         scroll.isScrollbarFadingEnabled = false
@@ -5939,15 +6022,23 @@ class MainActivity : Activity() {
             .setTitle(entry.name)
             .setView(scroll)
             .setPositiveButton("创建并进入") { _, _ ->
-                ensureEarthLoaded(entry.id)
-                templateOverlay.visibility = View.GONE
-                newGame(
-                    nameInput.text.toString(), "",
-                    exaggerated = false,
-                    creative = creativeRadio.isChecked,
-                    earthTemplate = entry.id,
-                    earthScale = scale
-                )
+                if (entry.id == EarthTemplate.SHANGHAI &&
+                    !shanghaiPackFile().isFile
+                ) {
+                    showPickupToast(
+                        "先下载上海数据包，再创建上海世界"
+                    )
+                } else {
+                    ensureEarthLoaded(entry.id)
+                    templateOverlay.visibility = View.GONE
+                    newGame(
+                        nameInput.text.toString(), "",
+                        exaggerated = false,
+                        creative = creativeRadio.isChecked,
+                        earthTemplate = entry.id,
+                        earthScale = scale
+                    )
+                }
             }
             .setNegativeButton("返回", null)
             .show()

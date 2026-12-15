@@ -47,6 +47,15 @@ object TemplateLibrary {
             56360, 52380,
             "数据 © OpenStreetMap contributors · ODbL 1.0",
             "城市模板 · 超平坦草地"
+        ),
+        Entry(
+            EarthTemplate.SHANGHAI, "上海 · 内环", "亚洲",
+            "华东", "上海",
+            "外滩 · 陆家嘴 · 东方明珠 · 豫园",
+            "earth/shanghai_preview.png", 0.5f,
+            22848, 20866,
+            "数据 © OpenStreetMap contributors · ODbL 1.0",
+            "城市模板 · 超平坦草地 · 按需下载"
         )
     )
 

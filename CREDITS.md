@@ -361,3 +361,12 @@ assets/earth/beijing_ring2 与预览图 beijing_preview.png，
 语义网格、OSM2World（MIT）Simple 3D Buildings 标签、
 Tellus（LGPL-3.0）比例尺与标点传送交互、CityBuilder（MIT）
 高清城市地图预览。
+
+真实地球·上海内环模板（v6.22.0）：建筑轮廓/道路/水系/绿地/名称数据
+© OpenStreetMap contributors，ODbL 1.0
+（https://www.openstreetmap.org/copyright），经 Geofabrik 上海市提取包
+离线烘焙为矢量模板数据包 shanghai_inner（按需下载，不随 APK 分发）
+与预览图 assets/earth/shanghai_preview.png，2026-12-16 构建，
+脚本 tools/bake_shanghai.py。烘焙数据包属 ODbL 衍生数据库，
+按 ODbL 相同方式共享，与 GPLv3 代码分开标注；高度推断与
+立面样式为本项目原创规则，开源对照台账同北京条目。

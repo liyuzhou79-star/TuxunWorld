@@ -33,6 +33,26 @@ object BeijingTemplate {
     const val SPAWN5_Z = -1221
 
     /**
+     * Shanghai spawn (v6.22.0): the Bund promenade
+     * grass strip west of the Huangpu, Lujiazui
+     * skyline across the river. Same city engine,
+     * Shanghai origin (121.485E, 31.225N).
+     */
+    const val SPAWN_SH_X = 250
+    const val SPAWN_SH_Z = -3263
+
+    /**
+     * Shanghai inner-ring data pack (v6.22.0): the
+     * whole city template is an on-demand download
+     * (about 1.1 MB) so the APK stays near 20 MB;
+     * only the preview image ships in-app.
+     */
+    const val SHANGHAI_PACK_FILE = "shanghai_inner"
+    const val SHANGHAI_PACK_URL =
+        "https://github.com/liyuzhou79-star/TuxunWorld/" +
+            "releases/download/v6.22.0/" + SHANGHAI_PACK_FILE
+
+    /**
      * On-demand footway pack (v6.21.0): ring-5 small
      * paths excluded from the APK for size, hosted as
      * a release asset, downloaded from the template

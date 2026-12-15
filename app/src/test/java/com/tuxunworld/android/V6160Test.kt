@@ -21,10 +21,10 @@ class V6160Test {
 
     @Test
     fun searchStacksOnChips() {
-        assertEquals(3, TemplateLibrary.search("", "全部").size)
+        assertEquals(4, TemplateLibrary.search("", "全部").size)
         assertEquals(2, TemplateLibrary.search("北京", "全部").size)
         assertEquals(1, TemplateLibrary.search("冰岛", "全部").size)
-        assertEquals(2, TemplateLibrary.search("城市", "亚洲").size)
+        assertEquals(3, TemplateLibrary.search("城市", "亚洲").size)
         assertEquals(0, TemplateLibrary.search("北京", "欧洲").size)
         assertEquals(0, TemplateLibrary.search("不存在", "全部").size)
         assertTrue(
@@ -45,7 +45,7 @@ class V6160Test {
         assertTrue(world.contains("Blocks.SIGN_BLOCK"))
         assertTrue(world.contains("Blocks.AC_UNIT"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 172"))
-        assertTrue(gradle.contains("versionName = \"6.21.0\""))
+        assertTrue(gradle.contains("versionCode = 173"))
+        assertTrue(gradle.contains("versionName = \"6.22.0\""))
     }
 }

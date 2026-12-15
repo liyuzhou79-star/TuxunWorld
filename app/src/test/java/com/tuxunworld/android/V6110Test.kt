@@ -63,7 +63,7 @@ class V6110Test {
 
     @Test
     fun catalogDelistedAndAssetsGone() {
-        assertEquals(3, TemplateLibrary.CATALOG.size)
+        assertEquals(4, TemplateLibrary.CATALOG.size)
         assertEquals("冰岛", TemplateLibrary.CATALOG[0].name)
         assertTrue(
             TemplateLibrary.CATALOG.none {
@@ -241,7 +241,7 @@ class V6110Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 172"))
-        assertTrue(gradle.contains("versionName = \"6.21.0\""))
+        assertTrue(gradle.contains("versionCode = 173"))
+        assertTrue(gradle.contains("versionName = \"6.22.0\""))
     }
 }
