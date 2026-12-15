@@ -2669,6 +2669,7 @@ class World(
     // (sampling medDiam 252 -> 315, shares on target).
     @PublishedApi
     internal val ecoFreq: Float = when {
+        generatorVersion >= 36 -> 0.00030f
         generatorVersion >= 17 -> 0.00012f
         generatorVersion >= 15 -> 0.00032f
         generatorVersion >= 10 -> 0.0026f
@@ -2676,6 +2677,7 @@ class World(
     }
     @PublishedApi
     internal val eco2Freq: Float = when {
+        generatorVersion >= 36 -> 0.00030f
         generatorVersion >= 17 -> 0.00012f
         generatorVersion >= 15 -> 0.00032f
         generatorVersion >= 10 -> 0.006f
@@ -2683,6 +2685,7 @@ class World(
     }
     @PublishedApi
     internal val ecoRareFreq: Float = when {
+        generatorVersion >= 36 -> 0.00048f
         generatorVersion >= 17 -> 0.00020f
         generatorVersion >= 15 -> 0.00054f
         generatorVersion >= 10 -> 0.0016f
@@ -2690,12 +2693,14 @@ class World(
     }
     @PublishedApi
     internal val tempFreq: Float = when {
+        generatorVersion >= 36 -> 0.00036f
         generatorVersion >= 17 -> 0.00015f
         generatorVersion >= 15 -> 0.000405f
         else -> 0.0028f
     }
     @PublishedApi
     internal val humidityFreq: Float = when {
+        generatorVersion >= 36 -> 0.00038f
         generatorVersion >= 17 -> 0.00016f
         generatorVersion >= 15 -> 0.00045f
         else -> 0.0031f
@@ -2819,7 +2824,8 @@ class World(
                 snowLineCached, eco, eco2, ecoRare, ecoEx,
                 anchorEntryFor(x, z, eco, eco2),
                 v17ShareAdjust = generatorVersion >= 17,
-                v28SnowAdjust = generatorVersion >= 28
+                v28SnowAdjust = generatorVersion >= 28,
+                v36ScaleAdjust = generatorVersion >= 36
             )
             )
         )
@@ -2873,7 +2879,11 @@ class World(
     internal fun anchorEntryFor(
         x: Int, z: Int, eco: Float, eco2: Float
     ): Int {
-        val cell = if (generatorVersion >= 17) 1024 else 384
+        val cell = when {
+            generatorVersion >= 36 -> 512
+            generatorVersion >= 17 -> 1024
+            else -> 384
+        }
         val warp = cell / 2f
         val wx = x + ((eco - 0.5f) * warp).toInt()
         val wz = z + ((eco2 - 0.5f) * warp).toInt()
@@ -2893,7 +2903,8 @@ class World(
             snowLineCached, ecoNoise(cx, cz),
             ecoNoise2(cx, cz), ecoRare(cx, cz), ecoEx,
             v17ShareAdjust = generatorVersion >= 17,
-            v28SnowAdjust = generatorVersion >= 28
+            v28SnowAdjust = generatorVersion >= 28,
+                v36ScaleAdjust = generatorVersion >= 36
         )
         cache.keys[slot] = key
         cache.vals[slot] = entry
@@ -5376,7 +5387,8 @@ class World(
                         x, z, ecoNoise(x, z), ecoNoise2(x, z)
                     ),
                     v17ShareAdjust = generatorVersion >= 17,
-                    v28SnowAdjust = generatorVersion >= 28
+                    v28SnowAdjust = generatorVersion >= 28,
+                v36ScaleAdjust = generatorVersion >= 36
                 )
             )
             if (display != base) return base
@@ -8249,7 +8261,9 @@ class World(
                         ),
                         v17ShareAdjust = true,
                         v28SnowAdjust =
-                            generatorVersion >= 28
+                            generatorVersion >= 28,
+                        v36ScaleAdjust =
+                            generatorVersion >= 36
                     )
                     val second = top.second
                     val plantable =

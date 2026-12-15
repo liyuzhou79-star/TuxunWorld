@@ -385,7 +385,7 @@ class V420Test {
         assertTrue(renderer.contains("separationInto"))
         assertTrue(renderer.contains("WATCHER_DAMAGE"))
         val main = src("MainActivity.kt")
-        assertTrue(main.contains("generatorVersion = 35"))
+        assertTrue(main.contains("generatorVersion = 36"))
         assertTrue(main.contains("abstractProb = main.abstractProb"))
         assertTrue(
             main.contains("abstractProb = world.abstractProb")
@@ -394,13 +394,13 @@ class V420Test {
         assertTrue(world.contains("stampWatchtowers"))
         assertTrue(world.contains("generatorVersion >= 16"))
         val save = src("SaveStore.kt")
-        assertTrue(save.contains("coerceIn(1, 35)"))
+        assertTrue(save.contains("coerceIn(1, 36)"))
     }
 
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 155"))
-        assertTrue(gradle.contains("versionName = \"6.4.0\""))
+        assertTrue(gradle.contains("versionCode = 156"))
+        assertTrue(gradle.contains("versionName = \"6.5.0\""))
     }
 }

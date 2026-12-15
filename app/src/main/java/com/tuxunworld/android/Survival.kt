@@ -419,7 +419,8 @@ object Survival {
         seaLevel: Int, snowLine: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
         anchorEntry: Int = -1, v17ShareAdjust: Boolean = false,
-        v28SnowAdjust: Boolean = false
+        v28SnowAdjust: Boolean = false,
+        v36ScaleAdjust: Boolean = false
     ): Biome {
         val ex = exK.coerceIn(0f, 3.5f)
         // Sea floor / shallow coast.
@@ -503,7 +504,11 @@ object Survival {
             // gates still keep incompatible borders at
             // zero.
             if (entryIndex == anchorEntry) {
-                score -= if (v17ShareAdjust) 0.85f else 0.2f
+                score -= when {
+                    v36ScaleAdjust -> 0.55f
+                    v17ShareAdjust -> 0.85f
+                    else -> 0.2f
+                }
             }
             if (v17ShareAdjust) {
                 score += Ecology32.v17Adjust(e.biome)
@@ -511,6 +516,9 @@ object Survival {
             if (v28SnowAdjust) {
                 score += Ecology32.v28Adjust(e.biome) +
                     Ecology32.v28ElevAdjust(e, elev)
+            }
+            if (v36ScaleAdjust) {
+                score += Ecology32.v36Adjust(e.biome)
             }
             if (score < bestScore) {
                 bestScore = score
@@ -746,6 +754,31 @@ object Ecology32 {
         else -> 0f
     }
 
+    /**
+     * Scale rebalance (v6.5.0, generator v36): extreme
+     * and high country yields land, rare low-share
+     * biomes gain. Positive = less land.
+     */
+    fun v36Adjust(biome: Survival.Biome): Float =
+        when (biome) {
+            Survival.Biome.SNOW,
+            Survival.Biome.GLACIER,
+            Survival.Biome.DESERT -> 0.10f
+            Survival.Biome.MEADOW -> 0.06f
+            Survival.Biome.CANYON,
+            Survival.Biome.STONE_FOREST,
+            Survival.Biome.BADLANDS -> 0.05f
+            Survival.Biome.CHERRY,
+            Survival.Biome.FLOWER_PLAINS,
+            Survival.Biome.OASIS,
+            Survival.Biome.SALT_FLAT -> -0.08f
+            Survival.Biome.BAMBOO,
+            Survival.Biome.MAPLE,
+            Survival.Biome.SWAMP,
+            Survival.Biome.WETLAND -> -0.05f
+            else -> 0f
+        }
+
     /** Lowland biomes that must yield on a plateau. */
     fun isLowland(biome: Survival.Biome): Boolean =
         biome == Survival.Biome.FLOWER_PLAINS ||
@@ -876,7 +909,8 @@ object Ecology32 {
         seaLevel: Int, snowLine: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
         v17ShareAdjust: Boolean = false,
-        v28SnowAdjust: Boolean = false
+        v28SnowAdjust: Boolean = false,
+        v36ScaleAdjust: Boolean = false
     ): Int {
         val ex = exK.coerceIn(0f, 3.5f)
         val elev = (0.42f + (height - seaLevel) * 0.006f)
@@ -917,6 +951,9 @@ object Ecology32 {
             if (v28SnowAdjust) {
                 score += v28Adjust(e.biome) +
                     v28ElevAdjust(e, elev)
+            }
+            if (v36ScaleAdjust) {
+                score += v36Adjust(e.biome)
             }
             if (score < bestScore) {
                 bestScore = score
@@ -1026,7 +1063,8 @@ object Ecology32 {
         seaLevel: Int, snowLine: Int,
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
         anchorEntry: Int = -1, v17ShareAdjust: Boolean = false,
-        v28SnowAdjust: Boolean = false
+        v28SnowAdjust: Boolean = false,
+        v36ScaleAdjust: Boolean = false
     ): TopTwo {
         val ex = exK.coerceIn(0f, 3.5f)
         val elev = (0.42f + (height - seaLevel) * 0.006f)
@@ -1069,7 +1107,11 @@ object Ecology32 {
                 score -= 0.05f * ex
             }
             if (entryIndex == anchorEntry) {
-                score -= if (v17ShareAdjust) 0.85f else 0.2f
+                score -= when {
+                    v36ScaleAdjust -> 0.55f
+                    v17ShareAdjust -> 0.85f
+                    else -> 0.2f
+                }
             }
             if (v17ShareAdjust) {
                 score += v17Adjust(e.biome)
@@ -1077,6 +1119,9 @@ object Ecology32 {
             if (v28SnowAdjust) {
                 score += v28Adjust(e.biome) +
                     v28ElevAdjust(e, elev)
+            }
+            if (v36ScaleAdjust) {
+                score += v36Adjust(e.biome)
             }
             if (score < bestScore) {
                 secondScore = bestScore

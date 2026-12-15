@@ -399,9 +399,9 @@ class V430Test {
         assertTrue(world.contains("generatorVersion >= 17"))
         assertTrue(world.contains("siteChestKind"))
         val main = src("MainActivity.kt")
-        assertTrue(main.contains("generatorVersion = 35"))
+        assertTrue(main.contains("generatorVersion = 36"))
         val save = src("SaveStore.kt")
-        assertTrue(save.contains("coerceIn(1, 35)"))
+        assertTrue(save.contains("coerceIn(1, 36)"))
         val renderer = src("Renderer.kt")
         assertTrue(renderer.contains("springHealedHealth"))
         assertTrue(renderer.contains("ExpeditionSites.SPRING"))
@@ -412,8 +412,8 @@ class V430Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 155"))
-        assertTrue(gradle.contains("versionName = \"6.4.0\""))
+        assertTrue(gradle.contains("versionCode = 156"))
+        assertTrue(gradle.contains("versionName = \"6.5.0\""))
     }
 
     // ---- v4.3.0 defect batch: plants + water ----
