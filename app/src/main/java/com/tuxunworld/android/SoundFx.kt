@@ -45,7 +45,10 @@ object SoundFx {
         appContext = context.applicationContext
         try {
             val soundPool = SoundPool.Builder()
-                .setMaxStreams(10)
+                // 6 streams (v3.4.0 heap): fewer
+                // concurrent decoders under pressure;
+                // priority still keeps hurt/death.
+                .setMaxStreams(6)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
@@ -78,7 +81,16 @@ object SoundFx {
     }
 
     /** Play a shipped clip; returns false when unavailable. */
+    private val lastPlayMs = HashMap<String, Long>()
+
     private fun playClip(name: String, gain: Float = 1f): Boolean {
+        // Per-clip rate limit (v3.4.0 heap): step /
+        // click bursts queued decoder work on the
+        // OOM stack; 40ms spacing is inaudible.
+        val nowMs = System.currentTimeMillis()
+        val last = lastPlayMs[name] ?: 0L
+        if (nowMs - last < 40L) return true
+        lastPlayMs[name] = nowMs
         val soundPool = pool ?: return false
         val id = soundIds[name] ?: return false
         synchronized(loaded) { if (id !in loaded) return false }

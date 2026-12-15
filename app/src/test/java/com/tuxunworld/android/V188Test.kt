@@ -344,8 +344,8 @@ class V188Test {
 
     @Test
     fun snapshotPoolCapsAndBytes() {
-        assertEquals(4, SnapshotPool.MAX_PER_BUCKET)
-        assertEquals(24, SnapshotPool.MAX_TOTAL)
+        assertEquals(2, SnapshotPool.MAX_PER_BUCKET)
+        assertEquals(12, SnapshotPool.MAX_TOTAL)
         val before = SnapshotPool.pooledBytes()
         val arr = SnapshotPool.borrow(37)
         SnapshotPool.giveBack(arr)

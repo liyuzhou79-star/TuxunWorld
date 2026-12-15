@@ -28,7 +28,13 @@ object DiagLog {
     @Volatile var detailed = false
 
     const val MAX_LINES = 600
-    const val MAX_LINES_DETAILED = 2000
+    // Detailed cap lowered (v3.4.0 heap): log lines
+    // are resident strings; 1200 still covers the
+    // crash window the capture flow copies.
+    const val MAX_LINES_DETAILED = 1200
+    /** Single-line cap: one runaway line cannot pin
+     *  the heap (v3.4.0). */
+    const val MAX_LINE_CHARS = 512
     const val CAPTURE_INTERVAL_MS = 5000L
 
     /** Sustained empty drawing that counts as an anomaly. */
@@ -56,7 +62,13 @@ object DiagLog {
     @Synchronized
     fun add(line: String) {
         if (!enabled) return
-        lines.addLast(line)
+        lines.addLast(
+            if (line.length > MAX_LINE_CHARS) {
+                line.substring(0, MAX_LINE_CHARS)
+            } else {
+                line
+            }
+        )
         val cap = if (detailed) MAX_LINES_DETAILED else MAX_LINES
         while (lines.size > cap) lines.removeFirst()
     }

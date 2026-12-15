@@ -126,25 +126,25 @@ class V176Test {
         assertTrue(ChunkPipeline.staleFarTask(19, 16))
         assertFalse(ChunkPipeline.staleFarTask(0, 3))
         // Explored: trim oldest tenth only past the cap.
-        assertEquals(0, ChunkPipeline.exploredTrimCount(40000))
-        assertEquals(4000, ChunkPipeline.exploredTrimCount(40001))
-        assertEquals(4000, ChunkPipeline.exploredTrimCount(99999))
+        assertEquals(0, ChunkPipeline.exploredTrimCount(24000))
+        assertEquals(2400, ChunkPipeline.exploredTrimCount(24001))
+        assertEquals(2400, ChunkPipeline.exploredTrimCount(99999))
         // Caches: trim half only past the cap.
         assertEquals(0, ChunkPipeline.cacheTrimCount(512))
         assertEquals(256, ChunkPipeline.cacheTrimCount(513))
         assertEquals(300, ChunkPipeline.cacheTrimCount(600))
         // Insertion-order trim keeps the newest explored.
         val explored = java.util.LinkedHashSet<Long>()
-        for (i in 0 until 40005) explored.add(i.toLong())
+        for (i in 0 until 24005) explored.add(i.toLong())
         var trim = ChunkPipeline.exploredTrimCount(explored.size)
         val it = explored.iterator()
         while (trim > 0 && it.hasNext()) {
             it.next(); it.remove(); trim--
         }
-        assertEquals(36005, explored.size)
+        assertEquals(21605, explored.size)
         assertFalse(explored.contains(0L))
-        assertTrue(explored.contains(40004L))
-        assertTrue(explored.contains(4000L))
+        assertTrue(explored.contains(24004L))
+        assertTrue(explored.contains(2400L))
     }
 
     @Test

@@ -3203,9 +3203,39 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     .toFloat() /
                     (runtime.maxMemory() / 1048576L)
                         .coerceAtLeast(1L)
+            // Heap tiers (v3.4.0): in-flight caps drop
+            // with pressure; critical also drains pure
+            // caches (snapshot pool, structure lights)
+            // and hints GC sooner. Radius/quality and
+            // urgent work are untouched.
+            genGate.limit =
+                ChunkPipeline.genCap(heapRatioCache)
+            meshGate.limit =
+                ChunkPipeline.meshCap(heapRatioCache)
+            if (heapRatioCache >=
+                ChunkPipeline.HEAP_CRITICAL_RATIO
+            ) {
+                SnapshotPool.drain()
+                if (structureLightCache.size > 64) {
+                    val it =
+                        structureLightCache.keys.iterator()
+                    var drop =
+                        structureLightCache.size - 64
+                    while (drop > 0 && it.hasNext()) {
+                        it.next(); it.remove(); drop--
+                    }
+                }
+            }
+            val gcHintGap = if (heapRatioCache >=
+                ChunkPipeline.HEAP_CRITICAL_RATIO
+            ) {
+                5_000L
+            } else {
+                10_000L
+            }
             if (ChunkPipeline.heapGuardBlocks(
                     heapRatioCache
-                ) && nowMs - gcHintAtMs >= 10_000L
+                ) && nowMs - gcHintAtMs >= gcHintGap
             ) {
                 gcHintAtMs = nowMs
                 cntGcHints++
@@ -3433,7 +3463,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     // cull-first order (v1.90.0).
                     " cullFarSkip=" + cntCullFarSkip +
                     // Resident-stats walk cost (v1.91.0).
-                    " statsUs=" + statsUs
+                    " statsUs=" + statsUs +
+                    // Queue/cache composition (v3.4.0):
+                    // in-flight gates, dirty set, log
+                    // lines beside the resident owners.
+                    " genQ=" + genGate.inFlightCount() +
+                    " meshQ=" + meshGate.inFlightCount() +
+                    " farQ=" + farGate.inFlightCount() +
+                    " dirty=" +
+                    synchronized(dirty) { dirty.size } +
+                    " logLines=" + DiagLog.lineCount() +
+                    " heapMaxMB=" +
+                    Runtime.getRuntime().maxMemory() /
+                    1048576L +
+                    " heapTier=" + when {
+                        heapRatioCache >=
+                            ChunkPipeline
+                                .HEAP_CRITICAL_RATIO -> 2
+                        heapRatioCache >=
+                            ChunkPipeline.HEAP_HIGH_RATIO -> 1
+                        else -> 0
+                    }
             )
         }
         cntGenInstall = 0

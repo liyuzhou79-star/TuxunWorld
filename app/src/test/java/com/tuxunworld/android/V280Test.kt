@@ -138,7 +138,7 @@ class V280Test {
             }
             assertEquals(cap, ChunkPipeline.pendingMeshCap(detail))
             assertEquals(
-                if (0.9f > 0.85f) maxOf(8, cap / 2) else cap,
+                maxOf(6, cap / 4),
                 ChunkPipeline.pendingMeshCap(detail, 0.9f)
             )
             assertTrue(

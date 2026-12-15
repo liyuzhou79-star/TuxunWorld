@@ -433,7 +433,11 @@ object DirtyCells {
  * bounded LRU. The Android side stores bitmaps; this model
  * owns the eviction/invalidation accounting and is tested.
  */
-class IconCacheModel(private val cap: Int = 256) {
+// Cap 96 (v3.4.0 heap): each icon bitmap is
+// 112x112 ARGB (~50KB), so 256 pinned ~12.8MB of
+// the 256MB heap; 96 pins ~4.8MB and still covers
+// a full inventory screen plus hotbar.
+class IconCacheModel(private val cap: Int = 96) {
     private val keys = LinkedHashSet<Long>()
     var hits = 0
         private set

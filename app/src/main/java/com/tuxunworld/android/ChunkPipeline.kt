@@ -442,12 +442,55 @@ object ChunkPipeline {
         detailRadius: Int, heapUsedRatio: Float
     ): Int {
         val base = pendingMeshCap(detailRadius)
-        return if (heapUsedRatio > 0.85f) {
-            maxOf(8, base / 2)
-        } else {
-            base
+        return when {
+            // Critical tier (v3.4.0 heap): quarter cap,
+            // urgent remeshes still bypass.
+            heapUsedRatio >= HEAP_CRITICAL_RATIO ->
+                maxOf(6, base / 4)
+            heapUsedRatio > 0.85f -> maxOf(8, base / 2)
+            else -> base
         }
     }
+
+    /**
+     * Heap pressure tiers (v3.4.0): the 256MB heap
+     * pinned with tens of KB free and OOM landed on
+     * whichever thread allocated next. Non-urgent
+     * generation/mesh work queues down by tier;
+     * urgent near work, target radius and quality
+     * never change, far never replaces detail.
+     */
+    const val HEAP_HIGH_RATIO = 0.80f
+    const val HEAP_CRITICAL_RATIO = 0.90f
+
+    /** In-flight generation cap by heap tier. */
+    inline fun genCap(heapUsedRatio: Float): Int = when {
+        heapUsedRatio >= HEAP_CRITICAL_RATIO -> 3
+        heapUsedRatio >= HEAP_HIGH_RATIO -> 6
+        else -> MAX_GENERATING
+    }
+
+    /** In-flight mesh cap by heap tier. */
+    inline fun meshCap(heapUsedRatio: Float): Int = when {
+        heapUsedRatio >= HEAP_CRITICAL_RATIO -> 3
+        heapUsedRatio >= HEAP_HIGH_RATIO -> 6
+        else -> MAX_MESHING
+    }
+
+    /**
+     * Resident bytes held by in-flight + pending
+     * work at a tier (v3.4.0 heap curve model):
+     * each generating chunk holds voxel sections,
+     * each meshing/pending chunk a packed mesh.
+     */
+    inline fun inFlightResidentBytes(
+        heapUsedRatio: Float, detailRadius: Int,
+        voxelBytesPerChunk: Long, meshBytesPerChunk: Long
+    ): Long = genCap(heapUsedRatio) *
+        voxelBytesPerChunk +
+        (meshCap(heapUsedRatio) +
+            pendingMeshCap(detailRadius, heapUsedRatio)) *
+        meshBytesPerChunk
 
     inline fun canSubmitMesh(
         pendingUploads: Int,
@@ -873,7 +916,11 @@ object ChunkPipeline {
 
     /** Explored-set cap (v1.76.0): trim oldest tenth
      *  instead of clearing all 40000 (map blanking). */
-    const val EXPLORED_CAP = 40000
+    // Explored cap (v3.4.0 heap): 40000 boxed Long
+    // entries estimated ~1.9MB resident; 24000 keeps
+    // the same map behaviour near the player (oldest
+    // tenth trims first) for ~1.15MB.
+    const val EXPLORED_CAP = 24000
     inline fun exploredTrimCount(size: Int): Int =
         if (size > EXPLORED_CAP) EXPLORED_CAP / 10 else 0
 
@@ -1219,13 +1266,23 @@ object RenderDistance {
  * the slot and arm a retry delay instead of leaving a permanent hole.
  */
 class ChunkTaskGate(private val maxInFlight: Int) {
+    /**
+     * Dynamic in-flight limit (v3.4.0 heap tiers):
+     * Renderer lowers it under heap pressure; work
+     * already in flight finishes, new non-urgent
+     * submissions queue. Never above the hard max.
+     */
+    @Volatile var limit: Int = maxInFlight
+        set(value) {
+            field = value.coerceIn(1, maxInFlight)
+        }
     private val inFlight = HashSet<Long>()
     private val retryAtMs = HashMap<Long, Long>()
 
     @Synchronized
     fun tryAcquire(key: Long, nowMs: Long): Boolean {
         if (key in inFlight) return false
-        if (inFlight.size >= maxInFlight) return false
+        if (inFlight.size >= limit) return false
         val retry = retryAtMs[key]
         if (retry != null && nowMs < retry) return false
         retryAtMs.remove(key)
@@ -1272,7 +1329,7 @@ class ChunkTaskGate(private val maxInFlight: Int) {
      *  (v1.81.0: up to 640 wasted hash lookups a
      *  frame while both gates were saturated). */
     @Synchronized
-    fun isFull(): Boolean = inFlight.size >= maxInFlight
+    fun isFull(): Boolean = inFlight.size >= limit
 
     /** Task finished (success or stale result): free the slot. */
     @Synchronized

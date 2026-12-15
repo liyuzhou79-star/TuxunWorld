@@ -1926,8 +1926,11 @@ object SnapshotPool {
     // judges. 24 total / 4 per bucket halves the
     // worst retention (about 2.4MB) with the same
     // reuse for every worker.
-    const val MAX_PER_BUCKET = 4
-    const val MAX_TOTAL = 24
+    // Caps lowered again (v3.4.0 heap): 12 total /
+    // 2 per bucket still covers every mesh worker's
+    // next borrow; worst retention halves again.
+    const val MAX_PER_BUCKET = 2
+    const val MAX_TOTAL = 12
 
     private val buckets =
         ConcurrentHashMap<Int, ConcurrentLinkedQueue<ShortArray>>()
@@ -1980,6 +1983,19 @@ object SnapshotPool {
             bytes += queue.size.toLong() *
                 layers * 18L * 18L * 2L
         }
+        return bytes
+    }
+
+    /**
+     * Drop every pooled array (v3.4.0 heap critical
+     * tier): retained snapshots are pure cache, the
+     * next borrow reallocates. Returns bytes freed
+     * (estimate) for the heapParts line.
+     */
+    fun drain(): Long {
+        val bytes = pooledBytes()
+        for (queue in buckets.values) queue.clear()
+        pooled.set(0)
         return bytes
     }
 
@@ -7724,6 +7740,22 @@ class World(
     fun patternCenter(rx: Int, rz: Int): IntArray {
         val raw = patternCenterRaw(rx, rz)
         return intArrayOf(raw[0], raw[1] + yOffset, raw[2])
+    }
+
+    /**
+     * Pattern centre into a caller scratch (v3.4.0
+     * heap): the map colour path called patternCenter
+     * per sampled cell and allocated an IntArray each
+     * time (device OOM stack). Same values, no alloc.
+     */
+    fun patternCenterInto(
+        rx: Int, rz: Int, out: IntArray
+    ): IntArray {
+        val raw = patternCenterRaw(rx, rz)
+        out[0] = raw[0]
+        out[1] = raw[1] + yOffset
+        out[2] = raw[2]
+        return out
     }
 
     /** True when (x, z) lies in a carved pattern band. */

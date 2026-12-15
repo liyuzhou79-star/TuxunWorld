@@ -51,6 +51,7 @@ class MapView(context: Context, private val state: GameState) :
      */
     var onTeleportRequest: ((Int, Int) -> Unit)? = null
 
+    private val patternScratch = IntArray(3)
     private val paint = Paint().apply { style = Paint.Style.FILL }
     private val bitmapPaint = Paint().apply { isFilterBitmap = true }
     private val textPaint = Paint().apply {
@@ -363,9 +364,12 @@ class MapView(context: Context, private val state: GameState) :
         // at minimum zoom even before chunks generate;
         // unexplored cells are still dimmed by the caller.
         if (w.generatorVersion >= 14 && !w.isDimension) {
-            val pc = w.patternCenter(
+            // Scratch centre (v3.4.0 heap): no
+            // IntArray allocation per sampled cell.
+            val pc = w.patternCenterInto(
                 Math.floorDiv(x, GiantPattern.REGION),
-                Math.floorDiv(z, GiantPattern.REGION)
+                Math.floorDiv(z, GiantPattern.REGION),
+                patternScratch
             )
             if (GiantPattern.mapCoverage(
                     x, z, cell, pc[0], pc[2]

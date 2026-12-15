@@ -131,14 +131,14 @@ class V182Test {
     fun heapBackpressureHalvesCap() {
         assertEquals(32, ChunkPipeline.pendingMeshCap(32, 0.5f))
         assertEquals(32, ChunkPipeline.pendingMeshCap(32, 0.85f))
-        assertEquals(16, ChunkPipeline.pendingMeshCap(32, 0.9f))
-        assertEquals(12, ChunkPipeline.pendingMeshCap(16, 0.99f))
-        assertEquals(8, ChunkPipeline.pendingMeshCap(8, 0.99f))
+        assertEquals(8, ChunkPipeline.pendingMeshCap(32, 0.9f))
+        assertEquals(6, ChunkPipeline.pendingMeshCap(16, 0.99f))
+        assertEquals(6, ChunkPipeline.pendingMeshCap(8, 0.99f))
         assertTrue(
-            ChunkPipeline.canSubmitMesh(15, 0, false, 32, 0.9f)
+            ChunkPipeline.canSubmitMesh(7, 0, false, 32, 0.9f)
         )
         assertFalse(
-            ChunkPipeline.canSubmitMesh(16, 0, false, 32, 0.9f)
+            ChunkPipeline.canSubmitMesh(8, 0, false, 32, 0.9f)
         )
         // Urgent edits bypass heap pressure too.
         assertTrue(
