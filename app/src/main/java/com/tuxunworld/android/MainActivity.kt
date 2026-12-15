@@ -3291,7 +3291,7 @@ class MainActivity : Activity() {
         // Templates live in the template library
         // (v6.10.0); new-world creates main worlds only.
         val templateHint = TextView(this)
-        templateHint.text = "真实地球模板（冰岛、水寨镇）在主菜单「模板库」里创建"
+        templateHint.text = "真实地球模板（冰岛）在主菜单「模板库」里创建"
         templateHint.textSize = fs(14f)
         layout.addView(templateHint)
         val exaggeratedCheck = android.widget.CheckBox(this)
@@ -3664,16 +3664,9 @@ class MainActivity : Activity() {
     private fun ensureEarthLoaded(
         template: Int = EarthTemplate.ICELAND
     ) {
-        if (template == EarthTemplate.SHUIZHAI) {
-            if (ShuizhaiTemplate.loaded) return
-            val labels = assets.open(
-                "earth/shuizhai_labels.json"
-            ).bufferedReader().readText()
-            assets.open("earth/shuizhai_surface").use { s ->
-                assets.open("earth/shuizhai_height").use { h ->
-                    ShuizhaiTemplate.load(s, h, labels)
-                }
-            }
+        if (EarthTemplate.migrate(template) !=
+            EarthTemplate.ICELAND
+        ) {
             return
         }
         if (EarthTemplate.loaded) return
@@ -3964,6 +3957,19 @@ class MainActivity : Activity() {
                 )
             } else {
                 null
+            }
+            if (meta.migratedRemovedTemplate) {
+                // Removed town template (v6.11.0): the
+                // save opens as a main world with name,
+                // seed, inventory and edits kept; the
+                // old town position no longer matches
+                // the terrain, so respawn at spawn.
+                dimension = 0
+                mainPos = null
+                dimPos = null
+                meta.hasRespawn = false
+                meta.legacyPos = false
+                meta.py = 0f
             }
             currentSaveId = entry.id
             state.world = if (dimension == 1) {

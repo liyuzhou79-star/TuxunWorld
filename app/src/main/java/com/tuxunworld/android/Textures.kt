@@ -278,8 +278,7 @@ object Textures {
     private const val T_MANGROVE_LOG = 153
     private const val T_PALM_LOG = 154
     private const val T_DEAD_LOG = 155
-    // Template model blocks (v6.10.0): tiles 156..185;
-    // arcade/roof details (v6.11.0): tiles 186..189.
+    // Template model blocks (v6.10.0): tiles 156..185.
     private const val T_MODEL_FIRST = 156
 
     /**

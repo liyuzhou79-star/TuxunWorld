@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** v6.10.0: template library + Shuizhai model blocks. */
+/** v6.10.0 template library; v6.11.0 delist updates. */
 class V6100Test {
     private fun repoFile(path: String): File {
         var dir = File(System.getProperty("user.dir"))
@@ -24,17 +24,15 @@ class V6100Test {
 
     @Test
     fun catalogAndFilters() {
-        assertEquals(2, TemplateLibrary.CATALOG.size)
+        assertEquals(1, TemplateLibrary.CATALOG.size)
         assertTrue(
-            TemplateLibrary.filter("全部").size == 2
+            TemplateLibrary.filter("全部").size == 1
         )
         assertEquals(
             "冰岛", TemplateLibrary.filter("欧洲")[0].name
         )
-        assertEquals(
-            "水寨镇", TemplateLibrary.filter("五华县")[0].name
-        )
-        assertTrue(TemplateLibrary.filters().contains("亚洲"))
+        assertTrue(TemplateLibrary.filter("五华县").isEmpty())
+        assertFalse(TemplateLibrary.filters().contains("亚洲"))
     }
 
     @Test
@@ -43,8 +41,8 @@ class V6100Test {
         assertEquals(2f, TemplateLibrary.scaleFromSlider(100))
         assertTrue(
             TemplateLibrary.scaleLabel(
-                TemplateLibrary.CATALOG[1], 1f
-            ).contains("6105")
+                TemplateLibrary.CATALOG[0], 1f
+            ).contains("8000")
         )
     }
 
@@ -68,7 +66,7 @@ class V6100Test {
         val main = SaveEntry("a", "主世界", 1L, 1L)
         val tpl = SaveEntry(
             "b", "水寨", 2L, 2L,
-            earthTemplate = EarthTemplate.SHUIZHAI
+            earthTemplate = EarthTemplate.ICELAND
         )
         assertEquals(
             listOf(main),
@@ -78,42 +76,16 @@ class V6100Test {
             listOf(tpl),
             TemplateLibrary.tabSaves(listOf(main, tpl), true)
         )
+        // Removed town template migrates to main world.
         val meta = SaveStore.decodeMeta(
             "earthTemplate=2\nearthScale=1.5\n"
         )
-        assertEquals(2, meta.earthTemplate)
+        assertEquals(0, meta.earthTemplate)
+        assertTrue(meta.migratedRemovedTemplate)
         assertEquals(1.5f, meta.earthScale)
         assertEquals(
             0, SaveStore.decodeMeta("name=x\n").earthTemplate
         )
-    }
-
-    @Test
-    fun shuizhaiCodesAndLabels() {
-        val s = ByteArray(
-            ShuizhaiTemplate.WIDTH * ShuizhaiTemplate.HEIGHT
-        )
-        val h = ByteArray(s.size)
-        val centre = (ShuizhaiTemplate.HEIGHT / 2) *
-            ShuizhaiTemplate.WIDTH + ShuizhaiTemplate.WIDTH / 2
-        s[centre] = 13
-        h[centre] = 15
-        ShuizhaiTemplate.injectForTest(s, h)
-        try {
-            assertEquals(13, ShuizhaiTemplate.codeAt(0, 0, 1f))
-            assertEquals(
-                15, ShuizhaiTemplate.buildingHeightAt(0, 0, 1f)
-            )
-            assertTrue(ShuizhaiTemplate.isRoad(12))
-            assertTrue(ShuizhaiTemplate.isBuilding(5))
-        } finally {
-            ShuizhaiTemplate.clearForTest()
-        }
-        val labels = ShuizhaiTemplate.parseLabels(
-            "[{\"name\": \"水寨大桥\", \"x\": 10, \"z\": -20, " +
-                "\"kind\": \"road\"}]"
-        )
-        assertEquals("水寨大桥", labels[0].name)
     }
 
     @Test
@@ -125,8 +97,8 @@ class V6100Test {
         assertTrue(main.contains("newScroll"))
         assertTrue(main.contains("savesTemplateTab"))
         assertFalse(src("NativeUi.kt").contains("玩法说明"))
-        assertTrue(src("HudView.kt").contains("placeNameAt"))
-        assertTrue(src("World.kt").contains("stampShuizhai"))
+        assertTrue(src("HudView.kt").contains("nearestPlace"))
+        assertFalse(src("World.kt").contains("stampShuizhai"))
     }
 
     @Test

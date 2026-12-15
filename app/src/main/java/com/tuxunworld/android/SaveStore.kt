@@ -114,7 +114,14 @@ data class SaveMeta(
     var abstractLayerHeight: Int = 18,
     /** Real-Earth template id (v6.8.0); old saves 0. */
     var earthTemplate: Int = 0,
-    var earthScale: Float = 1f
+    var earthScale: Float = 1f,
+    /**
+     * Set on decode when the save used the removed
+     * town template (v6.11.0): earthTemplate already
+     * migrated to the main world; the loader resets
+     * the player to spawn. Never written back.
+     */
+    var migratedRemovedTemplate: Boolean = false
 )
 
 /**
@@ -419,9 +426,11 @@ class SaveStore(private val dir: File) {
             meta.abstractLayerHeight =
                 (map["abstractLayerHeight"]?.toIntOrNull()
                     ?: 18).coerceIn(6, 48)
-            meta.earthTemplate =
-                (map["earthTemplate"]?.toIntOrNull() ?: 0)
-                    .coerceIn(0, 2)
+            val rawTemplate =
+                map["earthTemplate"]?.toIntOrNull() ?: 0
+            meta.migratedRemovedTemplate =
+                EarthTemplate.isRemoved(rawTemplate)
+            meta.earthTemplate = EarthTemplate.migrate(rawTemplate)
             meta.earthScale =
                 (map["earthScale"]?.toFloatOrNull() ?: 1f)
                     .coerceIn(0.5f, 2f)

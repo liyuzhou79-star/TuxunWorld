@@ -20,7 +20,21 @@ import kotlin.math.pow
 object EarthTemplate {
     const val NONE = 0
     const val ICELAND = 1
-    const val SHUIZHAI = 2
+
+    /**
+     * Removed template id (v6.11.0): Shuizhai town was
+     * delisted for low fidelity; its data is gone.
+     * Saves carrying this id migrate to the main world
+     * (name/seed/inventory/edits kept, position reset
+     * to spawn) instead of crashing or losing the save.
+     */
+    const val REMOVED_SHUIZHAI = 2
+
+    /** Normalise a stored template id (migration). */
+    fun migrate(id: Int): Int =
+        if (id == ICELAND) ICELAND else NONE
+
+    fun isRemoved(id: Int): Boolean = id == REMOVED_SHUIZHAI
 
     const val WIDTH = 8000
     const val HEIGHT = 5543

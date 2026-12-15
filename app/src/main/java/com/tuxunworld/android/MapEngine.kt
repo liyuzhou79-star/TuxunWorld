@@ -139,6 +139,7 @@ object MapEngine {
         w: World, x: Int, z: Int, cell: Int,
         patternScratch: IntArray
     ): Cell {
+        if (w.isEarth) return templateSample(w, x, z, cell)
         if (w.generatorVersion >= 14 && !w.isDimension) {
             val pc = w.patternCenterInto(
                 Math.floorDiv(x, GiantPattern.REGION),
@@ -231,6 +232,37 @@ object MapEngine {
             else -> Blocks.color(Blocks.GRASS)
         }
         return Cell(vivid(shade(base, shadeF)), display, parent)
+    }
+
+    /**
+     * Template-world cell (v6.11.0): real cartographic
+     * rendering from the baked geographic grids --
+     * coastline, glacier, rivers, black sand, land
+     * cover, hillshade, contours. No biome identity:
+     * template maps never show biome colour blocks,
+     * distribution shares or biome highlight.
+     */
+    fun templateSample(
+        w: World, x: Int, z: Int, cell: Int
+    ): Cell {
+        val scale = w.earthScale
+        val code = EarthTemplate.codeAt(x, z, scale)
+        val meters = EarthTemplate.metersAt(x, z, scale)
+        val step = maxOf(2, cell)
+        val metersE = EarthTemplate.metersAt(x + step, z, scale)
+        val metersS = EarthTemplate.metersAt(x, z + step, scale)
+        val shadeF = (1f + ((metersE - meters) +
+            (metersS - meters)) / step * 0.0022f)
+            .coerceIn(0.72f, 1.28f)
+        val codeE = EarthTemplate.codeAt(x + step, z, scale)
+        val codeS = EarthTemplate.codeAt(x, z + step, scale)
+        val coast = (code == 0) != (codeE == 0) ||
+            (code == 0) != (codeS == 0)
+        val color = TemplateMap.colorFor(
+            code, meters, shadeF,
+            TemplateMap.isContour(meters, metersE), coast
+        )
+        return Cell(color, null, null)
     }
 
     /** Colour only (minimap): same pipeline as big map. */

@@ -2,12 +2,12 @@ package com.tuxunworld.android
 
 /**
  * Template library (v6.10.0): real-Earth templates live
- * here, isolated from the main world. Model blocks are
- * template-only (never in bag/crafting/creative), the
- * catalog is data-driven: add an entry + baked grids,
- * no main-world changes. Categories cover buildings,
- * roads, bridges, lamps, signs, street trees, banks,
- * fields, plazas and parking via surface codes.
+ * here, isolated from the main world. The catalog is
+ * data-driven: add an entry + baked grids, no
+ * main-world changes. A template only ships when the
+ * real place is recognisable (v6.11.0 lesson: the
+ * procedural Shuizhai town was delisted for low
+ * fidelity; old saves migrate to the main world).
  */
 object TemplateLibrary {
     data class Entry(
@@ -28,11 +28,6 @@ object TemplateLibrary {
             EarthTemplate.ICELAND, "冰岛", "欧洲", "北欧",
             "全国", "冰川 · 峡湾 · 黑沙滩 · 火山",
             "earth/iceland_preview.png", 82f, 8000, 5543
-        ),
-        Entry(
-            EarthTemplate.SHUIZHAI, "水寨镇", "亚洲", "中国 · 广东",
-            "五华县", "琴江 · 街区 · 学校医院 · 县城建筑",
-            "earth/shuizhai_preview.png", 1f, 6105, 6011
         )
     )
 

@@ -347,10 +347,4 @@ Terrarium 地形瓦片（SRTM/GMTED/ETOPO 公开高程合成，
 模板文件 assets/earth/iceland_height.gz、
 iceland_biome.gz、iceland_preview.png，2026-12-16 构建。
 
-模板库·水寨镇模板（v6.10.0）：道路/水系/建筑轮廓/POI/地名
-数据来自 OpenStreetMap（https://www.openstreetmap.org，
-© OpenStreetMap contributors，ODbL 1.0 许可，衍生数据库
-同许可分享）。建筑体量由居住区多边形与街区程序化填充
-生成，为近似还原。模板文件 assets/earth/shuizhai_surface、
-shuizhai_height、shuizhai_labels.json、shuizhai_preview.png，
-2026-12-16 构建。建筑/道路模型方块贴图为原创程序绘制。
+水寨镇模板已于 v6.11.0 下架（还原度不足），相关数据与资产已删除；旧存档迁移为图寻世界。建筑/道路模型方块贴图为原创程序绘制，保留仅为旧存档编辑兼容。

@@ -228,8 +228,9 @@ object LanProtocol {
                         ?.toIntOrNull() ?: 3).coerceIn(1, 8),
                     abstractLayerHeight = (parts.getOrNull(18)
                         ?.toIntOrNull() ?: 18).coerceIn(4, 64),
-                    earthTemplate = (parts.getOrNull(19)
-                        ?.toIntOrNull() ?: 0).coerceIn(0, 1)
+                    earthTemplate = EarthTemplate.migrate(
+                        parts.getOrNull(19)?.toIntOrNull() ?: 0
+                    )
                 )
                 "POS" -> Msg.Pos(
                     parts[2].toInt(), parts[3].toInt().coerceIn(0, 1),

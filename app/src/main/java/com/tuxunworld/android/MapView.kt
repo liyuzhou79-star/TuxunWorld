@@ -328,7 +328,9 @@ class MapView(context: Context, private val state: GameState) :
                     val idx = ((event.y - listTop +
                         legendScroll) / (30f * d)).toInt()
                     val rows = legendRows
-                    if (event.y >= listTop && idx in rows.indices) {
+                    if (!state.world.isEarth &&
+                        event.y >= listTop && idx in rows.indices
+                    ) {
                         val biome = rows[idx].biome
                         highlightBiome =
                             if (highlightBiome == biome) {
@@ -509,7 +511,10 @@ class MapView(context: Context, private val state: GameState) :
                             (w.chunkXOf(x).toLong() shl 32) or
                                 (w.chunkZOf(z).toLong() and
                                     0xFFFFFFFFL)
-                        if (key !in explored) {
+                        // Template maps show the whole
+                        // place at once (v6.11.0): no
+                        // unexplored dimming.
+                        if (!w.isEarth && key !in explored) {
                             color = MapEngine.unexplored(color)
                         }
                         val i = r * cols + c
@@ -604,7 +609,9 @@ class MapView(context: Context, private val state: GameState) :
                 scheduleRender()
             }
         }
-        if (MapMarkers.buildingsVisible(width / scale)) {
+        if (!w.isEarth &&
+            MapMarkers.buildingsVisible(width / scale)
+        ) {
             maybeScanMarkers(w)
             drawVillageMarkers(canvas, w)
             drawMansionMarkers(canvas, w)
@@ -620,11 +627,16 @@ class MapView(context: Context, private val state: GameState) :
                 canvas, w, state.mapMarkerX, state.mapMarkerZ, "标点"
             )
         }
+        if (w.isEarth) drawPlaceLabels(canvas, w)
         drawPlayerArrow(canvas)
         val d = density()
         textPaint.textSize = 17f * d * Perf.fontScale(state.fontScaleIndex)
         val span = (width / scale).toInt()
-        val title = (if (w.isDimension) "星砂维度地图" else "世界地图") +
+        val title = (when {
+            w.isDimension -> "星砂维度地图"
+            w.isEarth -> "冰岛地图"
+            else -> "世界地图"
+        }) +
             " · 横跨约 " + span + " 格 · 北 ↑"
         // Title/hint chips: same dark translucent,
         // thin-border style as the legend panel.
@@ -706,7 +718,7 @@ class MapView(context: Context, private val state: GameState) :
      * the UI thread; onDraw paints the cache.
      */
     private fun maybeScanMarkers(w: World) {
-        if (w.isDimension) return
+        if (w.isDimension || w.isEarth) return
         if (!MapMarkers.buildingsVisible(width / scale)) return
         val halfW = width / 2f / scale
         val halfH = height / 2f / scale
@@ -832,6 +844,39 @@ class MapView(context: Context, private val state: GameState) :
         }
     }
 
+    /**
+     * Real place-name labels (v6.11.0): dot + name,
+     * tiered by zoom so the whole island reads at
+     * once and detail names appear as you zoom in.
+     */
+    private fun drawPlaceLabels(canvas: Canvas, w: World) {
+        val d = density()
+        for (place in TemplateMap.placesFor(w.earthTemplate)) {
+            if (!TemplateMap.labelVisible(place.tier, scale)) {
+                continue
+            }
+            val wx = place.x * w.earthScale
+            val wz = place.z * w.earthScale
+            val x = screenX(wx.toDouble())
+            val y = screenY(wz.toDouble())
+            if (x < -80f || y < -40f || x > width + 80f ||
+                y > height + 40f
+            ) {
+                continue
+            }
+            paint.color = 0xFFFFFFFF.toInt()
+            canvas.drawCircle(x, y, 3.5f * d, paint)
+            paint.color = 0xFF22384A.toInt()
+            canvas.drawCircle(x, y, 2f * d, paint)
+            textPaint.textSize =
+                (if (place.tier == 1) 15f else 13f) * d
+            textPaint.color = Color.WHITE
+            canvas.drawText(
+                place.name, x + 7f * d, y + 5f * d, textPaint
+            )
+        }
+    }
+
     private fun drawPlayerArrow(canvas: Canvas) {
         val px = screenX(state.pxD)
         val py = screenY(state.pzD)
@@ -883,11 +928,21 @@ class MapView(context: Context, private val state: GameState) :
         val cell = cellBlocks(scale)
         val sampleX = Math.floorDiv(tx, cell) * cell + cell / 2
         val sampleZ = Math.floorDiv(tz, cell) * cell + cell / 2
-        val biome = biomeName(
-            w.displayBiomeAt(sampleX, sampleZ),
-            w.terrainHeight(sampleX, sampleZ),
-            w.seaLevel
-        )
+        val biome = if (w.isEarth) {
+            TemplateMap.nearestPlace(
+                w.earthTemplate, tx, tz, 400
+            ) ?: TemplateMap.surfaceName(
+                EarthTemplate.codeAt(
+                    sampleX, sampleZ, w.earthScale
+                )
+            )
+        } else {
+            biomeName(
+                w.displayBiomeAt(sampleX, sampleZ),
+                w.terrainHeight(sampleX, sampleZ),
+                w.seaLevel
+            )
+        }
         val creative = MapTeleport.canTeleport(state.inventory.creative)
         val lines = listOf(
             "坐标 $tx, $tz",
@@ -1115,6 +1170,7 @@ class MapView(context: Context, private val state: GameState) :
     }
 
     private fun maybeSampleLegend() {
+        if (state.world.isEarth) return
         if (width == 0 || height == 0) return
         val grid = cacheGrid ?: return
         val now = System.currentTimeMillis()
@@ -1177,18 +1233,29 @@ class MapView(context: Context, private val state: GameState) :
                 panel, 10f * d, 10f * d, paint
             )
             paint.style = Paint.Style.FILL
-            val rows = legendRows
+            val earth = state.world.isEarth
+            val rows = if (earth) {
+                TemplateMap.LEGEND.map {
+                    MapLegend.Row(it.first, it.second, -1f)
+                }
+            } else {
+                legendRows
+            }
             textPaint.textSize = 15f * d
             textPaint.color = Color.WHITE
             canvas.drawText(
-                "当前区域生态分布",
+                if (earth) "地表图例" else "当前区域生态分布",
                 panel.left + 14f * d, panel.top + 26f * d,
                 textPaint
             )
             textPaint.textSize = 12f * d
             textPaint.color = 0xFFB8C8D4.toInt()
             canvas.drawText(
-                "可见范围约 " + legendSpan + " 格",
+                if (earth) {
+                    "海岸线 · 冰川 · 河流 · 地名"
+                } else {
+                    "可见范围约 " + legendSpan + " 格"
+                },
                 panel.left + 14f * d, panel.top + 46f * d,
                 textPaint
             )
@@ -1201,7 +1268,11 @@ class MapView(context: Context, private val state: GameState) :
                 showVillages, showMansions, showWatchtowers
             )
             for ((i, building) in
-                MapMarkers.BUILDINGS.withIndex()) {
+                (if (earth) {
+                    emptyList()
+                } else {
+                    MapMarkers.BUILDINGS
+                }).withIndex()) {
                 val item = building.first to filterStates[i]
                 val y = filterTop + i * filterRowH
                 paint.color = 0xFF22384A.toInt()
@@ -1241,7 +1312,8 @@ class MapView(context: Context, private val state: GameState) :
                 )
             }
             val rowH = 30f * d
-            val listTop = filterTop + 3 * filterRowH + 8f * d
+            val listTop = filterTop +
+                (if (earth) 0f else 3 * filterRowH) + 8f * d
             val listH = panel.bottom - listTop - 10f * d
             legendScroll = MapLegend.clampScroll(
                 legendScroll, rows.size, rowH, listH
@@ -1285,9 +1357,13 @@ class MapView(context: Context, private val state: GameState) :
                     row.label, panel.left + 40f * d,
                     y + 18f * d, textPaint
                 )
-                val pct = String.format(
-                    java.util.Locale.US, "%.1f%%", row.pct
-                )
+                val pct = if (row.pct < 0f) {
+                    ""
+                } else {
+                    String.format(
+                        java.util.Locale.US, "%.1f%%", row.pct
+                    )
+                }
                 textPaint.color = 0xFFB8C8D4.toInt()
                 canvas.drawText(
                     pct,
@@ -1335,7 +1411,8 @@ class MapView(context: Context, private val state: GameState) :
         textPaint.textSize = 14f * d
         textPaint.color = Color.WHITE
         canvas.drawText(
-            "分布", btn.left + 32f * d, cy + 5f * d,
+            if (state.world.isEarth) "图例" else "分布",
+            btn.left + 32f * d, cy + 5f * d,
             textPaint
         )
     }
