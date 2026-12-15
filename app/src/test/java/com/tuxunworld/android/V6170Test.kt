@@ -35,13 +35,13 @@ class V6170Test {
     @Test
     fun zebraAndPierRules() {
         assertTrue(
-            BeijingTemplate.zebraAt(0, 100, 2, 5f, 26f)
+            BeijingTemplate.zebraAt(3, 99, 2, 5f, 26f)
         )
         assertFalse(
             BeijingTemplate.zebraAt(80, 100, 2, 5f, 26f)
         )
         assertFalse(
-            BeijingTemplate.zebraAt(0, 100, 8, 5f, 26f)
+            BeijingTemplate.zebraAt(3, 99, 8, 5f, 26f)
         )
         assertTrue(BeijingTemplate.pierAt(48, 96))
         assertFalse(BeijingTemplate.pierAt(49, 96))
