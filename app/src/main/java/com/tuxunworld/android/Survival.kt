@@ -476,7 +476,16 @@ object Survival {
                 1 -> nEco2
                 else -> nRare
             }
-            var score = dt * dt + dh * dh + de * de -
+            // v17 patches (v4.3.0): elevation splits
+            // patches along every slope; damping its
+            // weight lets climate districts run 600+
+            // wide as round blobs instead of strips.
+            val elevTerm = if (v17ShareAdjust) {
+                de * de * 0.4f
+            } else {
+                de * de
+            }
+            var score = dt * dt + dh * dh + elevTerm -
                 e.bias - e.patchWeight * 0.75f * (patch - 0.5f)
             // Exaggerated worlds: canyon/volcano country,
             // stone forest and badlands take more land.
@@ -492,7 +501,9 @@ object Survival {
             // (sampling medDiam 286 -> 315) while hard
             // gates still keep incompatible borders at
             // zero.
-            if (entryIndex == anchorEntry) score -= 0.2f
+            if (entryIndex == anchorEntry) {
+                score -= if (v17ShareAdjust) 0.5f else 0.2f
+            }
             if (v17ShareAdjust) {
                 score += Ecology32.v17Adjust(e.biome)
             }
