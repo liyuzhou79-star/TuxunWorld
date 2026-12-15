@@ -1393,6 +1393,84 @@ object Nature20 {
 }
 
 /**
+ * Forest floor, pebble strand and heath (v4.9.0,
+ * generator v21, new saves only): leaf-litter dirt
+ * patches on flat moist shaded forest ground, a
+ * gravel pebble strand on dry low shores, and cool
+ * wet heath patches on high meadows. Biome identity,
+ * shares and patches stay the v17-v20 field; pure
+ * functions only.
+ */
+object Nature21 {
+
+    private fun smoothstep(
+        edge0: Float, edge1: Float, v: Float
+    ): Float {
+        val t = ((v - edge0) / (edge1 - edge0))
+            .coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Leaf-litter probability on forest floor: flat
+     * ground only (slope <= 1), more where moist and
+     * shaded. Steep or dry sunlit floor is near 0.
+     */
+    fun litterChance(
+        slope: Int, moisture: Float, sunlit: Float
+    ): Float {
+        if (slope > 1) return 0f
+        val m = moisture.coerceIn(0f, 1f)
+        val shade = 1f - sunlit.coerceIn(0f, 1f)
+        return (0.04f + 0.16f * m + 0.08f * shade)
+            .coerceIn(0f, 0.28f)
+    }
+
+    /**
+     * Pebble-strand probability on a low shore:
+     * SEA+1..SEA+2 only, dry shores keep gravel
+     * strand, wet shores turn green (exactly the
+     * shore-sand gradient's complement direction).
+     */
+    fun pebbleChance(
+        height: Int, seaLevel: Int, moisture: Float
+    ): Float {
+        val above = height - seaLevel
+        if (above !in 1..2) return 0f
+        val dry = 1f - moisture.coerceIn(0f, 1f)
+        val base = if (above == 1) 0.22f else 0.14f
+        return (base * (0.35f + 0.65f * dry))
+            .coerceIn(0f, 0.22f)
+    }
+
+    /**
+     * Heath-patch probability on high cool wet
+     * meadow: above SEA+10, fading in with height,
+     * stronger where cool and moist. Warm or low
+     * ground is exactly 0.
+     */
+    fun heathChance(
+        height: Int, seaLevel: Int,
+        temperature: Float, moisture: Float
+    ): Float {
+        if (height <= seaLevel + 10 ||
+            temperature >= 0.55f
+        ) {
+            return 0f
+        }
+        val high = smoothstep(
+            (seaLevel + 10).toFloat(),
+            (seaLevel + 26).toFloat(),
+            height.toFloat()
+        )
+        val cool = (0.55f - temperature) * 1.4f
+        return (0.20f * high * cool.coerceIn(0f, 1f) *
+            (0.4f + 0.6f * moisture.coerceIn(0f, 1f)))
+            .coerceIn(0f, 0.20f)
+    }
+}
+
+/**
  * Minimap coordinate maths (pure, unit tested). The map samples a square
  * of [SIZE] x [SIZE] block columns centred on the player; north (-Z) is
  * up, east (+X) is right.

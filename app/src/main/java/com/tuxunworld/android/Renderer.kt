@@ -1876,9 +1876,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // and upload ahead of the ordinary float budget.
     private val urgentMeshResults =
         ConcurrentLinkedQueue<MeshResult>()
+    // Two edit threads (v4.9.0): digging across a
+    // chunk border dirties up to four chunks; one
+    // thread rebuilt them serially. meshGate still
+    // dedupes per chunk, so no duplicate builds.
     private val urgentExecutor =
         java.util.concurrent.Executors
-            .newSingleThreadExecutor { r ->
+            .newFixedThreadPool(2) { r ->
                 Thread(r, "edit-remesh").apply {
                     isDaemon = true
                     priority = Thread.NORM_PRIORITY
@@ -3977,6 +3981,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         cntPackedFallback = 0
         cntGuardHits = 0
         cntCullFarSkip = 0
+        // editLagMs is a per-window max (v4.9.0):
+        // it used to be a lifetime max, so one early
+        // spike made every later perf line report the
+        // stale number and device comparisons lie.
+        editLagMaxMs = 0L
         if (DiagLog.detailed) {
             DiagLog.detail(
                 "entities",

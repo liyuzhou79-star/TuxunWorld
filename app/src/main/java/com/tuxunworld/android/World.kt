@@ -3776,6 +3776,11 @@ class World(
                 ),
                 sunlit
             )
+            // Riparian belt value once per far cell
+            // (v4.9.0 audit): the belt test and the
+            // silt roll each recomputed it. Same
+            // value, computed once (all versions).
+            val riparianV = Nature18.riparian(river, h, SEA)
             // Scree apron, far form (v4.7.0, v20): the
             // south drop already sampled for aspect is
             // the slope proxy, no extra sampling.
@@ -3796,7 +3801,7 @@ class World(
             ) {
                 return Blocks.SNOW
             }
-            if (Nature18.riparian(river, h, SEA) > 0.25f &&
+            if (riparianV > 0.25f &&
                 biome != Survival.Biome.BLACK_SAND &&
                 biome != Survival.Biome.SALT_FLAT &&
                 biome != Survival.Biome.VOLCANO &&
@@ -3808,7 +3813,7 @@ class World(
                     if (generatorVersion >= 20) {
                         Nature20.siltChance(
                             kotlin.math.abs(farDropSouth),
-                            Nature18.riparian(river, h, SEA)
+                            riparianV
                         )
                     } else {
                         0.45f
@@ -3818,6 +3823,46 @@ class World(
                 } else {
                     Blocks.GRASS
                 }
+            }
+            // Forest floor / heath / pebble strand,
+            // far form (v4.9.0, v21): same hashes as
+            // chunk generation, slope proxy is the
+            // south drop already sampled (0 on flat
+            // low ground, where litter lives).
+            if (generatorVersion >= 21 &&
+                (biome == Survival.Biome.OAK_FOREST ||
+                    biome == Survival.Biome.MAPLE ||
+                    biome == Survival.Biome.CHERRY) &&
+                hash2(x * 97 + 3, z * 97 + 11) <
+                Nature21.litterChance(
+                    kotlin.math.abs(farDropSouth),
+                    moist, sunlit
+                )
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 21 &&
+                (biome == Survival.Biome.MEADOW ||
+                    biome == Survival.Biome.PLAINS ||
+                    biome == Survival.Biome.GRASSLAND) &&
+                hash2(x * 101 + 5, z * 101 + 13) <
+                Nature21.heathChance(h, SEA, temp, moist)
+            ) {
+                return Blocks.DIRT
+            }
+            if (generatorVersion >= 21 &&
+                biome != Survival.Biome.JUNGLE &&
+                biome != Survival.Biome.RAINFOREST &&
+                biome != Survival.Biome.MANGROVE &&
+                biome != Survival.Biome.WETLAND &&
+                biome != Survival.Biome.SWAMP &&
+                biome != Survival.Biome.BLACK_SAND &&
+                biome != Survival.Biome.SALT_FLAT &&
+                biome != Survival.Biome.DESERT &&
+                hash2(x * 103 + 7, z * 103 + 17) <
+                Nature21.pebbleChance(h, SEA, moist)
+            ) {
+                return Blocks.GRAVEL
             }
             if (h in SEA + 1..SEA + 3 &&
                 biome != Survival.Biome.JUNGLE &&
@@ -6044,6 +6089,14 @@ class World(
                 } else {
                     colHumidity
                 }
+                // Riparian belt value once per column
+                // (v4.9.0 audit): belt test and silt
+                // roll each recomputed it. Same value.
+                val riparianV = if (generatorVersion >= 18) {
+                    Nature18.riparian(river, hi, SEA)
+                } else {
+                    0f
+                }
                 // Snow-cover chain only where its branch
                 // can read it (v4.7.0 audit): SEA+6 and
                 // the nine grassy biomes; every other
@@ -6145,6 +6198,35 @@ class World(
                                 Nature20.frostHollow(
                                     colTemp, hi, SEA
                                 ) -> Blocks.SNOW
+                            // Forest floor / heath
+                            // (v4.9.0, v21): litter dirt
+                            // on flat moist shaded forest
+                            // ground, heath patches on
+                            // high cool wet meadow.
+                            generatorVersion >= 21 &&
+                                (biome ==
+                                    Survival.Biome.OAK_FOREST ||
+                                    biome ==
+                                    Survival.Biome.MAPLE ||
+                                    biome ==
+                                    Survival.Biome.CHERRY) &&
+                                hash2(x * 97 + 3, z * 97 + 11) <
+                                Nature21.litterChance(
+                                    slope, natureMoist, sunlit
+                                ) -> Blocks.DIRT
+                            generatorVersion >= 21 &&
+                                (biome ==
+                                    Survival.Biome.MEADOW ||
+                                    biome ==
+                                    Survival.Biome.PLAINS ||
+                                    biome ==
+                                    Survival.Biome.GRASSLAND) &&
+                                hash2(
+                                    x * 101 + 5, z * 101 + 13
+                                ) < Nature21.heathChance(
+                                    hi, SEA, colTemp,
+                                    natureMoist
+                                ) -> Blocks.DIRT
                             valley && hi > SEA + 1 -> when (biome) {
                                 Survival.Biome.RAINFOREST -> Blocks.RAIN_GRASS
                                 Survival.Biome.JUNGLE -> Blocks.JUNGLE_GRASS
@@ -6278,9 +6360,7 @@ class World(
                             // arid exposure. Hard biome
                             // surfaces above still win.
                             generatorVersion >= 18 &&
-                                Nature18.riparian(
-                                    river, hi, SEA
-                                ) > 0.25f &&
+                                riparianV > 0.25f &&
                                 biome !=
                                 Survival.Biome.BLACK_SAND &&
                                 biome !=
@@ -6300,10 +6380,7 @@ class World(
                                 hash2(x * 67 + 3, z * 67 + 11) <
                                     if (generatorVersion >= 20) {
                                         Nature20.siltChance(
-                                            slope,
-                                            Nature18.riparian(
-                                                river, hi, SEA
-                                            )
+                                            slope, riparianV
                                         )
                                     } else {
                                         0.45f
@@ -6359,6 +6436,32 @@ class World(
                                     Survival.Biome.TUNDRA) &&
                                 hash2(x * 61 + 7, z * 61 + 13) <
                                 natureSnow -> Blocks.SNOW
+                            // Pebble strand (v4.9.0,
+                            // v21): dry low shore mixes
+                            // gravel into the sand-green
+                            // gradient.
+                            generatorVersion >= 21 &&
+                                biome !=
+                                Survival.Biome.JUNGLE &&
+                                biome !=
+                                Survival.Biome.RAINFOREST &&
+                                biome !=
+                                Survival.Biome.MANGROVE &&
+                                biome !=
+                                Survival.Biome.WETLAND &&
+                                biome !=
+                                Survival.Biome.SWAMP &&
+                                biome !=
+                                Survival.Biome.BLACK_SAND &&
+                                biome !=
+                                Survival.Biome.SALT_FLAT &&
+                                biome !=
+                                Survival.Biome.DESERT &&
+                                hash2(
+                                    x * 103 + 7, z * 103 + 17
+                                ) < Nature21.pebbleChance(
+                                    hi, SEA, natureMoist
+                                ) -> Blocks.GRAVEL
                             generatorVersion >= 18 &&
                                 hi in SEA + 1..SEA + 3 &&
                                 biome !=
