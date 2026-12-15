@@ -45,9 +45,11 @@ class V6230Test {
             BeijingTemplate.LM_NONE,
             BeijingTemplate.landmarkOf("招商局上海中心")
         )
+        // Peace Hotel gained its own recipe in
+        // v6.24.0 (Bund row).
         assertEquals(
-            BeijingTemplate.LM_NONE,
-            BeijingTemplate.landmarkOf("和平饭店")
+            BeijingTemplate.LM_BUND_PEACE,
+            BeijingTemplate.landmarkOf("和平饭店南楼")
         )
     }
 
@@ -159,7 +161,7 @@ class V6230Test {
         assertTrue(world.contains("recipe.shell == 7"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 174"))
-        assertTrue(gradle.contains("versionName = \"6.23.0\""))
+        assertTrue(gradle.contains("versionCode = 175"))
+        assertTrue(gradle.contains("versionName = \"6.24.0\""))
     }
 }

@@ -6751,6 +6751,48 @@ class World(
                                         else ->
                                             Blocks.GLASS_WALL
                                     }
+                                // Bund row (v6.24.0):
+                                // stone classical facade
+                                // with cornice, string
+                                // courses, column stripes
+                                // and a ground arcade; the
+                                // Customs clock face is a
+                                // glass band near the top.
+                                recipe != null &&
+                                    recipe.shell == 8 ->
+                                    when {
+                                        col.landmark ==
+                                            BeijingTemplate
+                                                .LM_BUND_CLOCK &&
+                                            edge &&
+                                            relFrac in
+                                            0.78f..0.92f ->
+                                            Blocks.GLASS_WALL
+                                        rel >= hBlocks - 1 ->
+                                            Blocks.PARAPET
+                                        rel <= 3 && edge ->
+                                            Blocks.SHOP_FACADE
+                                        rel % 12 < 2 ->
+                                            Blocks.PARAPET
+                                        (x + z) % 8 == 0 ->
+                                            Blocks.GOV_FACADE
+                                        else ->
+                                            Blocks.HOME_FACADE
+                                    }
+                                // Peace Hotel (v6.24.0):
+                                // green pyramid roof over
+                                // banded brick walls.
+                                recipe != null &&
+                                    recipe.shell == 9 ->
+                                    when {
+                                        relFrac > 0.80f ->
+                                            Blocks.GLASS_WALL
+                                        rel % 14 < 2 ->
+                                            Blocks.PARAPET
+                                        rel <= 3 && edge ->
+                                            Blocks.SHOP_FACADE
+                                        else -> Blocks.BRICK
+                                    }
                                 rel == hBlocks && edge &&
                                     col.style != 7 &&
                                     !lowRise ->

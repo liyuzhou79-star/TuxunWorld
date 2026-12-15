@@ -611,6 +611,19 @@ object BeijingTemplate {
     const val LM_SH_TOWER = 5
     const val LM_SWFC = 6
     const val LM_JINMAO = 7
+    // Shanghai Bund row (v6.24.0).
+    const val LM_BUND_CLOCK = 8
+    const val LM_BUND_PEACE = 9
+    const val LM_BUND_CLASSIC = 10
+
+    /** Bund international-architecture row (v6.24.0). */
+    val BUND_CLASSIC_NAMES = setOf(
+        "中国银行大楼", "怡和洋行大楼",
+        "东方汇理银行大楼", "轮船招商局大楼",
+        "上海亚细亚大楼", "外滩五号", "外滩六号",
+        "外滩18号", "仁记洋行大楼", "格林邮船大楼",
+        "有利大楼", "友邦大厦"
+    )
 
     /** Landmark recipe id for a real building name. */
     fun landmarkOf(name: String): Int = when {
@@ -624,6 +637,12 @@ object BeijingTemplate {
         name.contains("上海中心大厦") -> LM_SH_TOWER
         name.contains("环球金融中心") -> LM_SWFC
         name.contains("金茂大厦") -> LM_JINMAO
+        // Bund row, full names verified in the pack.
+        // HSBC tower is in Lujiazui and the SPD bank
+        // building is across town: neither is listed.
+        name.contains("上海海关") -> LM_BUND_CLOCK
+        name.contains("和平饭店") -> LM_BUND_PEACE
+        name in BUND_CLASSIC_NAMES -> LM_BUND_CLASSIC
         else -> LM_NONE
     }
 
@@ -637,7 +656,9 @@ object BeijingTemplate {
      * which the column stays air (cantilever hole),
      * [shell] 1 lattice, 2 diagonal glass, 3 eaves,
      * 4 pearl sphere, 5 twisting tower, 6 bottle
-     * opener, 7 stepped pagoda tower. [gapBaseFrac]
+     * opener, 7 stepped pagoda tower, 8 Bund stone
+     * classical, 9 Peace Hotel green pyramid roof.
+     * [gapBaseFrac]
      * ..[gapTopFrac] is an air slot inside the column
      * (the SWFC trapezoid hole, v6.23.0); -1 = none.
      * Shanghai tops are scaled to compressed real
@@ -729,6 +750,36 @@ object BeijingTemplate {
                     else -> 0.35f
                 }
                 Recipe(h, 0f, 7)
+            }
+            LM_BUND_CLOCK -> {
+                // Customs House: full-height clock
+                // tower in the middle, shoulder ring,
+                // low wings either side.
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                val h = when {
+                    e <= 0.30f -> 1f
+                    e <= 0.48f -> 0.58f
+                    else -> 0.40f
+                }
+                Recipe(h, 0f, 8)
+            }
+            LM_BUND_PEACE -> {
+                // Green copper pyramid roof: columns
+                // slope up from the eaves to the apex.
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                Recipe(1f - 0.22f * e * e, 0f, 9)
+            }
+            LM_BUND_CLASSIC -> {
+                // Stone classical block: slight cornice
+                // setback at the footprint edge.
+                val e = maxOf(
+                    abs(u - 0.5f), abs(v - 0.5f)
+                ) * 2f
+                Recipe(1f - 0.06f * e, 0f, 8)
             }
             else -> null
         }
