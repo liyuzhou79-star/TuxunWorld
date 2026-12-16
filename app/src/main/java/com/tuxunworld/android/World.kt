@@ -13431,8 +13431,42 @@ class World(
                             put(gx, hi + 2, gz, Blocks.REED)
                         }
                     }
-                    Survival.Biome.GOBI,
+                    Survival.Biome.GOBI -> if (
+                        generatorVersion >= 47 &&
+                        hi > SEA + 1 && roll > 0.90f
+                    ) {
+                        // Gobi floor (v6.157.0, gen
+                        // v47): dead brush, cactus on
+                        // the best rolls.
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.97f) {
+                                Blocks.CACTUS
+                            } else {
+                                Blocks.DEAD_BUSH
+                            }
+                        )
+                    } else if (
+                        hi > SEA + 1 && roll > 0.96f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
+                    }
                     Survival.Biome.BADLANDS -> if (
+                        generatorVersion >= 47 &&
+                        hi > SEA + 1 && roll > 0.90f
+                    ) {
+                        // Badlands floor (v6.157.0,
+                        // gen v47): dead brush, agave
+                        // rosettes on the best rolls.
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.97f) {
+                                Blocks.CANYON_AGAVE
+                            } else {
+                                Blocks.DEAD_BUSH
+                            }
+                        )
+                    } else if (
                         hi > SEA + 1 && roll > 0.96f
                     ) {
                         put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
