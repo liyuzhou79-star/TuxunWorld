@@ -430,7 +430,7 @@ class V280Test {
                 "foods=$foods"
         )
         assertEquals(11, tools) // v6.3.0 yao pick
-        assertEquals(5, foods)
+        assertEquals(7, foods) // v6.65.0 mushrooms
     }
 
     @Test
