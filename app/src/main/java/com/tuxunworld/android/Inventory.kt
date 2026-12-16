@@ -151,6 +151,10 @@ object Drops {
         Blocks.EMBER_ORE -> Items.EMBER_CRYSTAL
         Blocks.GRASS -> Blocks.DIRT.toInt()
         Blocks.JUNGLE_GRASS -> Blocks.DIRT.toInt()
+        // Same topsoil rule (v6.63.0).
+        Blocks.RAIN_GRASS -> Blocks.DIRT.toInt()
+        Blocks.MYCELIUM -> Blocks.DIRT.toInt()
+        Blocks.SNOW_LAYER -> Blocks.SNOW.toInt()
         Blocks.BERRY_BUSH -> Items.BERRY
         Blocks.FARMLAND_DRY, Blocks.FARMLAND_WET -> Blocks.DIRT.toInt()
         Blocks.BERRY_CROP_1, Blocks.BERRY_CROP_2 -> Items.BERRY_SEEDS
