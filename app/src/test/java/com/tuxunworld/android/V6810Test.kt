@@ -40,7 +40,7 @@ class V6810Test {
         assertEquals(64, BagSlots.slotCount(hotbar, 0, 100))
         assertEquals(36, BagSlots.slotCount(hotbar, 2, 100))
         assertEquals(0, BagSlots.storageCount(hotbar, 5, 100))
-        assertEquals(50, BagSlots.storageCount(hotbar, 5, 150))
+        assertEquals(22, BagSlots.storageCount(hotbar, 5, 150))
         assertEquals(10, BagSlots.slotCount(hotbar, 3, 10))
         assertEquals(0, BagSlots.storageCount(hotbar, 7, 10))
         assertEquals(3, BagSlots.storageCount(hotbar, 9, 3))

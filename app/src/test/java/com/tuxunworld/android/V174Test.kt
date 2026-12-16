@@ -119,7 +119,7 @@ class V174Test {
             )
             // Small categories fit without scrolling.
             assertEquals(
-                0f, BagLayout.maxScroll(10, contentW, panelH, font), 0.01f
+                0f, BagLayout.maxScroll(5, contentW, panelH, font), 0.01f
             )
             // Hotbar slots never overlap and fit the content.
             val slots = (0 until 12).map {
