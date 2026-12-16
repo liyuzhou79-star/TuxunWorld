@@ -94,6 +94,16 @@ class HudView(
     private val hotbarIconRect = RectF()
     private val hotbarBadgeRect = RectF()
     private val hotbarMarkPath = Path()
+    // Button/minimap scratch (v6.170.0): same rule,
+    // written and drawn immediately in sequence.
+    private val buttonRectScratch = RectF()
+    private val bevelShiftedRect = RectF()
+    private val bevelShadowRect = RectF()
+    private val buttonIconRect = RectF()
+    private val hudPathScratch = Path()
+    private val minimapRectScratch = RectF()
+    private val minimapSampleScratch = IntArray(3)
+    private val labelRectScratch = RectF()
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
@@ -131,29 +141,34 @@ class HudView(
     private inline fun joyCenterY(): Float =
         height - dp(64f) - joyRadius() + layoutOff(8).second
 
-    private fun buttonRect(role: TouchRole): RectF {
+    private fun buttonRect(role: TouchRole): RectF =
+        buttonRectInto(role, RectF())
+
+    private fun buttonRectInto(
+        role: TouchRole, rect: RectF
+    ): RectF {
         // v1.1.0 minimal sizes, mirroring the C++ HUD.
         val w = width.toFloat()
         val h = height.toFloat()
         val s = HudLayout.clampButtonScale(state.buttonScale)
-        fun btn(right: Float, bottom: Float, size: Float): RectF {
+        fun btn(right: Float, bottom: Float, size: Float) {
             val sz = dp(size) * s
-            return RectF(w - dp(right) - sz, h - dp(bottom) - sz, w - dp(right), h - dp(bottom))
+            rect.set(w - dp(right) - sz, h - dp(bottom) - sz, w - dp(right), h - dp(bottom))
         }
-        fun top(right: Float, size: Float): RectF {
+        fun top(right: Float, size: Float) {
             val sz = dp(size) * s
-            return RectF(w - dp(right) - sz, dp(8f), w - dp(right), dp(8f) + sz)
+            rect.set(w - dp(right) - sz, dp(8f), w - dp(right), dp(8f) + sz)
         }
-        val (rect, index) = when (role) {
-            TouchRole.JUMP -> btn(14f, 14f, 68f) to 0
-            TouchRole.DIG -> btn(92f, 96f, 60f) to 1
-            TouchRole.PLACE -> btn(96f, 22f, 60f) to 2
-            TouchRole.DOWN -> btn(20f, 92f, 50f) to 3
-            TouchRole.CRAFT -> top(168f, 48f) to 4
-            TouchRole.BAG -> top(112f, 48f) to 5
-            TouchRole.FLY -> top(56f, 48f) to 6
-            TouchRole.PAUSE -> top(8f, 44f) to 7
-            else -> RectF() to -1
+        val index = when (role) {
+            TouchRole.JUMP -> { btn(14f, 14f, 68f); 0 }
+            TouchRole.DIG -> { btn(92f, 96f, 60f); 1 }
+            TouchRole.PLACE -> { btn(96f, 22f, 60f); 2 }
+            TouchRole.DOWN -> { btn(20f, 92f, 50f); 3 }
+            TouchRole.CRAFT -> { top(168f, 48f); 4 }
+            TouchRole.BAG -> { top(112f, 48f); 5 }
+            TouchRole.FLY -> { top(56f, 48f); 6 }
+            TouchRole.PAUSE -> { top(8f, 44f); 7 }
+            else -> { rect.setEmpty(); -1 }
         }
         if (index >= 0) {
             val (dx, dy) = layoutOff(index)
@@ -187,9 +202,13 @@ class HudView(
         return out
     }
 
-    private fun minimapRect(): RectF {
+    private fun minimapRect(): RectF =
+        minimapRectInto(RectF())
+
+    private fun minimapRectInto(out: RectF): RectF {
         val size = if (state.minimapMode == 2) dp(190f) else dp(108f)
-        return RectF(width - dp(10f) - size, dp(64f), width - dp(10f), dp(64f) + size)
+        out.set(width - dp(10f) - size, dp(64f), width - dp(10f), dp(64f) + size)
+        return out
     }
 
     private fun hitRole(x: Float, y: Float): TouchRole {
@@ -605,13 +624,13 @@ class HudView(
         val tw = textPaint.measureText(regionName)
         paint.style = Paint.Style.FILL
         paint.color = 0x66000000
+        labelRectScratch.set(
+            labelLeft, labelTop,
+            labelLeft + tw + dp(18f),
+            labelTop + dp(30f) * fontScale
+        )
         canvas.drawRoundRect(
-            RectF(
-                labelLeft, labelTop,
-                labelLeft + tw + dp(18f),
-                labelTop + dp(30f) * fontScale
-            ),
-            0f, 0f, paint
+            labelRectScratch, 0f, 0f, paint
         )
         canvas.drawText(
             regionName, labelLeft + dp(9f),
@@ -646,7 +665,7 @@ class HudView(
     private fun drawMarkerNav(canvas: Canvas) {
         if (!state.hasMapMarker || !state.showMinimap) return
         postInvalidateDelayed(500)
-        val rect = minimapRect()
+        val rect = minimapRectInto(minimapRectScratch)
         val dx = (state.mapMarkerXD - state.pxD).toFloat()
         val dz = (state.mapMarkerZD - state.pzD).toFloat()
         val dist = kotlin.math.hypot(dx, dz)
@@ -660,7 +679,8 @@ class HudView(
             val y = cy + dz / range * half
             paint.color = 0xFFE63A3A.toInt()
             canvas.drawCircle(x, y - dp(6f), dp(5f), paint)
-            val path = Path()
+            val path = hudPathScratch
+            path.reset()
             path.moveTo(x, y + dp(4f))
             path.lineTo(x - dp(4f), y - dp(4f))
             path.lineTo(x + dp(4f), y - dp(4f))
@@ -671,7 +691,8 @@ class HudView(
             val ex = cx + kotlin.math.cos(ang) * (half - dp(12f))
             val ey = cy + kotlin.math.sin(ang) * (half - dp(12f))
             paint.color = 0xFFE63A3A.toInt()
-            val path = Path()
+            val path = hudPathScratch
+            path.reset()
             val tipX = cx + kotlin.math.cos(ang) * (half - dp(3f))
             val tipY = cy + kotlin.math.sin(ang) * (half - dp(3f))
             val perp = ang + Math.PI.toFloat() / 2f
@@ -692,12 +713,12 @@ class HudView(
         textPaint.color = 0xFFFFD9D9.toInt()
         val tw = textPaint.measureText(label)
         paint.color = 0xAA101820.toInt()
+        labelRectScratch.set(
+            rect.right - tw - dp(12f), rect.bottom + dp(6f),
+            rect.right, rect.bottom + dp(26f)
+        )
         canvas.drawRoundRect(
-            RectF(
-                rect.right - tw - dp(12f), rect.bottom + dp(6f),
-                rect.right, rect.bottom + dp(26f)
-            ),
-            0f, 0f, paint
+            labelRectScratch, 0f, 0f, paint
         )
         canvas.drawText(
             label, rect.right - tw - dp(6f),
@@ -710,7 +731,7 @@ class HudView(
      *  approximated from terrain here since the cache lives in Renderer. */
     private fun drawMinimap(canvas: Canvas) {
         if (!state.showMinimap) return
-        val rect = minimapRect()
+        val rect = minimapRectInto(minimapRectScratch)
         paint.style = Paint.Style.FILL
         paint.color = 0xCC10222E.toInt()
         canvas.drawRect(
@@ -727,7 +748,7 @@ class HudView(
         // (hillshade, water depth, contrast, actual
         // surface), so the same place is the same colour
         // on both maps.
-        val scratch = IntArray(3)
+        val scratch = minimapSampleScratch
         for (dz in -Minimap.RADIUS..Minimap.RADIUS) {
             for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
                 val x = bx + dx * Minimap.STEP
@@ -747,7 +768,8 @@ class HudView(
         val c = kotlin.math.cos(state.yaw)
         fun px(lx: Float, ly: Float) = cx + lx * c + ly * s
         fun py(lx: Float, ly: Float) = cy + lx * s - ly * c
-        val path = Path()
+        val path = hudPathScratch
+        path.reset()
         path.moveTo(px(0f, dp(11f)), py(0f, dp(11f)))
         path.lineTo(px(-dp(7f), -dp(8f)), py(-dp(7f), -dp(8f)))
         path.lineTo(cx, cy)
@@ -863,13 +885,17 @@ class HudView(
     /** Pixel-bevel panel: dark translucent fill, light top edge, dark bottom edge. */
     private fun bevelPanel(canvas: Canvas, rect: RectF, fill: Int, pressed: Boolean) {
         val r = 0f // pixel square (v6.92.0)
-        val shifted = RectF(rect)
+        val shifted = bevelShiftedRect
+        shifted.set(rect)
         if (pressed) shifted.offset(0f, dp(3f))
         paint.style = Paint.Style.FILL
         paint.color = 0x66000000
+        bevelShadowRect.set(
+            shifted.left, shifted.top + dp(4f),
+            shifted.right, shifted.bottom + dp(4f)
+        )
         canvas.drawRoundRect(
-            RectF(shifted.left, shifted.top + dp(4f), shifted.right, shifted.bottom + dp(4f)),
-            r, r, paint
+            bevelShadowRect, r, r, paint
         )
         paint.color = fill
         canvas.drawRoundRect(shifted, r, r, paint)
@@ -886,7 +912,7 @@ class HudView(
     }
 
     private fun drawButton(canvas: Canvas, role: TouchRole, label: String, fill: Int) {
-        val rect = buttonRect(role)
+        val rect = buttonRectInto(role, buttonRectScratch)
         val pressed = tracker.hasRole(role)
         // Pixel square button (v6.93.0, mirrors C++ HUD).
         bevelPanel(canvas, rect, fill, pressed)
@@ -898,7 +924,8 @@ class HudView(
         paint.strokeWidth = dp(3f)
         paint.strokeCap = Paint.Cap.ROUND
         paint.color = Color.WHITE
-        val path = Path()
+        val path = hudPathScratch
+        path.reset()
         when (role) {
             TouchRole.JUMP -> {
                 path.moveTo(cx - s, iconCy + s * 0.5f)
@@ -944,9 +971,12 @@ class HudView(
                 canvas.drawRect(cx + s * 0.2f, iconCy - s * 0.8f, cx + s * 0.75f, iconCy + s * 0.8f, paint)
             }
             TouchRole.BAG -> { // backpack
+                buttonIconRect.set(
+                    cx - s * 0.8f, iconCy - s * 0.55f,
+                    cx + s * 0.8f, iconCy + s * 0.95f
+                )
                 path.addRect(
-                    RectF(cx - s * 0.8f, iconCy - s * 0.55f, cx + s * 0.8f, iconCy + s * 0.95f),
-                    Path.Direction.CW
+                    buttonIconRect, Path.Direction.CW
                 )
                 path.moveTo(cx - s * 0.4f, iconCy - s * 0.55f)
                 path.quadTo(cx, iconCy - s * 1.15f, cx + s * 0.4f, iconCy - s * 0.55f)
