@@ -9621,6 +9621,9 @@ class World(
         if (generatorVersion >= 16 && !isEarth) {
             stampWatchtowers(data, baseX, baseZ)
         }
+        if (generatorVersion >= 40 && !isEarth) {
+            stampSkyIslands(data, baseX, baseZ)
+        }
         if (generatorVersion >= 17 && yOffset == 0 && !isEarth) {
             // Legacy-depth v17 worlds stamp here; deep
             // worlds stamp after the deep fill below so
@@ -11873,6 +11876,211 @@ class World(
      * foundation columns fill down to local terrain so
      * the tower never floats on a slope.
      */
+
+    // Sky island centre cache (v6.140.0): centre
+    // costs a ground scan under the disc.
+    private val skyIslandCache = HashMap<Long, IntArray>()
+
+    /**
+     * Sky island for a 512-region as
+     * [cx, topY, cz, radius] in raw coordinates, or
+     * null. Top is clearance over the highest
+     * ground under the disc (see [SkyIsland]), so
+     * exaggerated snow peaks never collide.
+     */
+    fun skyIslandCenter(rx: Int, rz: Int): IntArray? {
+        if (generatorVersion < 40 || isDimension) return null
+        val key = (rx.toLong() shl 32) or
+            (rz.toLong() and 0xFFFFFFFFL)
+        synchronized(skyIslandCache) {
+            skyIslandCache[key]?.let {
+                return if (it.isEmpty()) null else it
+            }
+        }
+        val found = computeSkyIsland(rx, rz)
+        synchronized(skyIslandCache) {
+            trimCacheHalf(skyIslandCache)
+            skyIslandCache[key] = found ?: IntArray(0)
+        }
+        return found
+    }
+
+    private fun computeSkyIsland(
+        rx: Int, rz: Int
+    ): IntArray? {
+        if (hash2(rx * 911 + 42001, rz * 911 - 31007) >
+            SkyIsland.PASS_RATE
+        ) {
+            return null
+        }
+        val cx = rx * SkyIsland.REGION + 90 +
+            (hash2(rx * 613 + 7, rz * 613 + 3) * 332).toInt()
+        val cz = rz * SkyIsland.REGION + 90 +
+            (hash2(rx * 521 - 5, rz * 521 + 11) * 332).toInt()
+        val spawn = spawnBlock()
+        val sdx = (cx - spawn[0]).toLong()
+        val sdz = (cz - spawn[2]).toLong()
+        if (sdx * sdx + sdz * sdz < 160L * 160L) return null
+        val radius = SkyIsland.radius(
+            hash2(rx * 419 + 13, rz * 419 - 17)
+        )
+        var maxGround = Int.MIN_VALUE
+        var gz = cz - radius
+        while (gz <= cz + radius) {
+            var gx = cx - radius
+            while (gx <= cx + radius) {
+                val h = terrainHeightRaw(gx, gz)
+                if (h > maxGround) maxGround = h
+                gx += 4
+            }
+            gz += 4
+        }
+        val clearance = SkyIsland.clearance(
+            hash2(rx * 307 - 23, rz * 307 + 29)
+        )
+        val ceiling = HEIGHT - yOffset -
+            SkyIsland.CEILING_MARGIN
+        val top = SkyIsland.topFor(
+            maxGround, clearance, ceiling
+        )
+        if (top < 0) return null
+        return intArrayOf(cx, top, cz, radius)
+    }
+
+    /**
+     * Stamp sky islands into a generating chunk
+     * (raw coordinates, shifted with the surface):
+     * grass disc, dirt, stone cone underside,
+     * hanging vines at the rim, glowing plants, a
+     * cherry tree and a loot chest at the centre.
+     */
+    private fun stampSkyIslands(
+        data: ChunkColumn, baseX: Int, baseZ: Int
+    ) {
+        val reach = SkyIsland.MAX_RADIUS + 2
+        val rx0 = Math.floorDiv(
+            baseX - reach, SkyIsland.REGION
+        )
+        val rx1 = Math.floorDiv(
+            baseX + CHUNK + reach, SkyIsland.REGION
+        )
+        val rz0 = Math.floorDiv(
+            baseZ - reach, SkyIsland.REGION
+        )
+        val rz1 = Math.floorDiv(
+            baseZ + CHUNK + reach, SkyIsland.REGION
+        )
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val c = skyIslandCenter(rx, rz) ?: continue
+            if (!stampReaches(
+                    c[0], c[2], baseX, baseZ, reach
+                )
+            ) {
+                continue
+            }
+            val top = c[1]
+            val radius = c[3]
+            for (lz in 0 until CHUNK) {
+                for (lx in 0 until CHUNK) {
+                    val x = baseX + lx
+                    val z = baseZ + lz
+                    val dx = x - c[0]
+                    val dz = z - c[2]
+                    val dist = kotlin.math.sqrt(
+                        (dx * dx + dz * dz).toFloat()
+                    )
+                    if (dist > radius) continue
+                    val thick = SkyIsland.thickness(
+                        dist, radius
+                    )
+                    for (dy in 0 until thick) {
+                        val y = top - dy
+                        if (y < 1 || y >= HEIGHT) continue
+                        val block = when {
+                            dy == 0 -> Blocks.GRASS
+                            dy <= 2 -> Blocks.DIRT
+                            else -> Blocks.STONE
+                        }
+                        data.setLocal(lx, y, lz, block)
+                    }
+                    val h = hash2(x * 31 + 7, z * 31 - 3)
+                    if (dist > radius - 2.5f) {
+                        // Vines drip off the rim.
+                        if (h > 0.55f) {
+                            val len = 2 + (h * 6).toInt()
+                            for (vy in 1..len) {
+                                val y = top - thick - vy + 1
+                                if (y >= 1) {
+                                    data.setLocal(
+                                        lx, y, lz,
+                                        Blocks.VINE
+                                    )
+                                }
+                            }
+                        }
+                    } else if (dx != 0 || dz != 0) {
+                        val plant = when {
+                            h > 0.93f -> Blocks.GLOW_BLOOM
+                            h > 0.88f ->
+                                Blocks.GLOW_MUSHROOM
+                            h > 0.82f -> Blocks.FLOWER_BLUE
+                            h > 0.78f -> Blocks.BERRY_BUSH
+                            else -> 0
+                        }
+                        if (plant != 0 && top + 1 < HEIGHT) {
+                            data.setLocal(
+                                lx, top + 1, lz, plant
+                            )
+                        }
+                    }
+                }
+            }
+            // Centre chest + cherry tree, only in the
+            // chunk that owns the centre column.
+            if (inChunkColumn(c[0], c[2], baseX, baseZ)) {
+                val lx = c[0] - baseX
+                val lz = c[2] - baseZ
+                if (top + 1 < HEIGHT) {
+                    data.setLocal(
+                        lx, top + 1, lz, Blocks.CHEST
+                    )
+                }
+            }
+            val tx = c[0] + radius / 3
+            val tz = c[2] - radius / 4
+            if (inChunkColumn(tx, tz, baseX, baseZ)) {
+                val lx = tx - baseX
+                val lz = tz - baseZ
+                for (dy in 1..4) {
+                    if (top + dy < HEIGHT) {
+                        data.setLocal(
+                            lx, top + dy, lz, Blocks.LOG
+                        )
+                    }
+                }
+                for (dy in 3..5) {
+                    val r = if (dy == 5) 1 else 2
+                    for (oz in -r..r) for (ox in -r..r) {
+                        if (ox == 0 && oz == 0 && dy < 5) {
+                            continue
+                        }
+                        val px = lx + ox
+                        val pz = lz + oz
+                        if (px in 0 until CHUNK &&
+                            pz in 0 until CHUNK &&
+                            top + dy < HEIGHT
+                        ) {
+                            data.setLocal(
+                                px, top + dy, pz,
+                                Blocks.CHERRY_LEAVES
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun stampWatchtowers(
         data: ChunkColumn, baseX: Int, baseZ: Int
     ) {
