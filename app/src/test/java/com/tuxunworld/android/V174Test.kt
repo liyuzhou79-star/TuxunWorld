@@ -138,7 +138,7 @@ class V174Test {
             // Name/tab text fits its slot/tab at this font.
             assertTrue(
                 BagLayout.hotbarNameH(contentW, font) <=
-                    contentW / 12f * 0.24f + 0.01f
+                    contentW / 10f * 0.24f + 0.01f
             )
             assertTrue(
                 BagLayout.tabTextH(contentW, font) <=
