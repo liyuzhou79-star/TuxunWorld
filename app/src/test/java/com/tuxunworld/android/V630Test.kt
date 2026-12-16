@@ -206,13 +206,13 @@ class V630Test {
     @Test
     fun versionPins630() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 319"))
-        assertTrue(gradle.contains("versionName = \"6.168.0\""))
+        assertTrue(gradle.contains("versionCode = 320"))
+        assertTrue(gradle.contains("versionName = \"6.169.0\""))
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 50")
+                .contains("generatorVersion = 51")
         )
-        assertTrue(src("SaveStore.kt").contains("coerceIn(1, 50)"))
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 50)"))
+        assertTrue(src("SaveStore.kt").contains("coerceIn(1, 51)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 51)"))
     }
 }

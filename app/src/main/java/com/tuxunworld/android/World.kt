@@ -13372,7 +13372,16 @@ class World(
                         )
                     }
                     Survival.Biome.SAVANNA -> if (
-                        hi > SEA + 1 && roll > 0.88f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 51
+                        ) {
+                            // Savanna floor (v6.169.0,
+                            // gen v51): denser tufts,
+                            // same dead-brush mix.
+                            0.84f
+                        } else {
+                            0.88f
+                        }
                     ) {
                         put(
                             gx, hi + 1, gz,
@@ -13443,7 +13452,16 @@ class World(
                         )
                     }
                     Survival.Biome.TUNDRA -> if (
-                        hi > SEA + 1 && roll > 0.90f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 51
+                        ) {
+                            // Tundra floor (v6.169.0,
+                            // gen v51): denser snow
+                            // layer, same brush mix.
+                            0.86f
+                        } else {
+                            0.90f
+                        }
                     ) {
                         put(
                             gx, hi + 1, gz,
