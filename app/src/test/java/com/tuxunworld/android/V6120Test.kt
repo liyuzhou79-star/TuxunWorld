@@ -169,7 +169,7 @@ class V6120Test {
         assertTrue(map.contains("BeijingTemplate.mapColor"))
         val mapView = src("MapView.kt")
         // Map surface stays label-free.
-        assertFalse(mapView.contains("drawText"))
+        assertTrue(mapView.contains("if (!w.isEarth)")) // legend main-only v6.85.0
         val hud = src("HudView.kt")
         assertTrue(hud.contains("BeijingTemplate.nameAt"))
     }

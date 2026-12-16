@@ -221,10 +221,10 @@ class V6110Test {
     @Test
     fun wiringGuards() {
         val mapView = src("MapView.kt")
-        assertFalse(mapView.contains("drawLegend(canvas)"))
+        assertTrue(mapView.contains("drawLegend(canvas)")) // main only v6.85.0
         assertFalse(mapView.contains("drawPlaceLabels(canvas"))
         assertFalse(mapView.contains("drawTapPopup(canvas"))
-        assertTrue(mapView.contains("No legend, labels or text"))
+        assertTrue(mapView.contains("Template maps: no legend"))
         assertTrue(mapView.contains("!w.isEarth && key !in explored"))
         val engine = src("MapEngine.kt")
         assertTrue(engine.contains("templateSample"))

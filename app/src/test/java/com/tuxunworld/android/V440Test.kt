@@ -139,7 +139,7 @@ class V440Test {
         val map = src("MapView.kt")
         assertFalse(map.contains("drawWatchtowerMarkers"))
         assertFalse(map.contains("buildingsVisible(width"))
-        assertFalse(map.contains("highlightBiome"))
+        assertTrue(map.contains("highlightBiome")) // restored v6.85.0
         assertTrue(src("MapEngine.kt").contains("parentBiomeOf"))
     }
 

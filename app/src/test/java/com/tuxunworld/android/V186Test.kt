@@ -529,7 +529,7 @@ class V186Test {
         if (map.isNotEmpty()) {
             assertFalse(map.contains("drawMansionMarkers"))
             assertTrue(src("MapEngine.kt").contains("mapCoverage"))
-            assertFalse(map.contains("林间大宅"))
+            assertTrue(map.contains("林间大宅")) // legend filter v6.85.0
         }
         val hud = src("HudView.kt")
         if (hud.isNotEmpty()) {

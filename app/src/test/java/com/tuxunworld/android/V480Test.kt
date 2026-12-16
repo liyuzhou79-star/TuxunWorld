@@ -127,12 +127,12 @@ class V480Test {
         // included by the sampler), never baked into
         // the base bitmap, so no render can cover it.
         assertFalse(m.contains("rebuildHighlightMask()"))
-        assertFalse(m.contains("highlightBitmap"))
+        assertTrue(m.contains("highlightBitmap")) // overlay v6.85.0
         assertTrue(
             src("MapEngine.kt").contains("fun highlightMask(")
         )
         // Full village name, drawn beside the dot.
-        assertFalse(m.contains("\"村庄\""))
+        assertTrue(m.contains("\"村庄\"")) // legend row v6.85.0
         assertFalse(m.contains(", \"村\")"))
         assertFalse(m.contains("label.isNotEmpty()"))
         // No capsule button.

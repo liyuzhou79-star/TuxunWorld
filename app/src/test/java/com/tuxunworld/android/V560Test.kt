@@ -324,7 +324,7 @@ class V560Test {
         // v6.4.0: overlay mask replaces baked
         // highlight; display-or-parent rule lives in
         // MapEngine.highlightMask (V640Test guards it).
-        assertFalse(map.contains("highlightBitmap"))
+        assertTrue(map.contains("highlightBitmap")) // overlay v6.85.0
         assertTrue(
             src("MapEngine.kt").contains("fun highlightMask(")
         )

@@ -95,7 +95,7 @@ class V6130Test {
         assertTrue(src("World.kt").contains("Blocks.LAMP_POST"))
         assertTrue(src("World.kt").contains("Blocks.EMBANKMENT"))
         assertTrue(src("MapEngine.kt").contains("isEdge"))
-        assertFalse(src("MapView.kt").contains("drawText"))
+        assertTrue(src("MapView.kt").contains("if (!state.world.isEarth)"))
     }
 
     @Test
