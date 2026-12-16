@@ -314,6 +314,29 @@ class MainActivity : Activity() {
         seek.splitTrack = false
     }
 
+    /** Pixel dig progress bar (v6.107.0). */
+    private fun pixelDigBar(bar: ProgressBar) {
+        val track = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(0xAA0A1620.toInt())
+            setStroke(dp(1), 0xFF101418.toInt())
+        }
+        val fill = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(0xFF57B84A.toInt())
+        }
+        val clip = android.graphics.drawable.ClipDrawable(
+            fill, Gravity.LEFT,
+            android.graphics.drawable.ClipDrawable.HORIZONTAL
+        )
+        val layers = android.graphics.drawable.LayerDrawable(
+            arrayOf(track, clip)
+        )
+        layers.setId(0, android.R.id.background)
+        layers.setId(1, android.R.id.progress)
+        bar.progressDrawable = layers
+    }
+
     /** Pixel text field face (v6.103.0). */
     private fun pixelizeInput(input: EditText) {
         input.background = rounded(0xCC16262E.toInt(), 0)
@@ -1097,6 +1120,7 @@ class MainActivity : Activity() {
         targetBox.addView(targetText)
         digBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
         digBar.max = 100
+        pixelDigBar(digBar)
         digBar.progress = 0
         digBar.visibility = View.INVISIBLE
         targetBox.addView(digBar, LinearLayout.LayoutParams(dp(110), dp(10)))
@@ -6654,14 +6678,17 @@ class MainActivity : Activity() {
         val nameInput = EditText(this)
         nameInput.hint = "世界名字"
         nameInput.setText(entry.name + "之旅")
+        pixelizeInput(nameInput)
         layout.addView(nameInput)
         val modeGroup = android.widget.RadioGroup(this)
         modeGroup.orientation = LinearLayout.HORIZONTAL
         val survivalRadio = android.widget.RadioButton(this)
         survivalRadio.text = "生存"
+        survivalRadio.buttonDrawable = pixelCheckDrawable()
         survivalRadio.id = View.generateViewId()
         val creativeRadio = android.widget.RadioButton(this)
         creativeRadio.text = "创造"
+        creativeRadio.buttonDrawable = pixelCheckDrawable()
         creativeRadio.id = View.generateViewId()
         modeGroup.addView(survivalRadio)
         modeGroup.addView(creativeRadio)
