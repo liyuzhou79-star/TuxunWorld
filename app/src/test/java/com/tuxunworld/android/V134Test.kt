@@ -371,7 +371,7 @@ class V134Test {
         assertFalse(Items.describe(Items.IRON_AXE).contains("疾掘"))
         // Effect texts for the new types.
         assertTrue(
-            Enchants.effectText(Enchants.SMELT, 1).contains("铁锭")
+            Enchants.effectText(Enchants.SMELT, 1).contains("铜")
         )
         assertTrue(
             Enchants.effectText(Enchants.BREATH, 3).contains("36")
