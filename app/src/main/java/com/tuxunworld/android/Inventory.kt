@@ -15,7 +15,7 @@ class Inventory {
     inline fun count(item: Int): Int = counts[item] ?: 0
 
     fun add(item: Int, amount: Int = 1) {
-        if (amount <= 0) return
+        if (item <= 0 || amount <= 0) return
         // Cap totals so a corrupt save cannot overflow Int (v1.22.0).
         counts[item] = minOf(MAX_COUNT.toLong(), count(item).toLong() + amount).toInt()
     }
@@ -90,17 +90,27 @@ class Inventory {
      */
     fun decode(text: String?): Boolean {
         if (text.isNullOrBlank()) return false
+        // Tolerant per-entry decode (v6.105.0): one
+        // corrupt entry used to reject the whole bag
+        // and fall back to the starter kit, losing a
+        // long-played inventory. Bad entries are
+        // skipped; only an all-bad text returns false
+        // and leaves the current bag untouched.
         val parsed = HashMap<Int, Int>()
         val parts = text.split(",")
-        if (parts.size > MAX_ENTRIES) return false
         for (part in parts) {
+            if (parsed.size >= MAX_ENTRIES) break
             val kv = part.split(":")
-            if (kv.size != 2) return false
-            val item = kv[0].toIntOrNull() ?: return false
-            val amount = kv[1].toIntOrNull() ?: return false
-            if (item <= 0 || amount < 0 || amount > MAX_COUNT) return false
-            if (amount > 0) parsed[item] = amount
+            if (kv.size != 2) continue
+            val item = kv[0].toIntOrNull() ?: continue
+            val amount = kv[1].toIntOrNull() ?: continue
+            if (item <= 0 || amount <= 0) continue
+            val total = (parsed[item] ?: 0).toLong() +
+                amount.coerceAtMost(MAX_COUNT)
+            parsed[item] = minOf(MAX_COUNT.toLong(), total)
+                .toInt()
         }
+        if (parsed.isEmpty()) return false
         counts.clear()
         counts.putAll(parsed)
         return true
