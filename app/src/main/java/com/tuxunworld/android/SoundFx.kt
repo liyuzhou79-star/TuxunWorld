@@ -152,7 +152,28 @@ object SoundFx {
         Blocks.MAPLE_LEAVES, Blocks.FLOWER,
         Blocks.GRASS_TUFT, Blocks.VINE,
         Blocks.BIG_LEAF -> MAT_LEAF
-        else -> MAT_STONE
+        // Building variants by kind (v6.61.0):
+        // soft cloth, glass, and wood furniture
+        // no longer sound like stone.
+        else -> when (if (block in 0..Blocks.MAX_ID) Building.kindOf(block) else -1) {
+            Building.WOOL_RED, Building.WOOL_BLUE,
+            Building.WOOL_YELLOW, Building.WOOL_GREEN,
+            Building.CARPET_RED, Building.CARPET_BLUE,
+            Building.CARPET_YELLOW, Building.CARPET_GREEN,
+            Building.CARPET_PURPLE, Building.CARPET_WHITE,
+            Building.AWNING -> MAT_SOIL
+            Building.WINDOW, Building.LANTERN,
+            Building.GLASS_CYAN, Building.GLASS_PINK ->
+                MAT_GLASS
+            Building.FENCE_GATE, Building.BOOKSHELF,
+            Building.FRAME, Building.TABLE,
+            Building.CHAIR, Building.BENCH,
+            Building.CABINET, Building.LOG_STAIRS,
+            Building.MAPLE_STAIRS, Building.CHERRY_STAIRS,
+            Building.BAMBOO_STAIRS, Building.BEAM,
+            Building.DISPLAY_CABINET -> MAT_WOOD
+            else -> MAT_STONE
+        }
     }
 
     /** Pitch band centre per material (1 = clip as-is). */
