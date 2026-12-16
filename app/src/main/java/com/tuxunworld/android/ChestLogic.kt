@@ -164,7 +164,12 @@ class ChestStore {
                 if (dot <= 0) continue
                 val item = part.substring(0, dot).toIntOrNull() ?: continue
                 val count = part.substring(dot + 1).toIntOrNull() ?: continue
-                if (item <= 0 || count <= 0) continue
+                // Known items only (v6.171.0): a fake
+                // id in a chest slot moved into the bag
+                // on take-out, past the bag decode guard.
+                if (item <= 0 || count <= 0 ||
+                    !Inventory.isKnownItem(item)
+                ) continue
                 slots[i] = SlotStack(
                     item, minOf(count, Inventory.MAX_STACK)
                 )
