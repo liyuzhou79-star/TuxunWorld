@@ -13392,7 +13392,16 @@ class World(
                         )
                     }
                     Survival.Biome.OAK_FOREST -> if (
-                        hi > SEA + 1 && roll > 0.90f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 50
+                        ) {
+                            // Oak understory (v6.166.0,
+                            // gen v50): denser floor,
+                            // same berry/mushroom mix.
+                            0.86f
+                        } else {
+                            0.90f
+                        }
                     ) {
                         put(
                             gx, hi + 1, gz,
@@ -13418,7 +13427,20 @@ class World(
                             0.92f
                         }
                     ) {
-                        put(gx, hi + 1, gz, Blocks.SNOW_LAYER)
+                        put(
+                            gx, hi + 1, gz,
+                            if (generatorVersion >= 50 &&
+                                roll > 0.97f
+                            ) {
+                                // Conifer mushrooms
+                                // (v6.166.0, gen v50):
+                                // brown caps in the
+                                // snow-layer floor.
+                                Blocks.MUSHROOM_BROWN
+                            } else {
+                                Blocks.SNOW_LAYER
+                            }
+                        )
                     }
                     Survival.Biome.TUNDRA -> if (
                         hi > SEA + 1 && roll > 0.90f
