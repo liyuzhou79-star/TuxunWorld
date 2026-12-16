@@ -546,6 +546,18 @@ object Items {
                 "方块 · 石栏杆，横在朝向前方连排围阳台桥边，跳不过去"
             base == ARCH_DECK ->
                 "方块 · 木拱桥面，沿朝向连排跨河跨沟，桥心微拱走得稳"
+            // Newer ores (v6.67.0): real descriptions
+            // instead of the generic material line.
+            base == Blocks.COPPER_ORE ->
+                "矿石 · 浅层常见，烧炼成铜锭"
+            base == Blocks.AZURE_ORE ->
+                "矿石 · 洞里微微发蓝光，挖了涨经验"
+            base == Blocks.STARLIGHT_ORE ->
+                "矿石 · 星辉微光，越深越常见"
+            base == Blocks.JADE_ORE ->
+                "矿石 · 翠玉微光，深处才有"
+            base == Blocks.YAO_DIAMOND_ORE ->
+                "矿石 · 极深处曜钻，微光最亮，经验最高"
             base in 1..127 -> {
                 val h = Blocks.hardness(base)
                 when {
