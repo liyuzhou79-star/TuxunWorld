@@ -167,7 +167,7 @@ class SaveStore(private val dir: File) {
             val parsed = try {
                 // A corrupt/huge meta must not be read whole (v1.22.0).
                 if (meta.length() > MAX_META_BYTES) null
-                else decodeMeta(meta.readText())
+                else decodeMetaSummary(meta.readText())
             } catch (e: Exception) {
                 null
             } ?: continue
@@ -387,6 +387,33 @@ class SaveStore(private val dir: File) {
             if (meta.mapMarkerZD.isFinite()) {
                 appendLine("mapMarkerZD=${meta.mapMarkerZD}")
             }
+        }
+
+        /**
+         * List-only meta parse (v6.112.0): the save
+         * list needs nine small fields, but full
+         * decode copied every big field (chests,
+         * explored, villagers) into a map per save.
+         * Filtering first keeps the exact same
+         * clamping/migration in [decodeMeta].
+         */
+        fun decodeMetaSummary(text: String): SaveMeta {
+            val wanted = setOf(
+                "name", "seed", "updatedAt",
+                "generatorVersion", "exaggerated",
+                "exaggeratedLevel", "undergroundDepth",
+                "earthTemplate", "earthScale"
+            )
+            val kept = StringBuilder()
+            for (line in text.lineSequence()) {
+                val idx = line.indexOf('=')
+                if (idx > 0 &&
+                    line.substring(0, idx).trim() in wanted
+                ) {
+                    kept.append(line).append('\n')
+                }
+            }
+            return decodeMeta(kept.toString())
         }
 
         fun decodeMeta(text: String): SaveMeta {
