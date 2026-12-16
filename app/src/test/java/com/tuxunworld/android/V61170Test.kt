@@ -47,7 +47,7 @@ class V61170Test {
         assertFalse(ma.contains("Items.describe(item)"))
         val cpp = repoFile(
             "app/src/main/cpp/tuxunui.cpp").readText()
-        assertTrue(cpp.contains("void slot("))
+        assertTrue(cpp.contains("void slotBox("))
         assertFalse(cpp.contains("pixel character preview"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
     }

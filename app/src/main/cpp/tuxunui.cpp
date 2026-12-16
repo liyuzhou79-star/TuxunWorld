@@ -136,7 +136,7 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 // of the approved reference: dark grey face 8B8B8B,
 // dark top/left edge 373737, white bottom/right edge.
 // Selected: lighter face. Every item cell uses this.
-void slot(float x, float y, float w, float h,
+void slotBox(float x, float y, float w, float h,
           bool selected, float alpha) {
     rect(x, y, w, h, argb(0xFF373737, alpha));
     float e = dp(selected ? 4 : 3);
@@ -1888,7 +1888,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             // the name/description lives in the info row below.
             bool picked = (row.flags & 4) != 0;
             float cellAlpha = alpha * (row.count == 0 ? 0.58f : 1.0f);
-            slot(r.x, r.y, r.w, r.h, picked || pressed,
+            slotBox(r.x, r.y, r.w, r.h, picked || pressed,
                  cellAlpha);
             float icon = std::min(r.w, r.h) *
                          (picked ? 0.96f : 0.92f);
@@ -1949,7 +1949,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             // player figure is gone.
             bevel(r.x, r.y, r.w, r.h, argb(0x593E5A44), false);
             if (row.item > 0) {
-                slot(r.x + dp(18), r.y + dp(18),
+                slotBox(r.x + dp(18), r.y + dp(18),
                      r.h - dp(36), r.h - dp(36), false, alpha);
                 drawCube(r.x + dp(18) + (r.h - dp(36)) * 0.5f,
                          r.y + r.h * 0.5f,
@@ -1970,7 +1970,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             // gold frame on the selected slot, icon, small name,
             // count corner and durability bar.
             bool sel = (row.flags & 4) != 0;
-            slot(r.x, r.y, r.w, r.h, sel, alpha);
+            slotBox(r.x, r.y, r.w, r.h, sel, alpha);
             if (row.item > 0) {
                 float slot = std::min(r.w, r.h);
                 drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.40f,
@@ -2351,7 +2351,7 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
     for (int i = 0; i < count; i++) {
         RectF r = hotbarRect(i, selected);
         bool sel = i == selected;
-        slot(r.x, r.y, r.w, r.h, sel, ha);
+        slotBox(r.x, r.y, r.w, r.h, sel, ha);
         int item = itemVec[i];
         int cnt = countVec[i];
         float alpha = ((!creative && cnt == 0 && item > 0)
