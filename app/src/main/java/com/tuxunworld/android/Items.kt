@@ -354,6 +354,10 @@ object Items {
         BREAD -> 12f
         RAW_FISH -> 6f
         COOKED_FISH -> 16f
+        // Mushrooms are edible raw (v6.65.0),
+        // below berries.
+        Blocks.MUSHROOM_BROWN -> 3f
+        Blocks.MUSHROOM_RED -> 2f
         else -> 0f
     }
 
