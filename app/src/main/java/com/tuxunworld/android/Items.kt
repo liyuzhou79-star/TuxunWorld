@@ -1044,6 +1044,11 @@ object Crafting {
                 Blocks.STONE.toInt() to 2,
                 Blocks.GRAVEL.toInt() to 2
             )
+        ),
+        // Crushed cobble gravel (v6.74.0).
+        Recipe(
+            Blocks.GRAVEL.toInt(), 2,
+            mapOf(Blocks.COBBLESTONE to 2)
         )
     )
 
