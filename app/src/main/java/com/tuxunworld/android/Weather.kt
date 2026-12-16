@@ -73,7 +73,11 @@ class WeatherSystem(seed: Long = 20261213L) {
         Survival.Biome.DESERT, Survival.Biome.VOLCANO,
         Survival.Biome.CANYON, Survival.Biome.BADLANDS,
         Survival.Biome.GOBI, Survival.Biome.SALT_FLAT,
-        Survival.Biome.SAVANNA -> Kind.CLEAR
+        Survival.Biome.SAVANNA,
+        // Underground biomes never precipitate
+        // (v6.57.0); cave mist comes via fog.
+        Survival.Biome.CAVE, Survival.Biome.STALACTITE,
+        Survival.Biome.CRYSTAL_CAVE -> Kind.CLEAR
         Survival.Biome.SNOW, Survival.Biome.GLACIER,
         Survival.Biome.TUNDRA,
         Survival.Biome.CONIFER_FOREST -> Kind.SNOW
@@ -96,7 +100,9 @@ class WeatherSystem(seed: Long = 20261213L) {
         Survival.Biome.CANYON, Survival.Biome.BADLANDS,
         Survival.Biome.GOBI, Survival.Biome.SALT_FLAT,
         Survival.Biome.TUNDRA,
-        Survival.Biome.CONIFER_FOREST -> 0f
+        Survival.Biome.CONIFER_FOREST,
+        Survival.Biome.CAVE, Survival.Biome.STALACTITE,
+        Survival.Biome.CRYSTAL_CAVE -> 0f
         else -> 0.15f
     }
 
@@ -106,7 +112,9 @@ class WeatherSystem(seed: Long = 20261213L) {
         Survival.Biome.REEF, Survival.Biome.MEADOW,
         Survival.Biome.MUSHROOM_ISLE, Survival.Biome.SWAMP,
         Survival.Biome.CONIFER_FOREST,
-        Survival.Biome.OAK_FOREST -> 0.35f
+        Survival.Biome.OAK_FOREST,
+        Survival.Biome.CAVE, Survival.Biome.STALACTITE,
+        Survival.Biome.CRYSTAL_CAVE -> 0.35f
         Survival.Biome.SNOW, Survival.Biome.GLACIER,
         Survival.Biome.TUNDRA,
         Survival.Biome.BLACK_SAND -> 0.20f
