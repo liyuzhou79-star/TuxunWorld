@@ -387,7 +387,9 @@ object Items {
         Blocks.LOG, Blocks.PINE_LOG, Blocks.CHERRY_LOG,
         Blocks.MANGROVE_LOG, Blocks.PALM_LOG,
         Blocks.DEAD_LOG, Blocks.PLANKS, Blocks.WORKBENCH, Blocks.LEAVES,
-        Blocks.SLAB, Blocks.FENCE -> true
+        Blocks.SLAB, Blocks.FENCE,
+        // Bamboo and stumps chop like wood (v6.62.0).
+        Blocks.BAMBOO, Blocks.STUMP -> true
         else -> ((Blocks.isStairs(block) &&
             block < Blocks.STONE_STAIRS && !Building.isAny(block)) ||
             Blocks.isDoor(block) || Building.isWoodLike(block))
@@ -396,7 +398,10 @@ object Items {
     @PublishedApi internal inline fun isSoilLike(block: Int): Boolean = when (block) {
         Blocks.GRASS, Blocks.JUNGLE_GRASS, Blocks.DIRT, Blocks.SAND,
         Blocks.GRAVEL, Blocks.SNOW, Blocks.FARMLAND_DRY,
-        Blocks.FARMLAND_WET -> true
+        Blocks.FARMLAND_WET,
+        // Soft ground the hoe should speed up (v6.62.0).
+        Blocks.STAR_SAND, Blocks.SNOW_LAYER,
+        Blocks.MYCELIUM, Blocks.RAIN_GRASS -> true
         else -> false
     }
 
