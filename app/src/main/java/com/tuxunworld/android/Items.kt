@@ -685,6 +685,12 @@ object Crafting {
             Items.COOKED_FISH, 1,
             mapOf(Items.RAW_FISH to 1, Blocks.COAL.toInt() to 1)
         ),
+        // Glass by firing sand (v6.70.0), same
+        // smelting shorthand as iron.
+        Recipe(
+            Blocks.GLASS.toInt(), 2,
+            mapOf(Blocks.SAND.toInt() to 2, Blocks.COAL.toInt() to 1)
+        ),
         // Star gate (v1.20.0), original ratio.
         Recipe(
             Blocks.STAR_GATE.toInt(), 1,
