@@ -979,7 +979,7 @@ object Blocks {
         WORKBENCH -> 0xFFA97C46.toInt()
         CACTUS -> 0xFF3E8A4A.toInt()
         SANDSTONE -> 0xFFDCC794.toInt()
-        ICE -> 0xFF9FD2F2.toInt()
+        ICE -> 0xFFB8E2FA.toInt()
         BED -> 0xFFC83A3A.toInt()
         JUNGLE_GRASS -> 0xFF2E7A34.toInt()
         BERRY_BUSH -> 0xFF3E7A2E.toInt()
@@ -1004,7 +1004,7 @@ object Blocks {
         WHEAT_CROP_3 -> 0xFFE3B84A.toInt()
         IRON_ORE -> 0xFFC8A488.toInt()
         LEAVES_DARK -> 0xFF2E5E26.toInt()
-        LEAVES_LIGHT -> 0xFF6FA84A.toInt()
+        LEAVES_LIGHT -> 0xFF6E9A58.toInt()
         FLOWER -> 0xFFD86A9A.toInt()
         GRASS_TUFT -> 0xFF5FA83C.toInt()
         MUSHROOM_RED -> 0xFFC83A3A.toInt()
@@ -1064,7 +1064,7 @@ object Blocks {
         DEAD_LOG -> 0xFF9A958C.toInt()
         in MODEL_FIRST..MODEL_LAST -> 0xFFB8A88F.toInt()
         LEAVES_DARK -> 0xFF1E5E46.toInt()
-        LEAVES_LIGHT -> 0xFF6FC84A.toInt()
+        LEAVES_LIGHT -> 0xFF74985E.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 

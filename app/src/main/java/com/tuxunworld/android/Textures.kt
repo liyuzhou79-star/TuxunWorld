@@ -1141,10 +1141,10 @@ object Textures {
             // Leaf clusters (v6.6.0): clumped light and
             // shade masses with bright tips, healthy
             // 128-degree green, no flat noise wall.
-            c.noisy(46, 128, 52, 14, r)
-            c.speckle(r, 46, argb(28, 96, 40), 5)
-            c.speckle(r, 34, argb(76, 168, 72), 4)
-            c.speckle(r, 60, argb(120, 204, 96), 2)
+            c.noisy(58, 112, 58, 12, r)
+            c.speckle(r, 46, argb(40, 88, 44), 5)
+            c.speckle(r, 34, argb(84, 140, 78), 4)
+            c.speckle(r, 60, argb(116, 168, 102), 2)
         }
         tile(T_PLANKS) { c, r ->
             c.noisy(194, 152, 92, 9, r)
@@ -1306,13 +1306,17 @@ object Textures {
             // slabs; a deeper blue base with lower-
             // contrast cracks stays recognisably ice
             // (not open water) from high above.
-            c.noisy(148, 204, 242, 6, r)
+            // Translucent bright blue (v6.143.0):
+            // near-white cracks and bubbles over a
+            // luminous ice-blue base, never stone-dark
+            // on shaded faces or at mip distance.
+            c.noisy(168, 220, 248, 5, r)
             for (i in 0 until 22) {
-                c.set(4 + i, 6 + i / 2, argb(188, 224, 248))
-                c.set(26 - i, 20 + i / 3, argb(182, 220, 246))
+                c.set(4 + i, 6 + i / 2, argb(232, 248, 255))
+                c.set(26 - i, 20 + i / 3, argb(224, 244, 252))
             }
-            c.speckle(r, 30, argb(186, 224, 248), 2)
-            c.speckle(r, 12, argb(140, 196, 238), 2)
+            c.speckle(r, 36, argb(238, 250, 255), 2)
+            c.speckle(r, 16, argb(190, 230, 250), 2)
         }
 
         tile(T_BED_TOP) { c, r ->
@@ -2115,10 +2119,12 @@ object Textures {
             c.speckle(r, 44, argb(84, 178, 124), 2)
         }
         tile(T_LEAVES_LIGHT) { c, r ->
-            c.noisy(84, 196, 66, 14, r)
-            c.speckle(r, 40, argb(56, 158, 48), 5)
-            c.speckle(r, 32, argb(122, 224, 92), 4)
-            c.speckle(r, 54, argb(178, 244, 138), 2)
+            // Desaturated natural light leaves
+            // (v6.143.0): no neon spring green.
+            c.noisy(92, 148, 76, 12, r)
+            c.speckle(r, 40, argb(70, 124, 62), 5)
+            c.speckle(r, 32, argb(122, 172, 96), 4)
+            c.speckle(r, 54, argb(158, 196, 128), 2)
         }
 
         // Piston tiles (v1.26.0), procedural fallback: wooden
