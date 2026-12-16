@@ -251,7 +251,7 @@ class V290Test {
             )
             for (roll in listOf(0f, 0.25f, 0.5f, 0.75f, 0.99f)) {
                 val kind = Animals.kindFor(biome, roll)
-                assertTrue(kind in 0..44)
+                assertTrue(kind in 0..48)
             }
             biomes++
         }
