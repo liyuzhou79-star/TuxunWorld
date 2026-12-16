@@ -2989,8 +2989,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // deep-blue fog with a short view distance instead of the
         // sky-coloured fog that made water look like solid blocks.
         val eyeBlock = state.world.get(
-            floor(state.px).toInt(), floor(state.eyeY()).toInt(),
-            floor(state.pz).toInt()
+            floor(state.pxD).toInt(), floor(state.eyeY()).toInt(),
+            floor(state.pzD).toInt()
         )
         val eyeInWater = state.playing && WaterFlow.isWater(eyeBlock)
         val eyeInLava = state.playing && Fluid.isLava(eyeBlock)
@@ -4833,7 +4833,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     state.health, state.air, state.hurtFlash,
                     durs, minimapColors,
                     if (state.showMinimap) state.minimapMode else 0,
-                    state.yaw, markerX - state.px, markerZ - state.pz,
+                    state.yaw, (markerX - state.pxD).toFloat(),
+                    (markerZ - state.pzD).toFloat(),
                     state.sleepFade, Hunger.displayPoints(state.hunger),
                     state.buttonScale,
                     HudLayout.idleAlpha(
@@ -5234,16 +5235,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // at the surface, so dive control fought gravity
         // and the player auto-floated instead of diving.
         val feetBlock = w.get(
-            floor(state.px).toInt(), floor(state.py + 0.4f).toInt(),
-            floor(state.pz).toInt()
+            floor(state.pxD).toInt(), floor(state.py + 0.4f).toInt(),
+            floor(state.pzD).toInt()
         )
         val waistBlock = w.get(
-            floor(state.px).toInt(), floor(state.py + 1.0f).toInt(),
-            floor(state.pz).toInt()
+            floor(state.pxD).toInt(), floor(state.py + 1.0f).toInt(),
+            floor(state.pzD).toInt()
         )
         val eyeBlock = w.get(
-            floor(state.px).toInt(), floor(state.eyeY()).toInt(),
-            floor(state.pz).toInt()
+            floor(state.pxD).toInt(), floor(state.eyeY()).toInt(),
+            floor(state.pzD).toInt()
         )
         val inLava = Fluid.isLava(feetBlock) ||
             Fluid.isLava(waistBlock) || Fluid.isLava(eyeBlock)
@@ -5261,7 +5262,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 lavaTimer = Survival.LAVA_TICK_SECONDS
                 hurtCooldown = 0f
                 hurtPlayer(
-                    Survival.LAVA_DAMAGE, state.px, state.pz + 0.1f
+                    Survival.LAVA_DAMAGE, state.pxD, state.pzD + 0.1
                 )
                 onToast?.invoke("熔岩烫伤！快上岸")
             }
@@ -5300,9 +5301,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // player downstream; still source water does not.
         if (inWater && !state.fly && fluidKind != null) {
             Fluid.flowVector(
-                floor(state.px).toInt(),
+                floor(state.pxD).toInt(),
                 floor(state.py + 0.4f).toInt(),
-                floor(state.pz).toInt(),
+                floor(state.pzD).toInt(),
                 { gx, gy, gz -> w.get(gx, gy, gz) },
                 flowPush
             )
@@ -5354,7 +5355,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // to rise, neither drifts up to float. The old buoyancy
             // always pushed up, so diving was impossible.
             val headInWater = w.get(
-                floor(state.px).toInt(), floor(state.eyeY()).toInt(), floor(state.pz).toInt()
+                floor(state.pxD).toInt(), floor(state.eyeY()).toInt(), floor(state.pzD).toInt()
             ).let { Fluid.isFluid(it) }
             val targetVy = Fluid.buoyancyVy(
                 fluidKind ?: Fluid.Kind.WATER,
@@ -5398,9 +5399,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 stepTimer = 0.38f
                 onStep?.invoke(
                     w.get(
-                        floor(state.px).toInt(),
+                        floor(state.pxD).toInt(),
                         floor(state.py - 0.5f).toInt(),
-                        floor(state.pz).toInt()
+                        floor(state.pzD).toInt()
                     )
                 )
             }
@@ -5445,15 +5446,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // swap itself runs on the UI thread like a save load.
         if (portalCooldown <= 0f) {
             val bodyBlock = w.get(
-                floor(state.px).toInt(), floor(state.py + 0.9f).toInt(),
-                floor(state.pz).toInt()
+                floor(state.pxD).toInt(), floor(state.py + 0.9f).toInt(),
+                floor(state.pzD).toInt()
             )
             if (Blocks.isStarGate(bodyBlock)) {
                 portalCooldown = 3f
                 state.sleepFade = 1f
                 spawnParticles(
-                    floor(state.px).toInt(), floor(state.py + 1f).toInt(),
-                    floor(state.pz).toInt(), Blocks.STAR_GATE, 30
+                    floor(state.pxD).toInt(), floor(state.py + 1f).toInt(),
+                    floor(state.pzD).toInt(), Blocks.STAR_GATE, 30
                 )
                 onPortal?.invoke()
             }
@@ -5462,7 +5463,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     // ---- survival: health, drowning, monsters ---------------------------
 
-    private fun hurtPlayer(damage: Int, fromX: Float, fromZ: Float) {
+    private fun hurtPlayer(damage: Int, fromX: Double, fromZ: Double) {
         if (damage <= 0 || state.inventory.creative) return
         if (hurtCooldown > 0f) return
         hurtCooldown = 0.5f
@@ -5470,8 +5471,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         regenTimer = 0f
         state.health = max(0, state.health - damage)
         state.hurtFlash = 1f
-        val dx = state.px - fromX
-        val dz = state.pz - fromZ
+        val dx = (state.pxD - fromX).toFloat()
+        val dz = (state.pzD - fromZ).toFloat()
         val len = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
         knockX = dx / len * 6f
         knockZ = dz / len * 6f
@@ -5542,14 +5543,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             fallProtectTimer <= 0f
         ) {
             val below = state.world.get(
-                floor(state.px).toInt(),
+                floor(state.pxD).toInt(),
                 floor(state.py - 0.5f).toInt(),
-                floor(state.pz).toInt()
+                floor(state.pzD).toInt()
             )
             val damage = Survival.fallDamageForDistance(
                 fallDistance, Blocks.isBed(below)
             )
-            if (damage > 0) hurtPlayer(damage, state.px, state.pz + 0.1f)
+            if (damage > 0) hurtPlayer(damage, state.pxD, state.pzD + 0.1)
         }
         if (state.onGround || inWater || state.fly) {
             fallDistance = 0f
@@ -5593,8 +5594,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Drowning: air drains with the head underwater.
         val headInWater = WaterFlow.isWater(
             state.world.get(
-                floor(state.px).toInt(), floor(state.eyeY()).toInt(),
-                floor(state.pz).toInt()
+                floor(state.pxD).toInt(), floor(state.eyeY()).toInt(),
+                floor(state.pzD).toInt()
             )
         )
         if (headInWater) {
@@ -5607,7 +5608,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     drownTimer = Survival.DROWN_TICK_SECONDS
                     hurtCooldown = 0f
                     hurtPlayer(
-                        Survival.DROWN_DAMAGE, state.px, state.pz + 0.1f
+                        Survival.DROWN_DAMAGE, state.pxD, state.pzD + 0.1
                     )
                 }
             }
@@ -5640,15 +5641,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             !state.world.isDimension &&
             WaterFlow.isWater(
                 state.world.get(
-                    floor(state.px).toInt(),
+                    floor(state.pxD).toInt(),
                     floor(state.py).toInt(),
-                    floor(state.pz).toInt()
+                    floor(state.pzD).toInt()
                 )
             )
         ) {
             val site = state.world.siteNear(
-                floor(state.px).toInt(),
-                floor(state.pz).toInt(), 12
+                floor(state.pxD).toInt(),
+                floor(state.pzD).toInt(), 12
             )
             site != null &&
                 site[4] == ExpeditionSites.SPRING &&
@@ -5690,7 +5691,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (guardSpawnTimer > 0f) return
         guardSpawnTimer = 1.5f
         val mansion = w.mansionNear(
-            floor(state.px).toInt(), floor(state.pz).toInt(), 72
+            floor(state.pxD).toInt(), floor(state.pzD).toInt(), 72
         ) ?: return
         val key = MansionState.key(mansion[0], mansion[2])
         val killed = synchronized(state.mansionLock) {
@@ -5759,7 +5760,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (towerGuardTimer > 0f) return
         towerGuardTimer = 1.5f
         val tower = w.towerNear(
-            floor(state.px).toInt(), floor(state.pz).toInt(), 64
+            floor(state.pxD).toInt(), floor(state.pzD).toInt(), 64
         ) ?: return
         val key = MansionState.key(tower[0], tower[2])
         val killed = synchronized(state.mansionLock) {
@@ -6093,7 +6094,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                                 3 -> Survival.WATCHER_DAMAGE
                                 else -> Survival.MONSTER_DAMAGE
                             },
-                            m.x, m.z
+                            m.xD, m.zD
                         )
                     }
                 }
@@ -6241,8 +6242,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             onToast?.invoke("升级！现在 " + state.experience.level + " 级")
             onLevelUp?.invoke(state.experience.level)
             spawnParticles(
-                floor(state.px).toInt(), floor(state.py + 1f).toInt(),
-                floor(state.pz).toInt(), Blocks.CRYSTAL, 30
+                floor(state.pxD).toInt(), floor(state.py + 1f).toInt(),
+                floor(state.pzD).toInt(), Blocks.CRYSTAL, 30
             )
         }
         onEdit?.invoke()
@@ -6253,8 +6254,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun tickWeather(dt: Float) {
         val w = state.world
-        val bx = floor(state.px).toInt()
-        val bz = floor(state.pz).toInt()
+        val bx = floor(state.pxD).toInt()
+        val bz = floor(state.pzD).toInt()
         if (biomeCacheWorld !== w || bx != biomeCacheX ||
             bz != biomeCacheZ
         ) {
@@ -6306,9 +6307,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             !Survival.isNight(state.timeOfDay)
         if (!snowing && !melting) return
         repeat(SnowCover.SAMPLES_PER_TICK) {
-            val x = floor(state.px).toInt() +
+            val x = floor(state.pxD).toInt() +
                 rnd.nextInt(SnowCover.RADIUS * 2 + 1) - SnowCover.RADIUS
-            val z = floor(state.pz).toInt() +
+            val z = floor(state.pzD).toInt() +
                 rnd.nextInt(SnowCover.RADIUS * 2 + 1) - SnowCover.RADIUS
             if (!w.isChunkLoaded(w.chunkXOf(x), w.chunkZOf(z))) {
                 return@repeat
@@ -6915,10 +6916,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             villagerScanTimer = 2f
             // Spawn a village's four residents when the player is
             // near; identity is seed-deterministic (see Villagers).
-            val rx0 = Math.floorDiv(floor(state.px).toInt() - 80, 160)
-            val rx1 = Math.floorDiv(floor(state.px).toInt() + 80, 160)
-            val rz0 = Math.floorDiv(floor(state.pz).toInt() - 80, 160)
-            val rz1 = Math.floorDiv(floor(state.pz).toInt() + 80, 160)
+            val rx0 = Math.floorDiv(floor(state.pxD).toInt() - 80, 160)
+            val rx1 = Math.floorDiv(floor(state.pxD).toInt() + 80, 160)
+            val rz0 = Math.floorDiv(floor(state.pzD).toInt() - 80, 160)
+            val rz1 = Math.floorDiv(floor(state.pzD).toInt() + 80, 160)
             for (rz in rz0..rz1) for (rx in rx0..rx1) {
                 val center = w.villageCenter(rx, rz) ?: continue
                 val key = (center[0].toLong() shl 32) or
@@ -9662,8 +9663,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (state.durability.wear(item, state.inventory.creative)) {
             state.inventory.remove(item, 1)
             spawnParticles(
-                floor(state.px).toInt(), floor(state.py + 1f).toInt(),
-                floor(state.pz).toInt(), Blocks.PLANKS, 16
+                floor(state.pxD).toInt(), floor(state.py + 1f).toInt(),
+                floor(state.pzD).toInt(), Blocks.PLANKS, 16
             )
             onToolBroken?.invoke(item)
             onEdit?.invoke()
@@ -10219,8 +10220,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     }
                     wearHeldTool()
                     spawnParticles(
-                        floor(state.px).toInt(), floor(state.py + 1f).toInt(),
-                        floor(state.pz).toInt(), Blocks.WATER, 16
+                        floor(state.pxD).toInt(), floor(state.py + 1f).toInt(),
+                        floor(state.pzD).toInt(), Blocks.WATER, 16
                     )
                     onPickup?.invoke(loot)
                     gainXp(Experience.XP_FISH)
@@ -11348,9 +11349,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         ) {
             return
         }
-        val px = floor(state.px).toInt()
+        val px = floor(state.pxD).toInt()
         val py = floor(state.py).toInt()
-        val pz = floor(state.pz).toInt()
+        val pz = floor(state.pzD).toInt()
         repeat(3) {
             val x = px + rnd.nextInt(
                 Plants.SHED_RADIUS * 2 + 1
@@ -12106,7 +12107,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // Height only (v1.28.0): surfaceEstimate also
                 // resolved biome/climate and threw it away.
                 val surface = state.world.terrainHeight(
-                    floor(state.px).toInt(), floor(state.pz).toInt()
+                    floor(state.pxD).toInt(), floor(state.pzD).toInt()
                 )
                 max(0f, state.eyeY() - (surface + 1f))
             }
