@@ -609,7 +609,22 @@ class MainActivity : Activity() {
         b.textSize = fs(19f)
         b.setTextColor(Color.WHITE)
         b.isAllCaps = false
-        b.background = rounded(if (primary) 0xE63E8E41.toInt() else 0xCC1E3A4A.toInt(), 16, 0x55FFFFFF, 1)
+        val faceColor =
+            if (primary) 0xE63E8E41.toInt()
+            else 0xCC1E3A4A.toInt()
+        val pressedColor =
+            if (primary) 0xE62E6E31.toInt()
+            else 0xCC142A38.toInt()
+        val states =
+            android.graphics.drawable.StateListDrawable()
+        states.addState(
+            intArrayOf(android.R.attr.state_pressed),
+            rounded(pressedColor, 0)
+        )
+        states.addState(
+            intArrayOf(), rounded(faceColor, 0)
+        )
+        b.background = states
         b.stateListAnimator = null
         val lp = LinearLayout.LayoutParams(dp(300), dp(58))
         lp.topMargin = dp(12)
@@ -629,6 +644,10 @@ class MainActivity : Activity() {
 
         val title = TextView(this)
         title.text = "TuxunWorld"
+        title.setShadowLayer(
+            dp(4).toFloat(), dp(4).toFloat(),
+            dp(4).toFloat(), 0xFF101418.toInt()
+        )
         title.textSize = fs(42f)
         title.setTextColor(Color.WHITE)
         title.gravity = Gravity.CENTER
@@ -667,7 +686,7 @@ class MainActivity : Activity() {
         panel.addView(aboutButton)
 
         val version = TextView(this)
-        version.text = "v0.6.0 · 免费开源"
+        version.text = "v" + appVersionName() + " · 免费开源"
         version.textSize = fs(13f)
         version.setTextColor(0x99FFFFFF.toInt())
         version.gravity = Gravity.CENTER

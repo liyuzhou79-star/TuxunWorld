@@ -45,7 +45,7 @@ class V6580Test {
         assertTrue(renderer.contains("Fishing.lootFor"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 239"))
-        assertTrue(gradle.contains("versionName = \"6.88.0\""))
+        assertTrue(gradle.contains("versionCode = 240"))
+        assertTrue(gradle.contains("versionName = \"6.89.0\""))
     }
 }
