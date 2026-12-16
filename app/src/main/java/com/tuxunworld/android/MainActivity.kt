@@ -378,14 +378,6 @@ class MainActivity : Activity() {
         sw.switchMinWidth = dp(72)
     }
 
-    private fun circle(color: Int): GradientDrawable {
-        val d = GradientDrawable()
-        d.shape = GradientDrawable.OVAL
-        d.setColor(color)
-        d.setStroke(dp(2), 0x66FFFFFF)
-        return d
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -6492,10 +6484,15 @@ class MainActivity : Activity() {
             b.isAllCaps = false
             b.textSize = fs(15f)
             b.setTextColor(Color.WHITE)
-            b.background = rounded(
-                if (chip == templateFilter) 0xFF2E7DA8.toInt()
-                else 0x33FFFFFF, 999
-            )
+            // Pixel chip with pressed state (v6.113.0).
+            b.stateListAnimator = null
+            b.background = if (chip == templateFilter) {
+                pixelState(
+                    0xFF2E7DA8.toInt(), 0xFF1E5A7A.toInt()
+                )
+            } else {
+                pixelState(0x33FFFFFF, 0x55FFFFFF)
+            }
             b.setOnClickListener {
                 templateFilter = chip
                 SoundFx.playClick()
