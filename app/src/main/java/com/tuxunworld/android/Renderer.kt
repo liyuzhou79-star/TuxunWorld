@@ -6153,6 +6153,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         ?: 0
                     state.mansionEntries[m.guardKey] =
                         mask or (1 shl m.guardIndex)
+                    while (state.mansionEntries.size >
+                        MansionState.MAX_ENTRIES
+                    ) {
+                        state.mansionEntries.remove(
+                            state.mansionEntries.keys.first()
+                        )
+                    }
                 }
             }
             spawnParticles(

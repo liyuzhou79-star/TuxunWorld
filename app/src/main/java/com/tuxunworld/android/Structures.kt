@@ -1148,8 +1148,13 @@ object MansionState {
     const val MAX_ENTRIES = 64
 
     fun encode(entries: Map<Long, Int>): String {
+        // Latest MAX_ENTRIES only (v6.108.0): guard
+        // kills inserted without trimming, so encode
+        // grew unbounded while decode kept 64.
+        val skip = (entries.size - MAX_ENTRIES)
+            .coerceAtLeast(0)
         val sb = StringBuilder()
-        for ((key, mask) in entries) {
+        for ((key, mask) in entries.entries.drop(skip)) {
             if (sb.isNotEmpty()) sb.append(';')
             sb.append((key shr 32).toInt()).append(',')
                 .append(key.toInt()).append(':').append(mask)
