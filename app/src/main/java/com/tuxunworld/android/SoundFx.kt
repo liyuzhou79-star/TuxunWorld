@@ -156,8 +156,10 @@ object SoundFx {
         Blocks.DEAD_LOG -> MAT_WOOD
         Blocks.DIRT, Blocks.GRASS, Blocks.JUNGLE_GRASS,
         Blocks.RAIN_GRASS, Blocks.MYCELIUM,
-        Blocks.FARMLAND_DRY, Blocks.FARMLAND_WET -> MAT_SOIL
-        Blocks.SAND, Blocks.GRAVEL, Blocks.STAR_SAND -> MAT_SAND
+        Blocks.FARMLAND_DRY, Blocks.FARMLAND_WET,
+        Blocks.MUSHROOM_DIRT, Blocks.TWIG_DIRT -> MAT_SOIL
+        Blocks.SAND, Blocks.GRAVEL, Blocks.STAR_SAND,
+        Blocks.SHELL_SAND -> MAT_SAND
         Blocks.SNOW, Blocks.SNOW_LAYER, Blocks.ICE -> MAT_SNOW
         Blocks.GLASS -> MAT_GLASS
         Blocks.COAL, Blocks.GOLD, Blocks.CRYSTAL,
@@ -169,7 +171,17 @@ object SoundFx {
         Blocks.LEAVES_LIGHT, Blocks.CHERRY_LEAVES,
         Blocks.MAPLE_LEAVES, Blocks.FLOWER,
         Blocks.GRASS_TUFT, Blocks.VINE,
-        Blocks.BIG_LEAF -> MAT_LEAF
+        Blocks.BIG_LEAF, Blocks.FLOWER_YELLOW,
+        Blocks.FLOWER_BLUE, Blocks.MUSHROOM_RED,
+        Blocks.MUSHROOM_BROWN, Blocks.DEAD_BUSH,
+        Blocks.REED, Blocks.RAIN_FLOWER,
+        Blocks.BERRY_BUSH, Blocks.CACTUS,
+        Blocks.CLOVER_PATCH, Blocks.DESERT_BLOOM,
+        Blocks.SNOWDROP, Blocks.CANYON_AGAVE -> MAT_LEAF
+        // Mossy stone stays stone (v6.149.0 audit:
+        // surface/plants added in v6.145/v6.148 had
+        // fallen through to the stone default).
+        Blocks.MOSS_STONE -> MAT_STONE
         // Building variants by kind (v6.61.0):
         // soft cloth, glass, and wood furniture
         // no longer sound like stone.
