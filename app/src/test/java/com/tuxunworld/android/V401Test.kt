@@ -109,10 +109,10 @@ class V401Test {
         val gradle = repoFile("app/build.gradle.kts").readText()
         val hotfix = gradle.contains("versionCode = 131") &&
             gradle.contains("versionName = \"4.0.1\"")
-        val material = gradle.contains("versionCode = 272") &&
-            gradle.contains("versionName = \"6.121.0\"")
-        val content = gradle.contains("versionCode = 272") &&
-            gradle.contains("versionName = \"6.121.0\"")
+        val material = gradle.contains("versionCode = 273") &&
+            gradle.contains("versionName = \"6.122.0\"")
+        val content = gradle.contains("versionCode = 273") &&
+            gradle.contains("versionName = \"6.122.0\"")
         assertTrue(hotfix || material || content)
     }
 }

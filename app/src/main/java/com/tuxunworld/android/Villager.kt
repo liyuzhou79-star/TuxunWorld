@@ -430,7 +430,13 @@ class VillagerBook {
                 stock[i] = v.coerceIn(0, Villagers.STOCK_PER_TIER)
             }
             if (!ok) continue
-            states[key(cx, cz, index)] = Villagers.VillagerState(
+            // Duplicate keys move to the tail
+            // (v6.122.0): order is recency, a plain
+            // put kept the old slot and the cap
+            // then evicted a just-seen villager.
+            val k = key(cx, cz, index)
+            states.remove(k)
+            states[k] = Villagers.VillagerState(
                 affection.coerceIn(0, Villagers.MAX_AFFECTION), stock
             )
             while (states.size > MAX_STATES) {
