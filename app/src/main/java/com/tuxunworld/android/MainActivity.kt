@@ -1430,9 +1430,7 @@ class MainActivity : Activity() {
                 val w = width.toFloat()
                 val h = height.toFloat()
                 paint.color = 0xFF101820.toInt()
-                canvas.drawRoundRect(
-                    RectF(0f, 0f, w, h), 12f, 12f, paint
-                )
+                canvas.drawRect(RectF(0f, 0f, w, h), paint)
                 val cx = w / 2f
                 val unit = h / 8f
                 // Legs, torso, arms, head.
@@ -7789,20 +7787,12 @@ class LayoutEditorView(
             } else {
                 0x662E5A3E.toInt()
             }
-            if (i == 8 || i == 0 || i == 1 || i == 2 || i == 3 ||
-                i == 4 || i == 5 || i == 6 || i == 7
-            ) {
-                canvas.drawCircle(
-                    rect.centerX(), rect.centerY(),
-                    minOf(rect.width(), rect.height()) / 2f, paint
-                )
-            } else {
-                canvas.drawRoundRect(rect, dpF(10f), dpF(10f), paint)
-            }
+            // Pixel square preview (v6.93.0): matches HUD.
+            canvas.drawRect(rect, paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = dpF(2f)
             paint.color = 0xCCFFFFFF.toInt()
-            canvas.drawRoundRect(rect, dpF(10f), dpF(10f), paint)
+            canvas.drawRect(rect, paint)
             textPaint.textSize = dpF(15f)
             canvas.drawText(
                 HudLayout.LAYOUT_NAMES[i], rect.centerX(),

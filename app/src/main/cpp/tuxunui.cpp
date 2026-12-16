@@ -1295,15 +1295,15 @@ void drawIcon(int role, float cx, float cy, float s) {
 
 void drawButton(int role, int labelIndex, uint32_t fill, bool pressed,
                 float alphaScale = 1.0f) {
-    // Minimal round translucent button: soft fill + thin ring.
+    // Pixel square button (v6.93.0): bevel face matching
+    // menus/backpack; joystick stays round (analog).
     RectF r = buttonRect(role);
     float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
-    float radius = std::min(r.w, r.h) * 0.5f;
-    circle(cx, cy, radius, argb(fill, (pressed ? 0.62f : 0.42f) * alphaScale), 40);
-    ring(cx, cy, radius, dp(1.5f),
-         argb(0xFFFFFFFF, pressed ? 0.55f : 0.30f), 40);
-    drawIcon(role, cx, cy - r.h * 0.10f, std::min(r.w, r.h) * 0.92f);
-    label(labelIndex, cx, cy + r.h * 0.34f, dp(14),
+    float off = pressed ? dp(2) : 0.0f;
+    bevel(r.x, r.y, r.w, r.h,
+          argb(fill, (pressed ? 0.78f : 0.58f) * alphaScale), pressed);
+    drawIcon(role, cx, cy - r.h * 0.10f + off, std::min(r.w, r.h) * 0.92f);
+    label(labelIndex, cx, cy + r.h * 0.34f + off, dp(14),
           argb(0xFFFFFFFF, 0.92f));
 }
 

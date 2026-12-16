@@ -875,16 +875,8 @@ class HudView(
     private fun drawButton(canvas: Canvas, role: TouchRole, label: String, fill: Int) {
         val rect = buttonRect(role)
         val pressed = tracker.hasRole(role)
-        // Minimal round translucent button (mirrors C++ HUD).
-        paint.style = Paint.Style.FILL
-        paint.color = fill
-        paint.alpha = if (pressed) 158 else 107
-        canvas.drawCircle(rect.centerX(), rect.centerY(), rect.width() / 2f, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = dp(1.5f)
-        paint.color = Color.WHITE
-        paint.alpha = if (pressed) 140 else 77
-        canvas.drawCircle(rect.centerX(), rect.centerY(), rect.width() / 2f, paint)
+        // Pixel square button (v6.93.0, mirrors C++ HUD).
+        bevelPanel(canvas, rect, fill, pressed)
         paint.alpha = 255
         val cx = rect.centerX()
         val iconCy = rect.top + rect.height() * 0.40f + if (pressed) dp(3f) else 0f
@@ -939,9 +931,9 @@ class HudView(
                 canvas.drawRect(cx + s * 0.2f, iconCy - s * 0.8f, cx + s * 0.75f, iconCy + s * 0.8f, paint)
             }
             TouchRole.BAG -> { // backpack
-                path.addRoundRect(
+                path.addRect(
                     RectF(cx - s * 0.8f, iconCy - s * 0.55f, cx + s * 0.8f, iconCy + s * 0.95f),
-                    s * 0.35f, s * 0.35f, Path.Direction.CW
+                    Path.Direction.CW
                 )
                 path.moveTo(cx - s * 0.4f, iconCy - s * 0.55f)
                 path.quadTo(cx, iconCy - s * 1.15f, cx + s * 0.4f, iconCy - s * 0.55f)
