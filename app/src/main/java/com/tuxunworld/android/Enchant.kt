@@ -91,6 +91,12 @@ class Experience {
         // v1.34.0: villager trades and first chest opening.
         const val XP_TRADE = 3
         const val XP_CHEST = 6
+        // Five newer ores (v6.59.0), graded by rarity.
+        const val XP_COPPER = 4
+        const val XP_AZURE = 9
+        const val XP_STARLIGHT = 11
+        const val XP_JADE = 13
+        const val XP_YAO = 16
 
         inline fun xpForBlock(block: Int): Int = when (block) {
             Blocks.COAL -> XP_COAL
@@ -98,6 +104,11 @@ class Experience {
             Blocks.GOLD -> XP_GOLD
             Blocks.CRYSTAL -> XP_CRYSTAL
             Blocks.EMBER_ORE -> XP_EMBER_ORE
+            Blocks.COPPER_ORE -> XP_COPPER
+            Blocks.AZURE_ORE -> XP_AZURE
+            Blocks.STARLIGHT_ORE -> XP_STARLIGHT
+            Blocks.JADE_ORE -> XP_JADE
+            Blocks.YAO_DIAMOND_ORE -> XP_YAO
             else -> 0
         }
     }
