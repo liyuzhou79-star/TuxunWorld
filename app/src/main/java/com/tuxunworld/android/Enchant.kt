@@ -350,8 +350,8 @@ object Enchants {
         FORTUNE -> "挖矿石/成熟作物每第 " + (5 - level) +
             " 次多掉 1 个"
         SMELT -> when (level) {
-            1 -> "挖铁矿石直接掉铁锭"
-            2 -> "铁矿石掉铁锭、沙子掉玻璃"
+            1 -> "挖铁/铜矿石直接掉锭"
+            2 -> "铁/铜矿石掉锭、沙子/星沙掉玻璃"
             else -> "熔炼直掉，每第 3 次多掉 1 个"
         }
         BREATH -> "手持时水下憋气 " + breathSeconds(level) + " 秒"
@@ -399,7 +399,11 @@ object Enchants {
         if (level == 0) return null
         return when (block) {
             Blocks.IRON_ORE -> Items.IRON_INGOT
+            // Copper smelts like iron (v6.69.0).
+            Blocks.COPPER_ORE -> Items.COPPER_INGOT
             Blocks.SAND -> if (level >= 2) Blocks.GLASS.toInt() else null
+            Blocks.STAR_SAND ->
+                if (level >= 2) Blocks.GLASS.toInt() else null
             else -> null
         }
     }
