@@ -139,7 +139,10 @@ class ChestStore {
         chests.clear()
         if (text.isNullOrBlank()) return
         for (entry in text.split(';')) {
-            if (chests.size >= MAX_CHESTS) break
+            // Keep the newest MAX_CHESTS (v6.116.0):
+            // encode writes recent-first tail, so a
+            // head-first break here dropped the newest
+            // chests whenever the text held over 512.
             val colon = entry.indexOf(':')
             if (colon <= 0) continue
             val pos = entry.substring(0, colon).split(',')
@@ -167,7 +170,12 @@ class ChestStore {
                 )
             }
             if (slots.any { !it.isEmpty }) {
-                chests[ChestKey(dim, x, y, z)] = slots
+                val key = ChestKey(dim, x, y, z)
+                chests.remove(key)
+                chests[key] = slots
+                while (chests.size > MAX_CHESTS) {
+                    chests.remove(chests.keys.first())
+                }
             }
         }
     }
