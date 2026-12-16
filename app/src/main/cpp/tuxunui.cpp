@@ -1042,6 +1042,10 @@ int hitRole(float x, float y, int &hotbarIndex) {
     }
     for (int i = 0; i < gHotbarCount; i++) {
         if (hotbarRect(i, gSelectedForHit).contains(x, y)) {
+            // Last cell is the backpack key (v6.82.0).
+            if (i == gHotbarCount - 1 && gHotbarCount == 11) {
+                return ROLE_BAG;
+            }
             hotbarIndex = i;
             return 100 + i;
         }
@@ -1538,7 +1542,7 @@ int panelGridCols() { return 6; }
 
 int panelGridColsFor(const PanelRow &row) {
     if (gPanelKind == PANEL_INVENTORY) {
-        return row.type == ROW_HOTBAR ? 12 : inventoryItemCols();
+        return row.type == ROW_HOTBAR ? 10 : inventoryItemCols();
     }
     return panelGridCols();
 }
@@ -1648,7 +1652,7 @@ RectF panelRowRect(const PanelLayout &L, int absRow, const PanelRow &row) {
             }
             case ROW_HOTBAR: {
                 int slot = inventoryIndexOf(absRow, ROW_HOTBAR);
-                float pitch = L.contentW / 12.0f;
+                float pitch = L.contentW / 10.0f;
                 return {L.contentX + slot * pitch + dp(3),
                         L.y + dp(bagHotbarY()),
                         pitch - dp(6), dp(bagHotbarH())};
@@ -1973,7 +1977,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                     // so it always matches this slot's item;
                     // height fits the slot at any font scale.
                     float nh = 13.0f;
-                    float fit = (bagContentWDp() / 12.0f * 0.24f) /
+                    float fit = (bagContentWDp() / 10.0f * 0.24f) /
                                 gFontScale;
                     if (nh > fit) nh = fit;
                     if (row.dyn1 >= 0) {
@@ -2342,16 +2346,44 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
                        argb(0xFFE3B84A, 0.95f * ha));
         int item = itemVec[i];
         int cnt = countVec[i];
-        float alpha = ((!creative && cnt == 0) ? 0.35f : 1.0f) * ha;
-        drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.42f, slot * 0.74f,
-                 item, alpha);
-        label(itemLabel(item), r.x + r.w * 0.5f, r.y + r.h * 0.88f,
-              dp(11), argb(0xFFFFFFFF, alpha));
+        float alpha = ((!creative && cnt == 0 && item > 0)
+                           ? 0.35f : 1.0f) * ha;
+        if (item == -2) {
+            // Backpack key cell (v6.82.0), original icon.
+            float cx = r.x + r.w * 0.5f;
+            float cy = r.y + r.h * 0.42f;
+            float s = slot * 0.34f;
+            bevel(cx - s, cy - s * 0.75f, s * 2, s * 1.7f,
+                  argb(0xFF8A5A33, ha), false);
+            rect(cx - s * 0.62f, cy - s * 0.15f, s * 1.24f,
+                 s * 0.72f, argb(0xFF6E4525, ha));
+            frame(cx - s * 0.62f, cy - s * 0.15f, s * 1.24f,
+                  s * 0.72f, dp(2), argb(0xFFE3B84A, ha));
+            seg(cx - s * 0.45f, cy - s * 0.75f,
+                cx - s * 0.45f, cy - s * 1.05f, dp(3),
+                argb(0xFF5A3A1E, ha));
+            seg(cx + s * 0.45f, cy - s * 0.75f,
+                cx + s * 0.45f, cy - s * 1.05f, dp(3),
+                argb(0xFF5A3A1E, ha));
+            seg(cx - s * 0.45f, cy - s * 1.05f,
+                cx + s * 0.45f, cy - s * 1.05f, dp(3),
+                argb(0xFF5A3A1E, ha));
+            label(L_BAG, cx, r.y + r.h * 0.88f, dp(11),
+                  argb(0xFFFFFFFF, ha));
+            continue;
+        }
+        if (item > 0) {
+            drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.42f,
+                     slot * 0.74f, item, alpha);
+            label(itemLabel(item), r.x + r.w * 0.5f,
+                  r.y + r.h * 0.88f, dp(11),
+                  argb(0xFFFFFFFF, alpha));
+        }
         if (item >= 1000) {
             enchantDiamonds(r.x + dp(11), r.y + dp(11), dp(6),
                             item, alpha);
         }
-        drawCount(cnt, creative, r.x + r.w - dp(2), r.y + dp(2), slot);
+        if (item > 0) drawCount(cnt, creative, r.x + r.w - dp(2), r.y + dp(2), slot);
         if (!creative) {
             durabilityBar(r.x + dp(4), r.y + r.h - dp(6), r.w - dp(8),
                           durVec[i]);

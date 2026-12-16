@@ -1046,10 +1046,14 @@ object Blocks {
         else -> 0xFFFFFFFF.toInt()
     }
 
+    /** 10 usable slots; display adds a backpack key
+     *  as the 11th cell (v6.82.0). */
     val HOTBAR = intArrayOf(
         GRASS, DIRT, STONE, PLANKS, LOG, SAND,
-        GLASS, BRICK, LEAVES, STONE_BRICK, SNOW, GRAVEL
+        GLASS, BRICK, LEAVES, STONE_BRICK
     )
+    const val HOTBAR_DISPLAY_SLOTS = 11
+    const val BACKPACK_SLOT = 10
 }
 
 class Hit(

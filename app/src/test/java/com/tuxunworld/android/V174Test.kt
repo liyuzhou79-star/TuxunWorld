@@ -122,7 +122,7 @@ class V174Test {
                 0f, BagLayout.maxScroll(5, contentW, panelH, font), 0.01f
             )
             // Hotbar slots never overlap and fit the content.
-            val slots = (0 until 12).map {
+            val slots = (0 until 10).map {
                 BagLayout.hotbarRect(it, contentW, panelH, font)
             }
             for (i in slots.indices) {

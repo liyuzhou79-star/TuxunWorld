@@ -852,7 +852,11 @@ class MainActivity : Activity() {
                 }
             },
             onHotbarTap = { index ->
-                state.selected = index
+                if (index >= state.hotbar.size) {
+                    openInventory()
+                } else {
+                    state.selected = index
+                }
                 SoundFx.playClick()
                 hudView.performHapticFeedback(1)
                 hudView.invalidate()
@@ -1076,6 +1080,7 @@ class MainActivity : Activity() {
     /** Long-press a hotbar slot: drop one stack (64) in front. */
     private fun dropHotbarStack(index: Int) {
         val item = state.hotbar.getOrNull(index) ?: return
+        if (item <= 0) return
         val amount = state.inventory.dropAmount(item)
         if (amount <= 0) {
             showPickupToast("没有" + itemName(item) + "了，丢不出来")

@@ -1508,9 +1508,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var lineAColor = -1
 
     // Reused per-frame scratch (no per-frame allocation in the hot path).
-    private val hudItems = IntArray(12)
-    private val hudCounts = IntArray(12)
-    private val hudDurability = FloatArray(12)
+    private val hudItems = IntArray(11)
+    private val hudCounts = IntArray(11)
+    private val hudDurability = FloatArray(11)
     // Minimap colour cache: resampled at most every 0.3s / 2 blocks moved,
     // never a full 65x65 recompute per frame (144fps path stays cheap).
     private val minimapColors = IntArray(Minimap.SIZE * Minimap.SIZE)
@@ -4734,16 +4734,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 return
             }
             if (state.playing) {
-                val n = min(state.hotbar.size, hudItems.size)
-                for (i in 0 until n) {
+                // 10 usable + backpack key cell (v6.82.0).
+                val usable = min(state.hotbar.size, 10)
+                val n = usable + 1
+                for (i in 0 until usable) {
                     hudItems[i] = state.hotbar[i]
-                    hudCounts[i] = state.inventory.count(state.hotbar[i])
+                    hudCounts[i] = BagSlots.slotCount(
+                        state.hotbar, i,
+                        state.inventory.count(state.hotbar[i])
+                    )
                 }
+                hudItems[usable] = -2 // backpack key
+                hudCounts[usable] = 0
                 val items = if (n == hudItems.size) hudItems else hudItems.copyOf(n)
                 val counts = if (n == hudCounts.size) hudCounts else hudCounts.copyOf(n)
-                for (i in 0 until n) {
-                    hudDurability[i] = state.durability.fraction(state.hotbar[i])
+                for (i in 0 until usable) {
+                    hudDurability[i] =
+                        state.durability.fraction(state.hotbar[i])
                 }
+                hudDurability[usable] = -1f
                 val durs = if (n == hudDurability.size) {
                     hudDurability
                 } else {

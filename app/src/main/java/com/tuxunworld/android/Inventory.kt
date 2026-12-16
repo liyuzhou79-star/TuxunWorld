@@ -131,12 +131,23 @@ class Inventory {
         /** Hotbar save encoding helpers (list of item ids). */
         inline fun encodeHotbar(hotbar: List<Int>): String = hotbar.joinToString(",")
 
+        /**
+         * Hotbar migration (v6.82.0): old 12-slot saves
+         * keep their first 10 slots, short lists pad
+         * with empty (0) slots, negatives become empty.
+         * Never resets to the fallback for a size change.
+         */
         fun decodeHotbar(text: String?, fallback: List<Int>): List<Int> {
             if (text.isNullOrBlank()) return fallback
-            val ids = text.split(",").map { it.toIntOrNull() ?: return fallback }
-            if (ids.size != fallback.size) return fallback
-            if (ids.any { it <= 0 }) return fallback
-            return ids
+            val ids = text.split(",").map {
+                it.toIntOrNull() ?: return fallback
+            }
+            val out = ArrayList<Int>(fallback.size)
+            for (i in fallback.indices) {
+                val id = ids.getOrElse(i) { 0 }
+                out.add(if (id < 0) 0 else id)
+            }
+            return out
         }
     }
 }

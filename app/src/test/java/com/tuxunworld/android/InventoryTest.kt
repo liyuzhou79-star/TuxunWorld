@@ -77,7 +77,11 @@ class InventoryTest {
     fun hotbarEncodingFallsBackOnOldSave() {
         val fallback = Blocks.HOTBAR.map { it.toInt() }
         assertEquals(fallback, Inventory.decodeHotbar(null, fallback))
-        assertEquals(fallback, Inventory.decodeHotbar("1,2,3", fallback))
+        // Short old lists pad with empty slots (v6.82.0).
+        assertEquals(
+            listOf(1, 2, 3) + List(fallback.size - 3) { 0 },
+            Inventory.decodeHotbar("1,2,3", fallback)
+        )
         val custom = fallback.toMutableList().also { it[0] = Blocks.CRYSTAL.toInt() }
         assertEquals(
             custom,

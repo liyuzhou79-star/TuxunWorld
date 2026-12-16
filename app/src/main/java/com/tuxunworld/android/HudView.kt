@@ -152,14 +152,15 @@ class HudView(
     }
 
     private inline fun hotbarSlotSize(): Float {
-        val count = state.hotbar.size.coerceAtLeast(1)
+        // 10 usable + backpack key (v6.82.0).
+        val count = (state.hotbar.size + 1).coerceAtLeast(1)
         val available = width * 0.56f
         return min(dp(42f), available / count)
     }
 
     private fun hotbarRect(index: Int): RectF {
         val size = hotbarSlotSize()
-        val total = size * state.hotbar.size
+        val total = size * (state.hotbar.size + 1)
         val startX = (width - total) / 2f + layoutOff(9).first
         val top = height - dp(4f) - size * 1.08f + layoutOff(9).second
         val selected = index == state.selected
@@ -186,7 +187,7 @@ class HudView(
         )) {
             if (buttonRect(role).contains(x, y)) return role
         }
-        for (i in state.hotbar.indices) {
+        for (i in 0..state.hotbar.size) {
             if (hotbarRect(i).contains(x, y)) return TouchRole.HOTBAR
         }
         val dx = x - joyCenterX()
@@ -222,7 +223,7 @@ class HudView(
                     TouchRole.DOWN -> state.downHeld = true
                     TouchRole.MINIMAP -> onAction(TouchRole.MINIMAP)
                     TouchRole.HOTBAR -> {
-                        for (slot in state.hotbar.indices) {
+                        for (slot in 0..state.hotbar.size) {
                             if (hotbarRect(slot).contains(x, y)) {
                                 hotbarDown(slot, id)
                                 break
@@ -1006,7 +1007,7 @@ class HudView(
     private fun drawExperience(canvas: Canvas) {
         if (state.inventory.creative) return
         val first = hotbarRect(0)
-        val last = hotbarRect(state.hotbar.size - 1)
+        val last = hotbarRect(state.hotbar.size)
         val barH = dp(7f)
         val barY = first.top - dp(23f)
         paint.style = Paint.Style.FILL
@@ -1041,7 +1042,7 @@ class HudView(
         val size = hotbarSlotSize()
         // Backing panel.
         val first = hotbarRect(0)
-        val last = hotbarRect(state.hotbar.size - 1)
+        val last = hotbarRect(state.hotbar.size)
         val panel = RectF(
             first.left - dp(4f), height - dp(4f) - size * 1.08f - dp(4f),
             last.right + dp(4f), height.toFloat()
@@ -1052,11 +1053,15 @@ class HudView(
         paint.style = Paint.Style.FILL
         paint.color = Color.argb((64 * idle).toInt(), 10, 22, 32)
         canvas.drawRect(panel, paint)
-        for ((index, item) in state.hotbar.withIndex()) {
+        for ((index, item) in (state.hotbar + listOf(-2)).withIndex()) {
             val rect = hotbarRect(index)
             val selected = index == state.selected
-            val have = state.inventory.count(item)
-            val dimmed = !state.inventory.creative && have == 0
+            val have = if (item > 0) {
+                BagSlots.slotCount(
+                    state.hotbar, index, state.inventory.count(item)
+                )
+            } else 0
+            val dimmed = item > 0 && !state.inventory.creative && have == 0
             paint.style = Paint.Style.FILL
             paint.color = if (selected) {
                 Color.argb((115 * idle).toInt(), 46, 90, 62)
@@ -1079,7 +1084,38 @@ class HudView(
             )
             val alpha = ((if (dimmed) 110 else 255) * idle).toInt()
             paint.alpha = alpha
-            Textures.drawBlockIcon(canvas, iconRect, item, paint)
+            if (item == -2) {
+                // Backpack key (v6.82.0), original icon.
+                paint.color = 0xFF8A5A33.toInt()
+                canvas.drawRoundRect(
+                    iconRect.left + iconRect.width() * 0.14f,
+                    iconRect.top + iconRect.height() * 0.18f,
+                    iconRect.right - iconRect.width() * 0.14f,
+                    iconRect.bottom,
+                    dp(6f), dp(6f), paint
+                )
+                paint.color = 0xFF6E4525.toInt()
+                canvas.drawRect(
+                    iconRect.left + iconRect.width() * 0.28f,
+                    iconRect.top + iconRect.height() * 0.48f,
+                    iconRect.right - iconRect.width() * 0.28f,
+                    iconRect.bottom - iconRect.height() * 0.14f,
+                    paint
+                )
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = dp(2.5f)
+                paint.color = 0xFFE3B84A.toInt()
+                canvas.drawRect(
+                    iconRect.left + iconRect.width() * 0.28f,
+                    iconRect.top + iconRect.height() * 0.48f,
+                    iconRect.right - iconRect.width() * 0.28f,
+                    iconRect.bottom - iconRect.height() * 0.14f,
+                    paint
+                )
+                paint.style = Paint.Style.FILL
+            } else if (item > 0) {
+                Textures.drawBlockIcon(canvas, iconRect, item, paint)
+            }
             paint.alpha = 255
             if (Enchants.isVariant(item)) {
                 // Gold diamond(s): one per enchantment (v1.34.0).
@@ -1101,12 +1137,14 @@ class HudView(
             textPaint.textSize = dp((10f) * Perf.fontScale(state.fontScaleIndex))
             textPaint.alpha = alpha
             canvas.drawText(
-                Items.name(item), rect.centerX(),
-                rect.bottom - dp(4f), textPaint
+                if (item == -2) "背包" else if (item > 0) {
+                    Items.name(item)
+                } else "",
+                rect.centerX(), rect.bottom - dp(4f), textPaint
             )
             textPaint.alpha = 255
             // Count badge, top-right corner, clear of the block.
-            val countText = Inventory.countLabel(have, state.inventory.creative).removePrefix("×")
+            val countText = if (item <= 0) "" else Inventory.countLabel(have, state.inventory.creative).removePrefix("×")
             textPaint.textSize = dp((13f) * Perf.fontScale(state.fontScaleIndex))
             val badgeW = textPaint.measureText(countText) + dp(9f)
             val badge = RectF(

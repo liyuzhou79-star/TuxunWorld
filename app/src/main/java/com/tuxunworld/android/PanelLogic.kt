@@ -330,7 +330,7 @@ object BagLayout {
     const val CELL_TARGET = 60f
     const val MIN_COLS = 8
     const val MAX_COLS = 16
-    const val HOTBAR_SLOTS = 12
+    const val HOTBAR_SLOTS = 10
     /** Classic storage grid (v6.81.0): 3 rows x 9. */
     const val STORAGE_COLS = 9
 
