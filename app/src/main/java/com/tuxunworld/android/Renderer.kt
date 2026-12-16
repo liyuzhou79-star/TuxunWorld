@@ -7352,6 +7352,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val v = villagers[vi]
             val erx = (v.xD - originX).toFloat()
             val erz = (v.zD - originZ).toFloat()
+            if (!entityVisible(erx, v.y, erz)) continue
             val swing = sin(v.walkPhase) * 0.14f
             // Profession colours: farmer green + straw hat,
             // woodcutter russet, fisher blue, mason grey.
@@ -7414,6 +7415,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             ) {
                 continue
             }
+            if (!entityVisible(erx, a.y, erz)) continue
             val flash = a.flash
             val swing = sin(a.walkPhase) * 0.12f
             val graze = if (a.grazeTimer > 0f) 0.22f else 0f
@@ -9188,6 +9190,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glDisable(GLES30.GL_BLEND)
     }
 
+    // Entity frustum cull (v6.158.0): monsters,
+    // villagers, animals and drops behind the
+    // camera used to emit every box every frame.
+    // The box is generous (half-width 2, y-1..y+3)
+    // so nothing on screen can be culled; planes
+    // are origin-relative like erx/erz.
+    private fun entityVisible(
+        erx: Float, y: Float, erz: Float
+    ): Boolean = Perf.aabbVisible(
+        frustumPlanes,
+        erx - 2f, y - 1f, erz - 2f,
+        erx + 2f, y + 3f, erz + 2f
+    )
+
     private fun drawMonsters() {
         if (monsters.isEmpty()) return
         dropData.clear()
@@ -9196,6 +9212,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val m = monsters[mi]
             val erx = (m.xD - originX).toFloat()
             val erz = (m.zD - originZ).toFloat()
+            if (!entityVisible(erx, m.y, erz)) continue
             val flash = m.flash
             if (m.kind == 1) {
                 // Jumper: round orange body, one big eye, big feet;
@@ -11149,6 +11166,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // uOrigin=0 variants.
             val rx = (d.xD - originX).toFloat()
             val rz = (d.zD - originZ).toFloat()
+            if (!entityVisible(rx, d.y, rz)) continue
             // Ground shadow (scan down through loaded
             // blocks only), cached per drop (v6.127.0):
             // same cell/start height and a fresh cache
