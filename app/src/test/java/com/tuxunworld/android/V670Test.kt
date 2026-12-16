@@ -70,12 +70,12 @@ class V670Test {
         val main = src("MainActivity.kt")
         assertTrue(main.contains("UiLogic.filterItems"))
         assertTrue(main.contains("UiLogic.crosshairCard"))
-        assertTrue(main.contains("UiLogic.foodLabel"))
+        assertFalse(main.contains("UiLogic.foodLabel"))
         assertTrue(main.contains("UiLogic.settingVisible"))
         assertTrue(main.contains("搜索物品"))
         assertTrue(main.contains("搜索设置"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 268"))
-        assertTrue(gradle.contains("versionName = \"6.117.0\""))
+        assertTrue(gradle.contains("versionCode = 269"))
+        assertTrue(gradle.contains("versionName = \"6.118.0\""))
     }
 }

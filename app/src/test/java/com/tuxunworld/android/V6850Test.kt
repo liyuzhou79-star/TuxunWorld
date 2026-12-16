@@ -41,14 +41,14 @@ class V6850Test {
         assertTrue(map.contains("private var legendOpen = false"))
         assertTrue(map.contains("if (!w.isEarth)"))
         assertTrue(map.contains("drawLegend(canvas)"))
-        assertTrue(map.contains("当前视口分布"))
+        assertFalse(map.contains("当前视口分布"))
     }
 
     @Test
     fun isolationAndVersion() {
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 268"))
-        assertTrue(gradle.contains("versionName = \"6.117.0\""))
+        assertTrue(gradle.contains("versionCode = 269"))
+        assertTrue(gradle.contains("versionName = \"6.118.0\""))
     }
 }

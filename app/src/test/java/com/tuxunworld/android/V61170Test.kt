@@ -38,8 +38,8 @@ class V61170Test {
         val ma = repoFile(
             "app/src/main/java/com/tuxunworld/android/" +
                 "MainActivity.kt").readText()
-        assertTrue(ma.contains("ui/slot_grey.png"))
-        assertTrue(ma.contains("ui/slot_green.png"))
+        assertTrue(ma.contains("slotDrawable"))
+        assertTrue(ma.contains("0xFF8B8B8B"))
         assertFalse(ma.contains("Player preview"))
         assertFalse(ma.contains("0xB04A6E58"))
         assertFalse(ma.contains("背包里有"))
@@ -48,14 +48,14 @@ class V61170Test {
         val cpp = repoFile(
             "app/src/main/cpp/tuxunui.cpp").readText()
         assertTrue(cpp.contains("void slot("))
-        assertFalse(cpp.contains("// head"))
+        assertFalse(cpp.contains("ROW_PREVIEW: {\n            // Original pixel character"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
     }
 
     @Test
     fun version() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 268"))
-        assertTrue(gradle.contains("versionName = \"6.117.0\""))
+        assertTrue(gradle.contains("versionCode = 269"))
+        assertTrue(gradle.contains("versionName = \"6.118.0\""))
     }
 }

@@ -1059,20 +1059,19 @@ class HudView(
             } else 0
             val have = rawHave
             val dimmed = item > 0 && !state.inventory.creative && have == 0
-            // Classic slot (v6.117.0), Kenney UI Pack CC0
-            // slot colours: dark border, white frame,
-            // light grey face, inner line (green when
-            // selected). Same slot as every bag cell.
+            // Classic slot (v6.117.0), classic slot (v6.118.0):
+            // dark top/left, white bottom/right,
+            // dark grey face. Same as every bag cell.
             paint.style = Paint.Style.FILL
             val slotA = (255 * idle).toInt()
-            paint.color = Color.argb(slotA, 116, 116, 135)
+            paint.color = Color.argb(slotA, 55, 55, 55)
             canvas.drawRect(rect, paint)
             paint.color = Color.argb(slotA, 255, 255, 255)
             canvas.drawRect(
                 rect.left + dp(2f), rect.top + dp(2f),
                 rect.right - dp(2f), rect.bottom - dp(2f), paint
             )
-            paint.color = Color.argb(slotA, 218, 220, 231)
+            paint.color = Color.argb(slotA, 139, 139, 139)
             canvas.drawRect(
                 rect.left + dp(4f), rect.top + dp(4f),
                 rect.right - dp(4f), rect.bottom - dp(4f), paint
@@ -1080,9 +1079,9 @@ class HudView(
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = dp(2f)
             paint.color = if (selected) {
-                Color.argb(slotA, 47, 215, 146)
+                Color.argb(slotA, 255, 255, 255)
             } else {
-                Color.argb(slotA, 150, 150, 163)
+                Color.argb(slotA, 139, 139, 139)
             }
             canvas.drawRect(
                 rect.left + dp(6f), rect.top + dp(6f),
@@ -1148,7 +1147,7 @@ class HudView(
             }
             // Name under the icon.
             textPaint.textSize = dp((10f) * Perf.fontScale(state.fontScaleIndex))
-            textPaint.color = 0xFF333340.toInt()
+            textPaint.color = Color.WHITE
             textPaint.alpha = alpha
             canvas.drawText(
                 if (item == -2) "背包" else if (item > 0 && have > 0) {

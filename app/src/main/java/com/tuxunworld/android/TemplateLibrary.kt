@@ -67,19 +67,14 @@ object TemplateLibrary {
         )
     )
 
-    /** Filter chips: all + continents + regions + cities. */
+    /** Filter chips: all + continents only (v6.118.0). */
     fun filters(): List<String> =
         listOf("全部") +
-            CATALOG.map { it.continent }.distinct() +
-            CATALOG.map { it.region }.distinct() +
-            CATALOG.map { it.city }.distinct()
+            CATALOG.map { it.continent }.distinct()
 
     fun filter(chip: String): List<Entry> =
         if (chip == "全部") CATALOG
-        else CATALOG.filter {
-            it.continent == chip || it.region == chip ||
-                it.city == chip
-        }
+        else CATALOG.filter { it.continent == chip }
 
     /**
      * Search (v6.16.0): name/city/region/tags substring,
@@ -117,8 +112,7 @@ object TemplateLibrary {
         val m = entry.baseMetersPerCell / scale
         return "比例 " + String.format(
             java.util.Locale.US, "%.2fx", scale
-        ) + " · 全图 $w×$h 格 · 每格约 " +
-            String.format(java.util.Locale.US, "%.1f", m) + " 米"
+        )
     }
 
     /** Template-only model block range (v6.10.0). */

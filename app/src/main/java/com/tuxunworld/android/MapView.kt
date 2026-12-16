@@ -743,8 +743,7 @@ class MapView(context: Context, private val state: GameState) :
         textPaint.textSize = 13f * d
         textPaint.textAlign = Paint.Align.LEFT
         canvas.drawText(
-            blocks.toString() + " 格  中心 " +
-                centerX.toInt() + ", " + centerZ.toInt(),
+            blocks.toString() + " 格",
             x, y - 6f * d, textPaint
         )
     }
@@ -844,18 +843,18 @@ class MapView(context: Context, private val state: GameState) :
                 top + 24f * d, textPaint
             )
         }
-        rowText(0, "当前视口分布", null, "", false)
+        rowText(0, "图例", null, "", false)
         rowText(
             1, "村庄", MapMarkers.VILLAGE_COLOR,
-            if (showVillages) "显示" else "隐藏", showVillages
+            "", showVillages
         )
         rowText(
             2, "林间大宅", MapMarkers.MANSION_COLOR,
-            if (showMansions) "显示" else "隐藏", showMansions
+            "", showMansions
         )
         rowText(
             3, "瞭望塔", MapMarkers.WATCHTOWER_COLOR,
-            if (showTowers) "显示" else "隐藏", showTowers
+            "", showTowers
         )
         for ((i, row) in rows.withIndex()) {
             val selected = if (row.biome == null) {
@@ -865,7 +864,7 @@ class MapView(context: Context, private val state: GameState) :
             }
             rowText(
                 4 + i, row.label, row.color,
-                String.format("%.1f%%", row.pct), selected
+                "", selected
             )
         }
         canvas.restore()

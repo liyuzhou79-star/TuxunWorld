@@ -46,7 +46,7 @@ class V6120Test {
         // Scale label: default 0.5 m per block.
         assertTrue(
             TemplateLibrary.scaleLabel(bj, 1f)
-                .contains("0.5 米")
+                .contains("1.00x")
         )
     }
 
@@ -177,7 +177,7 @@ class V6120Test {
     @Test
     fun versionPins612() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 268"))
-        assertTrue(gradle.contains("versionName = \"6.117.0\""))
+        assertTrue(gradle.contains("versionCode = 269"))
+        assertTrue(gradle.contains("versionName = \"6.118.0\""))
     }
 }

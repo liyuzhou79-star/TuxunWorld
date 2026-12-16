@@ -36,13 +36,13 @@ class V6220Test {
             1, TemplateLibrary.search("上海", "全部").size
         )
         assertEquals(
-            1, TemplateLibrary.filter("华东").size
+            1, TemplateLibrary.filter("欧洲").size
         )
         assertEquals(
             3, TemplateLibrary.filter("亚洲").size
         )
         assertTrue(
-            TemplateLibrary.filters().contains("华东")
+            TemplateLibrary.filters().contains("欧洲")
         )
         // Preview ships in-app, data pack does not.
         assertTrue(
@@ -132,7 +132,7 @@ class V6220Test {
         assertTrue(bake.contains("121.485"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 268"))
-        assertTrue(gradle.contains("versionName = \"6.117.0\""))
+        assertTrue(gradle.contains("versionCode = 269"))
+        assertTrue(gradle.contains("versionName = \"6.118.0\""))
     }
 }

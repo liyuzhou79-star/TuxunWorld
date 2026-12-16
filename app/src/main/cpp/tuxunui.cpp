@@ -132,20 +132,18 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
     frame(x, y + off, w, h, dp(1.5f), argb(0xAA0A1620));
 }
 
-// Classic inventory slot (v6.117.0): Kenney UI Pack
-// 2.0 (CC0) slot colours -- dark border, white frame,
-// light grey face, inner line (green when selected).
-// Every item cell uses this; no bevel gradient face.
+// Classic inventory slot (v6.118.0), original redraw
+// of the approved reference: dark grey face 8B8B8B,
+// dark top/left edge 373737, white bottom/right edge.
+// Selected: lighter face. Every item cell uses this.
 void slot(float x, float y, float w, float h,
           bool selected, float alpha) {
-    rect(x, y, w, h, argb(0xFF747487, alpha));
-    rect(x + dp(2), y + dp(2), w - dp(4), h - dp(4),
+    rect(x, y, w, h, argb(0xFF373737, alpha));
+    float e = dp(selected ? 4 : 3);
+    rect(x + e, y + e, w - e, h - e,
          argb(0xFFFFFFFF, alpha));
-    rect(x + dp(4), y + dp(4), w - dp(8), h - dp(8),
-         argb(0xFFDADCE7, alpha));
-    frame(x + dp(6), y + dp(6), w - dp(12), h - dp(12),
-          dp(2), argb(selected ? 0xFF2FD792 : 0xFF9696A3,
-                      alpha));
+    rect(x + e, y + e, w - e * 2, h - e * 2,
+         argb(selected ? 0xFFA6A6A6 : 0xFF8B8B8B, alpha));
 }
 
 // ---- label atlas -----------------------------------------------------------
@@ -2307,11 +2305,11 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                     if (row.dyn1 >= 0) {
                         dynTextCenter(row.dyn1, r.x + r.w * 0.5f,
                                       r.y + r.h * 0.88f, dp(nh),
-                                      argb(0xFF333340, alpha));
+                                      white);
                     } else {
                         label(itemLabel(row.item), r.x + r.w * 0.5f,
                               r.y + r.h * 0.88f, dp(nh),
-                              argb(0xFF333340, alpha));
+                              white);
                     }
                 }
                 if (row.count != 0) {
@@ -2694,7 +2692,7 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
                 cx + s * 0.45f, cy - s * 1.05f, dp(3),
                 argb(0xFF5A3A1E, ha));
             label(L_BAG, cx, r.y + r.h * 0.88f, dp(11),
-                  argb(0xFF333340, ha));
+                  argb(0xFFFFFFFF, ha));
             continue;
         }
         if (item > 0) {
@@ -2702,7 +2700,7 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
                      slot * 0.74f, item, alpha);
             label(itemLabel(item), r.x + r.w * 0.5f,
                   r.y + r.h * 0.88f, dp(11),
-                  argb(0xFF333340, alpha));
+                  white);
         }
         if (item >= 1000) {
             enchantDiamonds(r.x + dp(11), r.y + dp(11), dp(6),

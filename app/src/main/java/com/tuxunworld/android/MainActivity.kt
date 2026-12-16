@@ -244,33 +244,39 @@ class MainActivity : Activity() {
         return states
     }
 
-    private var slotGreyBmp: android.graphics.Bitmap? = null
-    private var slotGreenBmp: android.graphics.Bitmap? = null
-
     /**
-     * Classic inventory slot (v6.117.0): Kenney UI Pack
-     * 2.0 (CC0) button_square_depth_line artwork from
-     * assets/ui -- light grey face, grey border, inner
-     * line; green inner line when selected. Every item
-     * cell in the game uses this, empty cells included,
-     * so the grid is readable at a glance. No generated
-     * gradient faces.
+     * Classic inventory slot (v6.118.0), original
+     * redraw of the approved reference: dark grey
+     * face 8B8B8B on a light grey panel, dark top/
+     * left edge 373737, white bottom/right edge
+     * (inset look). Selected: lighter face, thicker
+     * white edge. Every item cell in the game uses
+     * this, empty cells included.
      */
     private fun slotDrawable(
         selected: Boolean
     ): android.graphics.drawable.Drawable {
-        val bmp = if (selected) {
-            slotGreenBmp ?: android.graphics.BitmapFactory
-                .decodeStream(assets.open("ui/slot_green.png"))
-                .also { slotGreenBmp = it }
-        } else {
-            slotGreyBmp ?: android.graphics.BitmapFactory
-                .decodeStream(assets.open("ui/slot_grey.png"))
-                .also { slotGreyBmp = it }
+        fun layer(c: Int): GradientDrawable {
+            val d = GradientDrawable()
+            d.shape = GradientDrawable.RECTANGLE
+            d.cornerRadius = 0f
+            d.setColor(c)
+            return d
         }
-        return android.graphics.drawable.BitmapDrawable(
-            resources, bmp
+        val edge = dp(if (selected) 4 else 3)
+        val layers = android.graphics.drawable.LayerDrawable(
+            arrayOf(
+                layer(0xFF373737.toInt()),
+                layer(0xFFFFFFFF.toInt()),
+                layer(
+                    if (selected) 0xFFA6A6A6.toInt()
+                    else 0xFF8B8B8B.toInt()
+                )
+            )
         )
+        layers.setLayerInset(1, edge, edge, 0, 0)
+        layers.setLayerInset(2, edge, edge, edge, edge)
+        return layers
     }
 
     /**
@@ -862,7 +868,7 @@ class MainActivity : Activity() {
         panel.addView(title)
 
         val subtitle = TextView(this)
-        subtitle.text = "图寻世界 · 方块沙盒，挖矿盖房"
+        subtitle.text = ""
         subtitle.textSize = fs(16f)
         subtitle.setTextColor(0xFFBFE3F2.toInt())
         subtitle.gravity = Gravity.CENTER
@@ -893,7 +899,7 @@ class MainActivity : Activity() {
         panel.addView(aboutButton)
 
         val version = TextView(this)
-        version.text = "v" + appVersionName() + " · 免费开源"
+        version.text = "v" + appVersionName()
         version.textSize = fs(13f)
         version.setTextColor(0x99FFFFFF.toInt())
         version.gravity = Gravity.CENTER
@@ -1365,13 +1371,13 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(18), dp(12), dp(18), dp(12))
-        panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
+        panel.background = rounded(0xFFC6C6C6.toInt(), 0)
 
         val title = TextView(this)
         inventoryTitleView = title
         title.text = "背包"
         title.textSize = fs(24f)
-        title.setTextColor(Color.WHITE)
+        title.setTextColor(0xFF2B2B2B.toInt())
         title.gravity = Gravity.CENTER
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
         panel.addView(title)
@@ -1390,7 +1396,7 @@ class MainActivity : Activity() {
         // category, stacked with the category tabs.
         val search = EditText(this)
         pixelizeInput(search)
-        search.hint = "搜索物品（名称、说明、分类）"
+        search.hint = "搜索物品"
         search.textSize = fs(16f)
         search.setTextColor(Color.WHITE)
         search.setHintTextColor(0x99FFFFFF.toInt())
@@ -1442,7 +1448,7 @@ class MainActivity : Activity() {
 
         inventoryPreview = TextView(this)
         inventoryPreview.textSize = fs(15f)
-        inventoryPreview.setTextColor(0xFFBFE3F2.toInt())
+        inventoryPreview.setTextColor(0xFF2B2B2B.toInt())
         inventoryPreview.gravity = Gravity.CENTER
         inventoryPreview.maxLines = 2
         inventoryPreview.ellipsize =
@@ -1551,7 +1557,7 @@ class MainActivity : Activity() {
                 val text = TextView(this)
                 text.text = label
                 text.textSize = fs(13f)
-                text.setTextColor(0xFF4A4A55.toInt())
+                text.setTextColor(Color.WHITE)
                 text.typeface =
                     android.graphics.Typeface.DEFAULT_BOLD
                 text.gravity = Gravity.CENTER
@@ -1587,7 +1593,7 @@ class MainActivity : Activity() {
         val titleText = TextView(this)
         titleText.text = "背包"
         titleText.textSize = fs(22f)
-        titleText.setTextColor(Color.WHITE)
+        titleText.setTextColor(0xFF2B2B2B.toInt())
         titleText.typeface = android.graphics.Typeface.DEFAULT_BOLD
         titleRow.addView(
             titleText,
@@ -1645,7 +1651,7 @@ class MainActivity : Activity() {
         val craftTitle = TextView(this)
         craftTitle.text = "合成"
         craftTitle.textSize = fs(16f)
-        craftTitle.setTextColor(Color.WHITE)
+        craftTitle.setTextColor(0xFF2B2B2B.toInt())
         craftTitle.typeface =
             android.graphics.Typeface.DEFAULT_BOLD
         craftTitle.gravity = Gravity.CENTER
@@ -1677,7 +1683,7 @@ class MainActivity : Activity() {
         val arrow = TextView(this)
         arrow.text = "→"
         arrow.textSize = fs(28f)
-        arrow.setTextColor(Color.WHITE)
+        arrow.setTextColor(0xFF2B2B2B.toInt())
         arrow.gravity = Gravity.CENTER
         craftRow.addView(
             arrow,
@@ -1717,8 +1723,9 @@ class MainActivity : Activity() {
         craftCol.addView(craftRow)
         val info = TextView(this)
         info.text = bagInfoText()
-        info.textSize = fs(14f)
-        info.setTextColor(0xFFBFE3F2.toInt())
+        info.textSize = fs(15f)
+        info.setTextColor(0xFF2B2B2B.toInt())
+        info.typeface = android.graphics.Typeface.DEFAULT_BOLD
         info.maxLines = 4
         craftCol.addView(
             info,
@@ -1852,7 +1859,7 @@ class MainActivity : Activity() {
             name.textSize = BagLayout.hotbarNameH(
                 contentWDp, Perf.fontScale(state.fontScaleIndex)
             )
-            name.setTextColor(0xFF333340.toInt())
+            name.setTextColor(Color.WHITE)
             name.typeface = android.graphics.Typeface.DEFAULT_BOLD
             name.gravity = Gravity.CENTER
             name.maxLines = 1
@@ -1900,7 +1907,7 @@ class MainActivity : Activity() {
         val items = bagItems()
         if (items.isEmpty() || items.all { it <= 0 }) {
             val empty = TextView(this)
-            empty.text = "没有找到符合的物品，换个关键词试试"
+            empty.text = "没有物品"
             empty.textSize = fs(16f)
             empty.setTextColor(0xFFBFE3F2.toInt())
             empty.gravity = Gravity.CENTER
@@ -2352,7 +2359,7 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(14), dp(10), dp(14), dp(10))
-        panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
+        panel.background = rounded(0xFFC6C6C6.toInt(), 0)
         // Tap blank panel space: put the held stack back.
         panel.isClickable = true
         panel.setOnClickListener {
@@ -2370,14 +2377,14 @@ class MainActivity : Activity() {
         val title = TextView(this)
         title.text = "箱子"
         title.textSize = fs(23f)
-        title.setTextColor(Color.WHITE)
+        title.setTextColor(0xFF2B2B2B.toInt())
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
         titleRow.addView(
             title,
             LinearLayout.LayoutParams(0, dp(46), 1f)
         )
         val hint = TextView(this)
-        hint.text = "点格拿起 · 再点放下 · 长按整组转移"
+        hint.text = ""
         hint.textSize = fs(13f)
         hint.setTextColor(0xFFBFE3F2.toInt())
         titleRow.addView(hint)
@@ -2473,9 +2480,9 @@ class MainActivity : Activity() {
 
         chestDetail = TextView(this)
         chestDetail.textSize = fs(14f)
-        chestDetail.setTextColor(0xFFBFE3F2.toInt())
+        chestDetail.setTextColor(0xFF2B2B2B.toInt())
         chestDetail.maxLines = 2
-        chestDetail.background = rounded(0xCC16262E.toInt(), 12)
+        chestDetail.background = rounded(0xFFB8B8B8.toInt(), 0)
         chestDetail.setPadding(dp(12), dp(5), dp(12), dp(5))
         panel.addView(
             chestDetail,
@@ -3009,7 +3016,7 @@ class MainActivity : Activity() {
         panel.addView(title)
 
         val hint = TextView(this)
-        hint.text = "点一行合成一次，材料从背包里扣；做好的工具在背包里换到快捷栏"
+        hint.text = ""
         hint.textSize = fs(14f)
         hint.setTextColor(0xFFBFE3F2.toInt())
         hint.gravity = Gravity.CENTER
@@ -3281,7 +3288,7 @@ class MainActivity : Activity() {
         val options = Enchants.optionsFor(state.inventory)
         if (options.isEmpty()) {
             val empty = TextView(this)
-            empty.text = "背包里还没有工具，先去合成一把镐、斧、锄或钓鱼竿再来附魔"
+            empty.text = "没有工具"
             empty.textSize = fs(16f)
             empty.setTextColor(Color.WHITE)
             empty.gravity = Gravity.CENTER
@@ -3884,18 +3891,18 @@ class MainActivity : Activity() {
         nameInput.setText("世界" + (saveEntries.size + 1))
         layout.addView(nameInput)
         val seedInput = EditText(this)
-        seedInput.hint = "种子（留空随机，可填数字或任意文字）"
+        seedInput.hint = "种子（留空随机）"
         pixelizeInput(seedInput)
         layout.addView(seedInput)
         val modeGroup = android.widget.RadioGroup(this)
         modeGroup.orientation = LinearLayout.HORIZONTAL
         val survivalRadio = android.widget.RadioButton(this)
-        survivalRadio.text = "生存（空手开局）"
+        survivalRadio.text = "生存"
         survivalRadio.buttonDrawable = pixelCheckDrawable()
         survivalRadio.setTextColor(Color.WHITE)
         survivalRadio.id = View.generateViewId()
         val creativeRadio = android.widget.RadioButton(this)
-        creativeRadio.text = "创造（全物品无限）"
+        creativeRadio.text = "创造"
         creativeRadio.buttonDrawable = pixelCheckDrawable()
         creativeRadio.setTextColor(Color.WHITE)
         creativeRadio.id = View.generateViewId()
@@ -3909,7 +3916,7 @@ class MainActivity : Activity() {
         // Templates live in the template library
         // (v6.10.0); new-world creates main worlds only.
         val templateHint = TextView(this)
-        templateHint.text = "真实地球模板（冰岛）在主菜单「模板库」里创建"
+        templateHint.text = ""
         templateHint.textSize = fs(14f)
         layout.addView(templateHint)
         val exaggeratedCheck = android.widget.CheckBox(this)
@@ -3991,7 +3998,7 @@ class MainActivity : Activity() {
         // expand-more secondary menu (area / layers /
         // layer height). Touch rows are 52dp tall.
         val abstractCheck = android.widget.CheckBox(this)
-        abstractCheck.text = "抽象的地形生成器（层叠生态）"
+        abstractCheck.text = "抽象的地形生成器"
         abstractCheck.buttonDrawable = pixelCheckDrawable()
         abstractCheck.setTextColor(Color.WHITE)
         abstractCheck.textSize = fs(16f)
@@ -4035,7 +4042,7 @@ class MainActivity : Activity() {
         )
         layout.addView(abstractProbSeek)
         val abstractMoreButton = Button(this)
-        abstractMoreButton.text = "展开更多（面积 / 层数 / 层高差）"
+        abstractMoreButton.text = "展开更多"
         abstractMoreButton.isAllCaps = false
         abstractMoreButton.setTextColor(Color.WHITE)
         abstractMoreButton.stateListAnimator = null
@@ -5724,7 +5731,7 @@ class MainActivity : Activity() {
         content.addView(digSpeedButton)
         groupHeader("游戏")
         val fpsNote = TextView(this)
-        fpsNote.text = "高帧更耗电、更发热；发热明显时把帧率上限调低一点。"
+        fpsNote.text = ""
         fpsNote.textSize = fs(14f)
         fpsNote.setTextColor(0xFFBFE3F2.toInt())
         fpsNote.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -5762,7 +5769,7 @@ class MainActivity : Activity() {
         content.addView(musicSwitch)
         val ambienceSwitch = Switch(this)
         pixelizeSwitch(ambienceSwitch)
-        ambienceSwitch.text = "环境声（鸟鸣虫鸣风声浪声）"
+        ambienceSwitch.text = "环境声"
         ambienceSwitch.textSize = fs(17f)
         ambienceSwitch.setTextColor(Color.WHITE)
         ambienceSwitch.isChecked = settingAmbience
@@ -5800,7 +5807,7 @@ class MainActivity : Activity() {
         content.addView(minimapSwitch)
         val regionSwitch = Switch(this)
         pixelizeSwitch(regionSwitch)
-        regionSwitch.text = "区域名称（左上角）"
+        regionSwitch.text = "区域名称"
         regionSwitch.textSize = fs(17f)
         regionSwitch.setTextColor(Color.WHITE)
         regionSwitch.isChecked = state.showRegionLabel
@@ -5812,7 +5819,7 @@ class MainActivity : Activity() {
         content.addView(regionSwitch)
         val weatherSwitch = Switch(this)
         pixelizeSwitch(weatherSwitch)
-        weatherSwitch.text = "天气（雨雪雷雾）"
+        weatherSwitch.text = "天气"
         weatherSwitch.textSize = fs(17f)
         weatherSwitch.setTextColor(Color.WHITE)
         weatherSwitch.isChecked = state.weatherEnabled
@@ -5825,7 +5832,7 @@ class MainActivity : Activity() {
         content.addView(weatherSwitch)
         val exaggeratedSwitch = Switch(this)
         pixelizeSwitch(exaggeratedSwitch)
-        exaggeratedSwitch.text = "夸张的地形生成器（新建存档生效）"
+        exaggeratedSwitch.text = "夸张的地形生成器"
         exaggeratedSwitch.textSize = fs(17f)
         exaggeratedSwitch.setTextColor(Color.WHITE)
         exaggeratedSwitch.isChecked = settingExaggerated
@@ -5837,7 +5844,7 @@ class MainActivity : Activity() {
         content.addView(exaggeratedSwitch)
         val styleSwitch = Switch(this)
         pixelizeSwitch(styleSwitch)
-        styleSwitch.text = "写实风贴图（关=像素风，立即生效）"
+        styleSwitch.text = "写实风贴图"
         styleSwitch.textSize = fs(17f)
         styleSwitch.setTextColor(Color.WHITE)
         styleSwitch.isChecked = settingStyle == 1
@@ -5852,7 +5859,7 @@ class MainActivity : Activity() {
         content.addView(styleSwitch)
         val nativeSwitch = Switch(this)
         pixelizeSwitch(nativeSwitch)
-        nativeSwitch.text = "快速生成地形（关掉更慢但更稳）"
+        nativeSwitch.text = "快速生成地形"
         nativeSwitch.textSize = fs(17f)
         nativeSwitch.setTextColor(Color.WHITE)
         nativeSwitch.isChecked = state.nativeMeshing
@@ -5865,7 +5872,7 @@ class MainActivity : Activity() {
         content.addView(nativeSwitch)
         val simplifySwitch = Switch(this)
         pixelizeSwitch(simplifySwitch)
-        simplifySwitch.text = "远处地形省电简化（只简化方块范围外的光滑地平线）"
+        simplifySwitch.text = "远处地形省电简化"
         simplifySwitch.textSize = fs(17f)
         simplifySwitch.setTextColor(Color.WHITE)
         simplifySwitch.isChecked = state.autoSimplify
@@ -5894,7 +5901,7 @@ class MainActivity : Activity() {
         // or group; clearing restores everything.
         val settingSearch = EditText(this)
         pixelizeInput(settingSearch)
-        settingSearch.hint = "搜索设置（画面、音量、帧率…）"
+        settingSearch.hint = "搜索设置"
         settingSearch.textSize = fs(16f)
         settingSearch.setTextColor(Color.WHITE)
         settingSearch.setHintTextColor(0x99FFFFFF.toInt())
@@ -6121,7 +6128,7 @@ class MainActivity : Activity() {
 
         saveSearch = EditText(this)
         pixelizeInput(saveSearch)
-        saveSearch.hint = "搜索存档名字"
+        saveSearch.hint = "搜索存档"
         saveSearch.setTextColor(Color.WHITE)
         saveSearch.setHintTextColor(0x88FFFFFF.toInt())
         saveSearch.background = rounded(0x33FFFFFF, 12)
@@ -6141,10 +6148,9 @@ class MainActivity : Activity() {
         saveListView.setOnItemClickListener { _, _, position, _ ->
             val entry = filteredSaves.getOrNull(position) ?: return@setOnItemClickListener
             SoundFx.playClick()
-            if (loadSave(entry)) {
+            showSaveDetail(entry) {
                 savesOverlay.visibility = View.GONE
                 menuOverlay.visibility = View.GONE
-                startPlaying()
             }
         }
         val listLp = LinearLayout.LayoutParams(dp(620), dp(320))
@@ -6248,16 +6254,7 @@ class MainActivity : Activity() {
             val detailView = texts.findViewWithTag<TextView>("detail")
             val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
                 .format(Date(entry.updatedAt))
-            detailView.text = "种子 " + entry.seed +
-                (if (entry.exaggerated) {
-                            " · 夸张地形 ×" +
-                                TerrainScale.label(entry.exaggeratedLevel)
-                        } else {
-                            ""
-                        }) +
-                " · 地下深 " + entry.undergroundDepth + " 格" +
-                " · 大小 " + SaveStore.formatSize(entry.sizeBytes) +
-                " · 上次游玩 " + date
+            detailView.text = date
             detailView.textSize = fs(14f)
             detailView.setTextColor(0xFFBFE3F2.toInt())
             row.findViewWithTag<Button>("rename").setOnClickListener {
@@ -6280,9 +6277,7 @@ class MainActivity : Activity() {
         else tabbed.filter { it.name.contains(query, ignoreCase = true) }
         saveAdapter.notifyDataSetChanged()
         val total = saveStore.totalSize(saveEntries)
-        saveTotalText.text = (if (savesTemplateTab) "模板库" else "图寻世界") +
-            " · 共 ${tabbed.size} 个存档（上限 ${SaveStore.MAX_SAVES}）" +
-            " · 全部大小 " + SaveStore.formatSize(total)
+        saveTotalText.text = ""
         if (state.panelKind == NativeUi.PANEL_SAVES) {
             savesWindowStart = PanelLogic.windowStart(
                 filteredSaves.size,
@@ -6290,6 +6285,40 @@ class MainActivity : Activity() {
             )
             queueNativePanel(NativeUi.PANEL_SAVES)
         }
+    }
+
+    /**
+     * Save detail confirm (v6.118.0): the list shows
+     * name + date only; seed / exaggerated / depth /
+     * size live here, entering needs a confirm tap.
+     */
+    private fun showSaveDetail(
+        entry: SaveEntry, onEnter: () -> Unit
+    ) {
+        val date = SimpleDateFormat(
+            "yyyy-MM-dd HH:mm", Locale.CHINA
+        ).format(Date(entry.updatedAt))
+        val detail = "种子 " + entry.seed +
+            (if (entry.exaggerated) {
+                "\n夸张地形 ×" +
+                    TerrainScale.label(entry.exaggeratedLevel)
+            } else {
+                ""
+            }) +
+            "\n地下深 " + entry.undergroundDepth + " 格" +
+            "\n大小 " + SaveStore.formatSize(entry.sizeBytes) +
+            "\n上次游玩 " + date
+        AlertDialog.Builder(this)
+            .setTitle(entry.name)
+            .setMessage(detail)
+            .setPositiveButton("进入") { _, _ ->
+                if (loadSave(entry)) {
+                    onEnter()
+                    startPlaying()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .showPixel()
     }
 
     private fun renameSaveDialog(entry: SaveEntry) {
@@ -6364,7 +6393,7 @@ class MainActivity : Activity() {
         title.typeface = android.graphics.Typeface.DEFAULT_BOLD
         column.addView(title)
         val sub = TextView(this)
-        sub.text = "真实地球模板 · 与主世界分开保存"
+        sub.text = ""
         sub.textSize = fs(15f)
         sub.setTextColor(0xFF9FC6D8.toInt())
         column.addView(sub)
@@ -6372,7 +6401,7 @@ class MainActivity : Activity() {
         // on the chips; typing never rebuilds the page.
         val search = EditText(this)
         pixelizeInput(search)
-        search.hint = "搜索模板：北京 / 冰岛 / 城市"
+        search.hint = "搜索想要的地区"
         search.setText(templateQuery)
         search.setSelection(templateQuery.length)
         search.textSize = fs(16f)
@@ -6485,7 +6514,7 @@ class MainActivity : Activity() {
         )
         if (entries.isEmpty()) {
             val empty = TextView(this)
-            empty.text = "没有找到模板，换个关键词试试"
+            empty.text = "没有模板"
             empty.textSize = fs(15f)
             empty.setTextColor(0xFF9FC6D8.toInt())
             empty.setPadding(0, dp(18), 0, dp(6))
@@ -6515,8 +6544,7 @@ class MainActivity : Activity() {
             name.typeface = android.graphics.Typeface.DEFAULT_BOLD
             texts.addView(name)
             val meta = TextView(this)
-            meta.text = entry.continent + " · " + entry.region +
-                " · " + entry.city + "\n" + entry.tags
+            meta.text = entry.continent
             meta.textSize = fs(14f)
             meta.setTextColor(0xFFBFE3F2.toInt())
             texts.addView(meta)
@@ -6550,14 +6578,14 @@ class MainActivity : Activity() {
         val mine = TemplateLibrary.tabSaves(saveEntries, true)
         if (mine.isEmpty()) {
             val empty = TextView(this)
-            empty.text = "还没有模板存档，点上面的模板创建第一个"
+            empty.text = "还没有模板存档"
             empty.textSize = fs(14f)
             empty.setTextColor(0xFF9FC6D8.toInt())
             templateSavesBox.addView(empty)
         }
         for (entry in mine) {
             val row = Button(this)
-            row.text = entry.name + " · 继续游玩"
+            row.text = entry.name
             row.isAllCaps = false
             row.textSize = fs(16f)
             row.setTextColor(Color.WHITE)
@@ -6566,10 +6594,9 @@ class MainActivity : Activity() {
                 0xFF1D4257.toInt(), 0xFF16303F.toInt()
             )
             row.setOnClickListener {
-                if (loadSave(entry)) {
+                showSaveDetail(entry) {
                     templateOverlay.visibility = View.GONE
                     menuOverlay.visibility = View.GONE
-                    startPlaying()
                 }
             }
             templateSavesBox.addView(
@@ -6599,13 +6626,7 @@ class MainActivity : Activity() {
         }
         layout.addView(preview, LinearLayout.LayoutParams(-1, dp(220)))
         val tags = TextView(this)
-        tags.text = entry.continent + " · " + entry.region +
-            " · " + entry.city + "\n" + entry.tags +
-            if (entry.kind.isNotEmpty()) {
-                "\n" + entry.kind
-            } else {
-                ""
-            } +
+        tags.text = entry.continent +
             if (entry.attribution.isNotEmpty()) {
                 "\n" + entry.attribution
             } else {
@@ -6854,7 +6875,7 @@ class MainActivity : Activity() {
         layer.addView(touch, FrameLayout.LayoutParams(-1, -1))
         panelSearch = EditText(this)
         pixelizeInput(panelSearch)
-        panelSearch.hint = "搜索存档名字"
+        panelSearch.hint = "搜索存档"
         panelSearch.setTextColor(Color.WHITE)
         panelSearch.setHintTextColor(0xAAFFFFFF.toInt())
         panelSearch.background = rounded(0xE61E3A4A.toInt(), 14, 0x55FFFFFF, 1)
@@ -7109,7 +7130,7 @@ class MainActivity : Activity() {
                     4 -> {
                         toggle("天气（雨雪雷雾）", state.weatherEnabled)
                         toggle(
-                            "夸张的地形生成器（新建存档生效）",
+                            "夸张的地形生成器",
                             settingExaggerated
                         )
                         cycle(
@@ -7160,10 +7181,7 @@ class MainActivity : Activity() {
                 footer0 = NativeUi.L_NEW_SAVE
                 footer1 = NativeUi.L_CLOSE
                 val total = saveStore.totalSize(saveEntries)
-                subtitle = dyn.add(
-                    "共 ${saveEntries.size} 个存档（上限 ${SaveStore.MAX_SAVES}）" +
-                        " · 全部大小 " + SaveStore.formatSize(total)
-                )
+                subtitle = -1
                 totalRows = filteredSaves.size
                 windowStart = savesWindowStart.coerceIn(
                     0, maxOf(0, totalRows - 1)
@@ -7174,17 +7192,8 @@ class MainActivity : Activity() {
                     val entry = filteredSaves[i]
                     val name = entry.name +
                         if (entry.id == currentSaveId) "（当前）" else ""
-                    val detail = "种子 " + entry.seed +
-                        (if (entry.exaggerated) {
-                            " · 夸张地形 ×" +
-                                TerrainScale.label(entry.exaggeratedLevel)
-                        } else {
-                            ""
-                        }) +
-                        " · 地下深 " + entry.undergroundDepth +
-                        " 格 · 大小 " +
-                        SaveStore.formatSize(entry.sizeBytes) +
-                        " · 上次游玩 " + dateFormat.format(Date(entry.updatedAt))
+                    val detail =
+                        dateFormat.format(Date(entry.updatedAt))
                     rows.add(
                         NativeUi.PanelRow(
                             type = NativeUi.ROW_SAVE,
@@ -7197,7 +7206,7 @@ class MainActivity : Activity() {
                     rows.add(
                         NativeUi.PanelRow(
                             type = NativeUi.ROW_TEXT,
-                            dyn1 = dyn.add("还没有存档，点下面「新建世界」开始")
+                            dyn1 = dyn.add("还没有存档")
                         )
                     )
                     totalRows = 1
@@ -7893,10 +7902,9 @@ class MainActivity : Activity() {
             NativeUi.PANEL_SAVES -> {
                 val entry = filteredSaves.getOrNull(row) ?: return
                 SoundFx.playClick()
-                if (loadSave(entry)) {
+                showSaveDetail(entry) {
                     hideNativePanel()
                     hideMenu()
-                    startPlaying()
                 }
             }
         }
@@ -7918,7 +7926,7 @@ class MainActivity : Activity() {
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER
         val hint = TextView(this)
-        hint.text = "拖动按钮到想要的位置"
+        hint.text = ""
         hint.textSize = fs(16f)
         hint.setTextColor(Color.WHITE)
         hint.setShadowLayer(3f, 0f, 1f, Color.BLACK)

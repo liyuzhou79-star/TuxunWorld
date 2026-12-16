@@ -37,7 +37,7 @@ class V6160Test {
         val main = repoFile(
             "app/src/main/java/com/tuxunworld/android/MainActivity.kt"
         ).readText()
-        assertTrue(main.contains("搜索模板"))
+        assertTrue(main.contains("搜索想要的地区"))
         assertTrue(main.contains("TemplateLibrary.search"))
         val world = repoFile(
             "app/src/main/java/com/tuxunworld/android/World.kt"
@@ -45,7 +45,7 @@ class V6160Test {
         assertTrue(world.contains("Blocks.SIGN_BLOCK"))
         assertTrue(world.contains("Blocks.AC_UNIT"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 268"))
-        assertTrue(gradle.contains("versionName = \"6.117.0\""))
+        assertTrue(gradle.contains("versionCode = 269"))
+        assertTrue(gradle.contains("versionName = \"6.118.0\""))
     }
 }

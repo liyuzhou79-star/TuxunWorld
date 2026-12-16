@@ -42,7 +42,7 @@ class V6100Test {
         assertTrue(
             TemplateLibrary.scaleLabel(
                 TemplateLibrary.CATALOG[0], 1f
-            ).contains("8000")
+            ).contains("1.00x")
         )
     }
 
@@ -104,7 +104,7 @@ class V6100Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 268"))
-        assertTrue(gradle.contains("versionName = \"6.117.0\""))
+        assertTrue(gradle.contains("versionCode = 269"))
+        assertTrue(gradle.contains("versionName = \"6.118.0\""))
     }
 }

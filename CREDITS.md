@@ -388,8 +388,6 @@ Tellus（LGPL-3.0）比例尺与标点传送交互、CityBuilder（MIT）
 按 ODbL 相同方式共享，与 GPLv3 代码分开标注；高度推断与
 立面样式为本项目原创规则，开源对照台账同北京条目。
 
-## 界面槽位（assets/ui/slot_grey.png、slot_green.png）
+## 界面槽位
 
-Kenney — UI Pack 2.0（CC0），页面 https://kenney.nl/assets/ui-pack 。
-取 Grey/Green Double 的 button_square_depth_line 原图作全游戏物品
-格子（背包/箱子/物品栏），未改图；画布侧槽位按该素材原色绘制。
+经典槽位为原创重绘（浅灰面板、深灰格面、深上左白下右），无第三方素材。
