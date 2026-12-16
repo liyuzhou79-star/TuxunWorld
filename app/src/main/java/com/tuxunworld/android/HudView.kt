@@ -581,7 +581,11 @@ class HudView(
         // Resident small label on its own row below the
         // status capsule (v1.71.0): both used to draw at
         // the same top-left corner and overlapped.
-        val labelTop = dp(RegionLabel.labelTopDp(fontScale))
+        // Below the hunger row (v6.84.0): the ecology
+        // name used to sit on top of the hearts.
+        val labelTop = dp(
+            maxOf(RegionLabel.labelTopDp(fontScale), 98f)
+        )
         val labelLeft = dp(RegionLabel.LABEL_LEFT_DP)
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.textSize = dp(15f) * fontScale
@@ -1056,11 +1060,12 @@ class HudView(
         for ((index, item) in (state.hotbar + listOf(-2)).withIndex()) {
             val rect = hotbarRect(index)
             val selected = index == state.selected
-            val have = if (item > 0) {
+            val rawHave = if (item > 0) {
                 BagSlots.slotCount(
                     state.hotbar, index, state.inventory.count(item)
                 )
             } else 0
+            val have = rawHave
             val dimmed = item > 0 && !state.inventory.creative && have == 0
             paint.style = Paint.Style.FILL
             paint.color = if (selected) {
@@ -1113,7 +1118,7 @@ class HudView(
                     paint
                 )
                 paint.style = Paint.Style.FILL
-            } else if (item > 0) {
+            } else if (item > 0 && have > 0) {
                 Textures.drawBlockIcon(canvas, iconRect, item, paint)
             }
             paint.alpha = 255
@@ -1137,14 +1142,14 @@ class HudView(
             textPaint.textSize = dp((10f) * Perf.fontScale(state.fontScaleIndex))
             textPaint.alpha = alpha
             canvas.drawText(
-                if (item == -2) "背包" else if (item > 0) {
+                if (item == -2) "背包" else if (item > 0 && have > 0) {
                     Items.name(item)
                 } else "",
                 rect.centerX(), rect.bottom - dp(4f), textPaint
             )
             textPaint.alpha = 255
             // Count badge, top-right corner, clear of the block.
-            val countText = if (item <= 0) "" else Inventory.countLabel(have, state.inventory.creative).removePrefix("×")
+            val countText = if (item <= 0 || have <= 0) "" else Inventory.countLabel(have, state.inventory.creative).removePrefix("×")
             textPaint.textSize = dp((13f) * Perf.fontScale(state.fontScaleIndex))
             val badgeW = textPaint.measureText(countText) + dp(9f)
             val badge = RectF(

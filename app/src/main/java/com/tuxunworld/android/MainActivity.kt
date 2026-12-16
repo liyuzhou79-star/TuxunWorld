@@ -1102,6 +1102,9 @@ class MainActivity : Activity() {
     // ---- inventory panel ------------------------------------------------------
 
     private var inventoryGridScroll: ScrollView? = null
+    private var inventorySearchView: EditText? = null
+    private var inventoryTitleView: TextView? = null
+    private var inventoryCloseView: Button? = null
 
     /**
      * Fallback bag (v1.73.0): same four fixed zones as the
@@ -1118,6 +1121,7 @@ class MainActivity : Activity() {
         panel.background = rounded(0xF01C2B22.toInt(), 24, 0x44FFFFFF, 1)
 
         val title = TextView(this)
+        inventoryTitleView = title
         title.text = "背包"
         title.textSize = fs(24f)
         title.setTextColor(Color.WHITE)
@@ -1157,6 +1161,7 @@ class MainActivity : Activity() {
             }
             override fun afterTextChanged(e: Editable?) = Unit
         })
+        inventorySearchView = search
         panel.addView(
             search,
             LinearLayout.LayoutParams(-1, dp(48)).apply {
@@ -1212,6 +1217,7 @@ class MainActivity : Activity() {
         )
 
         val close = menuButton("关闭", primary = true)
+        inventoryCloseView = close
         close.setOnClickListener { closeInventory() }
         val closeLp = LinearLayout.LayoutParams(dp(300), dp(48))
         closeLp.topMargin = dp(8)
@@ -1228,7 +1234,392 @@ class MainActivity : Activity() {
         return overlay
     }
 
+
+    /**
+     * One-screen classic survival bag (v6.84.0),
+     * layout proportions after the reference shot:
+     * armor column + player preview + 2x2 crafting on
+     * top, 3x9 storage + hotbar below, all visible
+     * without scrolling. Cell size is computed from
+     * the screen so the grid fills the panel. All
+     * artwork is original drawing.
+     */
+    private fun refreshSurvivalBag() {
+        modeButton.text = modeLabel()
+        inventoryTitleView?.visibility = View.GONE
+        inventorySearchView?.visibility = View.GONE
+        inventoryTabs.visibility = View.GONE
+        inventoryPreview.visibility = View.GONE
+        inventoryHotbarRow.visibility = View.GONE
+        inventoryCloseView?.visibility = View.GONE
+        inventoryGrid.removeAllViews()
+        val dm = resources.displayMetrics
+        val screenWDp = dm.widthPixels / dm.density
+        val screenHDp = dm.heightPixels / dm.density
+        val panelWDp = min(screenWDp - 16f, 920f)
+        val panelHDp = screenHDp - 12f
+        // Rows: top section ~3.2 cells + storage 3 +
+        // hotbar 1 + title/info gaps.
+        val cellDp = min(
+            (panelWDp - 40f) / 10.2f,
+            (panelHDp - 118f) / 7.3f
+        ).coerceIn(28f, 76f)
+        val cell = dp(cellDp.toInt())
+        val gap = dp(3)
+
+        fun cellView(
+            item: Int, count: Int, selected: Boolean,
+            label: String = "",
+            onClick: () -> Unit,
+            onLong: (() -> Unit)? = null
+        ): FrameLayout {
+            val frame = FrameLayout(this)
+            frame.background = rounded(
+                if (selected) 0xCC3E8A4E.toInt()
+                else 0xB04A6E58.toInt(),
+                8,
+                if (selected) 0xFFE3B84A.toInt() else 0x33FFFFFF,
+                if (selected) 3 else 1
+            )
+            if (item > 0 && count > 0) {
+                val icon = android.widget.ImageView(this)
+                icon.setImageBitmap(itemIconBitmap(item))
+                val iconDp = (cellDp * 0.82f).toInt()
+                frame.addView(
+                    icon,
+                    FrameLayout.LayoutParams(
+                        dp(iconDp), dp(iconDp), Gravity.CENTER
+                    )
+                )
+                if (count > 1) {
+                    val badge = TextView(this)
+                    badge.text = count.toString()
+                    badge.textSize = fs(14f)
+                    badge.setTextColor(Color.WHITE)
+                    badge.typeface =
+                        android.graphics.Typeface.DEFAULT_BOLD
+                    badge.setShadowLayer(3f, 0f, 1f, Color.BLACK)
+                    frame.addView(
+                        badge,
+                        FrameLayout.LayoutParams(
+                            -2, -2, Gravity.END or Gravity.BOTTOM
+                        ).apply {
+                            rightMargin = dp(4)
+                            bottomMargin = dp(2)
+                        }
+                    )
+                }
+            } else if (label.isNotEmpty()) {
+                val text = TextView(this)
+                text.text = label
+                text.textSize = fs(13f)
+                text.setTextColor(0x99FFFFFF.toInt())
+                text.gravity = Gravity.CENTER
+                frame.addView(
+                    text,
+                    FrameLayout.LayoutParams(-1, -1)
+                )
+            }
+            frame.setOnClickListener {
+                onClick()
+                refreshInventory()
+            }
+            if (onLong != null) {
+                frame.setOnLongClickListener {
+                    onLong()
+                    refreshInventory()
+                    true
+                }
+            }
+            frame.layoutParams = LinearLayout.LayoutParams(
+                cell, cell
+            ).apply {
+                leftMargin = gap; rightMargin = gap
+                topMargin = gap; bottomMargin = gap
+            }
+            return frame
+        }
+
+        // Title row: bag + mode + close.
+        val titleRow = LinearLayout(this)
+        titleRow.orientation = LinearLayout.HORIZONTAL
+        titleRow.gravity = Gravity.CENTER_VERTICAL
+        val titleText = TextView(this)
+        titleText.text = "背包"
+        titleText.textSize = fs(22f)
+        titleText.setTextColor(Color.WHITE)
+        titleText.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        titleRow.addView(
+            titleText,
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        val closeBtn = menuButton("关闭", primary = true)
+        closeBtn.setOnClickListener { closeInventory() }
+        titleRow.addView(
+            closeBtn,
+            LinearLayout.LayoutParams(dp(110), dp(44))
+        )
+        inventoryGrid.addView(titleRow)
+
+        // Top section: armor + preview + 2x2 crafting.
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_HORIZONTAL
+        val armorCol = LinearLayout(this)
+        armorCol.orientation = LinearLayout.VERTICAL
+        for (label in listOf("头盔", "胸甲", "护腿", "靴子")) {
+            armorCol.addView(
+                cellView(0, 0, false, label, onClick = {
+                    showPickupToast("盔甲系统还没做，先占个位")
+                })
+            )
+        }
+        top.addView(armorCol)
+        // Player preview: original blocky figure.
+        val held = state.hotbar.getOrElse(state.selected) { 0 }
+        val preview = object : View(this) {
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                val w = width.toFloat()
+                val h = height.toFloat()
+                paint.color = 0xFF101820.toInt()
+                canvas.drawRoundRect(
+                    RectF(0f, 0f, w, h), 12f, 12f, paint
+                )
+                val cx = w / 2f
+                val unit = h / 8f
+                // Legs, torso, arms, head.
+                paint.color = 0xFF4A5A8A.toInt()
+                canvas.drawRect(
+                    cx - unit * 0.75f, unit * 5.4f,
+                    cx - unit * 0.08f, unit * 7.6f, paint
+                )
+                canvas.drawRect(
+                    cx + unit * 0.08f, unit * 5.4f,
+                    cx + unit * 0.75f, unit * 7.6f, paint
+                )
+                paint.color = 0xFF3E8A6E.toInt()
+                canvas.drawRect(
+                    cx - unit * 0.95f, unit * 3.1f,
+                    cx + unit * 0.95f, unit * 5.5f, paint
+                )
+                paint.color = 0xFFE0B48A.toInt()
+                canvas.drawRect(
+                    cx - unit * 1.45f, unit * 3.2f,
+                    cx - unit * 0.95f, unit * 5.3f, paint
+                )
+                canvas.drawRect(
+                    cx + unit * 0.95f, unit * 3.2f,
+                    cx + unit * 1.45f, unit * 5.3f, paint
+                )
+                canvas.drawRect(
+                    cx - unit * 0.85f, unit * 0.7f,
+                    cx + unit * 0.85f, unit * 3.0f, paint
+                )
+                paint.color = 0xFF5A3A1E.toInt()
+                canvas.drawRect(
+                    cx - unit * 0.85f, unit * 0.7f,
+                    cx + unit * 0.85f, unit * 1.25f, paint
+                )
+                paint.color = 0xFF20242A.toInt()
+                canvas.drawRect(
+                    cx - unit * 0.48f, unit * 1.95f,
+                    cx - unit * 0.16f, unit * 2.25f, paint
+                )
+                canvas.drawRect(
+                    cx + unit * 0.16f, unit * 1.95f,
+                    cx + unit * 0.48f, unit * 2.25f, paint
+                )
+                if (held > 0 &&
+                    state.inventory.count(held) > 0
+                ) {
+                    val bmp = itemIconBitmap(held)
+                    canvas.drawBitmap(
+                        bmp, null,
+                        RectF(
+                            cx + unit * 1.1f, unit * 4.6f,
+                            cx + unit * 2.3f, unit * 5.8f
+                        ),
+                        paint
+                    )
+                }
+            }
+        }
+        preview.layoutParams = LinearLayout.LayoutParams(
+            (cell * 1.7f).toInt(), cell * 4 + gap * 8
+        ).apply {
+            leftMargin = dp(10); rightMargin = dp(10)
+        }
+        top.addView(preview)
+        // 2x2 crafting: selected item recipe, tap
+        // the result to really craft it.
+        val craftCol = LinearLayout(this)
+        craftCol.orientation = LinearLayout.VERTICAL
+        val craftTitle = TextView(this)
+        craftTitle.text = "合成"
+        craftTitle.textSize = fs(16f)
+        craftTitle.setTextColor(Color.WHITE)
+        craftTitle.gravity = Gravity.CENTER
+        craftCol.addView(craftTitle)
+        val focus = when {
+            bagSel.selected > 0 -> bagSel.selected
+            bagSel.info > 0 -> bagSel.info
+            else -> held
+        }
+        val recipe = Crafting.RECIPES.firstOrNull {
+            it.result == focus
+        }
+        val ingredients = recipe?.cost?.entries?.toList()
+            ?: emptyList()
+        val craftRow = LinearLayout(this)
+        craftRow.orientation = LinearLayout.HORIZONTAL
+        craftRow.gravity = Gravity.CENTER_VERTICAL
+        val grid2 = LinearLayout(this)
+        grid2.orientation = LinearLayout.VERTICAL
+        for (r in 0 until 2) {
+            val rowLayout = LinearLayout(this)
+            rowLayout.orientation = LinearLayout.HORIZONTAL
+            for (c in 0 until 2) {
+                val entry = ingredients.getOrNull(r * 2 + c)
+                rowLayout.addView(
+                    cellView(
+                        entry?.key ?: 0, entry?.value ?: 0,
+                        false, onClick = {
+                            if (entry != null) {
+                                bagSel.showInfo(entry.key)
+                            }
+                        }
+                    )
+                )
+            }
+            grid2.addView(rowLayout)
+        }
+        craftRow.addView(grid2)
+        val arrow = TextView(this)
+        arrow.text = "→"
+        arrow.textSize = fs(28f)
+        arrow.setTextColor(Color.WHITE)
+        arrow.gravity = Gravity.CENTER
+        craftRow.addView(
+            arrow,
+            LinearLayout.LayoutParams(dp(44), -2)
+        )
+        craftRow.addView(
+            cellView(
+                recipe?.result ?: 0,
+                recipe?.resultCount ?: 0,
+                recipe != null &&
+                    Crafting.canCraft(state.inventory, recipe),
+                onClick = {
+                    if (recipe != null) {
+                        if (Crafting.craft(
+                                state.inventory, recipe
+                            )
+                        ) {
+                            SoundFx.playCraft()
+                            showPickupToast(
+                                "合成 " + itemName(recipe.result) +
+                                    " ×" + recipe.resultCount
+                            )
+                            updateHotbar()
+                            scheduleSave()
+                        } else {
+                            SoundFx.playDenied()
+                            showPickupToast(
+                                Crafting.missingText(
+                                    state.inventory, recipe
+                                ) ?: "材料不够"
+                            )
+                        }
+                    }
+                }
+            )
+        )
+        craftCol.addView(craftRow)
+        val info = TextView(this)
+        info.text = bagInfoText()
+        info.textSize = fs(14f)
+        info.setTextColor(0xFFBFE3F2.toInt())
+        info.maxLines = 3
+        craftCol.addView(
+            info,
+            LinearLayout.LayoutParams(
+                (cell * 4.2f).toInt(), -2
+            ).apply { topMargin = dp(6) }
+        )
+        top.addView(craftCol)
+        inventoryGrid.addView(top)
+
+        // Storage 3x9 (extras scroll below the fold).
+        val items = bagItems()
+        var rowLayout: LinearLayout? = null
+        for ((index, item) in items.withIndex()) {
+            if (index % 9 == 0) {
+                rowLayout = LinearLayout(this)
+                rowLayout.orientation = LinearLayout.HORIZONTAL
+                rowLayout.gravity = Gravity.CENTER_HORIZONTAL
+                inventoryGrid.addView(rowLayout)
+            }
+            rowLayout?.addView(
+                cellView(
+                    item, bagCellCount(item),
+                    item > 0 && item == bagSel.selected,
+                    onClick = {
+                        if (item > 0) {
+                            bagSel.clickItem(item)
+                            SoundFx.playClick()
+                        }
+                    },
+                    onLong = {
+                        if (item > 0) {
+                            bagSel.showInfo(item)
+                            dropBagStack(item)
+                        }
+                    }
+                )
+            )
+        }
+        // Hotbar row: 10 usable slots, empty is empty.
+        val hotRow = LinearLayout(this)
+        hotRow.orientation = LinearLayout.HORIZONTAL
+        hotRow.gravity = Gravity.CENTER_HORIZONTAL
+        for ((slot, item) in state.hotbar.withIndex()) {
+            val count = bagHotbarCount(slot, item)
+            hotRow.addView(
+                cellView(
+                    BagSlots.displayItem(item, count, false),
+                    count, slot == state.selected,
+                    onClick = {
+                        if (bagSel.selected > 0) {
+                            swapBagIntoHotbar(slot)
+                        } else {
+                            state.selected = slot
+                            if (item > 0 && count > 0) {
+                                bagSel.showInfo(item)
+                            }
+                            SoundFx.playClick()
+                            updateHotbar()
+                        }
+                    },
+                    onLong = { dropHotbarStack(slot) }
+                )
+            )
+        }
+        inventoryGrid.addView(hotRow)
+    }
+
     private fun refreshInventory() {
+        if (!state.inventory.creative) {
+            refreshSurvivalBag()
+            return
+        }
+        inventoryTitleView?.visibility = View.VISIBLE
+        inventorySearchView?.visibility = View.VISIBLE
+        inventoryTabs.visibility = View.VISIBLE
+        inventoryPreview.visibility = View.VISIBLE
+        inventoryHotbarRow.visibility = View.VISIBLE
+        inventoryCloseView?.visibility = View.VISIBLE
         modeButton.text = modeLabel()
         // Category tabs + info + hotbar row (v1.73.0 zones).
         inventoryTabs.removeAllViews()
@@ -1550,7 +1941,13 @@ class MainActivity : Activity() {
         state.frozen = true
         state.digHeld = false
         state.placeHeld = false
-        if (openNativePanel(NativeUi.PANEL_INVENTORY)) return
+        // Survival uses the one-screen classic bag
+        // (v6.84.0); creative keeps the catalog panel.
+        if (state.inventory.creative &&
+            openNativePanel(NativeUi.PANEL_INVENTORY)
+        ) {
+            return
+        }
         if (!::inventoryGrid.isInitialized ||
             inventoryOverlay.childCount == 0
         ) {
@@ -3933,7 +4330,13 @@ class MainActivity : Activity() {
         if (creative) state.inventory.resetStarter()
         else state.inventory.resetEmpty()
         state.inventory.creative = creative
-        state.hotbar = Blocks.HOTBAR.map { it.toInt() }
+        // Survival starts with an empty hotbar (v6.84.0):
+        // no prefill, pickups fill the first empty slot.
+        state.hotbar = if (creative) {
+            Blocks.HOTBAR.map { it.toInt() }
+        } else {
+            List(Blocks.HOTBAR.size) { 0 }
+        }
         state.timeOfDay = 0.08f
         state.health = Survival.MAX_HEALTH
         state.air = 1f
@@ -4215,8 +4618,21 @@ class MainActivity : Activity() {
             state.inventory.creative = meta.creative
             state.hotbar = Inventory.decodeHotbar(
                 meta.hotbar.ifEmpty { null },
-                Blocks.HOTBAR.map { it.toInt() }
-            )
+                if (meta.creative) {
+                    Blocks.HOTBAR.map { it.toInt() }
+                } else {
+                    List(Blocks.HOTBAR.size) { 0 }
+                }
+            ).map { item ->
+                // Old prefill with nothing owned is empty.
+                if (!meta.creative && item > 0 &&
+                    state.inventory.count(item) <= 0
+                ) {
+                    0
+                } else {
+                    item
+                }
+            }
             state.vx = 0f; state.vy = 0f; state.vz = 0f
             state.health = meta.health.coerceIn(1, Survival.MAX_HEALTH)
             state.air = 1f

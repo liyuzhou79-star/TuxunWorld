@@ -4738,11 +4738,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val usable = min(state.hotbar.size, 10)
                 val n = usable + 1
                 for (i in 0 until usable) {
-                    hudItems[i] = state.hotbar[i]
-                    hudCounts[i] = BagSlots.slotCount(
+                    val count = BagSlots.slotCount(
                         state.hotbar, i,
                         state.inventory.count(state.hotbar[i])
                     )
+                    // Empty is empty (v6.84.0): survival
+                    // count-0 slots show nothing, no x0.
+                    hudItems[i] = BagSlots.displayItem(
+                        state.hotbar[i], count,
+                        state.inventory.creative
+                    )
+                    hudCounts[i] = count
                 }
                 hudItems[usable] = -2 // backpack key
                 hudCounts[usable] = 0
@@ -10835,12 +10841,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      */
     private fun addPickedUp(item: Int, count: Int) {
         if (item <= 0 || count <= 0) return
+        val slotCounts = state.hotbar.indices.map { s ->
+            BagSlots.slotCount(
+                state.hotbar, s,
+                state.inventory.count(state.hotbar[s])
+            )
+        }
         val slot = BagSlots.pickupSlot(
-            state.hotbar, item, state.inventory.count(item)
+            state.hotbar, item, state.inventory.count(item),
+            slotCounts
         )
         state.inventory.add(item, count)
         if (slot in state.hotbar.indices &&
-            state.hotbar[slot] <= 0
+            state.hotbar[slot] != item
         ) {
             val next = state.hotbar.toMutableList()
             next[slot] = item

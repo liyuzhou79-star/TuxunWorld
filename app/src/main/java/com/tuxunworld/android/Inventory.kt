@@ -203,7 +203,8 @@ object BagSlots {
      * hotbar slot, else -1 = storage only.
      */
     fun pickupSlot(
-        hotbar: List<Int>, item: Int, totalBefore: Int
+        hotbar: List<Int>, item: Int, totalBefore: Int,
+        slotCounts: List<Int> = hotbar.map { if (it > 0) 1 else 0 }
     ): Int {
         if (item <= 0) return -1
         for (slot in hotbar.indices) {
@@ -214,11 +215,21 @@ object BagSlots {
                 return slot
             }
         }
+        // Empty means empty (v6.84.0): a slot whose
+        // item count is 0 (old prefill) is a free slot.
         for (slot in hotbar.indices) {
-            if (hotbar[slot] <= 0) return slot
+            if (hotbar[slot] <= 0 ||
+                slotCounts.getOrElse(slot) { 0 } <= 0
+            ) {
+                return slot
+            }
         }
         return -1
     }
+
+    /** Survival display: count-0 slots render empty. */
+    fun displayItem(item: Int, count: Int, creative: Boolean): Int =
+        if (item > 0 && (creative || count > 0)) item else 0
 
     /** Pad a survival display list to whole 9-cell rows. */
     fun padToGrid(items: List<Int>): List<Int> {
