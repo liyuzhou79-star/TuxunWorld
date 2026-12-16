@@ -33,8 +33,11 @@ object DiagLog {
     // crash window the capture flow copies.
     const val MAX_LINES_DETAILED = 1200
     /** Single-line cap: one runaway line cannot pin
-     *  the heap (v3.4.0). */
-    const val MAX_LINE_CHARS = 512
+     *  the heap (v3.4.0). Raised to 1024 (v6.106.0):
+     *  the perf line runs about 835 chars, so the
+     *  512 cap silently cut its upload/heap/meshWait
+     *  tail -- the exact frame-target data. */
+    const val MAX_LINE_CHARS = 1024
     const val CAPTURE_INTERVAL_MS = 5000L
 
     /** Sustained empty drawing that counts as an anomaly. */

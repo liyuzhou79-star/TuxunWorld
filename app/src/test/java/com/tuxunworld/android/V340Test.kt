@@ -79,7 +79,7 @@ class V340Test {
         assertTrue(freed > 0L)
         assertEquals(24000, ChunkPipeline.EXPLORED_CAP)
         assertEquals(1200, DiagLog.MAX_LINES_DETAILED)
-        assertEquals(512, DiagLog.MAX_LINE_CHARS)
+        assertEquals(1024, DiagLog.MAX_LINE_CHARS)
         // Icon cache: 96 x ~50KB instead of 256.
         val icons = IconCacheModel()
         var evicted = 0
@@ -171,8 +171,8 @@ class V340Test {
             File("repo/app/build.gradle.kts"),
             File("build.gradle.kts")
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 256"))
-        assertTrue(gradle.contains("versionName = \"6.105.0\""))
+        assertTrue(gradle.contains("versionCode = 257"))
+        assertTrue(gradle.contains("versionName = \"6.106.0\""))
         val manifest = listOf(
             File("app/src/main/AndroidManifest.xml"),
             File("repo/app/src/main/AndroidManifest.xml"),
