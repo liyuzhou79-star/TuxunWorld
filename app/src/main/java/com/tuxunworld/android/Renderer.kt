@@ -2062,6 +2062,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var scanHeadingX = 0f
     private var scanHeadingZ = 0f
     private var scanHeadingValid = false
+    private var lastYawForRate = Float.NaN
+    private var lastYawAtMs = 0L
+    private var yawRateNow = 0f
     private var missingCenterX = Int.MIN_VALUE
     private var missingCenterZ = Int.MIN_VALUE
     private var missingRadius = -1
@@ -11890,10 +11893,21 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             ChunkPipeline.isHot(
                 dist, aheadDot(cx - ccx, cz - ccz)
             )
+        // Yaw rate for turn prefetch (v6.87.0).
+        if (!lastYawForRate.isNaN() && nowMs > lastYawAtMs) {
+            var dy = state.yaw - lastYawForRate
+            while (dy > Math.PI) dy -= (2 * Math.PI).toFloat()
+            while (dy < -Math.PI) dy += (2 * Math.PI).toFloat()
+            yawRateNow = dy * 1000f / (nowMs - lastYawAtMs)
+        }
+        lastYawForRate = state.yaw
+        lastYawAtMs = nowMs
+        val turnExtra =
+            ChunkPipeline.turnPrefetchExtra(yawRateNow)
         fun submitGateOpen(hot: Boolean): Boolean =
             submits < budget.submits +
                 (if (hot) {
-                    ChunkPipeline.HOT_EXTRA_SUBMITS
+                    ChunkPipeline.HOT_EXTRA_SUBMITS + turnExtra
                 } else {
                     0
                 })

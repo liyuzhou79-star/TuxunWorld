@@ -367,16 +367,31 @@ class FrameStats {
         return out
     }
 
-    fun percentile(p: Float): Float {
+    fun percentile(p: Float): Float =
+        percentiles()[when {
+            p <= 0.5f -> 0
+            p <= 0.95f -> 1
+            else -> 2
+        }]
+
+    /**
+     * p50/p95/p99 from one sort (v6.87.0): the perf
+     * line used to copy+sort the ring per percentile
+     * every second.
+     */
+    fun percentiles(): FloatArray {
         val n = minOf(frameCount, RING)
-        if (n == 0) return 0f
+        if (n == 0) return FloatArray(3)
         val copy = frameMs.copyOf(n)
         copy.sort()
-        // Nearest-rank: p95 of 1..100 is 95.
-        val idx = (kotlin.math.ceil(
-            p.coerceIn(0f, 1f) * n
-        ).toInt() - 1).coerceIn(0, n - 1)
-        return copy[idx]
+        fun rank(p: Float): Float {
+            val idx = (kotlin.math.ceil(p * n)
+                .toInt() - 1).coerceIn(0, n - 1)
+            return copy[idx]
+        }
+        return floatArrayOf(
+            rank(0.5f), rank(0.95f), rank(0.99f)
+        )
     }
 
     fun perfLine(
@@ -434,6 +449,7 @@ class FrameStats {
         val means = drainPhaseMeansMs()
         val maxes = drainPhaseMaxMs()
         val loading = total > 0 && loaded < total
+        val pct = percentiles()
         return "perf " +
             (if (loading) "loading" else "steady") +
             " update=" + fmt(means[0]) +
@@ -444,8 +460,9 @@ class FrameStats {
             " streamMax=" + fmt(maxes[1]) +
             " drawMax=" + fmt(maxes[2]) +
             " entityUiMax=" + fmt(maxes[3]) +
-            " p95=" + fmt(percentile(0.95f)) +
-            " p99=" + fmt(percentile(0.99f)) +
+            " p50=" + fmt(pct[0]) +
+            " p95=" + fmt(pct[1]) +
+            " p99=" + fmt(pct[2]) +
             " draws=" + drawCalls +
             " faces=" + drawnFaces +
             " loaded=" + loaded + "/" + total +

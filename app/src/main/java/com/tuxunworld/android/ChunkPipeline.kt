@@ -53,6 +53,22 @@ object ChunkPipeline {
     const val HOT_RADIUS = 5
     const val HOT_AHEAD_DOT = 0.25f
     const val HOT_EXTRA_SUBMITS = 6
+
+    /**
+     * Extra hot submits while turning fast (v6.87.0):
+     * a quick swing faces a fresh ring; feeding it
+     * sooner cuts pop-in without touching the render
+     * distance. yawRate is radians per second.
+     */
+    fun turnPrefetchExtra(yawRate: Float): Int {
+        val r = kotlin.math.abs(yawRate)
+        return when {
+            r >= 3.5f -> 10
+            r >= 2.0f -> 6
+            r >= 1.0f -> 3
+            else -> 0
+        }
+    }
     const val HOT_EXTRA_INSTALLS = 4
     const val HOT_UPLOAD_EXTRA_FLOATS = 192_000
     const val HOT_PENDING_EXTRA = 8
