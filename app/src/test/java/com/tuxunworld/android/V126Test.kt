@@ -139,7 +139,9 @@ class V126Test {
             Piston.id(false, false, true, 1),
             Blocks.STAR_GATE,
             Blocks.DOOR_CLOSED,
-            Blocks.bedFootId(0)
+            Blocks.bedFootId(0),
+            Blocks.CHEST,
+            Blocks.CHEST_EMPTY
         )
         for (blocker in blockers) {
             val g = Grid()
@@ -151,7 +153,7 @@ class V126Test {
         }
         // Ordinary and signal blocks are pushable, state included.
         for (b in listOf(
-            Blocks.STONE, Blocks.LEAVES, Blocks.CHEST,
+            Blocks.STONE, Blocks.LEAVES,
             Blocks.SIGNAL_WIRE_ON, Blocks.SIGNAL_LEVER_ON,
             Blocks.SIGNAL_PLATE, Blocks.SIGNAL_LAMP_ON, Blocks.TORCH
         )) {
