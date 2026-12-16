@@ -1049,6 +1049,14 @@ object Crafting {
         Recipe(
             Blocks.GRAVEL.toInt(), 2,
             mapOf(Blocks.COBBLESTONE to 2)
+        ),
+        // Mixed dirt (v6.75.0).
+        Recipe(
+            Blocks.DIRT.toInt(), 2,
+            mapOf(
+                Blocks.GRAVEL.toInt() to 1,
+                Blocks.SAND.toInt() to 1
+            )
         )
     )
 

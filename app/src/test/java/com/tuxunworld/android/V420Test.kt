@@ -292,7 +292,7 @@ class V420Test {
 
     @Test
     fun cobblestoneCraftingChain() {
-        assertEquals(99, Crafting.RECIPES.size) // v6.70.0 glass
+        assertEquals(100, Crafting.RECIPES.size) // v6.70.0 glass
         val inv = Inventory()
         inv.add(Blocks.COBBLESTONE, 12)
         inv.add(Blocks.COAL.toInt(), 1)
@@ -400,7 +400,7 @@ class V420Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 225"))
-        assertTrue(gradle.contains("versionName = \"6.74.0\""))
+        assertTrue(gradle.contains("versionCode = 226"))
+        assertTrue(gradle.contains("versionName = \"6.75.0\""))
     }
 }
