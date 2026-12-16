@@ -46,7 +46,7 @@ class V61400Test {
                 exaggerated = true
             )
             val old = World(
-                seed, generatorVersion = 40,
+                seed, generatorVersion = 39,
                 exaggerated = true
             )
             for (rz in -6..6) for (rx in -6..6) {
