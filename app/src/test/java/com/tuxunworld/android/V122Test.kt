@@ -99,9 +99,11 @@ class V122Test {
             for (t1 in Enchants.TYPES) {
                 for (t2 in Enchants.TYPES) {
                     if (t2 <= t1) continue
-                    known.add(Enchants.dualVariantOf(
-                        base, t1, 1, t2, 1
-                    ))
+                    for (level in 1..Enchants.MAX_LEVEL) {
+                        known.add(Enchants.dualVariantOf(
+                            base, t1, level, t2, 1
+                        ))
+                    }
                 }
             }
         }
