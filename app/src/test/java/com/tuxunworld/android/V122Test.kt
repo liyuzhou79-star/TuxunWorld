@@ -78,9 +78,29 @@ class V122Test {
         // instead of rejecting the whole bag.
         assertTrue(inv.decode("1:${Int.MAX_VALUE}"))
         assertEquals(Inventory.MAX_COUNT, inv.count(1))
-        assertTrue(inv.decode((1..600).joinToString(",") { "$it:1" }))
-        assertEquals(1, inv.count(512))
-        assertEquals(0, inv.count(513))
+        // Known ids only (v6.168.0 decode drops fake
+        // ids): catalog plus enchanted variants make
+        // well over 600 distinct legitimate items.
+        val known = LinkedHashSet<Int>()
+        known.addAll(Blocks.PLACEABLE)
+        known.addAll(Items.ALL)
+        for (base in Items.ALL) {
+            if (!Items.isTool(base)) continue
+            for (type in Enchants.TYPES) {
+                for (level in 1..Enchants.MAX_LEVEL) {
+                    known.add(
+                        Enchants.variantOf(base, type, level)
+                    )
+                }
+            }
+        }
+        val ids = known.toList()
+        assertTrue(ids.size >= 600)
+        assertTrue(inv.decode(
+            ids.take(600).joinToString(",") { "$it:1" }
+        ))
+        assertEquals(1, inv.count(ids[511]))
+        assertEquals(0, inv.count(ids[512]))
         assertTrue(inv.decode("1:64,2:3"))
         assertEquals(64, inv.count(1))
         inv.add(1, Int.MAX_VALUE)
