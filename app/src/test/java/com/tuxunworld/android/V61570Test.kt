@@ -25,12 +25,12 @@ class V61570Test {
         assertTrue(world.contains("Badlands floor"))
         assertTrue(world.contains(
             "generatorVersion >= 47"))
-        // Shared old branch gone, old threshold kept
-        // as the pre-47 fallback in both branches.
-        assertTrue(!world.contains(
-            "Survival.Biome.GOBI,\n" +
-                "                    " +
-                "Survival.Biome.BADLANDS"))
+        // Both split branches present; the old
+        // sparse threshold stays as pre-47 fallback.
+        assertTrue(world.contains(
+            "Survival.Biome.GOBI -> if ("))
+        assertTrue(world.contains(
+            "Survival.Biome.BADLANDS -> if ("))
         val main = repoFile(
             "app/src/main/java/com/tuxunworld/android/" +
                 "MainActivity.kt"
