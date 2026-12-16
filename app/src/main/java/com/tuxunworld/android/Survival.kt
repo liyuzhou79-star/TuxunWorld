@@ -469,9 +469,9 @@ object Survival {
         // noise/climate window so coasts form real
         // stretches. Old generators keep the old gate.
         if (v38BlackSand) {
-            if (height <= seaLevel + 7 && nEco2 > 0.66f &&
-                temperature in 0.24f..0.90f &&
-                humidity > 0.24f
+            if (height <= seaLevel + 9 && nEco2 > 0.52f &&
+                temperature in 0.20f..0.92f &&
+                humidity > 0.20f
             ) {
                 return Biome.BLACK_SAND
             }
