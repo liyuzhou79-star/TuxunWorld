@@ -112,6 +112,16 @@ class MapView(context: Context, private val state: GameState) :
     var onTeleportRequest: ((Int, Int) -> Unit)? = null
 
     private val paint = Paint().apply { style = Paint.Style.FILL }
+    // Map draw scratch (v6.176.0): reused every frame,
+    // coordinates identical, zero per-frame allocation.
+    // Button and panel keep separate rects because one
+    // frame reads both in sequence.
+    private val dstScratch = RectF()
+    private val srcScratch = Rect()
+    private val legendButtonScratch = RectF()
+    private val legendPanelScratch = RectF()
+    private val arrowPath = Path()
+    private val pinPath = Path()
     // No bilinear filtering (v6.141.0): map
     // pixels stay sharp, boundaries never blur.
     private val bitmapPaint = Paint().apply {
@@ -527,14 +537,16 @@ class MapView(context: Context, private val state: GameState) :
         if (bmp == null) {
             scheduleRender()
         } else {
-            val dst = RectF(
+            val dst = dstScratch
+            dst.set(
                 screenX(cacheX0.toDouble()),
                 screenY(cacheZ0.toDouble()),
                 screenX((cacheX0 + bmp.width * cacheCell).toDouble()),
                 screenY((cacheZ0 + bmp.height * cacheCell).toDouble())
             )
+            srcScratch.set(0, 0, bmp.width, bmp.height)
             canvas.drawBitmap(
-                bmp, Rect(0, 0, bmp.width, bmp.height), dst, bitmapPaint
+                bmp, srcScratch, dst, bitmapPaint
             )
             // Pan/zoom beyond the cache triggers a debounced refill.
             if (dst.left > 0 || dst.top > 0 || dst.right < width ||
@@ -566,16 +578,20 @@ class MapView(context: Context, private val state: GameState) :
 
     private fun legendButtonRect(): RectF {
         val d = density()
-        return RectF(12f * d, 44f * d, 96f * d, 96f * d)
+        legendButtonScratch.set(
+            12f * d, 44f * d, 96f * d, 96f * d
+        )
+        return legendButtonScratch
     }
 
     private fun legendPanelRect(): RectF {
         val d = density()
         val panelW = 248f * d
-        return RectF(
+        legendPanelScratch.set(
             width - panelW - 12f * d, 108f * d,
             width - 12f * d, height - 24f * d
         )
+        return legendPanelScratch
     }
 
     private fun legendRows(): List<MapLegend.Row> {
@@ -647,14 +663,16 @@ class MapView(context: Context, private val state: GameState) :
             highlightKey = key
         }
         val bmp = highlightBitmap ?: return
-        val dst = RectF(
+        val dst = dstScratch
+        dst.set(
             screenX(grid.x0.toDouble()),
             screenY(grid.z0.toDouble()),
             screenX((grid.x0 + grid.cols * grid.cell).toDouble()),
             screenY((grid.z0 + grid.rows * grid.cell).toDouble())
         )
+        srcScratch.set(0, 0, bmp.width, bmp.height)
         canvas.drawBitmap(
-            bmp, Rect(0, 0, bmp.width, bmp.height), dst,
+            bmp, srcScratch, dst,
             bitmapPaint
         )
     }
@@ -903,7 +921,8 @@ class MapView(context: Context, private val state: GameState) :
         fun ax(lx: Float, ly: Float) = px + lx * c + ly * s
         fun ay(lx: Float, ly: Float) = py + lx * s - ly * c
         val d = density()
-        val path = Path()
+        val path = arrowPath
+        path.rewind()
         path.moveTo(ax(0f, 14f * d), ay(0f, 14f * d))
         path.lineTo(ax(-9f * d, -10f * d), ay(-9f * d, -10f * d))
         path.lineTo(px, py)
@@ -918,7 +937,8 @@ class MapView(context: Context, private val state: GameState) :
         val y = screenY(worldZ)
         val d = density()
         paint.color = 0xFFE63A3A.toInt()
-        val path = Path()
+        val path = pinPath
+        path.rewind()
         path.moveTo(x, y)
         path.lineTo(x - 8f * d, y - 18f * d)
         path.lineTo(x + 8f * d, y - 18f * d)
