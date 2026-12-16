@@ -132,7 +132,7 @@ class V6220Test {
         assertTrue(bake.contains("121.485"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 328"))
-        assertTrue(gradle.contains("versionName = \"6.177.0\""))
+        assertTrue(gradle.contains("versionCode = 329"))
+        assertTrue(gradle.contains("versionName = \"6.178.0\""))
     }
 }

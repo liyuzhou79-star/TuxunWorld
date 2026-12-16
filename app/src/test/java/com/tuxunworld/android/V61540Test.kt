@@ -35,22 +35,22 @@ class V61540Test {
                 "MainActivity.kt"
         ).readText()
         assertTrue(main.contains(
-            "generatorVersion = 53"))
+            "generatorVersion = 54"))
         val save = repoFile(
             "app/src/main/java/com/tuxunworld/android/" +
                 "SaveStore.kt"
         ).readText()
-        assertTrue(save.contains("coerceIn(1, 53)"))
+        assertTrue(save.contains("coerceIn(1, 54)"))
         val lan = repoFile(
             "app/src/main/java/com/tuxunworld/android/" +
                 "Lan.kt"
         ).readText()
-        assertTrue(lan.contains("coerceIn(1, 53)"))
+        assertTrue(lan.contains("coerceIn(1, 54)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
-        assertTrue(gradle.contains("versionCode = 328"))
+        assertTrue(gradle.contains("versionCode = 329"))
         assertTrue(gradle.contains(
-            "versionName = \"6.177.0\""))
+            "versionName = \"6.178.0\""))
     }
 }

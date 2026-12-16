@@ -13489,7 +13489,16 @@ class World(
                     }
                     Survival.Biome.GOBI -> if (
                         generatorVersion >= 47 &&
-                        hi > SEA + 1 && roll > 0.90f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 54
+                        ) {
+                            // Gobi brush (v6.178.0,
+                            // gen v54): denser dead
+                            // brush on the gravel.
+                            0.86f
+                        } else {
+                            0.90f
+                        }
                     ) {
                         // Gobi floor (v6.157.0, gen
                         // v47): dead brush, cactus on
@@ -13509,7 +13518,16 @@ class World(
                     }
                     Survival.Biome.BADLANDS -> if (
                         generatorVersion >= 47 &&
-                        hi > SEA + 1 && roll > 0.90f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 54
+                        ) {
+                            // Badlands brush (v6.178.0,
+                            // gen v54): denser dead
+                            // brush, agave mix same.
+                            0.86f
+                        } else {
+                            0.90f
+                        }
                     ) {
                         // Badlands floor (v6.157.0,
                         // gen v47): dead brush, agave
