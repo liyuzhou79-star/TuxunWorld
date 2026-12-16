@@ -417,6 +417,16 @@ class VillagerBook {
             val cx = parts[0].toIntOrNull() ?: continue
             val cz = parts[1].toIntOrNull() ?: continue
             val index = parts[2].toIntOrNull() ?: continue
+            // Bounds (v6.165.0): a corrupt entry with a
+            // far-away centre or an index no village
+            // spawns used to take a MAX_STATES slot and
+            // evict a real villager. Legitimate centres
+            // sit inside the world bound (same as chest
+            // decode) and indices in 0 until PER_VILLAGE.
+            if (cx !in -20_000_000..20_000_000 ||
+                cz !in -20_000_000..20_000_000 ||
+                index !in 0 until Villagers.PER_VILLAGE
+            ) continue
             val affection = parts[3].toIntOrNull() ?: continue
             val stockParts = parts[4].split("-")
             if (stockParts.size !in 3..Villagers.TIERS) continue
