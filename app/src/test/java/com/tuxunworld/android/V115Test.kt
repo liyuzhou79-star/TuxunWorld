@@ -396,7 +396,7 @@ class V115Test {
         val meta = SaveStore.decodeMeta("generatorVersion=5\n")
         assertEquals(5, meta.generatorVersion)
         val clamped = SaveStore.decodeMeta("generatorVersion=99\n")
-        assertEquals(52, clamped.generatorVersion) // clamp raised v1.77.0
+        assertEquals(53, clamped.generatorVersion) // clamp raised v1.77.0
         val old = SaveStore.decodeMeta("name=x\n")
         assertEquals(1, old.generatorVersion)
     }

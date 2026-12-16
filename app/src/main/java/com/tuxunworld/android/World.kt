@@ -9022,7 +9022,16 @@ class World(
                 // Desert cacti: sparse, 2-3 blocks tall, away from spawn.
                 if (biome == Survival.Biome.DESERT && hi > SEA + 1) {
                     if ((abs(x - spawn[0]) >= 4 || abs(z - spawn[2]) >= 4) &&
-                        hash2(x * 17 + 3, z * 17 + 11) > 0.994f
+                        hash2(x * 17 + 3, z * 17 + 11) > if (
+                            generatorVersion >= 53
+                        ) {
+                            // Desert cacti (v6.175.0,
+                            // gen v53): still sparse,
+                            // no longer vanishing.
+                            0.990f
+                        } else {
+                            0.994f
+                        }
                     ) {
                         val tall = 2 + (hash2(x, z) * 2f).toInt()
                         for (dy in 1..tall) {
@@ -13626,7 +13635,16 @@ class World(
                     }
                     Survival.Biome.CANYON -> if (
                         generatorVersion >= 44 &&
-                        hi > SEA + 1 && roll > 0.92f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 53
+                        ) {
+                            // Canyon agave (v6.175.0,
+                            // gen v53): denser rosettes
+                            // on the canyon floor.
+                            0.88f
+                        } else {
+                            0.92f
+                        }
                     ) {
                         put(gx, hi + 1, gz, Blocks.CANYON_AGAVE)
                     }

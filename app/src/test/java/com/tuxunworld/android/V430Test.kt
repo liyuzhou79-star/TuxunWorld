@@ -378,10 +378,10 @@ class V430Test {
             "TW1 WORLD 99 99 1 0 1.0 40.0 2.0 - - 1.0 128 " +
                 "0 0 9.0 99.0 99 9999"
         ) as LanProtocol.Msg.WorldMsg
-        assertEquals(52, hostile.generatorVersion)
+        assertEquals(53, hostile.generatorVersion)
         // Save clamp raised to v17, old saves keep theirs.
         assertEquals(
-52,
+53,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
@@ -399,9 +399,9 @@ class V430Test {
         assertTrue(world.contains("generatorVersion >= 17"))
         assertTrue(world.contains("siteChestKind"))
         val main = src("MainActivity.kt")
-        assertTrue(main.contains("generatorVersion = 52"))
+        assertTrue(main.contains("generatorVersion = 53"))
         val save = src("SaveStore.kt")
-        assertTrue(save.contains("coerceIn(1, 52)"))
+        assertTrue(save.contains("coerceIn(1, 53)"))
         val renderer = src("Renderer.kt")
         assertTrue(renderer.contains("springHealedHealth"))
         assertTrue(renderer.contains("ExpeditionSites.SPRING"))
@@ -412,8 +412,8 @@ class V430Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 325"))
-        assertTrue(gradle.contains("versionName = \"6.174.0\""))
+        assertTrue(gradle.contains("versionCode = 326"))
+        assertTrue(gradle.contains("versionName = \"6.175.0\""))
     }
 
     // ---- v4.3.0 defect batch: plants + water ----
