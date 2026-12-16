@@ -230,6 +230,20 @@ class MainActivity : Activity() {
     private fun AlertDialog.Builder.showPixel(): AlertDialog =
         create().showPixel()
 
+    /** Pixel button background with pressed state (v6.99.0). */
+    private fun pixelState(
+        face: Int, pressed: Int
+    ): android.graphics.drawable.StateListDrawable {
+        val states =
+            android.graphics.drawable.StateListDrawable()
+        states.addState(
+            intArrayOf(android.R.attr.state_pressed),
+            rounded(pressed, 0)
+        )
+        states.addState(intArrayOf(), rounded(face, 0))
+        return states
+    }
+
     private fun circle(color: Int): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.OVAL
@@ -6094,14 +6108,32 @@ class MainActivity : Activity() {
                     text = "改名"
                     tag = "rename"
                     isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    stateListAnimator = null
+                    background = pixelState(
+                        0xCC1E3A4A.toInt(), 0xCC142A38.toInt()
+                    )
                 }, LinearLayout.LayoutParams(dp(96), dp(52)))
                 addView(Button(this@MainActivity).apply {
                     text = "删除"
                     tag = "delete"
                     isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    stateListAnimator = null
+                    background = pixelState(
+                        0xCC8A3324.toInt(), 0xCC6E281C.toInt()
+                    )
                 }, LinearLayout.LayoutParams(dp(96), dp(52)).apply { leftMargin = dp(8) })
             }
             val entry = filteredSaves[position]
+            // Current save row green face (v6.99.0).
+            row.background = rounded(
+                if (entry.id == currentSaveId) {
+                    0xCC2E5A3E.toInt()
+                } else {
+                    0x33FFFFFF
+                }, 0
+            )
             val texts = row.findViewWithTag<LinearLayout>("texts")
             val nameView = texts.findViewWithTag<TextView>("name")
             nameView.text = entry.name +
@@ -6353,7 +6385,16 @@ class MainActivity : Activity() {
             card.orientation = LinearLayout.HORIZONTAL
             card.gravity = Gravity.CENTER_VERTICAL
             card.setPadding(dp(22), dp(18), dp(22), dp(18))
-            card.background = rounded(0xFF16303F.toInt(), 999, 0x44FFFFFF, 1)
+            card.background = rounded(0xFF16303F.toInt(), 0)
+            // Gold pixel accent strip (v6.99.0).
+            val accent = View(this)
+            accent.background = rounded(0xFFE3B84A.toInt(), 0)
+            card.addView(
+                accent,
+                LinearLayout.LayoutParams(dp(10), dp(64)).apply {
+                    rightMargin = dp(16)
+                }
+            )
             val texts = LinearLayout(this)
             texts.orientation = LinearLayout.VERTICAL
             val name = TextView(this)
@@ -6372,8 +6413,12 @@ class MainActivity : Activity() {
             val arrow = TextView(this)
             arrow.text = "›"
             arrow.textSize = fs(34f)
-            arrow.setTextColor(0xFF9FC6D8.toInt())
-            card.addView(arrow)
+            arrow.gravity = Gravity.CENTER
+            arrow.setTextColor(0xFFFFD98A.toInt())
+            arrow.background = rounded(0xCC0A1620.toInt(), 0)
+            card.addView(
+                arrow, LinearLayout.LayoutParams(dp(48), dp(64))
+            )
             card.isClickable = true
             card.setOnClickListener {
                 SoundFx.playClick()
@@ -6405,7 +6450,10 @@ class MainActivity : Activity() {
             row.isAllCaps = false
             row.textSize = fs(16f)
             row.setTextColor(Color.WHITE)
-            row.background = rounded(0xFF1D4257.toInt(), 999)
+            row.stateListAnimator = null
+            row.background = pixelState(
+                0xFF1D4257.toInt(), 0xFF16303F.toInt()
+            )
             row.setOnClickListener {
                 if (loadSave(entry)) {
                     templateOverlay.visibility = View.GONE
