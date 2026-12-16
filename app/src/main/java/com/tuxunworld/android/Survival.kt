@@ -21,7 +21,7 @@ object Survival {
     const val REGEN_DELAY_SECONDS = 6f
 
     /** Seconds per regenerated health point. */
-    const val REGEN_INTERVAL_SECONDS = 2.5f
+    const val REGEN_INTERVAL_SECONDS = 4f
 
     /** Hot-spring soak (v4.3.0): seconds per healed point. */
     const val SPRING_HEAL_INTERVAL_SECONDS = 2f
@@ -44,15 +44,30 @@ object Survival {
     const val MONSTER_SPAWN_INTERVAL = 2.2f
     const val MONSTER_SPAWN_CANDIDATES = 4
 
+    /** Free fall distance before damage starts (v6.79.0). */
+    const val FALL_SAFE_BLOCKS = 3f
+
     /**
-     * Fall damage from landing speed (blocks/second downward).
-     * Gentle landings (jumping, small hops) are free; damage grows
-     * roughly one point per extra block of fall height.
+     * Classic fall table by distance (v6.79.0):
+     * floor(max(0, distance - 3)); 3 blocks free,
+     * 4 blocks half a heart, 23 blocks lethal from
+     * full health. Landing on a bed halves the
+     * counted distance first.
      */
+    inline fun fallDamageForDistance(
+        distance: Float, onBed: Boolean = false
+    ): Int {
+        val counted = if (onBed) distance * 0.5f else distance
+        val over = counted - FALL_SAFE_BLOCKS
+        return if (over <= 0f) 0 else over.toInt()
+    }
+
+    /** Fall damage from landing speed, via fall height. */
     inline fun fallDamage(landSpeed: Float): Int {
         val speed = -landSpeed // vy is negative while falling
-        if (speed <= 13f) return 0
-        return max(1, ((speed - 13f) * 0.55f).toInt())
+        if (speed <= 0f) return 0
+        val height = speed * speed / (2f * Movement.GRAVITY)
+        return fallDamageForDistance(height)
     }
 
     /** Player attack damage by held item (tools hit harder). */
@@ -575,8 +590,8 @@ object Survival {
     /** No ember beasts spawn within this radius of the platform. */
     const val EMBER_BEAST_SAFE_RADIUS = 20f
     /** Lava burn: damage per tick while standing in lava. */
-    const val LAVA_DAMAGE = 3
-    const val LAVA_TICK_SECONDS = 0.7f
+    const val LAVA_DAMAGE = 4
+    const val LAVA_TICK_SECONDS = 0.5f
 
     // ---- jumper monster (v1.0.0) ----
     const val JUMPER_MAX_HEALTH = 8
@@ -1834,19 +1849,26 @@ object Minimap {
 object Hunger {
     const val MAX = 20f
     const val SPRINT_MIN = 6f
-    const val REGEN_MIN = 18f
+    /** User rule (v6.79.0): only a full belly heals. */
+    const val REGEN_MIN = MAX
+    /** User rule: at/below 3 drumsticks health drains. */
+    const val STARVE_MAX_HUNGER = 6f
     const val STARVE_FLOOR_HEALTH = 2
     const val SPRINT_COST_PER_SECOND = 1f / 12f
     const val DIG_COST = 0.08f
-    const val REGEN_COST = 0.7f
+    const val REGEN_COST = 0f
     const val PASSIVE_COST_PER_SECOND = 1f / 240f
-    const val STARVE_TICK_SECONDS = 4f
+    const val STARVE_TICK_SECONDS = 8f
 
     inline fun canSprint(hunger: Float, creative: Boolean): Boolean =
         creative || hunger > SPRINT_MIN
 
     inline fun canRegen(hunger: Float, creative: Boolean): Boolean =
-        creative || hunger >= REGEN_MIN
+        creative || hunger >= REGEN_MIN - 0.01f
+
+    /** True when starvation drain applies (user rule). */
+    inline fun isStarving(hunger: Float): Boolean =
+        hunger <= STARVE_MAX_HUNGER
 
     /** Health after one starvation tick (never below the floor). */
     inline fun starveHealth(health: Int): Int =

@@ -16,8 +16,8 @@ class V10Test {
         assertFalse(Hunger.canSprint(6f, creative = false))
         assertFalse(Hunger.canSprint(0f, creative = false))
         assertTrue(Hunger.canSprint(0f, creative = true))
-        assertTrue(Hunger.canRegen(18f, creative = false))
-        assertFalse(Hunger.canRegen(17.9f, creative = false))
+        assertTrue(Hunger.canRegen(20f, creative = false))
+        assertFalse(Hunger.canRegen(19.9f, creative = false))
         assertTrue(Hunger.canRegen(0f, creative = true))
     }
 

@@ -1182,6 +1182,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var knockZ = 0f
     private var prevVy = 0f
     private var wasOnGround = true
+    // Accumulated downward distance since leaving the
+    // ground (v6.79.0 distance-based fall damage).
+    private var fallDistance = 0f
+    private var prevPyForFall = Float.NaN
     private var monsterSpawnTimer = 3f
     private var snowCoverTimer = 0f
     /** Star-gate re-trigger guard + lava burn tick (v1.20.0). */
@@ -5459,13 +5463,31 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         attackCooldown = max(0f, attackCooldown - dt)
         sinceHurt += dt
 
-        // Fall damage on landing (not in water, not flying, not creative).
+        // Fall damage by accumulated distance (v6.79.0):
+        // downward travel while airborne counts, upward
+        // jump travel does not; water/flight reset it.
+        if (prevPyForFall.isNaN()) prevPyForFall = state.py
+        if (!state.onGround && !inWater && !state.fly) {
+            val dropped = prevPyForFall - state.py
+            if (dropped > 0f) fallDistance += dropped
+        }
         if (!wasOnGround && state.onGround && !inWater && !state.fly &&
             fallProtectTimer <= 0f
         ) {
-            val damage = Survival.fallDamage(prevVy)
+            val below = state.world.get(
+                floor(state.px).toInt(),
+                floor(state.py - 0.5f).toInt(),
+                floor(state.pz).toInt()
+            )
+            val damage = Survival.fallDamageForDistance(
+                fallDistance, Blocks.isBed(below)
+            )
             if (damage > 0) hurtPlayer(damage, state.px, state.pz + 0.1f)
         }
+        if (state.onGround || inWater || state.fly) {
+            fallDistance = 0f
+        }
+        prevPyForFall = state.py
         wasOnGround = state.onGround
         prevVy = state.vy
 
@@ -5485,8 +5507,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             (abs(state.vx) + abs(state.vz) > 1f)
         if (movingFast) hungerCost += Hunger.SPRINT_COST_PER_SECOND * dt
         state.hunger = (state.hunger - hungerCost).coerceAtLeast(0f)
-        // Starving: slow health drain that never kills.
-        if (state.hunger <= 0f &&
+        // Starving (user rule v6.79.0): at/below 3
+        // drumsticks, very slow drain, stops at 1 heart.
+        if (Hunger.isStarving(state.hunger) &&
             state.health > Hunger.STARVE_FLOOR_HEALTH
         ) {
             starveTimer += dt

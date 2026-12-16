@@ -450,8 +450,8 @@ class V280Test {
             )
             val vy = -rnd.nextFloat() * 40f
             val speed = -vy
-            val wantFall = if (speed <= 13f) 0 else
-                max(1, ((speed - 13f) * 0.55f).toInt())
+            val height = speed * speed / (2f * Movement.GRAVITY)
+            val wantFall = Survival.fallDamageForDistance(height)
             assertEquals(wantFall, Survival.fallDamage(vy))
             val hunger = rnd.nextFloat() * 24f - 2f
             assertEquals(
@@ -459,7 +459,7 @@ class V280Test {
             )
             assertTrue(Hunger.canSprint(hunger, true))
             assertEquals(
-                hunger >= 18f, Hunger.canRegen(hunger, false)
+                hunger >= 19.99f, Hunger.canRegen(hunger, false)
             )
             assertEquals(
                 kotlin.math.ceil(
