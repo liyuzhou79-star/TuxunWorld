@@ -68,7 +68,7 @@ class V690Test {
         assertTrue(textures.contains("const val ROWS = 24"))
         assertTrue(textures.contains("T_DEAD_LOG = 155"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 285"))
-        assertTrue(gradle.contains("versionName = \"6.134.0\""))
+        assertTrue(gradle.contains("versionCode = 286"))
+        assertTrue(gradle.contains("versionName = \"6.135.0\""))
     }
 }

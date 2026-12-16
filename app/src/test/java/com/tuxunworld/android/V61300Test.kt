@@ -27,12 +27,12 @@ class V61300Test {
         assertFalse(Perf.dropResting(0.5f, 0f, 0f, 10f, 9.9f))
         // Basalt recipe withdrawn: block id 118 is the
         // iron-pick item id, recipes stay at 105.
-        assertEquals(106, Crafting.RECIPES.size)
+        assertEquals(107, Crafting.RECIPES.size)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
-        assertTrue(gradle.contains("versionCode = 285"))
+        assertTrue(gradle.contains("versionCode = 286"))
         assertTrue(gradle.contains(
-            "versionName = \"6.134.0\""))
+            "versionName = \"6.135.0\""))
     }
 }

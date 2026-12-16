@@ -1105,6 +1105,17 @@ object Crafting {
                 Blocks.DIRT.toInt() to 1,
                 Items.BERRY_SEEDS to 1
             )
+        ),
+        // Seeded rainforest grass (v6.135.0): same
+        // topsoil rule as jungle grass -- digging
+        // drops dirt, so the block itself needs a
+        // seeding recipe to exist in survival.
+        Recipe(
+            Blocks.RAIN_GRASS.toInt(), 1,
+            mapOf(
+                Blocks.DIRT.toInt() to 1,
+                Items.BERRY_SEEDS to 1
+            )
         )
     )
 
