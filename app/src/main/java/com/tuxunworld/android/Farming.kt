@@ -90,8 +90,11 @@ object Farming {
      * Grass hides wheat seeds; berry bushes sometimes drop berry seeds.
      */
     inline fun seedDropFor(block: Int, roll: Float): Int? = when (block) {
-        Blocks.GRASS, Blocks.JUNGLE_GRASS ->
+        Blocks.GRASS, Blocks.JUNGLE_GRASS,
+        Blocks.RAIN_GRASS ->
             if (roll < 0.35f) Items.WHEAT_SEEDS else null
+        Blocks.MYCELIUM ->
+            if (roll < 0.35f) Items.BERRY_SEEDS else null
         Blocks.BERRY_BUSH ->
             if (roll < 0.50f) Items.BERRY_SEEDS else null
         else -> null
