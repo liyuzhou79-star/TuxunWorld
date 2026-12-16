@@ -73,15 +73,16 @@ object UiLogic {
      * Crosshair info card line: name, tool hint and
      * hardness tier. Empty name hides the card.
      */
+    /**
+     * Crosshair label (v6.83.0): name only. Tool and
+     * hardness hints moved out; mining feedback is
+     * the progress bar alone.
+     */
     fun crosshairCard(
         name: String,
         block: Int,
         hardness: Float
-    ): String {
-        if (name.isEmpty()) return ""
-        return name + " · " + toolHint(block) + " · " +
-            hardnessLabel(hardness)
-    }
+    ): String = name
 
     /**
      * Settings search: a row stays visible when the query

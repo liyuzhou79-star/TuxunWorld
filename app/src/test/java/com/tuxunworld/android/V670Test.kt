@@ -55,8 +55,8 @@ class V670Test {
         val card = UiLogic.crosshairCard(
             "石头", Blocks.STONE, Blocks.hardness(Blocks.STONE)
         )
-        assertTrue(card.startsWith("石头"))
-        assertTrue(card.contains("镐"))
+        // Name only since v6.83.0.
+        assertEquals("石头", card)
         assertEquals("一碰就碎", UiLogic.hardnessLabel(0f))
         assertEquals("很硬", UiLogic.hardnessLabel(9f))
     }
@@ -75,7 +75,7 @@ class V670Test {
         assertTrue(main.contains("搜索物品"))
         assertTrue(main.contains("搜索设置"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 233"))
-        assertTrue(gradle.contains("versionName = \"6.82.0\""))
+        assertTrue(gradle.contains("versionCode = 234"))
+        assertTrue(gradle.contains("versionName = \"6.83.0\""))
     }
 }
