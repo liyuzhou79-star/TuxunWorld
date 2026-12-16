@@ -1031,6 +1031,11 @@ object Crafting {
                 Blocks.CRYSTAL.toInt() to 1,
                 Blocks.GLASS.toInt() to 2
             )
+        ),
+        // Sandstone from pressed sand (v6.72.0).
+        Recipe(
+            Blocks.SANDSTONE.toInt(), 1,
+            mapOf(Blocks.SAND.toInt() to 4)
         )
     )
 
