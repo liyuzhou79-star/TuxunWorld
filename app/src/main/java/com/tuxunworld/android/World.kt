@@ -13281,7 +13281,14 @@ class World(
                         )
                     }
                     Survival.Biome.GLACIER -> if (hi > SEA &&
-                        roll > 0.955f
+                        roll > if (generatorVersion >= 49) {
+                            // Glacier pillars (v6.163.0,
+                            // gen v49): denser signature
+                            // ice, same height formula.
+                            0.92f
+                        } else {
+                            0.955f
+                        }
                     ) {
                         val tall = 2 + (roll * 60f).toInt() % 4
                         for (dy in 1..tall) {
@@ -13517,6 +13524,16 @@ class World(
                             gx, hi, gz, Blocks.LAVA,
                             onlyAir = false
                         )
+                        put(
+                            gx, hi + 1, gz, Blocks.EMBER_ROCK
+                        )
+                    } else if (
+                        generatorVersion >= 49 &&
+                        hi > SEA + 3 && roll > 0.94f
+                    ) {
+                        // Volcano embers (v6.163.0,
+                        // gen v49): ember rocks between
+                        // the lava pits, no new lava.
                         put(
                             gx, hi + 1, gz, Blocks.EMBER_ROCK
                         )
