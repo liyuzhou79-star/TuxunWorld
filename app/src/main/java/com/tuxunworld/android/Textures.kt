@@ -280,6 +280,11 @@ object Textures {
     private const val T_DEAD_LOG = 155
     // Template model blocks (v6.10.0): tiles 156..185.
     private const val T_MODEL_FIRST = 156
+    // Surface attachment (v6.145.0): atlas 186..189.
+    private const val T_MOSS_STONE = 186
+    private const val T_SHELL_SAND = 187
+    private const val T_MUSHROOM_DIRT = 188
+    private const val T_TWIG_DIRT = 189
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -526,6 +531,10 @@ object Textures {
         Blocks.LAVA, Blocks.FLOW_LAVA_1,
         (Blocks.FLOW_LAVA_1 + 1), Blocks.FLOW_LAVA_3 -> T_LAVA
         Blocks.COBBLESTONE -> T_GRAVEL
+        Blocks.MOSS_STONE -> T_MOSS_STONE
+        Blocks.SHELL_SAND -> T_SHELL_SAND
+        Blocks.MUSHROOM_DIRT -> T_MUSHROOM_DIRT
+        Blocks.TWIG_DIRT -> T_TWIG_DIRT
         Blocks.GLOW_BLOOM -> T_GLOW_BLOOM
         Blocks.GLOW_MUSHROOM -> T_GLOW_MUSHROOM
         Blocks.TREE_SAPLING -> T_TREE_SAPLING
@@ -2038,6 +2047,63 @@ object Textures {
         }
         // Ecology plants (v5.6.0) procedural fallback:
         // transparent ground, thin stems, glowing heads.
+
+        // Surface attachment tiles (v6.145.0):
+        // template base with the attachment painted
+        // on, original drawing.
+        tile(T_MOSS_STONE) { c, r ->
+            c.noisy(128, 128, 134, 10, r)
+            c.speckle(r, 90, argb(74, 128, 62), 4)
+            c.speckle(r, 50, argb(96, 156, 76), 3)
+            c.speckle(r, 24, argb(52, 96, 48), 2)
+        }
+        tile(T_SHELL_SAND) { c, r ->
+            c.noisy(226, 208, 164, 8, r)
+            for ((sx, sy) in listOf(
+                7 to 9, 21 to 6, 14 to 19, 25 to 23, 5 to 25
+            )) {
+                for (dy in -2..2) for (dx in -3..3) {
+                    if (dx * dx + dy * dy * 2 <= 10) {
+                        c.set(
+                            sx + dx, sy + dy,
+                            argb(248, 236, 224)
+                        )
+                    }
+                }
+                c.set(sx, sy, argb(232, 176, 168))
+            }
+            c.speckle(r, 20, argb(210, 188, 140), 2)
+        }
+        tile(T_MUSHROOM_DIRT) { c, r ->
+            c.noisy(122, 88, 62, 10, r)
+            c.speckle(r, 40, argb(96, 68, 48), 3)
+            for ((sx, sy) in listOf(8 to 10, 22 to 20)) {
+                for (y in sy until sy + 5) {
+                    c.set(sx, y, argb(238, 228, 208))
+                    c.set(sx + 1, y, argb(238, 228, 208))
+                }
+                for (dy in -3..0) for (dx in -4..5) {
+                    if (dx * dx + dy * dy * 3 <= 20) {
+                        c.set(
+                            sx + dx, sy + dy,
+                            argb(196, 64, 52)
+                        )
+                    }
+                }
+                c.set(sx - 2, sy - 2, argb(250, 244, 232))
+                c.set(sx + 3, sy - 1, argb(250, 244, 232))
+            }
+        }
+        tile(T_TWIG_DIRT) { c, r ->
+            c.noisy(128, 94, 66, 10, r)
+            c.speckle(r, 36, argb(104, 76, 52), 3)
+            for (i in 0 until 16) {
+                c.set(4 + i, 8 + i / 3, argb(110, 78, 44))
+                c.set(4 + i, 9 + i / 3, argb(96, 66, 38))
+                c.set(26 - i, 22 - i / 4, argb(110, 78, 44))
+            }
+            c.speckle(r, 18, argb(150, 150, 154), 2)
+        }
         tile(T_GLOW_BLOOM) { c, r ->
             c.fill(argb(0, 0, 0, 0))
             for (y in 14 until PTILE) {

@@ -236,6 +236,15 @@ object Blocks {
     const val PLAZA_TILE = 356
     const val PARKING = 357
     const val MODEL_LAST = 357
+    // Surface attachment blocks (v6.145.0, gen v42):
+    // stone/dirt/sand templates with moss, shell,
+    // mushroom or twigs painted on. Drops: mossy
+    // stone -> stone, shell sand -> itself,
+    // mushroom dirt -> dirt, twig dirt -> stick.
+    const val MOSS_STONE = 358
+    const val SHELL_SAND = 359
+    const val MUSHROOM_DIRT = 360
+    const val TWIG_DIRT = 361
 
     inline fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -331,7 +340,9 @@ object Blocks {
         PARAPET to "女儿墙", LAMP_POST to "路灯",
         STREET_TREE to "行道树", EMBANKMENT to "河岸堤坝",
         FIELD_CROP to "田地", PLAZA_TILE to "广场砖",
-        PARKING to "停车位"
+        PARKING to "停车位",
+        MOSS_STONE to "苔藓石", SHELL_SAND to "贝壳沙",
+        MUSHROOM_DIRT to "蘑菇土", TWIG_DIRT to "树枝土"
     ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
         Rail.allIds().associateWith { Rail.nameOf(it) } +
         Building.allIds().associateWith { Building.nameOf(it) }
@@ -509,6 +520,9 @@ object Blocks {
         b == MYCELIUM -> DIRT.toInt()
         b == GLOW_BLOOM -> FLOWER.toInt()
         b == GLOW_MUSHROOM -> MUSHROOM_RED.toInt()
+        b == MOSS_STONE -> STONE.toInt()
+        b == MUSHROOM_DIRT -> DIRT.toInt()
+        b == TWIG_DIRT -> Items.STICK
         b == TREE_SAPLING -> GRASS_TUFT.toInt()
         b == STUMP -> LOG.toInt()
         isStarGate(b) -> STAR_GATE.toInt()
@@ -544,7 +558,7 @@ object Blocks {
         // digging has weight; soil fast, wood medium, stone slow,
         // ores slower, crystal slowest (bare-hand seconds).
         GRASS, DIRT, SAND, GRAVEL, SNOW, JUNGLE_GRASS, RAIN_GRASS,
-        MYCELIUM,
+        MYCELIUM, SHELL_SAND, MUSHROOM_DIRT, TWIG_DIRT,
         FARMLAND_DRY, FARMLAND_WET -> 0.8f
         PLANKS, LOG, WORKBENCH, CACTUS, SLAB, FENCE,
         PINE_LOG, CHERRY_LOG, MANGROVE_LOG,
@@ -1047,6 +1061,10 @@ object Blocks {
         MUSHROOM_CAP -> 0xFFC83A3A.toInt()
         MYCELIUM -> 0xFF8A7A9A.toInt()
         OBSIDIAN -> 0xFF1E1430.toInt()
+        MOSS_STONE -> 0xFF6E7A62.toInt()
+        SHELL_SAND -> 0xFFE8D8B0.toInt()
+        MUSHROOM_DIRT -> 0xFF7A5A48.toInt()
+        TWIG_DIRT -> 0xFF8A6A4E.toInt()
         GLOW_BLOOM -> 0xFF7AE8D8.toInt()
         GLOW_MUSHROOM -> 0xFF8AE8FF.toInt()
         TREE_SAPLING -> 0xFF6FC85A.toInt()
@@ -9641,6 +9659,9 @@ class World(
         if (generatorVersion >= 40 && !isEarth) {
             stampSkyIslands(data, baseX, baseZ)
         }
+        if (generatorVersion >= 42 && !isEarth) {
+            stampSurfaceAttach(data, baseX, baseZ)
+        }
         if (generatorVersion >= 17 && yOffset == 0 && !isEarth) {
             // Legacy-depth v17 worlds stamp here; deep
             // worlds stamp after the deep fill below so
@@ -12093,6 +12114,55 @@ class World(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+
+    /**
+     * Surface attachment scatter (v6.145.0, gen
+     * v42): repaint some surface columns with the
+     * moss/shell/mushroom/twig variants by hash.
+     * Raw coordinates, shifted with the surface.
+     */
+    private fun stampSurfaceAttach(
+        data: ChunkColumn, baseX: Int, baseZ: Int
+    ) {
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                val x = baseX + lx
+                val z = baseZ + lz
+                val h = terrainHeightRaw(x, z)
+                if (h <= SEA || h >= HEIGHT) continue
+                val top = data.getLocal(lx, h, lz)
+                val roll = hash2(x * 337 + 19, z * 337 - 23)
+                val next = when (top) {
+                    Blocks.STONE, Blocks.GRAVEL,
+                    Blocks.COBBLESTONE ->
+                        if (roll < 0.20f) {
+                            Blocks.MOSS_STONE
+                        } else {
+                            top
+                        }
+                    Blocks.SAND ->
+                        if (h <= SEA + 3 && roll < 0.22f) {
+                            Blocks.SHELL_SAND
+                        } else {
+                            top
+                        }
+                    Blocks.GRASS, Blocks.DIRT,
+                    Blocks.JUNGLE_GRASS, Blocks.RAIN_GRASS ->
+                        when {
+                            roll < 0.05f ->
+                                Blocks.MUSHROOM_DIRT
+                            roll < 0.11f -> Blocks.TWIG_DIRT
+                            else -> top
+                        }
+                    else -> top
+                }
+                if (next != top) {
+                    data.setLocal(lx, h, lz, next)
                 }
             }
         }

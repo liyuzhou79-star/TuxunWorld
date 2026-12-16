@@ -42,7 +42,7 @@ class V61400Test {
         var regions = 0
         for (seed in longArrayOf(650650L, 20261216L)) {
             val w = World(
-                seed, generatorVersion = 41,
+                seed, generatorVersion = 42,
                 exaggerated = true
             )
             val old = World(
@@ -88,8 +88,8 @@ class V61400Test {
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
-        assertTrue(gradle.contains("versionCode = 295"))
+        assertTrue(gradle.contains("versionCode = 296"))
         assertTrue(gradle.contains(
-            "versionName = \"6.144.0\""))
+            "versionName = \"6.145.0\""))
     }
 }
