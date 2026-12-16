@@ -59,7 +59,7 @@ class V6810Test {
         val main = repoFile(
             "app/src/main/java/com/tuxunworld/android/MainActivity.kt"
         ).readText()
-        assertTrue(main.contains("BagSlots.padToGrid(owned)"))
+        assertTrue(main.contains("BagSlots.reconcileLayout"))
         assertTrue(main.contains("if (state.inventory.creative) return filtered"))
         val renderer = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"

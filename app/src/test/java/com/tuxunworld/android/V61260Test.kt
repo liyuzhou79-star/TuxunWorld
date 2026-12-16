@@ -71,7 +71,7 @@ class V61260Test {
             "app/src/main/java/com/tuxunworld/" +
                 "android/MainActivity.kt").readText()
         assertTrue(ma.contains("val edge = dp(2)"))
-        assertTrue(ma.contains("padToGrid(owned).take(27)"))
+        assertTrue(ma.contains("reconcileLayout"))
         assertTrue(ma.contains("val hotWDp = cellDp"))
         assertTrue(ma.contains("clickHotbarCell"))
         assertFalse(ma.contains("dp(170), dp(44)"))
