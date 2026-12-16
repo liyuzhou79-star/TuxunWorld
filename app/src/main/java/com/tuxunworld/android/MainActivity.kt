@@ -4795,7 +4795,7 @@ class MainActivity : Activity() {
         // terrain exactly.
         val template = earthTemplate != EarthTemplate.NONE
         val world = World(
-            seed, generatorVersion = 47,
+            seed, generatorVersion = 48,
             // Generation settings never enter templates.
             exaggerated = exaggerated && !template,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel),

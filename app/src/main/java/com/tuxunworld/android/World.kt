@@ -13472,6 +13472,20 @@ class World(
                         put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
                     }
                     Survival.Biome.SALT_FLAT -> if (
+                        generatorVersion >= 48 &&
+                        hi > SEA && roll > 0.94f
+                    ) {
+                        // Salt crystals (v6.160.0,
+                        // gen v48): clusters on the
+                        // best rolls, singles else.
+                        put(gx, hi + 1, gz, Blocks.CRYSTAL)
+                        if (roll > 0.985f) {
+                            put(
+                                gx, hi + 2, gz,
+                                Blocks.CRYSTAL
+                            )
+                        }
+                    } else if (
                         hi > SEA && roll > 0.985f
                     ) {
                         put(gx, hi + 1, gz, Blocks.CRYSTAL)
@@ -13483,6 +13497,14 @@ class World(
                         for (dy in 1..tall) {
                             put(gx, hi + dy, gz, Blocks.BASALT)
                         }
+                    } else if (
+                        generatorVersion >= 48 &&
+                        hi > SEA && roll > 0.92f
+                    ) {
+                        // Black-sand brush (v6.160.0,
+                        // gen v48): dead brush between
+                        // the basalt pillars.
+                        put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
                     }
                     // Volcano lava scattered over the whole
                     // cone (v15): flow traces and pools on
