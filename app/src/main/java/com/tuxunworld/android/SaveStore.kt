@@ -331,7 +331,7 @@ class SaveStore(private val dir: File) {
             appendLine("generatorVersion=${meta.generatorVersion}")
             appendLine("exaggerated=${meta.exaggerated}")
             appendLine("exaggeratedLevel=${meta.exaggeratedLevel}")
-            appendLine("villagers=${meta.villagers.take(65536)}")
+            appendLine("villagers=${meta.villagers.take(98304)}")
             appendLine("experience=${meta.experience}")
             appendLine("dimension=${meta.dimension}")
             appendLine("hasMainPos=${meta.hasMainPos}")
@@ -485,7 +485,7 @@ class SaveStore(private val dir: File) {
             meta.earthTemplate = EarthTemplate.migrate(rawTemplate)
             meta.earthScale =
                 finite("earthScale", 1f).coerceIn(0.5f, 2f)
-            meta.villagers = (map["villagers"] ?: "").take(65536)
+            meta.villagers = (map["villagers"] ?: "").take(98304)
             meta.experience = map["experience"] ?: ""
             meta.dimension =
                 (map["dimension"]?.toIntOrNull() ?: 0).coerceIn(0, 1)

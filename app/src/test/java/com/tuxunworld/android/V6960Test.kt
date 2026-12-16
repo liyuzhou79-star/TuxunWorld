@@ -14,7 +14,7 @@ class V6960Test {
             name = "长玩世界",
             explored = "1,2;".repeat(40000),
             chests = "x".repeat(300000),
-            villagers = "y".repeat(80000),
+            villagers = "y".repeat(120000),
             inventory = "z".repeat(20000)
         )
         val encoded = SaveStore.encodeMeta(meta)
@@ -26,7 +26,7 @@ class V6960Test {
         assertEquals("长玩世界", back.name)
         assertEquals(120000, back.explored.length)
         assertEquals(262144, back.chests.length)
-        assertEquals(65536, back.villagers.length)
+        assertEquals(98304, back.villagers.length)
         assertEquals(8192, back.inventory.length)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
     }
@@ -40,7 +40,7 @@ class V6960Test {
                 "/workspace/tuxunworld-project/repo/" +
                 "app/build.gradle.kts")
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 284"))
-        assertTrue(gradle.contains("versionName = \"6.133.0\""))
+        assertTrue(gradle.contains("versionCode = 285"))
+        assertTrue(gradle.contains("versionName = \"6.134.0\""))
     }
 }
