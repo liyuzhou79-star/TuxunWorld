@@ -456,6 +456,12 @@ object Animals {
     // v1.78.0 ecosystem additions.
     const val REEF_TURTLE = 43
     const val JUNGLE_TAPIR = 44
+    // v6.147.0 fauna diversity: four biomes that
+    // borrowed another biome's table get their own.
+    const val SALT_FLAMINGO = 45
+    const val BLACKSAND_GULL = 46
+    const val OAK_BOAR = 47
+    const val CONIFER_LYNX = 48
     // Density pass (v1.27.0): more animals, wider coverage.
     // The cap bounds per-frame cost; far animals think on
     // alternate frames and drawing culls by distance.
@@ -639,17 +645,23 @@ object Animals {
         }
         // 32-ecosystem fauna (v3.4.0): each new biome
         // reuses the closest existing kinds.
+        // Oak boar (v6.147.0) roots under the oaks;
+        // deer and squirrel keep shares.
         Survival.Biome.OAK_FOREST -> when {
-            roll < 0.35f -> MAPLE_DEER
-            roll < 0.65f -> MAPLE_SQUIRREL
-            roll < 0.85f -> BIRD
+            roll < 0.35f -> OAK_BOAR
+            roll < 0.60f -> MAPLE_DEER
+            roll < 0.80f -> MAPLE_SQUIRREL
+            roll < 0.92f -> BIRD
             else -> CHICKEN
         }
+        // Conifer lynx (v6.147.0) pads the pine
+        // floor; fox and rabbit keep shares.
         Survival.Biome.CONIFER_FOREST -> when {
-            roll < 0.35f -> FOX
-            roll < 0.65f -> SNOW_YAK
-            roll < 0.85f -> RABBIT
-            else -> BIRD
+            roll < 0.35f -> CONIFER_LYNX
+            roll < 0.60f -> FOX
+            roll < 0.80f -> RABBIT
+            roll < 0.92f -> BIRD
+            else -> SNOW_YAK
         }
         Survival.Biome.GRASSLAND,
         Survival.Biome.FLOWER_PLAINS -> when {
@@ -683,10 +695,20 @@ object Animals {
             roll < 0.85f -> REED_HERON
             else -> CRAB
         }
-        Survival.Biome.SALT_FLAT,
+        // Salt flamingo (v6.147.0) wades the salt
+        // pans; crab and lizard keep shares.
+        Survival.Biome.SALT_FLAT -> when {
+            roll < 0.40f -> SALT_FLAMINGO
+            roll < 0.70f -> CRAB
+            roll < 0.88f -> LIZARD
+            else -> BIRD
+        }
+        // Black-sand gull (v6.147.0) rides the shore
+        // wind; crab and lizard keep shares.
         Survival.Biome.BLACK_SAND -> when {
-            roll < 0.40f -> CRAB
-            roll < 0.70f -> LIZARD
+            roll < 0.40f -> BLACKSAND_GULL
+            roll < 0.70f -> CRAB
+            roll < 0.88f -> LIZARD
             else -> BIRD
         }
         // Plains meerkat (v1.71.0) hops and digs on the
@@ -790,6 +812,18 @@ object Animals {
         LAVA_SALAMANDER -> if (roll < 0.40f) 2 else 1
         REEF_TURTLE -> if (roll < 0.40f) 2 else 1
         JUNGLE_TAPIR -> if (roll < 0.40f) 2 else 1
+        SALT_FLAMINGO -> when {
+            roll < 0.30f -> 5
+            roll < 0.60f -> 4
+            else -> 3
+        }
+        BLACKSAND_GULL -> when {
+            roll < 0.35f -> 4
+            roll < 0.70f -> 3
+            else -> 2
+        }
+        OAK_BOAR -> if (roll < 0.40f) 3 else 2
+        CONIFER_LYNX -> if (roll < 0.35f) 2 else 1
         GLACIER_PENGUIN -> when {
             roll < 0.30f -> 4
             roll < 0.65f -> 3
@@ -866,6 +900,10 @@ object Animals {
         LAVA_SALAMANDER -> Blocks.COAL.toInt()
         REEF_TURTLE -> Items.BERRY
         JUNGLE_TAPIR -> Items.BERRY
+        SALT_FLAMINGO -> Items.RAW_FISH
+        BLACKSAND_GULL -> Items.RAW_FISH
+        OAK_BOAR -> Items.BERRY
+        CONIFER_LYNX -> Blocks.WOOL.toInt()
         else -> Items.BERRY
     }
 
@@ -908,6 +946,10 @@ object Animals {
         LAVA_SALAMANDER -> 7
         REEF_TURTLE -> 9
         JUNGLE_TAPIR -> 10
+        SALT_FLAMINGO -> 5
+        BLACKSAND_GULL -> 4
+        OAK_BOAR -> 11
+        CONIFER_LYNX -> 7
         else -> CHICKEN_HEALTH
     }
 
@@ -951,6 +993,10 @@ object Animals {
         LAVA_SALAMANDER -> 0.7f
         REEF_TURTLE -> 0.8f
         JUNGLE_TAPIR -> 0.8f
+        SALT_FLAMINGO -> 0.9f
+        BLACKSAND_GULL -> 1.4f
+        OAK_BOAR -> 1.0f
+        CONIFER_LYNX -> 1.3f
         else -> WANDER_SPEED
     }
 
@@ -994,6 +1040,10 @@ object Animals {
         LAVA_SALAMANDER -> 3.0f
         REEF_TURTLE -> 2.6f
         JUNGLE_TAPIR -> 3.4f
+        SALT_FLAMINGO -> 4.8f
+        BLACKSAND_GULL -> 5.0f
+        OAK_BOAR -> 4.2f
+        CONIFER_LYNX -> 4.8f
         else -> FLEE_SPEED
     }
 
@@ -1008,14 +1058,15 @@ object Animals {
         0f, 0f, 0f, 0f, 0f, 0f, 6.8f, 7.6f, 0f, 0f,
         6.0f, 0f, 4.6f, 5.0f, 0f, 0f, 6.4f, 0f, 0f, 5.6f,
         0f, 4.8f, 0f, 0f, 5.4f, 4.2f, 5.8f, 6.6f, 0f,
-        6.2f, 0f, 5.2f, 0f, 0f, 0f
+        6.2f, 0f, 5.2f, 0f, 0f, 0f,
+        0f, 0f, 0f, 0f
     )
 
     /** Hop launch speed for [kind], 0f when it never hops. */
     inline fun hopVy(kind: Int): Float =
         if (kind in HOP_VY.indices) HOP_VY[kind] else 0f
 
-    const val KIND_COUNT = 45
+    const val KIND_COUNT = 49
 
     /**
      * Front face per species (v4.4.0): head anchor,
@@ -1117,6 +1168,13 @@ object Animals {
             floatArrayOf(1f, 0.60f, 0.20f))
         REEF_TURTLE -> face(0.34f, 0.62f, 0.16f, 0.10f,
             floatArrayOf(0.35f, 0.55f, 0.38f))
+        SALT_FLAMINGO -> face(1.02f, 0.44f, 0.13f, 0.30f,
+            floatArrayOf(0.96f, 0.55f, 0.45f))
+        BLACKSAND_GULL -> face(0.56f, 0.40f, 0.14f, 0.26f,
+            floatArrayOf(0.98f, 0.72f, 0.20f))
+        OAK_BOAR -> face(0.52f, 0.66f, 0.22f, 0.14f,
+            floatArrayOf(0.62f, 0.45f, 0.42f))
+        CONIFER_LYNX -> face(0.60f, 0.60f, 0.19f, 0.10f)
         else -> face(0.52f, 0.52f, 0.20f)
     }
 
@@ -1124,7 +1182,8 @@ object Animals {
     inline fun isFlyer(kind: Int): Boolean =
         kind == BIRD || kind == PARROT ||
             kind == REED_HERON || kind == CANYON_SWIFT ||
-            kind == RAINFOREST_TOUCAN
+            kind == RAINFOREST_TOUCAN ||
+            kind == SALT_FLAMINGO || kind == BLACKSAND_GULL
 
     inline fun isFlutterer(kind: Int): Boolean =
         kind == CHICKEN || kind == CHERRY_PHEASANT
@@ -1132,7 +1191,9 @@ object Animals {
     /** Cruise height above ground per flyer. */
     fun cruiseHeight(kind: Int): Float = when (kind) {
         CANYON_SWIFT -> 16f
+        BLACKSAND_GULL -> 13f
         REED_HERON -> 12f
+        SALT_FLAMINGO -> 11f
         RAINFOREST_TOUCAN, PARROT -> 10f
         BIRD -> 9f
         else -> 2.5f
@@ -1140,7 +1201,9 @@ object Animals {
 
     fun flightSpeed(kind: Int): Float = when (kind) {
         CANYON_SWIFT -> 7.5f
+        BLACKSAND_GULL -> 6.0f
         REED_HERON -> 5.5f
+        SALT_FLAMINGO -> 5.2f
         RAINFOREST_TOUCAN, PARROT -> 5.0f
         BIRD -> 4.6f
         else -> 3.2f
