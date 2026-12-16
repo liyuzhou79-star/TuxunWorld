@@ -346,6 +346,15 @@ private class DropItem(
     var z: Float
         get() = zD.toFloat()
         set(v) { zD = v.toDouble() }
+    // Shadow ground cache (v6.127.0): cell + start
+    // height the cached ground was scanned for, the
+    // ground itself (-1 = none in range) and the
+    // drop age at scan time. Never persisted.
+    var shadowCellX: Int = Int.MIN_VALUE
+    var shadowCellZ: Int = Int.MIN_VALUE
+    var shadowStartY: Int = Int.MIN_VALUE
+    var shadowGroundY: Float = -1f
+    var shadowAtAge: Float = -1f
 }
 
 private class Particle(
@@ -10979,18 +10988,40 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // uOrigin=0 variants.
             val rx = (d.xD - originX).toFloat()
             val rz = (d.zD - originZ).toFloat()
-            // Ground shadow (scan down through loaded blocks only).
-            var groundY = -1f
+            // Ground shadow (scan down through loaded
+            // blocks only), cached per drop (v6.127.0):
+            // same cell/start height and a fresh cache
+            // skip the up-to-nine world lookups; crossing
+            // a cell, falling a block, or 0.25s of age
+            // rescans, so digging the block away still
+            // moves the shadow promptly.
             val startY = floor(d.y).toInt()
             val dropCellX = floor(d.xD).toInt()
             val dropCellZ = floor(d.zD).toInt()
-            for (yy in startY downTo max(0, startY - 8)) {
-                val b = state.world.get(dropCellX, yy, dropCellZ)
-                if (Blocks.isSolid(b)) {
-                    groundY = yy + Blocks.collisionHeight(b)
-                    break
+            if (Perf.dropShadowStale(
+                    dropCellX, dropCellZ, startY,
+                    d.shadowCellX, d.shadowCellZ,
+                    d.shadowStartY, d.age, d.shadowAtAge
+                )
+            ) {
+                var scanned = -1f
+                for (yy in startY downTo max(0, startY - 8)) {
+                    val b = state.world.get(
+                        dropCellX, yy, dropCellZ
+                    )
+                    if (Blocks.isSolid(b)) {
+                        scanned = yy +
+                            Blocks.collisionHeight(b)
+                        break
+                    }
                 }
+                d.shadowCellX = dropCellX
+                d.shadowCellZ = dropCellZ
+                d.shadowStartY = startY
+                d.shadowGroundY = scanned
+                d.shadowAtAge = d.age
             }
+            val groundY = d.shadowGroundY
             if (groundY >= 0f) {
                 val heightAbove = (cy - groundY).coerceIn(0f, 3f)
                 val radius = 0.30f - heightAbove * 0.05f

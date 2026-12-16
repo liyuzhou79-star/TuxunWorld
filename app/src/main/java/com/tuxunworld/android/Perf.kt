@@ -26,6 +26,25 @@ object Perf {
     val HORIZON_SIN = FloatArray(41) { seg ->
         kotlin.math.sin(seg * Math.PI.toFloat() * 2f / 40f)
     }
+    /**
+     * Drop-shadow ground cache verdict (v6.127.0):
+     * the ground under a drop only changes when the
+     * drop crosses a cell, falls across a block, or
+     * the block under it is dug away. Same cell and
+     * start height with a fresh cache (< 0.25s of
+     * drop age) reuses the scanned ground instead of
+     * paying up to nine world lookups per drop per
+     * frame; anything else rescans.
+     */
+    inline fun dropShadowStale(
+        cellX: Int, cellZ: Int, startY: Int,
+        cachedX: Int, cachedZ: Int, cachedY: Int,
+        age: Float, cachedAge: Float
+    ): Boolean =
+        cellX != cachedX || cellZ != cachedZ ||
+            startY != cachedY ||
+            age - cachedAge >= 0.25f
+
     // Drop shadow disc (v1.39.0): 12 fixed segment angles were
     // 24 trig calls per drop per frame (up to 256 drops).
     val SHADOW_COS = FloatArray(13) { seg ->
