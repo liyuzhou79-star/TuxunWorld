@@ -1256,7 +1256,29 @@ object BeijingTemplate {
      * landmarks blend toward gold so they pop on the
      * label-free map.
      */
+    // 256 heights x ancient/plain x landmark/plain
+    // (v6.50.0): map rendering calls this per pixel,
+    // so cache the 1024 possible results.
+    private val mapColorCache = IntArray(256 * 4) { -1 }
+
     fun buildingMapColor(
+        heightM: Int, style: Int, landmark: Int
+    ): Int {
+        val h = heightM.coerceIn(0, 255)
+        val slot = h * 4 +
+            (if (style == 7) 2 else 0) +
+            (if (landmark != LM_NONE) 1 else 0)
+        val cached = mapColorCache[slot]
+        if (cached != -1) return cached
+        val computed = buildingMapColorDirect(
+            h, style, landmark
+        )
+        mapColorCache[slot] = computed
+        return computed
+    }
+
+    /** Uncached ramp computation (v6.27.0). */
+    fun buildingMapColorDirect(
         heightM: Int, style: Int, landmark: Int
     ): Int {
         val t = (ln(1f + heightM.coerceIn(0, 255)) /
