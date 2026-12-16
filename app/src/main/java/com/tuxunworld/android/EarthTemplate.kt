@@ -204,6 +204,19 @@ object EarthTemplate {
         else -> Blocks.GRASS
     }
 
+    /**
+     * Sea stack (v6.48.0): sparse basalt pillars in
+     * shallow coastal water. 0 = none, else height
+     * above sea level in blocks.
+     */
+    fun seaStackAt(x: Int, z: Int): Int =
+        when (Math.floorMod(x * 31 + z * 17, 307)) {
+            0 -> 4
+            1 -> 3
+            2 -> 2
+            else -> 0
+        }
+
     /** Game biome for a template biome code. */
     fun biomeForCode(code: Int): Survival.Biome = when (code) {
         1 -> Survival.Biome.BLACK_SAND

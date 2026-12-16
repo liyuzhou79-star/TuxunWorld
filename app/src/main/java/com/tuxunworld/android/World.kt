@@ -7415,6 +7415,22 @@ class World(
                         data.setLocal(lx, y, lz, Blocks.WATER)
                     }
                 }
+                // Coastal sea stacks (v6.48.0) in
+                // shallow ocean only.
+                if (code == 0 &&
+                    hi in seaLevel - 6..seaLevel - 2
+                ) {
+                    val stack =
+                        EarthTemplate.seaStackAt(x, z)
+                    for (y in hi + 1..
+                        seaLevel + stack) {
+                        if (stack > 0) {
+                            data.setLocal(
+                                lx, y, lz, Blocks.BASALT
+                            )
+                        }
+                    }
+                }
                 // Highland rivers/lakes carry their own
                 // water surface (v6.19.0), and a steep
                 // upstream drop sheets a waterfall
