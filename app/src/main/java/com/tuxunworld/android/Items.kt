@@ -1078,6 +1078,14 @@ object Crafting {
         Recipe(
             Blocks.SAND.toInt(), 2,
             mapOf(Blocks.GRAVEL.toInt() to 2)
+        ),
+        // Cast obsidian (v6.79.0).
+        Recipe(
+            Blocks.OBSIDIAN, 2,
+            mapOf(
+                Blocks.STONE.toInt() to 2,
+                Blocks.CRYSTAL.toInt() to 1
+            )
         )
     )
 

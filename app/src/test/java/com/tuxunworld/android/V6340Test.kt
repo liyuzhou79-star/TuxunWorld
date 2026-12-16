@@ -48,7 +48,7 @@ class V6340Test {
         assertTrue(world.contains("rooftopAt"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 229"))
-        assertTrue(gradle.contains("versionName = \"6.78.0\""))
+        assertTrue(gradle.contains("versionCode = 230"))
+        assertTrue(gradle.contains("versionName = \"6.79.0\""))
     }
 }

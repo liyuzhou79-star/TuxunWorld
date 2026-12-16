@@ -95,7 +95,7 @@ class V163Test {
         assertEquals(
             mapOf(Items.BLUE_PATTERN_BRICK to 6), recipe.cost
         )
-        assertEquals(103, Crafting.RECIPES.size) // v6.70.0 glass
+        assertEquals(104, Crafting.RECIPES.size) // v6.70.0 glass
         val inv = Inventory()
         inv.add(Items.BLUE_PATTERN_BRICK, 6)
         assertTrue(Crafting.craft(inv, recipe))
