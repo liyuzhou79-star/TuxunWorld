@@ -73,8 +73,14 @@ class V122Test {
     fun inventoryDecodeCaps() {
         val inv = Inventory()
         inv.resetStarter()
-        assertFalse(inv.decode("1:${Int.MAX_VALUE}"))
-        assertFalse(inv.decode((1..600).joinToString(",") { "$it:1" }))
+        // Tolerant decode (v6.105.0): over-cap amounts
+        // clamp and extra entries past the cap drop,
+        // instead of rejecting the whole bag.
+        assertTrue(inv.decode("1:${Int.MAX_VALUE}"))
+        assertEquals(Inventory.MAX_COUNT, inv.count(1))
+        assertTrue(inv.decode((1..600).joinToString(",") { "$it:1" }))
+        assertEquals(1, inv.count(512))
+        assertEquals(0, inv.count(513))
         assertTrue(inv.decode("1:64,2:3"))
         assertEquals(64, inv.count(1))
         inv.add(1, Int.MAX_VALUE)
