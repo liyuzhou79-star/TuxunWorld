@@ -90,7 +90,7 @@ class V151Test {
             ),
             recipe.cost
         )
-        assertEquals(94, Crafting.RECIPES.size) // v6.70.0 glass // v1.53.0
+        assertEquals(96, Crafting.RECIPES.size) // v6.70.0 glass // v1.53.0
         val inv = Inventory()
         inv.add(Blocks.PLANKS.toInt(), 4)
         inv.add(Blocks.GLASS.toInt(), 2)

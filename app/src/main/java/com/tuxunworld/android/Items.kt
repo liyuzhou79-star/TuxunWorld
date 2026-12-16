@@ -691,6 +691,19 @@ object Crafting {
             Blocks.GLASS.toInt(), 2,
             mapOf(Blocks.SAND.toInt() to 2, Blocks.COAL.toInt() to 1)
         ),
+        // Chest and campfire (v6.71.0) finally craftable.
+        Recipe(
+            Blocks.CHEST.toInt(), 1,
+            mapOf(Blocks.PLANKS.toInt() to 8)
+        ),
+        Recipe(
+            Blocks.CAMPFIRE.toInt(), 1,
+            mapOf(
+                Blocks.LOG.toInt() to 3,
+                Blocks.COAL.toInt() to 1,
+                Items.STICK to 2
+            )
+        ),
         // Star gate (v1.20.0), original ratio.
         Recipe(
             Blocks.STAR_GATE.toInt(), 1,
