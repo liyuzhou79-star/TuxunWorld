@@ -189,8 +189,8 @@ class V380Test {
     @Test
     fun iceBlueLowContrast() {
         val tex = src("Textures.kt")
-        assertTrue(tex.contains("c.noisy(148, 204, 242, 6, r)"))
-        assertTrue(tex.contains("argb(188, 224, 248)"))
+        assertTrue(tex.contains("c.noisy(168, 220, 248, 5, r)"))
+        assertTrue(tex.contains("argb(232, 248, 255)"))
         assertFalse(tex.contains("argb(208, 236, 252)"))
         // Map/minimap ice colour stays recognisably blue.
         val c = Blocks.color(Blocks.ICE)

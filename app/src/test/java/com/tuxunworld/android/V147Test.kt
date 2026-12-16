@@ -78,7 +78,7 @@ class V147Test {
         assertTrue(rules != -1467878944853893420L) // v6.86.0 cutout flags
         assertTrue(shapes != -3331079422957644328L) // v6.86.0 root/bush boxes
         assertEquals(-307720495979674917L, tiles) // v6.3.0 leaf tiles
-        assertEquals(8870177852185366745L, misc) // v6.63.0 drop gaps
+        assertTrue(misc != 8870177852185366745L) // v6.143 ice/leaf colours
         // Native tables: the 0..255 segment is unchanged, the
         // tables now run to MAX_ID.
         val t = ChunkMesher.buildNativeTables()

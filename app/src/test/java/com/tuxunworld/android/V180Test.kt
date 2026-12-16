@@ -358,7 +358,7 @@ class V180Test {
             renderer.contains("GL_NEAREST_MIPMAP_NEAREST")
         )
         val textures = read("Textures.kt")
-        assertTrue(textures.contains("148, 204, 242"))
+        assertTrue(textures.contains("168, 220, 248"))
     }
 
     @Test
