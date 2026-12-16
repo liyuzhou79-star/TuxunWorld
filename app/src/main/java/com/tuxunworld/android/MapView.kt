@@ -725,7 +725,7 @@ class MapView(context: Context, private val state: GameState) :
         paint.color = 0xCC0D1B26.toInt()
         canvas.drawRoundRect(
             x - 6f * d, y - 22f * d, x + barW + 6f * d,
-            y + 22f * d, 8f * d, 8f * d, paint
+            y + 22f * d, 0f, 0f, paint
         )
         paint.color = Color.WHITE
         canvas.drawRect(x, y, x + barW, y + 4f * d, paint)
@@ -776,7 +776,7 @@ class MapView(context: Context, private val state: GameState) :
             0xCC16262E.toInt()
         }
         canvas.drawRoundRect(
-            button, 12f * d, 12f * d, paint
+            button, 0f, 0f, paint
         )
         textPaint.textSize = 17f * d
         textPaint.textAlign = Paint.Align.CENTER
@@ -788,7 +788,7 @@ class MapView(context: Context, private val state: GameState) :
         if (!legendOpen) return
         val panel = legendPanelRect()
         paint.color = 0xE614222E.toInt()
-        canvas.drawRoundRect(panel, 16f * d, 16f * d, paint)
+        canvas.drawRoundRect(panel, 0f, 0f, paint)
         val rows = legendRows()
         val rowH = 36f * d
         val totalRows = 4 + rows.size
@@ -817,7 +817,7 @@ class MapView(context: Context, private val state: GameState) :
                 canvas.drawRoundRect(
                     panel.left + 12f * d, top + 8f * d,
                     panel.left + 32f * d, top + 28f * d,
-                    5f * d, 5f * d, paint
+                    0f, 0f, paint
                 )
             }
             textPaint.textSize = 15f * d

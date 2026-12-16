@@ -599,7 +599,7 @@ class HudView(
                 labelLeft + tw + dp(18f),
                 labelTop + dp(30f) * fontScale
             ),
-            dp(9f), dp(9f), paint
+            0f, 0f, paint
         )
         canvas.drawText(
             regionName, labelLeft + dp(9f),
@@ -685,7 +685,7 @@ class HudView(
                 rect.right - tw - dp(12f), rect.bottom + dp(6f),
                 rect.right, rect.bottom + dp(26f)
             ),
-            dp(7f), dp(7f), paint
+            0f, 0f, paint
         )
         canvas.drawText(
             label, rect.right - tw - dp(6f),
@@ -849,7 +849,7 @@ class HudView(
 
     /** Pixel-bevel panel: dark translucent fill, light top edge, dark bottom edge. */
     private fun bevelPanel(canvas: Canvas, rect: RectF, fill: Int, pressed: Boolean) {
-        val r = dp(10f)
+        val r = 0f // pixel square (v6.92.0)
         val shifted = RectF(rect)
         if (pressed) shifted.offset(0f, dp(3f))
         paint.style = Paint.Style.FILL
@@ -1097,7 +1097,7 @@ class HudView(
                     iconRect.top + iconRect.height() * 0.18f,
                     iconRect.right - iconRect.width() * 0.14f,
                     iconRect.bottom,
-                    dp(6f), dp(6f), paint
+                    0f, 0f, paint
                 )
                 paint.color = 0xFF6E4525.toInt()
                 canvas.drawRect(
@@ -1157,7 +1157,7 @@ class HudView(
                 rect.right + dp(3f), rect.top + dp(17f)
             )
             paint.color = 0xCC101820.toInt()
-            canvas.drawRoundRect(badge, dp(7f), dp(7f), paint)
+            canvas.drawRoundRect(badge, 0f, 0f, paint)
             textPaint.color = if (dimmed) 0xFFFF9A8A.toInt() else 0xFFFFD98A.toInt()
             canvas.drawText(countText, badge.centerX(), badge.bottom - dp(4.5f), textPaint)
             textPaint.color = Color.WHITE
