@@ -412,8 +412,19 @@ class MapView(context: Context, private val state: GameState) :
         val cols = (spanX / cell).coerceIn(1, MAX_GRID)
         val rows = (spanZ / cell).coerceIn(1, MAX_GRID)
         val w = state.world
-        val explored = synchronized(state.exploredChunks) {
-            HashSet(state.exploredChunks)
+        // Only the viewed chunk rectangle is queried
+        // (v6.109.0); template maps never dim, so they
+        // skip the copy entirely.
+        val explored = if (w.isEarth) {
+            emptySet()
+        } else {
+            synchronized(state.exploredChunks) {
+                ExploredMap.visibleSubset(
+                    state.exploredChunks,
+                    w.chunkXOf(x0), w.chunkXOf(x0 + spanX),
+                    w.chunkZOf(z0), w.chunkZOf(z0 + spanZ)
+                )
+            }
         }
         val colors = IntArray(cols * rows)
         val biomeIds = ByteArray(cols * rows)

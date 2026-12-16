@@ -295,6 +295,28 @@ object ExploredMap {
         return sb.toString()
     }
 
+    /**
+     * Explored keys inside a chunk rectangle
+     * (v6.109.0): the map render copied the whole
+     * set (up to the 40000 in-memory cap) on every
+     * pan/zoom buffer render, while it only ever
+     * queries chunks inside the current view.
+     */
+    fun visibleSubset(
+        keys: Collection<Long>,
+        cx0: Int, cx1: Int, cz0: Int, cz1: Int
+    ): HashSet<Long> {
+        val out = HashSet<Long>()
+        for (k in keys) {
+            val cx = (k shr 32).toInt()
+            if (cx < cx0 || cx > cx1) continue
+            val cz = k.toInt()
+            if (cz < cz0 || cz > cz1) continue
+            out.add(k)
+        }
+        return out
+    }
+
     fun decode(text: String?): HashSet<Long> {
         val out = HashSet<Long>()
         if (text.isNullOrEmpty()) return out
