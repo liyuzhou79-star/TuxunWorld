@@ -102,6 +102,21 @@ object Perf {
         kotlin.math.sin(seg * Math.PI.toFloat() * 2f / 12f)
     }
 
+    // Static neighbour direction tables (v6.161.0):
+    // neighbourMasks / pullMeshWaitNeighbours built
+    // fresh dxs/dzs arrays per call and
+    // markMeshedNeighboursDirty a fresh offsets
+    // array, up to 13 small allocations per chunk
+    // install on the GL thread, exactly on loading
+    // frames. Order is load-bearing: DX/DZ are
+    // W/E/N/S (mask bit per side), the flat offsets
+    // are E/W/S/N pairs (border-hash neighbour
+    // index). Values unchanged, allocation gone.
+    val NEIGHBOUR_DX = intArrayOf(-1, 1, 0, 0)
+    val NEIGHBOUR_DZ = intArrayOf(0, 0, -1, 1)
+    val MESHED_NEIGHBOUR_OFFSETS =
+        intArrayOf(1, 0, -1, 0, 0, 1, 0, -1)
+
     @PublishedApi internal val FRUSTUM_AXES = intArrayOf(0, 0, 1, 1, 2, 2)
     @PublishedApi internal val FRUSTUM_SIGNS = floatArrayOf(1f, -1f, 1f, -1f, 1f, -1f)
 

@@ -2296,8 +2296,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var loaded = 0
         var inCircle = 0
         // W, E, N, S offsets.
-        val dxs = intArrayOf(-1, 1, 0, 0)
-        val dzs = intArrayOf(0, 0, -1, 1)
+        val dxs = Perf.NEIGHBOUR_DX
+        val dzs = Perf.NEIGHBOUR_DZ
         for (side in 0..3) {
             val nx = cx + dxs[side]
             val nz = cz + dzs[side]
@@ -2340,8 +2340,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         w: World, cx: Int, cz: Int, nowMs: Long
     ) {
         if (meshWaitDue.isEmpty()) return
-        val dxs = intArrayOf(-1, 1, 0, 0)
-        val dzs = intArrayOf(0, 0, -1, 1)
+        val dxs = Perf.NEIGHBOUR_DX
+        val dzs = Perf.NEIGHBOUR_DZ
         for (side in 0..3) {
             val nx = cx + dxs[side]
             val nz = cz + dzs[side]
@@ -2448,7 +2448,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // path, so it is marked too; a neighbour
         // whose snapshot is newer already saw this
         // chunk's data and needs nothing.
-        val offsets = intArrayOf(1, 0, -1, 0, 0, 1, 0, -1)
+        val offsets = Perf.MESHED_NEIGHBOUR_OFFSETS
         var i = 0
         while (i < offsets.size) {
             val nx = cx + offsets[i]
