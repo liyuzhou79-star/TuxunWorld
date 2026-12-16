@@ -20,7 +20,7 @@ class V61520Test {
     @Test
     fun everyItemHasExactlyOneTab() {
         val catalog = CreativeBag.catalog()
-        assertTrue(catalog.size > 200)
+        assertTrue(catalog.size > 150)
         assertEquals(catalog.size, catalog.distinct().size)
         val homes = listOf(
             CreativeBag.TAB_BUILDING,

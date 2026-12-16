@@ -1395,6 +1395,7 @@ class MainActivity : Activity() {
         overlay.setBackgroundColor(0x99000000.toInt())
         val panel = LinearLayout(this)
         inventoryPanel = panel
+        creativeRoot = null
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(10), dp(8), dp(10), dp(8))
         panel.background = rounded(0xFFC6C6C6.toInt(), 0)
@@ -2439,12 +2440,9 @@ class MainActivity : Activity() {
         state.frozen = true
         state.digHeld = false
         state.placeHeld = false
-        // Both modes use the classic slot bag
-        // (v6.142.0): creative was overturned from
-        // the native catalog panel to the same
-        // 9-column full-width slots as survival,
-        // big cells, green category buttons, name
-        // only -- no narration anywhere.
+        // Creative uses its own rebuilt tab bag
+        // (v6.152.0); survival keeps its classic
+        // slot bag. The two share no layout.
         if (!::inventoryGrid.isInitialized ||
             inventoryOverlay.childCount == 0
         ) {
