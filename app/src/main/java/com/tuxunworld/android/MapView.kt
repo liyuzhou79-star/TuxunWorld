@@ -70,6 +70,25 @@ object MapMarkers {
     fun villageVisible(
         filterOn: Boolean, isDimension: Boolean
     ): Boolean = filterOn && !isDimension
+
+    /**
+     * Region scan stride for a viewport (v6.139.0):
+     * village regions are 160 blocks, so a 30000-block
+     * span touches ~190x190 regions; scanning every
+     * one is wasteful and the old 20000-region cap
+     * returned an empty list (villages vanished when
+     * zoomed out, unlike mansions/towers). Stride
+     * grows so at most ~3600 regions are scanned,
+     * spread evenly over the whole viewport.
+     */
+    fun scanStride(spanBlocks: Float, region: Int): Int {
+        val across = (spanBlocks / region).toInt() + 3
+        var stride = 1
+        while ((across / stride) * (across / stride) > 3600) {
+            stride++
+        }
+        return stride
+    }
 }
 
 class MapView(context: Context, private val state: GameState) :
@@ -659,25 +678,27 @@ class MapView(context: Context, private val state: GameState) :
                 val rx1 = floor((cx + halfW) / region).toInt() + 1
                 val rz0 = floor((cz - halfH) / region).toInt() - 1
                 val rz1 = floor((cz + halfH) / region).toInt() + 1
-                if ((rx1 - rx0 + 1).toLong() *
-                    (rz1 - rz0 + 1) > 20000
-                ) {
-                    return out
-                }
-                for (rz in rz0..rz1) {
-                    for (rx in rx0..rx1) {
-                        val c = center(rx, rz) ?: continue
-                        out.add(intArrayOf(c[0], c[2]))
-                        if (out.size >= 400) return out
+                val stride = MapMarkers.scanStride(span, region)
+                var rz = rz0
+                while (rz <= rz1) {
+                    var rx = rx0
+                    while (rx <= rx1) {
+                        val c = center(rx, rz)
+                        if (c != null) {
+                            out.add(intArrayOf(c[0], c[2]))
+                            if (out.size >= 400) return out
+                        }
+                        rx += stride
                     }
+                    rz += stride
                 }
                 return out
             }
-            villageMarkers = if (span <= 8000f) {
+            // Villages mark at the same range as
+            // mansions/towers (v6.139.0); stride
+            // sampling keeps the scan bounded.
+            villageMarkers =
                 scan(160) { rx, rz -> w.villageCenter(rx, rz) }
-            } else {
-                emptyList()
-            }
             mansionMarkers = scan(640) { rx, rz ->
                 w.mansionCenter(rx, rz)
             }

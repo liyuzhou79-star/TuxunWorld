@@ -10338,7 +10338,13 @@ class World(
 
     private fun computeVillageCenter(rx: Int, rz: Int): IntArray? {
         if (isDimension) return null
-        if (hash2(rx * 17 + 1013, rz * 17 - 733) > 0.55f) return null
+        // v39: village pass rate 55% -> 52.25%
+        // (about 5% fewer villages, new saves only).
+        val villageGate =
+            if (generatorVersion >= 39) 0.5225f else 0.55f
+        if (hash2(rx * 17 + 1013, rz * 17 - 733) > villageGate) {
+            return null
+        }
         val cx = rx * 160 + 36 + (hash2(rx * 31 + 7, rz * 31 + 3) * 88).toInt()
         val cz = rz * 160 + 36 + (hash2(rx * 13 - 5, rz * 13 + 11) * 88).toInt()
         if (abs(cx) < 56 && abs(cz) < 56) return null
@@ -11479,7 +11485,15 @@ class World(
     private fun computeMansionCenter(
         rx: Int, rz: Int
     ): IntArray? {
-        if (hash2(rx * 733 + 61001, rz * 733 - 51007) > 0.40f) {
+        // v39: mansion pass rate 40% -> 62% plus
+        // looser forest/slope gates below, so the
+        // manor is findable without being common
+        // (640-block regions, new saves only).
+        val mansionGate =
+            if (generatorVersion >= 39) 0.62f else 0.40f
+        if (hash2(rx * 733 + 61001, rz * 733 - 51007) >
+            mansionGate
+        ) {
             return null
         }
         val cx = rx * 640 + 80 +
@@ -11499,7 +11513,9 @@ class World(
             abs(terrainHeightRaw(cx, cz + 24) - h),
             abs(terrainHeightRaw(cx, cz - 24) - h)
         )
-        if (slope > 14) return null
+        val slopeGate =
+            if (generatorVersion >= 39) 18 else 14
+        if (slope > slopeGate) return null
         var forest = 0
         for ((ox, oz) in listOf(
             0 to 0, -30 to -30, 30 to -30, -30 to 30, 30 to 30
@@ -11520,7 +11536,9 @@ class World(
                 else -> Unit
             }
         }
-        if (forest < 3) return null
+        val forestGate =
+            if (generatorVersion >= 39) 2 else 3
+        if (forest < forestGate) return null
         // Never inside the carved pattern band.
         val pc = patternCenterRaw(
             Math.floorDiv(cx, GiantPattern.REGION),
