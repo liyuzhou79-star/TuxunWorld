@@ -9558,8 +9558,12 @@ class World(
         }
         // Giant trees (v1.3.0): rare in normal worlds, bigger and more
         // common when exaggerated. Plains/jungle only, never at spawn.
+        // v41 (v6.144.0): every forest biome grows its
+        // own giant species, denser; old saves frozen.
         if (generatorVersion >= 2) {
-            val giantDensity = if (exaggerated) 0.0024f else 0.0007f
+            val giantDensity = GiantTree.density(
+                exaggerated, generatorVersion >= 41
+            )
             val giantCut = hashRawCutoffAbove(giantDensity)
             for (gz in baseZ - 6 until baseZ + CHUNK + 6) {
                 for (gx in baseX - 6 until baseX + CHUNK + 6) {
@@ -9589,14 +9593,27 @@ class World(
                         // formula for these candidates.
                         biomeAtHeight(gx, gz, hi + yOffset)
                     }
-                    if (biome != Survival.Biome.PLAINS &&
-                        biome != Survival.Biome.JUNGLE &&
-                        biome != Survival.Biome.RAINFOREST
-                    ) continue
+                    val species = if (
+                        generatorVersion >= 41
+                    ) {
+                        GiantTree.species(biome)
+                    } else if (
+                        biome == Survival.Biome.PLAINS ||
+                        biome == Survival.Biome.JUNGLE ||
+                        biome == Survival.Biome.RAINFOREST
+                    ) {
+                        intArrayOf(Blocks.LEAVES, Blocks.LOG)
+                    } else {
+                        null
+                    }
+                    if (species == null) continue
                     if (abs(gx - spawn[0]) < 8 && abs(gz - spawn[2]) < 8) {
                         continue
                     }
-                    plantGiantTree(data, baseX, baseZ, gx, hi + 1, gz)
+                    plantGiantTree(
+                        data, baseX, baseZ, gx, hi + 1, gz,
+                        species[0], species[1]
+                    )
                 }
             }
         }
@@ -13710,7 +13727,9 @@ class World(
 
     private fun plantGiantTree(
         data: ChunkColumn, baseX: Int, baseZ: Int,
-        x: Int, baseY: Int, z: Int
+        x: Int, baseY: Int, z: Int,
+        leaf: Int = Blocks.LEAVES,
+        log: Int = Blocks.LOG
     ) {
         fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean) {
             val lx = px - baseX
@@ -13744,14 +13763,14 @@ class World(
                     if (corner &&
                         hash3(x + dx, baseY + dy, z + dz) < 0.6f
                     ) continue
-                    put(x + dx, baseY + dy, z + dz, Blocks.LEAVES, true)
+                    put(x + dx, baseY + dy, z + dz, leaf, true)
                 }
             }
         }
         for (dy in 0 until trunk) {
             for (dx in 0..1) {
                 for (dz in 0..1) {
-                    put(x + dx, baseY + dy, z + dz, Blocks.LOG, false)
+                    put(x + dx, baseY + dy, z + dz, log, false)
                 }
             }
         }
