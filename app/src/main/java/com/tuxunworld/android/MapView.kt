@@ -145,6 +145,23 @@ class MapView(context: Context, private val state: GameState) :
         Executors.newFixedThreadPool(4) { r ->
             Thread(r, "map-render").apply { isDaemon = true }
         }
+
+    // Main-world legend/distribution (v6.85.0):
+    // restored after v6.11.0 removed it from both
+    // maps. Default closed; template maps never
+    // draw it (no legend/labels/text there).
+    private var legendOpen = false
+    private var highlightBiome: Survival.Biome? = null
+    private var highlightSea = false
+    private var legendScroll = 0f
+    private var showVillages = true
+    private var showMansions = true
+    private var showTowers = true
+    private var legendRowsCache: List<MapLegend.Row> =
+        emptyList()
+    private var legendRowsKey = ""
+    private var highlightBitmap: Bitmap? = null
+    private var highlightKey = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingRender: Runnable? = null
 
@@ -241,9 +258,16 @@ class MapView(context: Context, private val state: GameState) :
                     event.getPointerId(0) == activePointerId &&
                     System.currentTimeMillis() - scaleEndedMs > 60
                 ) {
-                    centerX -= ((event.x - lastX) / scale).toDouble()
-                    centerZ -= ((event.y - lastY) / scale).toDouble()
-                    invalidate()
+                    if (!state.world.isEarth && legendOpen &&
+                        legendPanelRect().contains(downX, downY)
+                    ) {
+                        legendScroll -= event.y - lastY
+                        invalidate()
+                    } else {
+                        centerX -= ((event.x - lastX) / scale).toDouble()
+                        centerZ -= ((event.y - lastY) / scale).toDouble()
+                        invalidate()
+                    }
                     // v3.8.0: no render scheduling per move
                     // (it kept resetting the debounce and
                     // swapped bitmaps mid-drag); onDraw
@@ -291,6 +315,18 @@ class MapView(context: Context, private val state: GameState) :
     private inline fun density(): Float = resources.displayMetrics.density
 
     private fun handleTap(x: Float, y: Float) {
+        if (!state.world.isEarth) {
+            if (legendButtonRect().contains(x, y)) {
+                legendOpen = !legendOpen
+                invalidate()
+                return
+            }
+            if (legendOpen && legendPanelRect().contains(x, y)) {
+                handleLegendTap(x, y)
+                invalidate()
+                return
+            }
+        }
         // Tap sets the pin directly (no popup text,
         // v6.11.0); creative also asks to teleport.
         val tx = floor(
@@ -473,10 +509,14 @@ class MapView(context: Context, private val state: GameState) :
                 scheduleRender()
             }
         }
-        // No legend, labels or text on either map
-        // (v6.11.0): pure colour blocks (template real
-        // rendering / main-world biomes) plus the
-        // player arrow, home dot and pin only.
+        // Template maps: no legend, labels or text
+        // (v6.11.0 rule kept). Main world: legend +
+        // distribution restored (v6.85.0), default
+        // closed behind the legend button.
+        if (!w.isEarth) {
+            drawHighlight(canvas)
+            drawBuildingDots(canvas)
+        }
         val homeX = if (state.hasRespawn) state.respawnX else w.spawnX()
         val homeZ = if (state.hasRespawn) state.respawnZ else w.spawnZ()
         drawMarker(canvas, homeX, homeZ, 0xFF7AE08A.toInt(), "")
@@ -484,6 +524,340 @@ class MapView(context: Context, private val state: GameState) :
             drawPin(canvas, state.mapMarkerX, state.mapMarkerZ)
         }
         drawPlayerArrow(canvas)
+        if (!w.isEarth) {
+            drawScaleAndCenter(canvas)
+            drawLegend(canvas)
+        }
+    }
+
+    private fun legendButtonRect(): RectF {
+        val d = density()
+        return RectF(12f * d, 44f * d, 96f * d, 96f * d)
+    }
+
+    private fun legendPanelRect(): RectF {
+        val d = density()
+        val panelW = 248f * d
+        return RectF(
+            width - panelW - 12f * d, 108f * d,
+            width - 12f * d, height - 24f * d
+        )
+    }
+
+    private fun legendRows(): List<MapLegend.Row> {
+        val grid = cacheGrid ?: return emptyList()
+        val span = width / scale
+        val key = System.identityHashCode(grid).toString() +
+            ":" + (centerX / (span / 20 + 1)).toInt() +
+            ":" + (centerZ / (span / 20 + 1)).toInt() +
+            ":" + (scale * 1000).toInt()
+        if (key == legendRowsKey) return legendRowsCache
+        val halfW = width / 2f / scale
+        val halfH = height / 2f / scale
+        val c0 = (((centerX - halfW) - grid.x0) / grid.cell)
+            .toInt().coerceIn(0, grid.cols - 1)
+        val c1 = (((centerX + halfW) - grid.x0) / grid.cell)
+            .toInt().coerceIn(0, grid.cols - 1)
+        val r0 = (((centerZ - halfH) - grid.z0) / grid.cell)
+            .toInt().coerceIn(0, grid.rows - 1)
+        val r1 = (((centerZ + halfH) - grid.z0) / grid.cell)
+            .toInt().coerceIn(0, grid.rows - 1)
+        val counts = HashMap<Survival.Biome, Int>()
+        var sea = 0
+        val biomes = Survival.Biome.values()
+        for (r in r0..r1) {
+            for (c in c0..c1) {
+                val id = grid.biomeIds[r * grid.cols + c]
+                    .toInt()
+                if (id == 0) {
+                    sea++
+                } else if (id - 1 in biomes.indices) {
+                    val b = biomes[id - 1]
+                    counts[b] = (counts[b] ?: 0) + 1
+                }
+            }
+        }
+        legendRowsCache = MapLegend.rows(counts, sea)
+        legendRowsKey = key
+        return legendRowsCache
+    }
+
+    private fun drawHighlight(canvas: Canvas) {
+        val grid = cacheGrid ?: return
+        val biome = highlightBiome
+        if (biome == null && !highlightSea) return
+        val key = System.identityHashCode(grid).toString() +
+            ":" + (biome?.ordinal ?: -1) + ":" + highlightSea
+        if (key != highlightKey) {
+            val colors = IntArray(grid.cols * grid.rows)
+            val biomes = Survival.Biome.values()
+            for (i in colors.indices) {
+                val dId = grid.biomeIds[i].toInt()
+                val pId = grid.parentIds[i].toInt()
+                val hit = if (highlightSea) {
+                    dId == 0
+                } else if (biome != null) {
+                    val display = biomes.getOrNull(dId - 1)
+                    val parent = biomes.getOrNull(pId - 1)
+                    display != null && parent != null &&
+                        MapHighlight.matches(display, parent, biome)
+                } else {
+                    false
+                }
+                colors[i] = if (hit) 0x66FFD54A else 0
+            }
+            highlightBitmap = Bitmap.createBitmap(
+                colors, grid.cols, grid.rows,
+                Bitmap.Config.ARGB_8888
+            )
+            highlightKey = key
+        }
+        val bmp = highlightBitmap ?: return
+        val dst = RectF(
+            screenX(grid.x0.toDouble()),
+            screenY(grid.z0.toDouble()),
+            screenX((grid.x0 + grid.cols * grid.cell).toDouble()),
+            screenY((grid.z0 + grid.rows * grid.cell).toDouble())
+        )
+        canvas.drawBitmap(
+            bmp, Rect(0, 0, bmp.width, bmp.height), dst,
+            bitmapPaint
+        )
+    }
+
+    private fun scanBuildingMarkers() {
+        val span = width / scale
+        if (!MapMarkers.buildingsVisible(span)) return
+        val key = (centerX / 200).toInt().toString() + ":" +
+            (centerZ / 200).toInt() + ":" + (span / 200).toInt()
+        if (key == markerKey || markerScanning) return
+        markerKey = key
+        markerScanning = true
+        val w = state.world
+        val cx = centerX
+        val cz = centerZ
+        val halfW = width / 2f / scale
+        val halfH = height / 2f / scale
+        markerExecutor.execute {
+            fun scan(
+                region: Int,
+                center: (Int, Int) -> IntArray?
+            ): List<IntArray> {
+                val out = ArrayList<IntArray>()
+                val rx0 = floor((cx - halfW) / region).toInt() - 1
+                val rx1 = floor((cx + halfW) / region).toInt() + 1
+                val rz0 = floor((cz - halfH) / region).toInt() - 1
+                val rz1 = floor((cz + halfH) / region).toInt() + 1
+                if ((rx1 - rx0 + 1).toLong() *
+                    (rz1 - rz0 + 1) > 20000
+                ) {
+                    return out
+                }
+                for (rz in rz0..rz1) {
+                    for (rx in rx0..rx1) {
+                        val c = center(rx, rz) ?: continue
+                        out.add(intArrayOf(c[0], c[2]))
+                        if (out.size >= 400) return out
+                    }
+                }
+                return out
+            }
+            villageMarkers = if (span <= 8000f) {
+                scan(160) { rx, rz -> w.villageCenter(rx, rz) }
+            } else {
+                emptyList()
+            }
+            mansionMarkers = scan(640) { rx, rz ->
+                w.mansionCenter(rx, rz)
+            }
+            towerMarkers = scan(Watchtower.REGION) { rx, rz ->
+                w.towerCenter(rx, rz)
+            }
+            markerScanning = false
+            mainHandler.post { invalidate() }
+        }
+    }
+
+    private fun drawBuildingDots(canvas: Canvas) {
+        scanBuildingMarkers()
+        fun dots(markers: List<IntArray>, color: Int, big: Boolean) {
+            paint.color = color
+            val radius = MapMarkers.dotRadiusDp(scale, big) *
+                density()
+            for (m in markers) {
+                val x = screenX(m[0].toFloat())
+                val y = screenY(m[1].toFloat())
+                if (x < -20f || y < -20f || x > width + 20f ||
+                    y > height + 20f
+                ) {
+                    continue
+                }
+                canvas.drawCircle(x, y, radius, paint)
+            }
+        }
+        if (showVillages) {
+            dots(villageMarkers, MapMarkers.VILLAGE_COLOR, false)
+        }
+        if (showMansions) {
+            dots(mansionMarkers, MapMarkers.MANSION_COLOR, true)
+        }
+        if (showTowers) {
+            dots(towerMarkers, MapMarkers.WATCHTOWER_COLOR, false)
+        }
+    }
+
+    private fun drawScaleAndCenter(canvas: Canvas) {
+        val d = density()
+        val options = intArrayOf(
+            10, 20, 50, 100, 200, 500, 1000, 2000, 5000,
+            10000, 20000, 50000
+        )
+        var blocks = options.last()
+        for (option in options) {
+            if (option * scale >= 70f * d) {
+                blocks = option
+                break
+            }
+        }
+        val barW = blocks * scale
+        val x = 14f * d
+        val y = height - 34f * d
+        paint.color = 0xCC0D1B26.toInt()
+        canvas.drawRoundRect(
+            x - 6f * d, y - 22f * d, x + barW + 6f * d,
+            y + 22f * d, 8f * d, 8f * d, paint
+        )
+        paint.color = Color.WHITE
+        canvas.drawRect(x, y, x + barW, y + 4f * d, paint)
+        textPaint.textSize = 13f * d
+        textPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText(
+            blocks.toString() + " 格  中心 " +
+                centerX.toInt() + ", " + centerZ.toInt(),
+            x, y - 6f * d, textPaint
+        )
+    }
+
+    private fun handleLegendTap(x: Float, y: Float) {
+        val d = density()
+        val panel = legendPanelRect()
+        val rowH = 36f * d
+        val contentY = y - panel.top + legendScroll
+        val row = (contentY / rowH).toInt()
+        when (row) {
+            1 -> showVillages = !showVillages
+            2 -> showMansions = !showMansions
+            3 -> showTowers = !showTowers
+            else -> {
+                val rows = legendRows()
+                val index = row - 4
+                if (index in rows.indices) {
+                    val picked = rows[index]
+                    if (picked.biome == null) {
+                        highlightSea = !highlightSea
+                        highlightBiome = null
+                    } else if (highlightBiome == picked.biome) {
+                        highlightBiome = null
+                    } else {
+                        highlightBiome = picked.biome
+                        highlightSea = false
+                    }
+                }
+            }
+        }
+    }
+
+    private fun drawLegend(canvas: Canvas) {
+        val d = density()
+        val button = legendButtonRect()
+        paint.color = if (legendOpen) {
+            0xE62E7A3E.toInt()
+        } else {
+            0xCC16262E.toInt()
+        }
+        canvas.drawRoundRect(
+            button, 12f * d, 12f * d, paint
+        )
+        textPaint.textSize = 17f * d
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.color = Color.WHITE
+        canvas.drawText(
+            "图例", button.centerX(),
+            button.centerY() + 6f * d, textPaint
+        )
+        if (!legendOpen) return
+        val panel = legendPanelRect()
+        paint.color = 0xE614222E.toInt()
+        canvas.drawRoundRect(panel, 16f * d, 16f * d, paint)
+        val rows = legendRows()
+        val rowH = 36f * d
+        val totalRows = 4 + rows.size
+        legendScroll = MapLegend.clampScroll(
+            legendScroll, totalRows, rowH, panel.height()
+        )
+        canvas.save()
+        canvas.clipRect(panel)
+        fun rowText(
+            row: Int, label: String, color: Int?,
+            right: String, selected: Boolean
+        ) {
+            val top = panel.top + row * rowH - legendScroll
+            if (top + rowH < panel.top || top > panel.bottom) {
+                return
+            }
+            if (selected) {
+                paint.color = 0x663E8A4E
+                canvas.drawRect(
+                    panel.left, top, panel.right, top + rowH,
+                    paint
+                )
+            }
+            if (color != null) {
+                paint.color = color
+                canvas.drawRoundRect(
+                    panel.left + 12f * d, top + 8f * d,
+                    panel.left + 32f * d, top + 28f * d,
+                    5f * d, 5f * d, paint
+                )
+            }
+            textPaint.textSize = 15f * d
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.color = Color.WHITE
+            canvas.drawText(
+                label, panel.left + 42f * d,
+                top + 24f * d, textPaint
+            )
+            textPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(
+                right, panel.right - 12f * d,
+                top + 24f * d, textPaint
+            )
+        }
+        rowText(0, "当前视口分布", null, "", false)
+        rowText(
+            1, "村庄", MapMarkers.VILLAGE_COLOR,
+            if (showVillages) "显示" else "隐藏", showVillages
+        )
+        rowText(
+            2, "林间大宅", MapMarkers.MANSION_COLOR,
+            if (showMansions) "显示" else "隐藏", showMansions
+        )
+        rowText(
+            3, "瞭望塔", MapMarkers.WATCHTOWER_COLOR,
+            if (showTowers) "显示" else "隐藏", showTowers
+        )
+        for ((i, row) in rows.withIndex()) {
+            val selected = if (row.biome == null) {
+                highlightSea
+            } else {
+                highlightBiome == row.biome
+            }
+            rowText(
+                4 + i, row.label, row.color,
+                String.format("%.1f%%", row.pct), selected
+            )
+        }
+        canvas.restore()
     }
 
     private fun drawPlayerArrow(canvas: Canvas) {
