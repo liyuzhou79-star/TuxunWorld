@@ -7150,6 +7150,22 @@ class World(
                             else -> Blocks.ASPHALT
                         }
                         data.setLocal(lx, ground, lz, b)
+                        // Yuyuan zigzag bridge lamps
+                        // (v6.49.0).
+                        if (col.name == "九曲桥" &&
+                            edge < 3f &&
+                            Math.floorMod(
+                                x * 31 + z * 17, 13
+                            ) == 0
+                        ) {
+                            for (y in ground + 1..
+                                ground + 4) {
+                                data.setLocal(
+                                    lx, y, lz,
+                                    Blocks.LAMP_POST
+                                )
+                            }
+                        }
                         // Street lamps on major-road
                         // sidewalks (v6.13.0).
                         if (b == Blocks.SIDEWALK &&
