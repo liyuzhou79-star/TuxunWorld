@@ -12142,9 +12142,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
         // Yaw rate for turn prefetch (v6.87.0).
         if (!lastYawForRate.isNaN() && nowMs > lastYawAtMs) {
-            var dy = state.yaw - lastYawForRate
-            while (dy > Math.PI) dy -= (2 * Math.PI).toFloat()
-            while (dy < -Math.PI) dy += (2 * Math.PI).toFloat()
+            // Modulo wrap (v6.174.0): the old while
+            // loop subtracted one turn per iteration,
+            // unbounded for a huge accumulated yaw.
+            val dy = GlWorldState.sanitizeYaw(
+                state.yaw - lastYawForRate
+            )
             yawRateNow = dy * 1000f / (nowMs - lastYawAtMs)
         }
         lastYawForRate = state.yaw

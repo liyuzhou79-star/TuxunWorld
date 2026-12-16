@@ -439,7 +439,14 @@ class SaveStore(private val dir: File) {
             meta.px = finite("px", 0f).coerceIn(-1e7f, 1e7f)
             meta.py = finite("py", 0f).coerceIn(0f, 4096f)
             meta.pz = finite("pz", 0f).coerceIn(-1e7f, 1e7f)
-            meta.yaw = finite("yaw", 0.6f)
+            // Yaw normalised (v6.174.0): touch look
+            // accumulates without bound and a corrupt
+            // finite yaw (1e30) fed a per-turn while
+            // loop in turn-rate prefetch. Same heading,
+            // wrapped to -pi..pi.
+            meta.yaw = GlWorldState.sanitizeYaw(
+                finite("yaw", 0.6f)
+            )
             meta.pitch = finite("pitch", -0.08f)
                 .coerceIn(-1.55f, 1.55f)
             meta.timeOfDay = finite("timeOfDay", 0.08f).let {
