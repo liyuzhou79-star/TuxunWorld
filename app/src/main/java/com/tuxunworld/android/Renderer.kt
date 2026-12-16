@@ -370,8 +370,8 @@ private class DropItem(
 private class Particle(
     x0: Double, var y: Float, z0: Double,
     var vx: Float, var vy: Float, var vz: Float,
-    var life: Float, val r: Float, val g: Float, val b: Float,
-    val grav: Float = 13f, val sway: Float = 0f
+    var life: Float, var r: Float, var g: Float, var b: Float,
+    var grav: Float = 13f, var sway: Float = 0f
 ) {
     // Double position (v1.81.0), see DropItem.
     var xD: Double = x0
@@ -1200,6 +1200,34 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val dirty = HashSet<Long>()
     private val dirtyScratch = ArrayList<Long>()
     private val particles = ArrayList<Particle>()
+    // Particle pool (v6.179.0): dead particles recycle
+    // here instead of feeding the GC on every dig;
+    // obtain rewrites every field, values identical.
+    private val particlePool = ArrayList<Particle>()
+
+    private fun obtainParticle(
+        x0: Double, y: Float, z0: Double,
+        vx: Float, vy: Float, vz: Float,
+        life: Float, r: Float, g: Float, b: Float,
+        grav: Float = 13f, sway: Float = 0f
+    ): Particle {
+        val p = if (particlePool.isEmpty()) {
+            Particle(
+                x0, y, z0, vx, vy, vz, life, r, g, b,
+                grav, sway
+            )
+        } else {
+            particlePool.removeAt(particlePool.size - 1)
+                .also {
+                    it.xD = x0; it.y = y; it.zD = z0
+                    it.vx = vx; it.vy = vy; it.vz = vz
+                    it.life = life
+                    it.r = r; it.g = g; it.b = b
+                    it.grav = grav; it.sway = sway
+                }
+        }
+        return p
+    }
     private val drops = ArrayList<DropItem>()
     private val rnd = Random(42)
     private var lastNs = 0L
@@ -11364,7 +11392,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (!Plants.shedsLeaves(block)) return@repeat
             val c = Plants.leafParticleColor(block)
             particles.add(
-                Particle(
+                obtainParticle(
                     x + 0.5, y.toFloat(), z + 0.5,
                     0f, -Plants.SHED_FALL_SPEED, 0f,
                     3.5f + rnd.nextFloat() * 2.5f,
@@ -11385,7 +11413,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         repeat(count) {
             if (particles.size >= ChunkPipeline.MAX_PARTICLES) return
             particles.add(
-                Particle(
+                obtainParticle(
                     bx + 0.2 + rnd.nextFloat() * 0.6,
                     by + 0.2f + rnd.nextFloat() * 0.6f,
                     bz + 0.2 + rnd.nextFloat() * 0.6,
@@ -11409,6 +11437,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             p.life -= dt
             if (p.life <= 0f) {
                 Perf.swapRemove(particles, i + 1)
+                if (particlePool.size <
+                    ChunkPipeline.MAX_PARTICLES
+                ) {
+                    particlePool.add(p)
+                }
                 continue
             }
             if (p.sway > 0f) {
