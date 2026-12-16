@@ -244,6 +244,84 @@ class MainActivity : Activity() {
         return states
     }
 
+    /**
+     * Pixel compound-button box (v6.103.0): square
+     * outline, green face with white core when checked.
+     */
+    private fun pixelCheckDrawable(
+    ): android.graphics.drawable.StateListDrawable {
+        fun box(checked: Boolean):
+            android.graphics.drawable.Drawable {
+            val outer = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(
+                    if (checked) 0xFF2E7A3E.toInt()
+                    else 0xFF16262E.toInt()
+                )
+                setStroke(dp(2), 0xFF101418.toInt())
+                setSize(dp(26), dp(26))
+            }
+            if (!checked) return outer
+            val core = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0xFFFFFFFF.toInt())
+                setSize(dp(12), dp(12))
+            }
+            val layers =
+                android.graphics.drawable.LayerDrawable(
+                    arrayOf(outer, core)
+                )
+            layers.setLayerInset(1, dp(7), dp(7), dp(7), dp(7))
+            return layers
+        }
+        val states =
+            android.graphics.drawable.StateListDrawable()
+        states.addState(
+            intArrayOf(android.R.attr.state_checked), box(true)
+        )
+        states.addState(intArrayOf(), box(false))
+        return states
+    }
+
+    /** Pixel seek bar: square thumb, green fill (v6.103.0). */
+    private fun pixelizeSeek(seek: SeekBar) {
+        seek.thumb = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(0xFF2E5A3E.toInt())
+            setStroke(dp(2), 0xFF101418.toInt())
+            setSize(dp(30), dp(30))
+        }
+        val track = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(0xAA0A1620.toInt())
+            setSize(0, dp(12))
+        }
+        val fill = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(0xFF57B84A.toInt())
+            setSize(0, dp(12))
+        }
+        val clip = android.graphics.drawable.ClipDrawable(
+            fill, Gravity.LEFT,
+            android.graphics.drawable.ClipDrawable.HORIZONTAL
+        )
+        val layers = android.graphics.drawable.LayerDrawable(
+            arrayOf(track, clip)
+        )
+        layers.setId(0, android.R.id.background)
+        layers.setId(1, android.R.id.progress)
+        seek.progressDrawable = layers
+        seek.splitTrack = false
+    }
+
+    /** Pixel text field face (v6.103.0). */
+    private fun pixelizeInput(input: EditText) {
+        input.background = rounded(0xCC16262E.toInt(), 0)
+        input.setTextColor(Color.WHITE)
+        input.setHintTextColor(0xFF9FC6D8.toInt())
+        input.setPadding(dp(14), dp(10), dp(14), dp(10))
+    }
+
     private fun circle(color: Int): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.OVAL
@@ -3821,18 +3899,24 @@ class MainActivity : Activity() {
         layout.setPadding(dp(24), dp(8), dp(24), dp(4))
         val nameInput = EditText(this)
         nameInput.hint = "世界名字"
+        pixelizeInput(nameInput)
         nameInput.setText("世界" + (saveEntries.size + 1))
         layout.addView(nameInput)
         val seedInput = EditText(this)
         seedInput.hint = "种子（留空随机，可填数字或任意文字）"
+        pixelizeInput(seedInput)
         layout.addView(seedInput)
         val modeGroup = android.widget.RadioGroup(this)
         modeGroup.orientation = LinearLayout.HORIZONTAL
         val survivalRadio = android.widget.RadioButton(this)
         survivalRadio.text = "生存（空手开局）"
+        survivalRadio.buttonDrawable = pixelCheckDrawable()
+        survivalRadio.setTextColor(Color.WHITE)
         survivalRadio.id = View.generateViewId()
         val creativeRadio = android.widget.RadioButton(this)
         creativeRadio.text = "创造（全物品无限）"
+        creativeRadio.buttonDrawable = pixelCheckDrawable()
+        creativeRadio.setTextColor(Color.WHITE)
         creativeRadio.id = View.generateViewId()
         modeGroup.addView(survivalRadio)
         modeGroup.addView(creativeRadio)
@@ -3849,6 +3933,8 @@ class MainActivity : Activity() {
         layout.addView(templateHint)
         val exaggeratedCheck = android.widget.CheckBox(this)
         exaggeratedCheck.text = "夸张的地形生成器"
+        exaggeratedCheck.buttonDrawable = pixelCheckDrawable()
+        exaggeratedCheck.setTextColor(Color.WHITE)
         exaggeratedCheck.isChecked = settingExaggerated
         layout.addView(exaggeratedCheck)
         // Guide window state (v1.75.0): while open, slider
@@ -3868,6 +3954,7 @@ class MainActivity : Activity() {
         levelLabel.textSize = fs(15f)
         layout.addView(levelLabel)
         val levelSeek = GuardedSeekBar(this)
+        pixelizeSeek(levelSeek)
         levelSeek.max = 100
         levelSeek.progress =
             (TerrainScale.levelToSlider(levelValue) * 100).toInt()
@@ -3924,6 +4011,8 @@ class MainActivity : Activity() {
         // layer height). Touch rows are 52dp tall.
         val abstractCheck = android.widget.CheckBox(this)
         abstractCheck.text = "抽象的地形生成器（层叠生态）"
+        abstractCheck.buttonDrawable = pixelCheckDrawable()
+        abstractCheck.setTextColor(Color.WHITE)
         abstractCheck.textSize = fs(16f)
         abstractCheck.isChecked = settingAbstract
         abstractCheck.layoutParams =
@@ -3939,6 +4028,7 @@ class MainActivity : Activity() {
         abstractProbLabel.textSize = fs(15f)
         layout.addView(abstractProbLabel)
         val abstractProbSeek = GuardedSeekBar(this)
+        pixelizeSeek(abstractProbSeek)
         abstractProbSeek.max = 100
         abstractProbSeek.progress =
             (abstractProbValue * 100).toInt()
@@ -3966,6 +4056,11 @@ class MainActivity : Activity() {
         val abstractMoreButton = Button(this)
         abstractMoreButton.text = "展开更多（面积 / 层数 / 层高差）"
         abstractMoreButton.isAllCaps = false
+        abstractMoreButton.setTextColor(Color.WHITE)
+        abstractMoreButton.stateListAnimator = null
+        abstractMoreButton.background = pixelState(
+            0xCC1E3A4A.toInt(), 0xCC142A38.toInt()
+        )
         abstractMoreButton.textSize = fs(15f)
         abstractMoreButton.layoutParams =
             LinearLayout.LayoutParams(-1, dp(52))
@@ -3986,6 +4081,7 @@ class MainActivity : Activity() {
             tv.textSize = fs(15f)
             abstractMore.addView(tv)
             val seek = GuardedSeekBar(this)
+            pixelizeSeek(seek)
             seek.max = max
             seek.progress = progress
             seek.layoutParams =
