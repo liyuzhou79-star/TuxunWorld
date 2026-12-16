@@ -97,7 +97,21 @@ object HudLayout {
         if (text.isNullOrBlank()) return out
         val parts = text.split(",")
         for (i in out.indices) {
-            out[i] = parts.getOrNull(i)?.toFloatOrNull() ?: 0f
+            // Finite + clamped (v6.128.0): a corrupt
+            // or hand-edited preference holding NaN /
+            // Infinity / 1e30 used to be accepted
+            // verbatim; a NaN offset makes the button
+            // undrawable and untappable, a huge one
+            // throws it off-screen. The layout editor
+            // only ever produces on-screen offsets, so
+            // +/-1000dp keeps every legal layout and
+            // bad entries fall back to the default 0.
+            val v = parts.getOrNull(i)?.toFloatOrNull()
+            out[i] = if (v != null && v.isFinite()) {
+                v.coerceIn(-1000f, 1000f)
+            } else {
+                0f
+            }
         }
         return out
     }
