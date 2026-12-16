@@ -79,7 +79,7 @@ class V146Test {
         assertEquals(-1467878944853893420L, rules) // v6.3.0 leaf tiles
         assertEquals(-3331079422957644328L, shapes) // v6.3.0 leaf tiles
         assertEquals(-307720495979674917L, tiles) // v6.3.0 leaf tiles
-        assertEquals(6188982141477687770L, misc) // v6.3.0 leaf tiles
+        assertEquals(8870177852185366745L, misc) // v6.63.0 drop gaps
         // Native mesher tables (tiles + flags) likewise.
         val t = ChunkMesher.buildNativeTables()
         var nt = 1469598103934665603L

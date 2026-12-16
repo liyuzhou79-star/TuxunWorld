@@ -78,7 +78,7 @@ class V147Test {
         assertEquals(-1467878944853893420L, rules) // v6.3.0 leaf tiles
         assertEquals(-3331079422957644328L, shapes) // v6.3.0 leaf tiles
         assertEquals(-307720495979674917L, tiles) // v6.3.0 leaf tiles
-        assertEquals(6188982141477687770L, misc) // v6.3.0 leaf tiles
+        assertEquals(8870177852185366745L, misc) // v6.63.0 drop gaps
         // Native tables: the 0..255 segment is unchanged, the
         // tables now run to MAX_ID.
         val t = ChunkMesher.buildNativeTables()
