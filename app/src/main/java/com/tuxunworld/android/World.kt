@@ -7014,6 +7014,18 @@ class World(
                                             Blocks.SHOP_FACADE
                                         else -> Blocks.BRICK
                                     }
+                                // Pagoda eave bands
+                                // (v6.52.0).
+                                recipe != null &&
+                                    recipe.shell == 25 ->
+                                    when {
+                                        rel == hBlocks ->
+                                            Blocks.EAVE
+                                        rel % 16 < 3 ->
+                                            Blocks.EAVE
+                                        else ->
+                                            Blocks.PARAPET
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {

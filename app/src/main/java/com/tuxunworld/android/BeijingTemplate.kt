@@ -739,6 +739,8 @@ object BeijingTemplate {
     // Wukang / Broadway Mansions (v6.42.0).
     const val LM_WUKANG = 27
     const val LM_BROADWAY = 28
+    // Beijing pagodas (v6.52.0).
+    const val LM_PAGODA = 29
     const val OLDTOWN_RADIUS_U = 1100f
 
     // Yuyuan garden centre (Huxinting), asset units,
@@ -816,6 +818,8 @@ object BeijingTemplate {
         // Forbidden City halls (v6.51.0) wear the
         // flying-eaves recipe by exact name.
         name in PALACE_HALL_NAMES -> LM_EAVES
+        name == "白塔" || name == "天宁寺塔" ||
+            name == "博雅塔" -> LM_PAGODA
         else -> LM_NONE
     }
 
@@ -1142,6 +1146,9 @@ object BeijingTemplate {
                 }
                 Recipe(h, 0f, 8)
             }
+            LM_PAGODA -> Recipe(
+                1f - 0.28f * minOf(r, 1f), 0f, 25
+            )
             else -> null
         }
     }
