@@ -1093,6 +1093,18 @@ object Crafting {
         Recipe(
             Blocks.ICE.toInt(), 2,
             mapOf(Blocks.SNOW.toInt() to 2)
+        ),
+        // Seeded jungle grass (v6.132.0): digging it
+        // drops dirt, so the block itself was
+        // unobtainable in survival while plain grass
+        // already had a seeding recipe. Same ratio,
+        // berry seeds for the jungle topsoil.
+        Recipe(
+            Blocks.JUNGLE_GRASS.toInt(), 1,
+            mapOf(
+                Blocks.DIRT.toInt() to 1,
+                Items.BERRY_SEEDS to 1
+            )
         )
     )
 
