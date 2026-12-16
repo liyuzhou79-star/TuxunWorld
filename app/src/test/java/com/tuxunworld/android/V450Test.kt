@@ -339,7 +339,7 @@ class V450Test {
                 .generatorVersion
         )
         assertEquals(
-            37,
+            38,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
