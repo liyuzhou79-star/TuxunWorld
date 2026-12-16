@@ -112,7 +112,11 @@ class MapView(context: Context, private val state: GameState) :
     var onTeleportRequest: ((Int, Int) -> Unit)? = null
 
     private val paint = Paint().apply { style = Paint.Style.FILL }
-    private val bitmapPaint = Paint().apply { isFilterBitmap = true }
+    // No bilinear filtering (v6.141.0): map
+    // pixels stay sharp, boundaries never blur.
+    private val bitmapPaint = Paint().apply {
+        isFilterBitmap = false
+    }
     private val textPaint = Paint().apply {
         color = Color.WHITE
         isAntiAlias = true

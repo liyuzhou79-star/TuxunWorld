@@ -68,10 +68,10 @@ object MapEngine {
         val dz = (heightSouth - height).toFloat() /
             maxOf(1, step)
         // NW light: rising toward SE faces the light.
-        val facing = (dx + dz) * 0.045f
+        val facing = (dx + dz) * 0.09f
         val byHeight = (height - sea).coerceIn(-24, 90) *
-            0.0016f
-        return (1f + facing + byHeight).coerceIn(0.68f, 1.34f)
+            0.0032f
+        return (1f + facing + byHeight).coerceIn(0.55f, 1.45f)
     }
 
     /** Depth-graded water: bright shallows, deep blue. */
@@ -91,8 +91,8 @@ object MapEngine {
      * stretch around mid-grey by [contrast]. Bounded,
      * hue-preserving, pure.
      */
-    fun vivid(color: Int, sat: Float = 1.22f,
-              contrast: Float = 1.10f): Int {
+    fun vivid(color: Int, sat: Float = 1.35f,
+              contrast: Float = 1.18f): Int {
         val r = (color shr 16) and 0xFF
         val g = (color shr 8) and 0xFF
         val b = color and 0xFF
@@ -159,10 +159,19 @@ object MapEngine {
         }
         val h = w.terrainHeight(x, z)
         val step = maxOf(2, cell)
-        val shadeF = hillshade(
-            h, w.terrainHeight(x + step, z),
-            w.terrainHeight(x, z + step), w.seaLevel, step
+        val hEast = w.terrainHeight(x + step, z)
+        val hSouth = w.terrainHeight(x, z + step)
+        var shadeF = hillshade(
+            h, hEast, hSouth, w.seaLevel, step
         )
+        // Contour line (v6.141.0): crossing a
+        // 16-block height band darkens the cell,
+        // so mountain tiers read at every zoom.
+        if (h >= w.seaLevel &&
+            (h / 16 != hEast / 16 || h / 16 != hSouth / 16)
+        ) {
+            shadeF *= 0.82f
+        }
         if (h < w.seaLevel && !w.isDimension) {
             val display = w.displayBiomeAt(x, z)
             val parent = w.parentBiomeOf(display, x, z)
@@ -181,7 +190,7 @@ object MapEngine {
         if (w.generatorVersion >= 15 && !w.isDimension) {
             val display = w.displayBiomeAt(x, z)
             val base = w.mapSurfaceColor(x, z, h, display)
-            val mild = 0.92f + (shadeF - 1f) * 0.55f
+            val mild = shadeF
             return Cell(
                 vivid(shade(base, mild)),
                 display, w.parentBiomeOf(display, x, z)
@@ -418,7 +427,7 @@ object MapEngine {
         margin: Float, maxCells: Int
     ): Int {
         var cell = 1
-        while (cell * scale < 4f && cell < 512) cell *= 2
+        while (cell * scale < 2f && cell < 512) cell *= 2
         while ((widthPx / scale * margin / cell) *
             (heightPx / scale * margin / cell) > maxCells &&
             cell < 1024
