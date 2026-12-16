@@ -172,6 +172,21 @@ object LanProtocol {
         return v
     }
 
+    /**
+     * Peer coordinate clamped to the playable span
+     * (v6.153.0): the Double tail fields were clamped
+     * to +/-2e7 but the Float POS/WORLD coordinates
+     * were not, so a peer could park a remote player
+     * (or a guest spawn) at 1e30. Bounds match the
+     * save decode coerce; legit peers are unchanged.
+     */
+    private fun clampedCoord(text: String, y: Boolean): Float =
+        if (y) {
+            finiteFloat(text).coerceIn(0f, 4096f)
+        } else {
+            finiteFloat(text).coerceIn(-2e7f, 2e7f)
+        }
+
     /** Optional Double tail field (v1.81.0). */
     private fun finiteDoubleOrNaN(text: String?): Double {
         val v = text?.toDoubleOrNull() ?: return Double.NaN
@@ -202,9 +217,9 @@ object LanProtocol {
                     generatorVersion = parts[3].toInt().coerceIn(1, 45),
                     exaggerated = parts[4] == "1",
                     dimension = parts[5].toInt().coerceIn(0, 1),
-                    px = finiteFloat(parts[6]),
-                    py = finiteFloat(parts[7]),
-                    pz = finiteFloat(parts[8]),
+                    px = clampedCoord(parts[6], false),
+                    py = clampedCoord(parts[7], true),
+                    pz = clampedCoord(parts[8], false),
                     editsB64 = parts[9].takeIf { it != "-" } ?: "",
                     dimEditsB64 = parts.getOrNull(10)
                         ?.takeIf { it != "-" } ?: "",
@@ -238,8 +253,10 @@ object LanProtocol {
                 )
                 "POS" -> Msg.Pos(
                     parts[2].toInt(), parts[3].toInt().coerceIn(0, 1),
-                    finiteFloat(parts[4]), finiteFloat(parts[5]),
-                    finiteFloat(parts[6]), finiteFloat(parts[7]),
+                    clampedCoord(parts[4], false),
+                    clampedCoord(parts[5], true),
+                    clampedCoord(parts[6], false),
+                    finiteFloat(parts[7]),
                     finiteDoubleOrNaN(parts.getOrNull(8)),
                     finiteDoubleOrNaN(parts.getOrNull(9))
                 )
@@ -259,10 +276,24 @@ object LanProtocol {
                         block in -128..127 ||
                             block in 256..Blocks.MAX_ID
                     ) { "block range" }
+                    // Coordinates bounded too (v6.153.0):
+                    // an unbounded EDIT made world.set
+                    // allocate a real chunk at a fake far
+                    // position and persist it in the edits
+                    // save; a peer could flood thousands.
+                    // Out-of-span drops the line whole,
+                    // same as the block range above.
+                    val ex = parts[3].toInt()
+                    val ey = parts[4].toInt()
+                    val ez = parts[5].toInt()
+                    require(
+                        ex in -20_000_000..20_000_000 &&
+                            ez in -20_000_000..20_000_000 &&
+                            ey in 0 until World.HEIGHT
+                    ) { "edit coords" }
                     Msg.Edit(
                         parts[2].toInt().coerceIn(0, 1),
-                        parts[3].toInt(), parts[4].toInt(),
-                        parts[5].toInt(), block
+                        ex, ey, ez, block
                     )
                 }
                 "CHAT" -> Msg.Chat(

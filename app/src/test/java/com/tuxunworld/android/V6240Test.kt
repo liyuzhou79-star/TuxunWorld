@@ -112,7 +112,7 @@ class V6240Test {
         assertTrue(world.contains("LM_BUND_CLOCK"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 303"))
-        assertTrue(gradle.contains("versionName = \"6.152.0\""))
+        assertTrue(gradle.contains("versionCode = 304"))
+        assertTrue(gradle.contains("versionName = \"6.153.0\""))
     }
 }
