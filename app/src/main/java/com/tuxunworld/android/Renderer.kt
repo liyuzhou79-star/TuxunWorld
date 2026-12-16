@@ -10003,7 +10003,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 Fishing.Reel.CAUGHT -> {
                     val loot = Fishing.lootFor(rnd.nextFloat())
                     if (!state.inventory.creative) {
-                        state.inventory.add(loot, 1)
+                        addPickedUp(loot, 1)
                     }
                     wearHeldTool()
                     spawnParticles(
@@ -10251,7 +10251,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             editBlock(hit.x, hit.y, hit.z, Blocks.LEAVES)
             markDirtyAt(hit.x, hit.z)
             if (!state.inventory.creative) {
-                state.inventory.add(Items.BERRY, 1)
+                addPickedUp(Items.BERRY, 1)
             }
             spawnParticles(hit.x, hit.y, hit.z, Blocks.BERRY_BUSH, 14)
             onPickup?.invoke(Items.BERRY)
@@ -10263,7 +10263,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             placeCooldown = 0.45f
             val yield = Farming.harvestYield(hit.block)
             if (!state.inventory.creative) {
-                for ((item, count) in yield) state.inventory.add(item, count)
+                for ((item, count) in yield) addPickedUp(item, count)
             }
             editBlock(
                 hit.x, hit.y, hit.z, Farming.afterHarvest(hit.block)
@@ -10819,6 +10819,26 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         drops.add(drop)
     }
 
+    /**
+     * Pickup landing (v6.81.0 classic scan): same-item
+     * hotbar stack first, then first empty hotbar slot,
+     * else storage only. Total count always grows.
+     */
+    private fun addPickedUp(item: Int, count: Int) {
+        if (item <= 0 || count <= 0) return
+        val slot = BagSlots.pickupSlot(
+            state.hotbar, item, state.inventory.count(item)
+        )
+        state.inventory.add(item, count)
+        if (slot in state.hotbar.indices &&
+            state.hotbar[slot] <= 0
+        ) {
+            val next = state.hotbar.toMutableList()
+            next[slot] = item
+            state.hotbar = next
+        }
+    }
+
     private fun tickDrops(dt: Float) {
         val it = drops.iterator()
         while (it.hasNext()) {
@@ -10871,7 +10891,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 d.vx *= 0.7f; d.vz *= 0.7f
             }
             if (d.age > 0.3f && dist < 0.95f) {
-                state.inventory.add(d.item, d.count)
+                addPickedUp(d.item, d.count)
                 onPickup?.invoke(d.item)
                 it.remove()
             }

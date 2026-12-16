@@ -1487,10 +1487,8 @@ float bagContentWDp() {
 }
 
 int inventoryItemCols() {
-    int cols = (int) (bagContentWDp() / 60.0f);
-    if (cols < 8) cols = 8;
-    if (cols > 16) cols = 16;
-    return cols;
+    // Classic storage grid (v6.81.0): 9 columns.
+    return 9;
 }
 
 // Square cell pitch (px): cell + gap, same across and down.
@@ -1864,8 +1862,10 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             }
             float icon = std::min(r.w, r.h) *
                          (picked ? 0.96f : 0.92f);
-            drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.50f, icon,
-                     row.item, cellAlpha);
+            if (row.item > 0) {
+                drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.50f, icon,
+                         row.item, cellAlpha);
+            }
             if (row.item >= 1000) {
                 enchantDiamonds(r.x + dp(10), r.y + dp(10), dp(6),
                                 row.item, cellAlpha);

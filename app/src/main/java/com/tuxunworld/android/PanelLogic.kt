@@ -331,6 +331,8 @@ object BagLayout {
     const val MIN_COLS = 8
     const val MAX_COLS = 16
     const val HOTBAR_SLOTS = 12
+    /** Classic storage grid (v6.81.0): 3 rows x 9. */
+    const val STORAGE_COLS = 9
 
     /** Text-zone growth with the font setting (capped). */
     inline fun textScale(fontScale: Float): Float =
@@ -380,8 +382,7 @@ object BagLayout {
                 gridY(fontScale, panelHDp)
         )
 
-    inline fun cols(contentWDp: Float): Int =
-        (contentWDp / CELL_TARGET).toInt().coerceIn(MIN_COLS, MAX_COLS)
+    inline fun cols(contentWDp: Float): Int = STORAGE_COLS
 
     /** Square cell pitch: cell + gap, same across and down. */
     inline fun cellPitch(contentWDp: Float): Float =

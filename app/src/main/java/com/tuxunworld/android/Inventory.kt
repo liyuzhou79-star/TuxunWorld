@@ -141,6 +141,85 @@ class Inventory {
     }
 }
 
+/**
+ * Classic bag slots (v6.81.0): 27 storage cells (3x9)
+ * plus the hotbar. Counts stay total-per-item in
+ * [Inventory]; this object only decides how a total
+ * is split for display and where a pickup lands.
+ * Hotbar slots hold up to one stack each, storage
+ * shows the remainder, so nothing is double-counted
+ * and old saves keep every item.
+ */
+object BagSlots {
+    const val STORAGE_SLOTS = 27
+    const val COLS = 9
+
+    /** Count shown in hotbar slot [slot]. */
+    fun slotCount(
+        hotbar: List<Int>, slot: Int, total: Int
+    ): Int {
+        if (slot !in hotbar.indices || total <= 0) return 0
+        val item = hotbar[slot]
+        if (item <= 0) return 0
+        var remaining = total
+        for (i in 0..slot) {
+            if (hotbar[i] != item) continue
+            val here = minOf(Inventory.MAX_STACK, remaining)
+            if (i == slot) return here
+            remaining -= here
+            if (remaining <= 0) return 0
+        }
+        return 0
+    }
+
+    /** Count left for storage after hotbar stacks. */
+    fun storageCount(
+        hotbar: List<Int>, item: Int, total: Int
+    ): Int {
+        if (item <= 0 || total <= 0) return 0
+        var remaining = total
+        for (slot in hotbar.indices) {
+            if (hotbar[slot] != item) continue
+            remaining -= minOf(Inventory.MAX_STACK, remaining)
+            if (remaining <= 0) return 0
+        }
+        return remaining
+    }
+
+    /**
+     * Pickup scan order (classic): same-item hotbar
+     * stack with room first, then the first empty
+     * hotbar slot, else -1 = storage only.
+     */
+    fun pickupSlot(
+        hotbar: List<Int>, item: Int, totalBefore: Int
+    ): Int {
+        if (item <= 0) return -1
+        for (slot in hotbar.indices) {
+            if (hotbar[slot] == item &&
+                slotCount(hotbar, slot, totalBefore) <
+                Inventory.MAX_STACK
+            ) {
+                return slot
+            }
+        }
+        for (slot in hotbar.indices) {
+            if (hotbar[slot] <= 0) return slot
+        }
+        return -1
+    }
+
+    /** Pad a survival display list to whole 9-cell rows. */
+    fun padToGrid(items: List<Int>): List<Int> {
+        val target = maxOf(
+            STORAGE_SLOTS,
+            ((items.size + COLS - 1) / COLS) * COLS
+        )
+        if (items.size >= target) return items
+        return items + List(target - items.size) { 0 }
+    }
+}
+
 /** What a dug block drops into the world as a pickup. */
 object Drops {
     /** Item id dropped by [block], or null for no drop (bedrock, water, air). */

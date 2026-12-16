@@ -932,12 +932,41 @@ class MainActivity : Activity() {
         val variants = state.inventory.snapshot()
             .filter { it.value > 0 && Enchants.isVariant(it.key) }
             .keys.sorted()
-        val all = (Blocks.PLACEABLE + Items.ALL + variants)
+        val catalog = (Blocks.PLACEABLE + Items.ALL + variants)
             .filter { Items.inCategory(it, inventoryCategory) }
-        return UiLogic.filterItems(
-            all, inventoryQuery,
+        val filtered = UiLogic.filterItems(
+            catalog, inventoryQuery,
             { itemName(it) }, { Items.describe(it) },
             { Items.CATEGORY_NAMES[Items.categoryOf(it)] }
+        )
+        if (state.inventory.creative) return filtered
+        // Survival (v6.81.0): only what is really owned
+        // (storage remainder after hotbar stacks), padded
+        // with empty cells to the classic 27-cell grid.
+        // Never the whole catalog at x0.
+        val owned = filtered.filter { item ->
+            BagSlots.storageCount(
+                state.hotbar, item, state.inventory.count(item)
+            ) > 0
+        }
+        return BagSlots.padToGrid(owned)
+    }
+
+    /** Display count for a storage cell (0 = empty). */
+    private fun bagCellCount(item: Int): Int = when {
+        item <= 0 -> 0
+        state.inventory.creative -> -1
+        else -> BagSlots.storageCount(
+            state.hotbar, item, state.inventory.count(item)
+        )
+    }
+
+    /** Display count for a hotbar slot in the bag. */
+    private fun bagHotbarCount(slot: Int, item: Int): Int = when {
+        item <= 0 -> 0
+        state.inventory.creative -> -1
+        else -> BagSlots.slotCount(
+            state.hotbar, slot, state.inventory.count(item)
         )
     }
 
@@ -1256,7 +1285,8 @@ class MainActivity : Activity() {
             )
             val count = TextView(this)
             count.text = Inventory.countLabel(
-                state.inventory.count(item), state.inventory.creative
+                bagHotbarCount(slot, item),
+                state.inventory.creative
             )
             count.textSize = fs(12f)
             count.setTextColor(0xFFFFD98A.toInt())
@@ -1290,7 +1320,7 @@ class MainActivity : Activity() {
         // Array: square cells, aligned rows/columns (v1.73.0).
         inventoryGrid.removeAllViews()
         val items = bagItems()
-        if (items.isEmpty()) {
+        if (items.isEmpty() || items.all { it <= 0 }) {
             val empty = TextView(this)
             empty.text = "没有找到符合的物品，换个关键词试试"
             empty.textSize = fs(16f)
@@ -1319,7 +1349,9 @@ class MainActivity : Activity() {
                 if (picked) 3 else 0
             )
             val swatch = android.widget.ImageView(this)
-            swatch.setImageBitmap(itemIconBitmap(item))
+            if (item > 0) {
+                swatch.setImageBitmap(itemIconBitmap(item))
+            }
             val iconDp = BagLayout.iconSize(cellDp.toFloat()).toInt()
             cell.addView(
                 swatch,
@@ -1328,8 +1360,10 @@ class MainActivity : Activity() {
                 )
             )
             val count = TextView(this)
-            val have = state.inventory.count(item)
-            count.text = Inventory.countLabel(have, state.inventory.creative)
+            val have = bagCellCount(item)
+            count.text = if (item <= 0) "" else Inventory.countLabel(
+                have, state.inventory.creative
+            )
             count.textSize = fs(13f)
             count.setTextColor(Color.WHITE)
             count.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -1345,18 +1379,16 @@ class MainActivity : Activity() {
                     bottomMargin = dp(3)
                 }
             )
-            cell.alpha = if (!state.inventory.creative && have == 0) {
-                0.58f
-            } else {
-                1f
-            }
+            cell.alpha = if (item <= 0) 0.45f else 1f
             cell.setOnClickListener {
+                if (item <= 0) return@setOnClickListener
                 bagSel.clickItem(item)
                 SoundFx.playClick()
                 it.performHapticFeedback(1)
                 refreshInventory()
             }
             cell.setOnLongClickListener {
+                if (item <= 0) return@setOnLongClickListener true
                 bagSel.showInfo(item)
                 dropBagStack(item)
                 refreshInventory()
@@ -6496,12 +6528,12 @@ class MainActivity : Activity() {
                 )
                 val items = bagItems()
                 for (item in items) {
-                    val have = state.inventory.count(item)
+                    val have = bagCellCount(item)
                     rows.add(
                         NativeUi.PanelRow(
                             type = NativeUi.ROW_ITEM,
                             item = item,
-                            count = if (state.inventory.creative) -1 else have,
+                            count = have,
                             dyn1 = if (Enchants.isVariant(item)) {
                                 dyn.add(itemName(item))
                             } else {
@@ -6531,11 +6563,7 @@ class MainActivity : Activity() {
                             // Per-slot name (v1.73.0): always this
                             // slot's item, never a shared label.
                             dyn1 = dyn.add(itemName(item)),
-                            count = if (state.inventory.creative) {
-                                -1
-                            } else {
-                                state.inventory.count(item)
-                            },
+                            count = bagHotbarCount(slot, item),
                             value = state.durability.fraction(item),
                             flags = NativeUi.FLAG_ENABLED or
                                 if (slot == state.selected) {
@@ -6663,6 +6691,7 @@ class MainActivity : Activity() {
     private fun armBagLongPress(row: Int) {
         val items = bagItems()
         val item = items.getOrNull(row - 2) ?: return
+        if (item <= 0) return
         val startX = panelTouchStartX
         val startY = panelTouchStartY
         window.decorView.postDelayed({
@@ -7116,6 +7145,7 @@ class MainActivity : Activity() {
                     }
                     row in 2 until 2 + items.size -> {
                         val item = items[row - 2]
+                        if (item <= 0) return
                         bagSel.clickItem(item)
                         SoundFx.playClick()
                         queueNativePanel(kind)
