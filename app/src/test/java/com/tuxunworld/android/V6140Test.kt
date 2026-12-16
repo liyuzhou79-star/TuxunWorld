@@ -83,7 +83,7 @@ class V6140Test {
         assertTrue(src("BeijingTemplate.kt").contains("loadedId"))
         assertTrue(src("World.kt").contains("BEIJING5"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 248"))
-        assertTrue(gradle.contains("versionName = \"6.97.0\""))
+        assertTrue(gradle.contains("versionCode = 249"))
+        assertTrue(gradle.contains("versionName = \"6.98.0\""))
     }
 }

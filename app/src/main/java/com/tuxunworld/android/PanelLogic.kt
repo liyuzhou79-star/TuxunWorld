@@ -262,20 +262,22 @@ object ExploredMap {
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
     /**
-     * Keys the save actually encodes (v1.88.0):
-     * [encode] stops at [MAX_ENTRIES], but the
-     * explored set holds up to 40000 and the save
-     * capture copied all of them on the main thread
-     * every save. Copying only the encoded prefix
-     * produces byte-identical saves for 85% less
-     * main-thread copying at the cap. Iteration
-     * order (insertion) is preserved.
+     * Keys the save actually encodes (v6.98.0): the
+     * newest [MAX_ENTRIES] in insertion order. This
+     * used to keep the oldest prefix, so once a
+     * long-played world passed 6000 explored chunks
+     * every newly explored area was silently dropped
+     * from the save and the map reverted on reload.
+     * Copying only the encoded tail also keeps the
+     * save capture cheap at the 40000 in-memory cap.
      */
     fun snapshotForSave(keys: Collection<Long>): List<Long> {
         if (keys.size <= MAX_ENTRIES) return ArrayList(keys)
+        val skip = keys.size - MAX_ENTRIES
         val out = ArrayList<Long>(MAX_ENTRIES)
+        var index = 0
         for (k in keys) {
-            if (out.size >= MAX_ENTRIES) break
+            if (index++ < skip) continue
             out.add(k)
         }
         return out
@@ -284,8 +286,7 @@ object ExploredMap {
     fun encode(keys: Collection<Long>): String {
         val sb = StringBuilder()
         var count = 0
-        for (k in keys) {
-            if (count >= MAX_ENTRIES) break
+        for (k in snapshotForSave(keys)) {
             if (count > 0) sb.append(';')
             sb.append((k shr 32).toInt()).append(',')
                 .append(k.toInt())
