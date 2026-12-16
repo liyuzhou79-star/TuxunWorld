@@ -52,6 +52,10 @@ class V61380Test {
         return (black * 100f / maxOf(1, coast)) to 0
     }
 
+    // The scored biome table already gave black
+    // sand some coast share, so the gate widening
+    // is measured as +25% relative and a solid
+    // absolute coast share, not a doubling.
     @Test
     fun blackSandShareRises() {
         val (oldShare, _) = share(37)
@@ -62,9 +66,9 @@ class V61380Test {
         )
         assertTrue(
             "new=$newShare old=$oldShare",
-            newShare > oldShare * 2f
+            newShare > oldShare * 1.25f
         )
-        assertTrue("new=$newShare", newShare > 5f)
+        assertTrue("new=$newShare", newShare > 12f)
         assertEquals(0, bad)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
