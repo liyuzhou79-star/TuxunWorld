@@ -156,13 +156,40 @@ class MainActivity : Activity() {
     private fun fs(base: Float): Float =
         base * Perf.fontScale(state.fontScaleIndex)
 
-    private fun rounded(color: Int, radiusDp: Int = 14, strokeColor: Int = 0, strokeDp: Int = 0): GradientDrawable {
-        val d = GradientDrawable()
-        d.shape = GradientDrawable.RECTANGLE
-        d.cornerRadius = dp(radiusDp).toFloat()
-        d.setColor(color)
-        if (strokeDp > 0) d.setStroke(dp(strokeDp), strokeColor)
-        return d
+    /**
+     * Pixel bevel panel/button (v6.88.0): square
+     * corners, dark outline, light top edge and
+     * dark bottom edge, classic voxel-sandbox
+     * style drawn in code. Every Android-side
+     * button/panel routes through here, so the
+     * whole UI converts at once. radiusDp kept
+     * for call-site compatibility, ignored.
+     */
+    private fun rounded(
+        color: Int, radiusDp: Int = 14,
+        strokeColor: Int = 0, strokeDp: Int = 0
+    ): android.graphics.drawable.Drawable {
+        fun layer(c: Int): GradientDrawable {
+            val d = GradientDrawable()
+            d.shape = GradientDrawable.RECTANGLE
+            d.cornerRadius = 0f
+            d.setColor(c)
+            return d
+        }
+        val edge = dp(3)
+        val outline = layer(0xFF101418.toInt())
+        val face = layer(color)
+        val top = layer(0x66FFFFFF)
+        val bottom = layer(0x66000000)
+        val layers = android.graphics.drawable.LayerDrawable(
+            arrayOf(outline, face, top, bottom)
+        )
+        layers.setLayerInset(1, edge, edge, edge, edge)
+        // Light top strip inside the outline.
+        layers.setLayerInset(2, edge, edge, edge, edge * 4)
+        // Dark bottom strip.
+        layers.setLayerInset(3, edge, edge * 4, edge, edge)
+        return layers
     }
 
     private fun circle(color: Int): GradientDrawable {
