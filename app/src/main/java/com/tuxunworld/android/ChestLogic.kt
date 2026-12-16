@@ -42,6 +42,23 @@ class ChestStore {
         }
         val created = MutableList(SLOTS) { SlotStack.EMPTY }
         chests[key] = created
+        // Memory cap (v6.110.0): opened empty chests
+        // accumulated forever. Past the cap the oldest
+        // empty entries drop; chests holding items are
+        // never evicted.
+        if (chests.size > MAX_RESIDENT) {
+            val it = chests.entries.iterator()
+            while (chests.size > MAX_RESIDENT &&
+                it.hasNext()
+            ) {
+                val entry = it.next()
+                if (entry.key != key &&
+                    entry.value.all { s -> s.isEmpty }
+                ) {
+                    it.remove()
+                }
+            }
+        }
         return created
     }
 
@@ -72,15 +89,16 @@ class ChestStore {
      * Later chest edits never leak into the snapshot.
      */
     fun snapshot(): List<Pair<ChestKey, List<SlotStack>>> =
-        chests.entries.map { (key, slots) ->
-            key to ArrayList(slots)
-        }
+        chests.entries.toList().takeLast(MAX_RESIDENT)
+            .map { (key, slots) -> key to ArrayList(slots) }
 
     fun encode(): String = encodeSnapshot(snapshot())
 
     companion object {
         const val SLOTS = 27
         const val MAX_CHESTS = 512
+        /** In-memory entries cap (v6.110.0). */
+        const val MAX_RESIDENT = 1024
 
         /** Encode a [snapshot]; byte-identical to the
          *  old in-place [encode] (v1.89.0). */
