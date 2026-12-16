@@ -637,15 +637,15 @@ int tileSide(int block) {
 }
 
 void tileUv(int tile, float &u0, float &v0, float &u1, float &v1) {
-    // Atlas is 8 columns x 18 rows (1024x2304) since v1.71.0;
+    // Atlas is 8 columns x 25 rows (1024x3200) since v6.148.0;
     // the row divisor must track Textures.ROWS or icons sample
-    // the wrong tile band.
+    // the wrong tile band (it had lagged at 18).
     int col = tile % 8, row = tile / 8;
-    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 2304.0f;
+    float insetU = 0.5f / 1024.0f, insetV = 0.5f / 3200.0f;
     u0 = col / 8.0f + insetU;
     u1 = (col + 1) / 8.0f - insetU;
-    v0 = row / 18.0f + insetV;
-    v1 = (row + 1) / 18.0f - insetV;
+    v0 = row / 25.0f + insetV;
+    v1 = (row + 1) / 25.0f - insetV;
 }
 
 // Gold diamond(s) marking enchanted variants: one per enchantment,

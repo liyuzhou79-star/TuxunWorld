@@ -245,6 +245,13 @@ object Blocks {
     const val SHELL_SAND = 359
     const val MUSHROOM_DIRT = 360
     const val TWIG_DIRT = 361
+    // Biome signature plants (v6.148.0, gen v44):
+    // plains clover, desert bloom, snowdrop and
+    // canyon agave. Ground cover, drops self.
+    const val CLOVER_PATCH = 362
+    const val DESERT_BLOOM = 363
+    const val SNOWDROP = 364
+    const val CANYON_AGAVE = 365
 
     inline fun isStarGate(b: Int): Boolean = b == STAR_GATE || b == STAR_GATE_TOP
 
@@ -255,7 +262,8 @@ object Blocks {
             b == BAMBOO || b == CORAL_PINK || b == CORAL_ORANGE ||
             b == STALACTITE || b == SNOW_LAYER ||
             b == GLOW_BLOOM || b == GLOW_MUSHROOM ||
-            b == TREE_SAPLING
+            b == TREE_SAPLING ||
+            b in CLOVER_PATCH..CANYON_AGAVE
 
     val NAMES = mapOf<Int, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",
@@ -342,7 +350,9 @@ object Blocks {
         FIELD_CROP to "田地", PLAZA_TILE to "广场砖",
         PARKING to "停车位",
         MOSS_STONE to "苔藓石", SHELL_SAND to "贝壳沙",
-        MUSHROOM_DIRT to "蘑菇土", TWIG_DIRT to "树枝土"
+        MUSHROOM_DIRT to "蘑菇土", TWIG_DIRT to "树枝土",
+        CLOVER_PATCH to "三叶草丛", DESERT_BLOOM to "沙漠花",
+        SNOWDROP to "雪滴花", CANYON_AGAVE to "峡谷龙舌兰"
     ) + Piston.allIds().associateWith { Piston.nameOf(it) } +
         Rail.allIds().associateWith { Rail.nameOf(it) } +
         Building.allIds().associateWith { Building.nameOf(it) }
@@ -551,7 +561,9 @@ object Blocks {
         DEAD_BUSH, REED, VINE, BIG_LEAF, RAIN_FLOWER,
         CHERRY_LEAVES, MAPLE_LEAVES, BAMBOO,
         CORAL_PINK, CORAL_ORANGE, SNOW_LAYER,
-        GLOW_BLOOM, GLOW_MUSHROOM, TREE_SAPLING -> 0.25f
+        GLOW_BLOOM, GLOW_MUSHROOM, TREE_SAPLING,
+        CLOVER_PATCH, DESERT_BLOOM, SNOWDROP,
+        CANYON_AGAVE -> 0.25f
         BERRY_CROP_1, BERRY_CROP_2, BERRY_CROP_3,
         WHEAT_CROP_1, WHEAT_CROP_2, WHEAT_CROP_3 -> 0.08f
         // v1.24.0: per-block hardness roughly doubled so survival
@@ -861,6 +873,31 @@ object Blocks {
                 floatArrayOf(0.22f, 0.30f, 0.22f, 0.78f, 0.48f, 0.78f),
                 floatArrayOf(0.34f, 0.48f, 0.34f, 0.66f, 0.62f, 0.66f)
             )
+            // Signature plants (v6.148.0): crossed
+            // blades plus a head/rosette box each.
+            b == CLOVER_PATCH -> listOf(
+                floatArrayOf(0.14f, 0f, 0.46f, 0.86f, 0.30f, 0.54f),
+                floatArrayOf(0.46f, 0f, 0.14f, 0.54f, 0.30f, 0.86f),
+                floatArrayOf(0.28f, 0.24f, 0.28f, 0.72f, 0.44f, 0.72f),
+                floatArrayOf(0.42f, 0.40f, 0.42f, 0.58f, 0.56f, 0.58f)
+            )
+            b == DESERT_BLOOM -> listOf(
+                floatArrayOf(0.22f, 0f, 0.22f, 0.78f, 0.30f, 0.78f),
+                floatArrayOf(0.32f, 0.26f, 0.32f, 0.68f, 0.44f, 0.68f),
+                floatArrayOf(0.38f, 0.42f, 0.38f, 0.62f, 0.62f, 0.62f)
+            )
+            b == SNOWDROP -> listOf(
+                floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.44f, 0.54f),
+                floatArrayOf(0.18f, 0.02f, 0.47f, 0.82f, 0.30f, 0.53f),
+                floatArrayOf(0.47f, 0.02f, 0.18f, 0.53f, 0.30f, 0.82f),
+                floatArrayOf(0.40f, 0.34f, 0.40f, 0.60f, 0.56f, 0.60f)
+            )
+            b == CANYON_AGAVE -> listOf(
+                floatArrayOf(0.10f, 0f, 0.44f, 0.90f, 0.34f, 0.56f),
+                floatArrayOf(0.44f, 0f, 0.10f, 0.56f, 0.34f, 0.90f),
+                floatArrayOf(0.24f, 0.10f, 0.24f, 0.76f, 0.52f, 0.76f),
+                floatArrayOf(0.44f, 0.30f, 0.44f, 0.56f, 0.72f, 0.56f)
+            )
             isCrop(b) -> {
                 val stage = Farming.stageOf(b)
                 val top = when (stage) {
@@ -1061,6 +1098,10 @@ object Blocks {
         MUSHROOM_CAP -> 0xFFC83A3A.toInt()
         MYCELIUM -> 0xFF8A7A9A.toInt()
         OBSIDIAN -> 0xFF1E1430.toInt()
+        CLOVER_PATCH -> 0xFF4E9A4A.toInt()
+        DESERT_BLOOM -> 0xFFE86AA8.toInt()
+        SNOWDROP -> 0xFFF2F6F2.toInt()
+        CANYON_AGAVE -> 0xFF5E9A8A.toInt()
         MOSS_STONE -> 0xFF6E7A62.toInt()
         SHELL_SAND -> 0xFFE8D8B0.toInt()
         MUSHROOM_DIRT -> 0xFF7A5A48.toInt()
@@ -13402,6 +13443,40 @@ class World(
                         put(
                             gx, hi + 1, gz, Blocks.EMBER_ROCK
                         )
+                    }
+                    // Signature plants (v6.148.0,
+                    // generator v44 only; older saves
+                    // keep these biomes bare here).
+                    Survival.Biome.PLAINS -> if (
+                        generatorVersion >= 44 &&
+                        hi > SEA + 1 && roll > 0.86f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.93f) {
+                                Blocks.CLOVER_PATCH
+                            } else {
+                                Blocks.GRASS_TUFT
+                            }
+                        )
+                    }
+                    Survival.Biome.DESERT -> if (
+                        generatorVersion >= 44 &&
+                        hi > SEA + 1 && roll > 0.94f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.DESERT_BLOOM)
+                    }
+                    Survival.Biome.SNOW -> if (
+                        generatorVersion >= 44 &&
+                        hi > SEA && roll > 0.92f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.SNOWDROP)
+                    }
+                    Survival.Biome.CANYON -> if (
+                        generatorVersion >= 44 &&
+                        hi > SEA + 1 && roll > 0.92f
+                    ) {
+                        put(gx, hi + 1, gz, Blocks.CANYON_AGAVE)
                     }
                     else -> Unit
                 }

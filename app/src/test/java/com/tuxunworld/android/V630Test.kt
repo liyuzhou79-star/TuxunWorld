@@ -100,7 +100,7 @@ class V630Test {
             assertTrue(Items.isStoneLike(ore))
             assertTrue(Blocks.color(ore) != 0xFFFFFFFF.toInt())
         }
-        assertEquals(24, Textures.ROWS)
+        assertEquals(25, Textures.ROWS)
         assertTrue(
             Blocks.hardness(Blocks.YAO_DIAMOND_ORE) >
                 Blocks.hardness(Blocks.CRYSTAL)
@@ -206,8 +206,8 @@ class V630Test {
     @Test
     fun versionPins630() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 298"))
-        assertTrue(gradle.contains("versionName = \"6.147.0\""))
+        assertTrue(gradle.contains("versionCode = 299"))
+        assertTrue(gradle.contains("versionName = \"6.148.0\""))
         assertTrue(
             src("MainActivity.kt")
                 .contains("generatorVersion = 43")

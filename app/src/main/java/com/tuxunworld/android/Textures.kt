@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 object Textures {
     const val COLS = 8
-    const val ROWS = 24
+    const val ROWS = 25
     const val TILE = 128
 
     /**
@@ -285,6 +285,12 @@ object Textures {
     private const val T_SHELL_SAND = 187
     private const val T_MUSHROOM_DIRT = 188
     private const val T_TWIG_DIRT = 189
+    // Signature plants (v6.148.0): atlas grows to
+    // 8x25, tiles 190..193, original drawing.
+    private const val T_CLOVER_PATCH = 190
+    private const val T_DESERT_BLOOM = 191
+    private const val T_SNOWDROP = 192
+    private const val T_CANYON_AGAVE = 193
 
     /**
      * Tile table for every id x 6 dirs (v1.41.0, widened
@@ -535,6 +541,10 @@ object Textures {
         Blocks.SHELL_SAND -> T_SHELL_SAND
         Blocks.MUSHROOM_DIRT -> T_MUSHROOM_DIRT
         Blocks.TWIG_DIRT -> T_TWIG_DIRT
+        Blocks.CLOVER_PATCH -> T_CLOVER_PATCH
+        Blocks.DESERT_BLOOM -> T_DESERT_BLOOM
+        Blocks.SNOWDROP -> T_SNOWDROP
+        Blocks.CANYON_AGAVE -> T_CANYON_AGAVE
         Blocks.GLOW_BLOOM -> T_GLOW_BLOOM
         Blocks.GLOW_MUSHROOM -> T_GLOW_MUSHROOM
         Blocks.TREE_SAPLING -> T_TREE_SAPLING
@@ -2103,6 +2113,77 @@ object Textures {
                 c.set(26 - i, 22 - i / 4, argb(110, 78, 44))
             }
             c.speckle(r, 18, argb(150, 150, 154), 2)
+        }
+        // Signature plants (v6.148.0) procedural
+        // fallback: transparent ground, sharp edges.
+        tile(T_CLOVER_PATCH) { c, r ->
+            c.fill(argb(0, 0, 0, 0))
+            for ((sx, sy) in listOf(
+                9 to 20, 16 to 14, 23 to 20, 12 to 26, 21 to 27
+            )) {
+                for (dy in -3..3) for (dx in -3..3) {
+                    if (dx * dx + dy * dy <= 10) {
+                        c.set(sx + dx, sy + dy, argb(62, 146, 66))
+                    }
+                }
+                c.set(sx, sy, argb(96, 184, 92))
+            }
+            for ((sx, sy) in listOf(13 to 12, 20 to 9, 17 to 18)) {
+                for (dy in -2..2) for (dx in -2..2) {
+                    if (dx * dx + dy * dy <= 5) {
+                        c.set(sx + dx, sy + dy, argb(250, 248, 240))
+                    }
+                }
+                c.set(sx, sy, argb(242, 200, 90))
+            }
+        }
+        tile(T_DESERT_BLOOM) { c, r ->
+            c.fill(argb(0, 0, 0, 0))
+            for (y in 18 until PTILE) for (x in 7..25) {
+                if ((x - 16) * (x - 16) + (y - 26) * (y - 26) * 2 <= 90) {
+                    c.set(x, y, argb(70, 138, 84))
+                }
+            }
+            c.speckle(r, 16, argb(240, 238, 220), 1)
+            for (dy in -6..6) for (dx in -6..6) {
+                if (dx * dx + dy * dy <= 34) {
+                    c.set(16 + dx, 11 + dy, argb(232, 106, 168))
+                }
+            }
+            for (dy in -2..2) for (dx in -2..2) {
+                if (dx * dx + dy * dy <= 5) {
+                    c.set(16 + dx, 11 + dy, argb(250, 214, 110))
+                }
+            }
+        }
+        tile(T_SNOWDROP) { c, r ->
+            c.fill(argb(0, 0, 0, 0))
+            for (y in 12 until PTILE) {
+                c.set(15, y, argb(58, 128, 74))
+                c.set(16, y, argb(58, 128, 74))
+            }
+            for (i in 0 until 12) {
+                c.set(8 + i / 2, 20 + i, argb(72, 150, 86))
+                c.set(24 - i / 2, 20 + i, argb(72, 150, 86))
+            }
+            for (dy in 0..7) for (dx in -4..4) {
+                if (dx * dx <= 16 - dy) {
+                    c.set(16 + dx, 5 + dy, argb(248, 250, 248))
+                }
+            }
+            c.set(16, 13, argb(150, 196, 120))
+        }
+        tile(T_CANYON_AGAVE) { c, r ->
+            c.fill(argb(0, 0, 0, 0))
+            for (i in 0 until 14) {
+                val w = 3 - i / 6
+                for (dx in -w..w) {
+                    c.set(16 + dx, 28 - i, argb(94, 154, 138))
+                    c.set(6 + i / 2 + dx, 28 - i / 2, argb(82, 140, 126))
+                    c.set(26 - i / 2 + dx, 28 - i / 2, argb(82, 140, 126))
+                }
+            }
+            for (y in 14 until PTILE) c.set(16, y, argb(150, 200, 182))
         }
         tile(T_GLOW_BLOOM) { c, r ->
             c.fill(argb(0, 0, 0, 0))
