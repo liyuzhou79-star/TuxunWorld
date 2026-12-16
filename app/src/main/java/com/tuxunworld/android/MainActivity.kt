@@ -4307,9 +4307,9 @@ class MainActivity : Activity() {
         closeButton.textSize = fs(20f)
         closeButton.setTextColor(Color.WHITE)
         closeButton.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
+            shape = GradientDrawable.RECTANGLE
             setColor(0xFF44586A.toInt())
-            setStroke(dp(2), 0xFFBFE3F2.toInt())
+            setStroke(dp(2), 0xFF101418.toInt())
         }
         closeButton.contentDescription = "关闭说明"
         header.addView(
@@ -5123,6 +5123,12 @@ class MainActivity : Activity() {
             b.text = label
             b.textSize = fs(14f)
             b.isAllCaps = false
+            // Pixel face (v6.111.0), was system default.
+            b.setTextColor(Color.WHITE)
+            b.stateListAnimator = null
+            b.background = pixelState(
+                0xCC1E3A4A.toInt(), 0xCC142A38.toInt()
+            )
             b.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                 leftMargin = dp(3)
                 rightMargin = dp(3)
@@ -5219,6 +5225,12 @@ class MainActivity : Activity() {
             b.text = label
             b.textSize = fs(14f)
             b.isAllCaps = false
+            // Pixel face (v6.111.0), was system default.
+            b.setTextColor(Color.WHITE)
+            b.stateListAnimator = null
+            b.background = pixelState(
+                0xCC1E3A4A.toInt(), 0xCC142A38.toInt()
+            )
             b.layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
                 .apply {
                     leftMargin = dp(3)
