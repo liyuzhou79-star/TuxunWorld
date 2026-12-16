@@ -615,6 +615,8 @@ object Blocks {
             b != LAVA && !isStarGate(b) &&
             !isDoorOpen(b) && !Building.isGateOpen(b) &&
             !isCrop(b) && !isGroundCover(b) &&
+            // Berry bush is walk-through (v6.91.0).
+            b != BERRY_BUSH &&
             // Wire/lever/plate are stepped over, not collided with.
             !Signal.isWire(b) && !Signal.isLever(b) && !Signal.isPlate(b) &&
             // Rails are stepped over too (v1.27.0).
