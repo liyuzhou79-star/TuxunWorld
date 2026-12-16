@@ -13288,7 +13288,28 @@ class World(
                             put(gx, hi + dy, gz, Blocks.ICE)
                         }
                     }
-                    Survival.Biome.OASIS -> if (hi > SEA &&
+                    Survival.Biome.OASIS -> if (
+                        generatorVersion >= 46 &&
+                        hi >= SEA && hi <= SEA + 2 &&
+                        roll > 0.82f
+                    ) {
+                        // Oasis shore (v6.154.0, gen v46):
+                        // reeds at the water edge, two
+                        // tall on the best rolls.
+                        put(gx, hi + 1, gz, Blocks.REED)
+                        if (roll > 0.95f) {
+                            put(gx, hi + 2, gz, Blocks.REED)
+                        }
+                    } else if (
+                        generatorVersion >= 46 &&
+                        hi > SEA + 2 && roll > 0.90f &&
+                        roll <= 0.9985f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            Blocks.GRASS_TUFT
+                        )
+                    } else if (hi > SEA &&
                         roll > 0.9985f
                     ) {
                         // Sandstone ruin: broken walls + chest.
@@ -13513,6 +13534,24 @@ class World(
                                 )
                             }
                         }
+                    }
+                    // Rainforest understory (v6.154.0,
+                    // generator v46 only; older saves
+                    // keep the rainforest floor bare).
+                    Survival.Biome.RAINFOREST -> if (
+                        generatorVersion >= 46 &&
+                        hi > SEA + 1 && roll > 0.82f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            when {
+                                roll > 0.97f ->
+                                    Blocks.BERRY_BUSH
+                                roll > 0.92f ->
+                                    Blocks.RAIN_FLOWER
+                                else -> Blocks.BIG_LEAF
+                            }
+                        )
                     }
                     else -> Unit
                 }

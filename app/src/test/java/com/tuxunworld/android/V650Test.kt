@@ -178,14 +178,14 @@ class V650Test {
     @Test
     fun versionPins650() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 304"))
-        assertTrue(gradle.contains("versionName = \"6.153.0\""))
+        assertTrue(gradle.contains("versionCode = 305"))
+        assertTrue(gradle.contains("versionName = \"6.154.0\""))
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 45")
+                .contains("generatorVersion = 46")
         )
-        assertTrue(src("SaveStore.kt").contains("coerceIn(1, 45)"))
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 45)"))
+        assertTrue(src("SaveStore.kt").contains("coerceIn(1, 46)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 46)"))
         val world = src("World.kt")
         assertTrue(world.contains("generatorVersion >= 36 -> 0.00030f"))
         assertTrue(world.contains("generatorVersion >= 36 -> 512"))

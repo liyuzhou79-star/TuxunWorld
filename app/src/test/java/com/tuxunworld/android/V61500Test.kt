@@ -37,12 +37,12 @@ class V61500Test {
             "app/src/main/java/com/tuxunworld/android/" +
                 "MainActivity.kt"
         ).readText()
-        assertTrue(main.contains("generatorVersion = 45"))
+        assertTrue(main.contains("generatorVersion = 46"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
-        assertTrue(gradle.contains("versionCode = 304"))
+        assertTrue(gradle.contains("versionCode = 305"))
         assertTrue(gradle.contains(
-            "versionName = \"6.153.0\""))
+            "versionName = \"6.154.0\""))
     }
 }
