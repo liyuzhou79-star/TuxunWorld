@@ -83,6 +83,17 @@ class HudView(
         hotbarLongFired = false
     }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Hotbar scratch (v6.167.0): drawHotbar runs every
+    // frame on the Kotlin HUD path; these rects and
+    // the mark path are written and drawn immediately,
+    // never retained, so one set serves every frame.
+    private val hotbarFirstRect = RectF()
+    private val hotbarLastRect = RectF()
+    private val hotbarPanelRect = RectF()
+    private val hotbarSlotRect = RectF()
+    private val hotbarIconRect = RectF()
+    private val hotbarBadgeRect = RectF()
+    private val hotbarMarkPath = Path()
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
@@ -158,7 +169,10 @@ class HudView(
         return min(dp(42f), available / count)
     }
 
-    private fun hotbarRect(index: Int): RectF {
+    private fun hotbarRect(index: Int): RectF =
+        hotbarRectInto(index, RectF())
+
+    private fun hotbarRectInto(index: Int, out: RectF): RectF {
         val size = hotbarSlotSize()
         val total = size * (state.hotbar.size + 1)
         val startX = (width - total) / 2f + layoutOff(9).first
@@ -166,10 +180,11 @@ class HudView(
         val selected = index == state.selected
         val raise = if (selected) dp(3f) else 0f
         val grow = if (selected) size * 0.04f else 0f
-        return RectF(
+        out.set(
             startX + index * size - grow, top - raise - grow,
             startX + (index + 1) * size + grow, top + size * 1.08f - raise + grow
         )
+        return out
     }
 
     private fun minimapRect(): RectF {
@@ -1035,9 +1050,12 @@ class HudView(
     private fun drawHotbar(canvas: Canvas) {
         val size = hotbarSlotSize()
         // Backing panel.
-        val first = hotbarRect(0)
-        val last = hotbarRect(state.hotbar.size)
-        val panel = RectF(
+        val first = hotbarRectInto(0, hotbarFirstRect)
+        val last = hotbarRectInto(
+            state.hotbar.size, hotbarLastRect
+        )
+        val panel = hotbarPanelRect
+        panel.set(
             first.left - dp(4f), height - dp(4f) - size * 1.08f - dp(4f),
             last.right + dp(4f), height.toFloat()
         )
@@ -1047,8 +1065,16 @@ class HudView(
         paint.style = Paint.Style.FILL
         paint.color = Color.argb((64 * idle).toInt(), 10, 22, 32)
         canvas.drawRect(panel, paint)
-        for ((index, item) in (state.hotbar + listOf(-2)).withIndex()) {
-            val rect = hotbarRect(index)
+        // Index loop (v6.167.0): the last slot is the
+        // backpack key (item -2), same as the old
+        // appended list, without building it per frame.
+        for (index in 0..state.hotbar.size) {
+            val item = if (index < state.hotbar.size) {
+                state.hotbar[index]
+            } else {
+                -2
+            }
+            val rect = hotbarRectInto(index, hotbarSlotRect)
             val selected = index == state.selected
             val rawHave = if (item > 0) {
                 BagSlots.slotCount(
@@ -1086,7 +1112,8 @@ class HudView(
                 rect.right - dp(6f), rect.bottom - dp(6f), paint
             )
             paint.style = Paint.Style.FILL
-            val iconRect = RectF(
+            val iconRect = hotbarIconRect
+            iconRect.set(
                 rect.left + rect.width() * 0.10f,
                 rect.top + rect.height() * 0.04f,
                 rect.right - rect.width() * 0.10f,
@@ -1134,7 +1161,8 @@ class HudView(
                 for (i in 0 until marks) {
                     val mx = rect.left + dp(11f) + i * dp(14.4f)
                     val my = rect.top + dp(11f)
-                    val path = Path()
+                    val path = hotbarMarkPath
+                    path.reset()
                     path.moveTo(mx, my - dp(6f))
                     path.lineTo(mx + dp(6f), my)
                     path.lineTo(mx, my + dp(6f))
@@ -1158,7 +1186,8 @@ class HudView(
             val countText = if (item <= 0 || have <= 0) "" else Inventory.countLabel(have, state.inventory.creative).removePrefix("×")
             textPaint.textSize = dp((13f) * Perf.fontScale(state.fontScaleIndex))
             val badgeW = textPaint.measureText(countText) + dp(9f)
-            val badge = RectF(
+            val badge = hotbarBadgeRect
+            badge.set(
                 rect.right - badgeW + dp(3f), rect.top - dp(3f),
                 rect.right + dp(3f), rect.top + dp(17f)
             )

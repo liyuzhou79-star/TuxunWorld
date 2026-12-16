@@ -52,7 +52,7 @@ class V6820Test {
         val hud = repoFile(
             "app/src/main/java/com/tuxunworld/android/HudView.kt"
         ).readText()
-        assertTrue(hud.contains("state.hotbar + listOf(-2)"))
+        assertTrue(hud.contains("0..state.hotbar.size"))
         val main = repoFile(
             "app/src/main/java/com/tuxunworld/android/MainActivity.kt"
         ).readText()
@@ -63,7 +63,7 @@ class V6820Test {
     fun isolationAndVersion() {
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 317"))
-        assertTrue(gradle.contains("versionName = \"6.166.0\""))
+        assertTrue(gradle.contains("versionCode = 318"))
+        assertTrue(gradle.contains("versionName = \"6.167.0\""))
     }
 }
