@@ -350,6 +350,9 @@ private class DropItem(
     // height the cached ground was scanned for, the
     // ground itself (-1 = none in range) and the
     // drop age at scan time. Never persisted.
+    // Resting sleep (v6.130.0): drop age at the last
+    // ground check that found solid footing; -1 = awake.
+    var restCheckedAge: Float = -1f
     var shadowCellX: Int = Int.MIN_VALUE
     var shadowCellZ: Int = Int.MIN_VALUE
     var shadowStartY: Int = Int.MIN_VALUE
@@ -10932,7 +10935,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             } else {
                 Float.MAX_VALUE
             }
-            if (d.age > 0.35f && dist < 3.4f) {
+            // Resting sleep (v6.130.0): landed and still,
+            // ground checked fresh, outside magnet range:
+            // skip gravity + world lookup this frame.
+            val resting = dist >= 3.4f && Perf.dropResting(
+                d.vx, d.vy, d.vz, d.age, d.restCheckedAge
+            )
+            if (!resting && d.age > 0.35f && dist < 3.4f) {
                 // Magnet: accelerate toward the player, faster as it nears.
                 val pull = 14f + (3.4f - dist) * 16f
                 if (dist > 0.001f) {
@@ -10941,23 +10950,35 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     d.vz += dz / dist * pull * dt
                 }
                 d.vx *= 0.86f; d.vy *= 0.86f; d.vz *= 0.86f
-            } else {
+            } else if (!resting) {
                 d.vy -= 18f * dt
                 d.vx *= 0.98f; d.vz *= 0.98f
             }
-            d.xD += (d.vx * dt).toDouble()
-            d.y += d.vy * dt
-            d.zD += (d.vz * dt).toDouble()
-            // Rest on top of solid blocks with a little bounce.
-            val below = state.world.get(
-                floor(d.xD).toInt(),
-                floor(d.y - 0.22f).toInt(),
-                floor(d.zD).toInt()
-            )
-            if (Blocks.isSolid(below) && d.vy < 0f) {
-                d.y = floor(d.y - 0.22f) + 1.22f
-                d.vy = if (d.vy < -2.5f) -d.vy * 0.32f else 0f
-                d.vx *= 0.7f; d.vz *= 0.7f
+            if (!resting) {
+                d.xD += (d.vx * dt).toDouble()
+                d.y += d.vy * dt
+                d.zD += (d.vz * dt).toDouble()
+                // Rest on top of solid blocks, little bounce.
+                val below = state.world.get(
+                    floor(d.xD).toInt(),
+                    floor(d.y - 0.22f).toInt(),
+                    floor(d.zD).toInt()
+                )
+                if (Blocks.isSolid(below) && d.vy < 0f) {
+                    d.y = floor(d.y - 0.22f) + 1.22f
+                    d.vy = if (d.vy < -2.5f) {
+                        -d.vy * 0.32f
+                    } else {
+                        0f
+                    }
+                    d.vx *= 0.7f; d.vz *= 0.7f
+                    if (d.vy == 0f) d.restCheckedAge = d.age
+                } else if (Blocks.isSolid(below) &&
+                    d.vy == 0f
+                ) {
+                    // Periodic recheck still grounded.
+                    d.restCheckedAge = d.age
+                }
             }
             if (d.age > 0.3f && dist < 0.95f) {
                 addPickedUp(d.item, d.count)

@@ -52,6 +52,25 @@ object Perf {
         (if (value.isFinite()) value else fallback)
             .coerceIn(min, max)
 
+    /**
+     * Resting-drop sleep verdict (v6.130.0): a drop
+     * that landed (vy == 0) with near-zero horizontal
+     * speed used to pay gravity integration plus a
+     * world lookup every frame forever. While resting
+     * and the last ground check is fresh (< 0.25s of
+     * drop age) the tick skips both; the periodic
+     * recheck means digging the block away still
+     * drops it within a quarter second. Magnet,
+     * pickup and despawn checks stay per-frame.
+     */
+    inline fun dropResting(
+        vx: Float, vy: Float, vz: Float,
+        age: Float, restCheckedAge: Float
+    ): Boolean =
+        vy == 0f &&
+            vx * vx + vz * vz < 0.0001f &&
+            age - restCheckedAge < 0.25f
+
     inline fun dropShadowStale(
         cellX: Int, cellZ: Int, startY: Int,
         cachedX: Int, cachedZ: Int, cachedY: Int,

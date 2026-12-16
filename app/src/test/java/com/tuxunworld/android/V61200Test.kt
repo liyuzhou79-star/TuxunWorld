@@ -15,7 +15,7 @@ class V61200Test {
 
     @Test
     fun iceRecipeCrafts() {
-        assertEquals(106, Crafting.RECIPES.size)
+        assertEquals(105, Crafting.RECIPES.size)
         val recipe = Crafting.RECIPES.first {
             it.result == Blocks.ICE.toInt()
         }

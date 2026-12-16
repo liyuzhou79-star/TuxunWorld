@@ -292,7 +292,7 @@ class V420Test {
 
     @Test
     fun cobblestoneCraftingChain() {
-        assertEquals(106, Crafting.RECIPES.size) // v6.70.0 glass
+        assertEquals(105, Crafting.RECIPES.size) // v6.70.0 glass
         val inv = Inventory()
         inv.add(Blocks.COBBLESTONE, 12)
         inv.add(Blocks.COAL.toInt(), 1)

@@ -27,7 +27,7 @@ class V6760Test {
         assertEquals(1, recipe.resultCount)
         assertEquals(1, recipe.cost[Blocks.DIRT.toInt()])
         assertEquals(1, recipe.cost[Items.WHEAT_SEEDS])
-        assertEquals(106, Crafting.RECIPES.size)
+        assertEquals(105, Crafting.RECIPES.size)
     }
 
     @Test

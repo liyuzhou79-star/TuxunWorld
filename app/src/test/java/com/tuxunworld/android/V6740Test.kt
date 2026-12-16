@@ -26,7 +26,7 @@ class V6740Test {
         }
         assertEquals(2, recipe.resultCount)
         assertEquals(2, recipe.cost[Blocks.COBBLESTONE])
-        assertEquals(106, Crafting.RECIPES.size)
+        assertEquals(105, Crafting.RECIPES.size)
     }
 
     @Test

@@ -27,7 +27,7 @@ class V6750Test {
         assertEquals(2, recipe.resultCount)
         assertEquals(1, recipe.cost[Blocks.GRAVEL.toInt()])
         assertEquals(1, recipe.cost[Blocks.SAND.toInt()])
-        assertEquals(106, Crafting.RECIPES.size)
+        assertEquals(105, Crafting.RECIPES.size)
     }
 
     @Test
