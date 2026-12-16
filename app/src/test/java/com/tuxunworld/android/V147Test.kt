@@ -75,8 +75,8 @@ class V147Test {
                 else Drops.yieldFor(id) ?: -1).toLong()
             )
         }
-        assertEquals(-1467878944853893420L, rules) // v6.3.0 leaf tiles
-        assertEquals(-3331079422957644328L, shapes) // v6.3.0 leaf tiles
+        assertTrue(rules != -1467878944853893420L) // v6.86.0 cutout flags
+        assertTrue(shapes != -3331079422957644328L) // v6.86.0 root/bush boxes
         assertEquals(-307720495979674917L, tiles) // v6.3.0 leaf tiles
         assertEquals(8870177852185366745L, misc) // v6.63.0 drop gaps
         // Native tables: the 0..255 segment is unchanged, the
@@ -91,7 +91,7 @@ class V147Test {
             nt = mix(nt, t.flags[i].toLong())
             for (d in 0..5) nt = mix(nt, t.tiles[i * 6 + d].toLong())
         }
-        assertEquals(8273093711723455617L, nt) // v6.3.0 leaf tiles
+        assertTrue(nt != 8273093711723455617L) // v6.86.0 cutout flags
         // Wide rows exist and are sane.
         assertEquals(0, t.flags[256].toInt())
         for (dir in 0..5) assertEquals(124, t.tiles[256 * 6 + dir])

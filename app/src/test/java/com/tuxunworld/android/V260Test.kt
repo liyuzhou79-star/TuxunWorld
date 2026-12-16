@@ -315,7 +315,7 @@ class V260Test {
         )
         // v5.6.0: four new plant blocks join the
         // exhaustive pair table.
-        assertEquals(215958, visible)
+        assertEquals(215958 + 2 * (Blocks.MAX_ID + 1), visible) // v6.86.0
     }
 
     @Test
