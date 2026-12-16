@@ -1818,6 +1818,11 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             float knobX = trackX + trackW * frac;
             bevel(knobX - dp(18), trackY - dp(10), dp(36), dp(36),
                   argb(0xE62E5A3E, alpha), gPanelSliderRow == absRow);
+            // Pixel grip stripes on the slider knob (v6.94.0).
+            for (int gi = -1; gi <= 1; gi++) {
+                rect(knobX + gi * dp(8) - dp(1.5f), trackY - dp(2),
+                     dp(3), dp(20), argb(0x99FFFFFF, alpha));
+            }
             break;
         }
         case ROW_TOGGLE: {
@@ -1826,13 +1831,21 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                 dynText(row.dyn1, r.x + dp(16), r.y + r.h * 0.5f, dp(30), white);
             }
             bool on = (row.flags & 4) != 0;
-            float pillW = dp(96), pillH = dp(42);
+            float pillW = dp(104), pillH = dp(44);
             float pillX = r.x + r.w - pillW - dp(14);
             float pillY = r.y + (r.h - pillH) * 0.5f;
+            // Pixel toggle track + square knob (v6.94.0):
+            // knob right = on, left = off, word opposite.
             bevel(pillX, pillY, pillW, pillH,
                   argb(on ? 0xFF2E7A3E : 0xAA33424E, alpha), false);
-            label(on ? L_ON : L_OFF, pillX + pillW * 0.5f, pillY + pillH * 0.5f,
-                  dp(24), white);
+            float knobW = dp(40), knobH = dp(36);
+            float knobX = on ? pillX + pillW - knobW - dp(4)
+                             : pillX + dp(4);
+            bevel(knobX, pillY + dp(4), knobW, knobH,
+                  argb(on ? 0xFFBFE8C8 : 0xFF8A9BA8, alpha), pressed);
+            label(on ? L_ON : L_OFF,
+                  on ? pillX + dp(28) : pillX + pillW - dp(28),
+                  pillY + pillH * 0.5f, dp(24), white);
             break;
         }
         case ROW_CYCLE: {
@@ -1842,6 +1855,10 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             }
             if (row.dyn2 >= 0) {
                 float w = dynTextWidth(row.dyn2, dp(30));
+                // Pixel value chip behind cycle value (v6.94.0).
+                bevel(r.x + r.w - dp(52) - w, r.y + dp(8),
+                      w + dp(44), r.h - dp(16),
+                      argb(0xCC0A1620, alpha), false);
                 dynText(row.dyn2, r.x + r.w - dp(44) - w, r.y + r.h * 0.5f,
                         dp(30), argb(0xFFFFD98A, alpha));
             }
