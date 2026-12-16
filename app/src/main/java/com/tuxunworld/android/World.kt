@@ -13478,6 +13478,42 @@ class World(
                     ) {
                         put(gx, hi + 1, gz, Blocks.CANYON_AGAVE)
                     }
+                    // Jungle/mangrove floor (v6.150.0,
+                    // generator v45 only; older saves
+                    // keep these biomes bare here).
+                    Survival.Biome.JUNGLE -> if (
+                        generatorVersion >= 45 &&
+                        hi > SEA + 1 && roll > 0.84f
+                    ) {
+                        put(
+                            gx, hi + 1, gz,
+                            if (roll > 0.94f) {
+                                Blocks.BERRY_BUSH
+                            } else {
+                                Blocks.BIG_LEAF
+                            }
+                        )
+                    }
+                    Survival.Biome.MANGROVE -> if (
+                        generatorVersion >= 45 &&
+                        hi >= SEA && hi <= SEA + 3 &&
+                        roll > 0.78f
+                    ) {
+                        if (roll > 0.93f && hi > SEA + 1) {
+                            put(
+                                gx, hi + 1, gz,
+                                Blocks.MANGROVE_ROOT
+                            )
+                        } else {
+                            put(gx, hi + 1, gz, Blocks.REED)
+                            if (roll > 0.95f) {
+                                put(
+                                    gx, hi + 2, gz,
+                                    Blocks.REED
+                                )
+                            }
+                        }
+                    }
                     else -> Unit
                 }
             }
