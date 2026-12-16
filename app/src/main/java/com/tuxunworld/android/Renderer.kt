@@ -728,18 +728,27 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     // ---- rails + minecarts (v1.27.0) -----------------------------------
 
+    // Reused rail-orientation scratch (v6.155.0):
+    // desiredShape only reads it, both callers are
+    // sequential on the GL thread.
+    private val railDyScratch = IntArray(4)
+
     /** Neighbour rail heights per direction for auto-orientation. */
     private fun railNeighborDy(x: Int, y: Int, z: Int): IntArray {
-        val out = IntArray(4) { Int.MIN_VALUE }
+        val out = railDyScratch
+        out.fill(Int.MIN_VALUE)
         val w = state.world
         for (d in 0..3) {
             val nx = x + Rail.DIR_X[d]
             val nz = z + Rail.DIR_Z[d]
-            for (dy in intArrayOf(0, 1, -1)) {
-                if (Rail.isRail(w.get(nx, y + dy, nz))) {
-                    out[d] = dy
-                    break
-                }
+            // Probe order 0, +1, -1 as before, unrolled
+            // so no intArrayOf per direction.
+            when {
+                Rail.isRail(w.get(nx, y, nz)) -> out[d] = 0
+                Rail.isRail(w.get(nx, y + 1, nz)) ->
+                    out[d] = 1
+                Rail.isRail(w.get(nx, y - 1, nz)) ->
+                    out[d] = -1
             }
         }
         return out

@@ -113,7 +113,18 @@ object Rail {
     }
 
     inline fun connectsTo(shape: Int, dir: Int): Boolean =
-        connections(shape).contains(dir)
+        // Zero-alloc pair check (v6.155.0): same table
+        // as connections(), no IntArray per call.
+        when (shape) {
+            SHAPE_NS, 6 -> dir == 2 || dir == 0
+            SHAPE_EW, 7 -> dir == 1 || dir == 3
+            2 -> dir == 2 || dir == 1
+            3 -> dir == 1 || dir == 0
+            4 -> dir == 0 || dir == 3
+            5 -> dir == 3 || dir == 2
+            8 -> dir == 0 || dir == 2
+            else -> dir == 3 || dir == 1
+        }
 
     inline fun opposite(dir: Int): Int = (dir + 2) % 4
 
@@ -137,11 +148,14 @@ object Rail {
         Blocks.isSolid(below) && !isRail(below)
 
     @PublishedApi internal inline fun curveShape(a: Int, b: Int): Int {
-        val dirs = setOf(a, b)
-        return when (dirs) {
-            setOf(2, 1) -> 2
-            setOf(1, 0) -> 3
-            setOf(0, 3) -> 4
+        // Zero-alloc pair match (v6.155.0): same
+        // mapping as the old setOf table.
+        val lo = minOf(a, b)
+        val hi = maxOf(a, b)
+        return when {
+            lo == 1 && hi == 2 -> 2
+            lo == 0 && hi == 1 -> 3
+            lo == 0 && hi == 3 -> 4
             else -> 5
         }
     }
@@ -168,13 +182,25 @@ object Rail {
         currentShape: Int = -1,
         facingAxis: Int = 0
     ): Int {
-        val present = (0..3).filter { neighborDy[it] != Int.MIN_VALUE }
+        // Zero-alloc (v6.155.0): present count plus
+        // first two directions in locals, same order
+        // and results as the old filter list.
+        var presentCount = 0
+        var first = -1
+        var second = -1
+        for (d in 0..3) {
+            if (neighborDy[d] == Int.MIN_VALUE) continue
+            if (presentCount == 0) first = d
+            else if (presentCount == 1) second = d
+            presentCount++
+        }
         // Slope: a rail one cell up in one direction, with the
         // opposite side present-or-empty and no side branches.
         for (d in 0..3) {
             if (neighborDy[d] != 1) continue
-            val perp = listOf((d + 1) % 4, (d + 3) % 4)
-            if (perp.any { neighborDy[it] != Int.MIN_VALUE }) continue
+            if (neighborDy[(d + 1) % 4] != Int.MIN_VALUE ||
+                neighborDy[(d + 3) % 4] != Int.MIN_VALUE
+            ) continue
             val opp = neighborDy[opposite(d)]
             if (opp == Int.MIN_VALUE || opp <= 0) return slopeShape(d)
         }
@@ -183,23 +209,29 @@ object Rail {
             if (neighborDy[high] == 1) return currentShape
         }
         if (isCurve(currentShape)) {
-            val c = connections(currentShape)
-            if (neighborDy[c[0]] != Int.MIN_VALUE &&
-                neighborDy[c[1]] != Int.MIN_VALUE
+            // Curve pair inline, no connections() array.
+            val c0 = when (currentShape) {
+                2 -> 2; 3 -> 1; 4 -> 0; else -> 3
+            }
+            val c1 = when (currentShape) {
+                2 -> 1; 3 -> 0; 4 -> 3; else -> 2
+            }
+            if (neighborDy[c0] != Int.MIN_VALUE &&
+                neighborDy[c1] != Int.MIN_VALUE
             ) {
                 return currentShape
             }
         }
-        return when (present.size) {
+        return when (presentCount) {
             0 -> if (facingAxis == 1) SHAPE_EW else SHAPE_NS
             1 -> {
-                val d = present[0]
+                val d = first
                 if (neighborDy[d] == 1) slopeShape(d)
                 else if (d == 0 || d == 2) SHAPE_NS else SHAPE_EW
             }
             2 -> {
-                val a = present[0]
-                val b = present[1]
+                val a = first
+                val b = second
                 if (opposite(a) == b) {
                     if (a == 0 || a == 2) SHAPE_NS else SHAPE_EW
                 } else {
