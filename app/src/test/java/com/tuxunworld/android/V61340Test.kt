@@ -17,7 +17,7 @@ class V61340Test {
     fun farFullBookRoundTrips() {
         val book = VillagerBook()
         for (i in 0 until VillagerBook.MAX_STATES) {
-            book.stateFor(-9999999 + i, -9999999, 99)
+            book.stateFor(-10000000 + i, -10000000, 99)
                 .affection = 10
         }
         val encoded = book.encode()
@@ -32,8 +32,8 @@ class V61340Test {
         assertEquals(
             VillagerBook.MAX_STATES, restored.size)
         assertEquals(10, restored.stateFor(
-            -9999999 + VillagerBook.MAX_STATES - 1,
-            -9999999, 99).affection)
+            -10000000 + VillagerBook.MAX_STATES - 1,
+            -10000000, 99).affection)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
