@@ -3203,13 +3203,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // the x/z footprint, so the six planes' a*x
             // and c*z products are computed once instead
             // of once per band. Same sums, same verdicts.
-            Perf.frustumColumnTerms(
+            Perf.frustumColumnBothTerms(
                 frustumPlanes,
                 minX - originXf,
                 minZ - originZf,
                 minX + World.CHUNK - originXf,
                 minZ + World.CHUNK - originZf,
-                frustumColumnTerms
+                frustumColumnTerms,
+                frustumNearTerms
             )
             if (!Perf.aabbColumnVisible(
                     frustumPlanes, frustumColumnTerms,
@@ -3246,14 +3247,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // no per-band AABB tests (every band is a
             // y-slice of it). Deep-band culling below
             // still applies band by band.
-            Perf.frustumColumnNearTerms(
-                frustumPlanes,
-                minX - originXf,
-                minZ - originZf,
-                minX + World.CHUNK - originXf,
-                minZ + World.CHUNK - originZf,
-                frustumNearTerms
-            )
+            // Near terms already written by the
+            // both-terms pass above (v6.151.0).
             val columnFullyInside =
                 Perf.aabbColumnFullyInside(
                     frustumPlanes, frustumNearTerms,
@@ -3427,13 +3422,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ) {
                     continue
                 }
-                if (!Perf.aabbVisible(
-                        frustumPlanes,
-                        minX - originXf, far.minY,
-                        minZ - originZf,
-                        minX + World.CHUNK - originXf,
-                        far.maxY,
-                        minZ + World.CHUNK - originZf
+                Perf.frustumColumnTerms(
+                    frustumPlanes,
+                    minX - originXf,
+                    minZ - originZf,
+                    minX + World.CHUNK - originXf,
+                    minZ + World.CHUNK - originZf,
+                    frustumColumnTerms
+                )
+                if (!Perf.aabbColumnVisible(
+                        frustumPlanes, frustumColumnTerms,
+                        far.minY, far.maxY
                     )
                 ) {
                     continue
@@ -11371,11 +11370,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Reverse index loop + swap-remove (v6.136.0):
         // no iterator allocation, no O(n) shift per
         // dying particle; points are unordered.
-        for (i in particles.indices.reversed()) {
+        var i = particles.size - 1
+        while (i >= 0) {
             val p = particles[i]
+            i--
             p.life -= dt
             if (p.life <= 0f) {
-                Perf.swapRemove(particles, i)
+                Perf.swapRemove(particles, i + 1)
                 continue
             }
             if (p.sway > 0f) {

@@ -366,6 +366,43 @@ object Perf {
      * columns fully inside, band tests 1425 -> 597
      * per frame at 3 bands per column.
      */
+    /**
+     * Both column term sets in one plane pass
+     * (v6.151.0): the draw loop ran
+     * [frustumColumnTerms] and
+     * [frustumColumnNearTerms] back to back over
+     * the same six planes for every visible mesh
+     * every frame, re-reading a/c and re-picking
+     * corners. One pass writes the identical
+     * products to both arrays, bit for bit.
+     */
+    inline fun frustumColumnBothTerms(
+        planes: FloatArray,
+        minX: Float, minZ: Float,
+        maxX: Float, maxZ: Float,
+        outP: FloatArray,
+        outN: FloatArray
+    ) {
+        for (i in 0 until 6) {
+            val a = planes[i * 4]
+            val c = planes[i * 4 + 2]
+            if (a >= 0f) {
+                outP[i * 2] = a * maxX
+                outN[i * 2] = a * minX
+            } else {
+                outP[i * 2] = a * minX
+                outN[i * 2] = a * maxX
+            }
+            if (c >= 0f) {
+                outP[i * 2 + 1] = c * maxZ
+                outN[i * 2 + 1] = c * minZ
+            } else {
+                outP[i * 2 + 1] = c * minZ
+                outN[i * 2 + 1] = c * maxZ
+            }
+        }
+    }
+
     inline fun frustumColumnNearTerms(
         planes: FloatArray,
         minX: Float, minZ: Float,
