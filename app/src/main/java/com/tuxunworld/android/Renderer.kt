@@ -10897,16 +10897,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (d.age > 240f) { it.remove(); continue }
             // Left far behind by fast flight: despawn instead of
             // accumulating for the whole session (v1.14.0).
-            val farX = state.px - d.x
-            val farZ = state.pz - d.z
+            // Double subtraction (v6.123.0): Float
+            // px-d.x quantizes to whole blocks near
+            // 10M, breaking the 3.4-block magnet and
+            // 0.95-block pickup radii.
+            val farX = (state.pxD - d.xD).toFloat()
+            val farZ = (state.pzD - d.zD).toFloat()
             val despawn = ChunkPipeline.DROP_DESPAWN_DIST
             if (farX * farX + farZ * farZ > despawn * despawn) {
                 it.remove()
                 continue
             }
-            val dx = state.px - d.x
+            val dx = farX
             val dy = (state.py + 0.9f) - d.y
-            val dz = state.pz - d.z
+            val dz = farZ
             // Squared gate (v1.39.0): most drops sit outside
             // magnet/pickup range and never need the root.
             val distSq = dx * dx + dy * dy + dz * dz
@@ -10933,7 +10937,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             d.zD += (d.vz * dt).toDouble()
             // Rest on top of solid blocks with a little bounce.
             val below = state.world.get(
-                floor(d.x).toInt(), floor(d.y - 0.22f).toInt(), floor(d.z).toInt()
+                floor(d.xD).toInt(),
+                floor(d.y - 0.22f).toInt(),
+                floor(d.zD).toInt()
             )
             if (Blocks.isSolid(below) && d.vy < 0f) {
                 d.y = floor(d.y - 0.22f) + 1.22f
@@ -10972,8 +10978,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // Ground shadow (scan down through loaded blocks only).
             var groundY = -1f
             val startY = floor(d.y).toInt()
-            val dropCellX = floor(d.x).toInt()
-            val dropCellZ = floor(d.z).toInt()
+            val dropCellX = floor(d.xD).toInt()
+            val dropCellZ = floor(d.zD).toInt()
             for (yy in startY downTo max(0, startY - 8)) {
                 val b = state.world.get(dropCellX, yy, dropCellZ)
                 if (Blocks.isSolid(b)) {
