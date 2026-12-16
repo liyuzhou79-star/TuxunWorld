@@ -98,7 +98,7 @@ class V171Test {
             mapOf(Blocks.STONE_BRICK to 3, Items.STICK to 2),
             recipe.cost
         )
-        assertEquals(93, Crafting.RECIPES.size)
+        assertEquals(94, Crafting.RECIPES.size) // v6.70.0 glass
         val inv = Inventory()
         inv.add(Blocks.STONE_BRICK, 3)
         inv.add(Items.STICK, 2)
