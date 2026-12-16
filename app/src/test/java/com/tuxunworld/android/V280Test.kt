@@ -356,6 +356,8 @@ class V280Test {
                 Items.BREAD -> 12f
                 Items.RAW_FISH -> 6f
                 Items.COOKED_FISH -> 16f
+                Blocks.MUSHROOM_BROWN -> 3f
+                Blocks.MUSHROOM_RED -> 2f
                 else -> 0f
             }
             assertEquals(
