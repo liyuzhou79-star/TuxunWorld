@@ -104,7 +104,9 @@ class Inventory {
             if (kv.size != 2) continue
             val item = kv[0].toIntOrNull() ?: continue
             val amount = kv[1].toIntOrNull() ?: continue
-            if (item <= 0 || amount <= 0) continue
+            if (item <= 0 || amount <= 0 ||
+                !isKnownItem(item)
+            ) continue
             val total = (parsed[item] ?: 0).toLong() +
                 amount.coerceAtMost(MAX_COUNT)
             parsed[item] = minOf(MAX_COUNT.toLong(), total)
@@ -125,6 +127,19 @@ class Inventory {
         /** One stack holds at most this many (v1.17.0). Totals in
          *  old saves are unchanged; only display/drop split by it. */
         const val MAX_STACK = 64
+
+        /**
+         * Known item (v6.168.0): placeable blocks, the
+         * item table, or an enchanted variant. Save
+         * decode used to accept any positive id, so a
+         * corrupt entry took a MAX_ENTRIES slot, sat
+         * in the hotbar as a held fake, and re-encoded
+         * forever.
+         */
+        fun isKnownItem(item: Int): Boolean =
+            item in Blocks.PLACEABLE ||
+                item in Items.ALL ||
+                Enchants.isVariant(item)
 
         /** How many stacks [count] items make (0 when empty). */
         inline fun stacksFor(count: Int): Int =
@@ -160,7 +175,9 @@ class Inventory {
             for (i in fallback.indices) {
                 val id = parts.getOrNull(i)
                     ?.toIntOrNull() ?: 0
-                out.add(if (id < 0) 0 else id)
+                out.add(
+                    if (id <= 0 || !isKnownItem(id)) 0 else id
+                )
             }
             return out
         }
@@ -322,7 +339,11 @@ object BagSlots {
         val parts = text?.split(",") ?: emptyList()
         return List(STORAGE_SLOTS) { i ->
             val id = parts.getOrNull(i)?.toIntOrNull() ?: 0
-            if (id < 0) 0 else id
+            if (id <= 0 || !Inventory.isKnownItem(id)) {
+                0
+            } else {
+                id
+            }
         }
     }
 
