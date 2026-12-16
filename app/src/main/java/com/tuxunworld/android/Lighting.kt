@@ -90,6 +90,11 @@ object Lighting {
         b == Blocks.EMBER_BLOCK -> 13
         b == Blocks.SIGNAL_LAMP_ON -> 13
         b == Blocks.EMBER_ORE -> 9
+        // Newer ores glow faintly (v6.64.0).
+        b == Blocks.AZURE_ORE -> 5
+        b == Blocks.STARLIGHT_ORE -> 8
+        b == Blocks.JADE_ORE -> 5
+        b == Blocks.YAO_DIAMOND_ORE -> 10
         b == Blocks.CRYSTAL -> 7
         b == Blocks.GLOW_MUSHROOM -> 8
         b == Blocks.GLOW_BLOOM -> 6
