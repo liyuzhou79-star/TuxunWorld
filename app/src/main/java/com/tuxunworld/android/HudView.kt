@@ -635,8 +635,8 @@ class HudView(
         if (!state.hasMapMarker || !state.showMinimap) return
         postInvalidateDelayed(500)
         val rect = minimapRect()
-        val dx = state.mapMarkerX - state.px
-        val dz = state.mapMarkerZ - state.pz
+        val dx = (state.mapMarkerXD - state.pxD).toFloat()
+        val dz = (state.mapMarkerZD - state.pzD).toFloat()
         val dist = kotlin.math.hypot(dx, dz)
         val range = Minimap.RADIUS * Minimap.STEP
         val cx = rect.centerX()

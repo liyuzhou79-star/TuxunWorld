@@ -102,6 +102,11 @@ data class SaveMeta(
     var mainZD: Double = Double.NaN,
     var dimXD: Double = Double.NaN,
     var dimZD: Double = Double.NaN,
+    /** Double respawn/marker (v6.97.0); NaN = old save. */
+    var respawnXD: Double = Double.NaN,
+    var respawnZD: Double = Double.NaN,
+    var mapMarkerXD: Double = Double.NaN,
+    var mapMarkerZD: Double = Double.NaN,
     /** Mansion visited/killed-guard state (v1.86.0). */
     var mansionState: String = "",
     /** Chest contents by position (v1.87.0); old saves empty,
@@ -370,6 +375,18 @@ class SaveStore(private val dir: File) {
             if (meta.dimZD.isFinite()) {
                 appendLine("dimZD=${meta.dimZD}")
             }
+            if (meta.respawnXD.isFinite()) {
+                appendLine("respawnXD=${meta.respawnXD}")
+            }
+            if (meta.respawnZD.isFinite()) {
+                appendLine("respawnZD=${meta.respawnZD}")
+            }
+            if (meta.mapMarkerXD.isFinite()) {
+                appendLine("mapMarkerXD=${meta.mapMarkerXD}")
+            }
+            if (meta.mapMarkerZD.isFinite()) {
+                appendLine("mapMarkerZD=${meta.mapMarkerZD}")
+            }
         }
 
         fun decodeMeta(text: String): SaveMeta {
@@ -496,6 +513,10 @@ class SaveStore(private val dir: File) {
             meta.mainZD = finiteD("mainZD")
             meta.dimXD = finiteD("dimXD")
             meta.dimZD = finiteD("dimZD")
+            meta.respawnXD = finiteD("respawnXD")
+            meta.respawnZD = finiteD("respawnZD")
+            meta.mapMarkerXD = finiteD("mapMarkerXD")
+            meta.mapMarkerZD = finiteD("mapMarkerZD")
             return meta
         }
     }

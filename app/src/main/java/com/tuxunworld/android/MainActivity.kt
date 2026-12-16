@@ -298,16 +298,16 @@ class MainActivity : Activity() {
                         val bedOk = state.hasRespawn &&
                             Blocks.isBed(
                                 main.get(
-                                    kotlin.math.floor(state.respawnX).toInt(),
+                                    kotlin.math.floor(state.respawnXD).toInt(),
                                     kotlin.math.floor(state.respawnY - 1f)
                                         .toInt(),
-                                    kotlin.math.floor(state.respawnZ).toInt()
+                                    kotlin.math.floor(state.respawnZD).toInt()
                                 )
                             )
                         if (bedOk) {
-                            state.px = state.respawnX
+                            state.pxD = state.respawnXD
                             state.py = state.respawnY
-                            state.pz = state.respawnZ
+                            state.pzD = state.respawnZD
                         } else {
                             state.px = main.spawnX()
                             state.py = main.spawnY()
@@ -4524,6 +4524,10 @@ class MainActivity : Activity() {
                 mainZD = mainPos?.get(2) ?: Double.NaN,
                 dimXD = dimPos?.get(0) ?: Double.NaN,
                 dimZD = dimPos?.get(2) ?: Double.NaN,
+                respawnXD = state.respawnXD,
+                respawnZD = state.respawnZD,
+                mapMarkerXD = state.mapMarkerXD,
+                mapMarkerZD = state.mapMarkerZD,
                 carts = renderer.cartsSnapshot()
             )
             // Capture on the main thread, encode + write on the
@@ -4721,12 +4725,28 @@ class MainActivity : Activity() {
             state.hurtFlash = 0f
             state.durability.decode(meta.durability.ifEmpty { null })
             state.hasRespawn = meta.hasRespawn
-            state.respawnX = meta.respawnX
+            state.respawnXD = if (meta.respawnXD.isFinite()) {
+                meta.respawnXD
+            } else {
+                meta.respawnX.toDouble()
+            }
             state.respawnY = meta.respawnY
-            state.respawnZ = meta.respawnZ
+            state.respawnZD = if (meta.respawnZD.isFinite()) {
+                meta.respawnZD
+            } else {
+                meta.respawnZ.toDouble()
+            }
             state.hasMapMarker = meta.hasMapMarker
-            state.mapMarkerX = meta.mapMarkerX
-            state.mapMarkerZ = meta.mapMarkerZ
+            state.mapMarkerXD = if (meta.mapMarkerXD.isFinite()) {
+                meta.mapMarkerXD
+            } else {
+                meta.mapMarkerX.toDouble()
+            }
+            state.mapMarkerZD = if (meta.mapMarkerZD.isFinite()) {
+                meta.mapMarkerZD
+            } else {
+                meta.mapMarkerZ.toDouble()
+            }
             state.hunger = meta.hunger.coerceIn(0f, Hunger.MAX)
             state.sleepFade = 0f
             state.villagerBook.decode(meta.villagers.ifEmpty { null })

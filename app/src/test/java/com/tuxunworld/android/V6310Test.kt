@@ -95,7 +95,7 @@ class V6310Test {
         assertTrue(world.contains("EarthTemplate.surfaceFor"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 247"))
-        assertTrue(gradle.contains("versionName = \"6.96.0\""))
+        assertTrue(gradle.contains("versionCode = 248"))
+        assertTrue(gradle.contains("versionName = \"6.97.0\""))
     }
 }

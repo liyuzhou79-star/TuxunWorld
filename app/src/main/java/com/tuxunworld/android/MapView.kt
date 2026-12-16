@@ -342,8 +342,8 @@ class MapView(context: Context, private val state: GameState) :
             state.hasMapMarker = false
         } else {
             state.hasMapMarker = true
-            state.mapMarkerX = tx.toFloat()
-            state.mapMarkerZ = tz.toFloat()
+            state.mapMarkerXD = tx.toDouble()
+            state.mapMarkerZD = tz.toDouble()
         }
         onMarkerChanged?.invoke()
         invalidate()

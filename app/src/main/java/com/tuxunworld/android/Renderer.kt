@@ -111,11 +111,26 @@ class GameState(var world: World) {
     @Volatile var hasRespawn = false
     /** Persistent map marker pin (v1.25.0), saved per world. */
     @Volatile var hasMapMarker = false
-    @Volatile var mapMarkerX = 0f
-    @Volatile var mapMarkerZ = 0f
-    @Volatile var respawnX = 0f
+    // Double truth for respawn/marker (v6.97.0): Float
+    // spacing is 1 block near 10M, so the bed +0.5 was
+    // swallowed and the bed check missed by a block.
+    @Volatile var mapMarkerXD = 0.0
+    @Volatile var mapMarkerZD = 0.0
+    var mapMarkerX: Float
+        get() = mapMarkerXD.toFloat()
+        set(v) { mapMarkerXD = v.toDouble() }
+    var mapMarkerZ: Float
+        get() = mapMarkerZD.toFloat()
+        set(v) { mapMarkerZD = v.toDouble() }
+    @Volatile var respawnXD = 0.0
+    @Volatile var respawnZD = 0.0
+    var respawnX: Float
+        get() = respawnXD.toFloat()
+        set(v) { respawnXD = v.toDouble() }
     @Volatile var respawnY = 0f
-    @Volatile var respawnZ = 0f
+    var respawnZ: Float
+        get() = respawnZD.toFloat()
+        set(v) { respawnZD = v.toDouble() }
     /** Minimap: setting on/off + size mode (1 small, 2 large). */
     @Volatile var showMinimap = true
     /** Region name HUD top-left (v1.27.0). */
@@ -5445,17 +5460,17 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun processDeath() {
         val w = state.world
         val bedOk = state.hasRespawn &&
-            state.respawnX.isFinite() && state.respawnY.isFinite() &&
-            state.respawnZ.isFinite() &&
+            state.respawnXD.isFinite() && state.respawnY.isFinite() &&
+            state.respawnZD.isFinite() &&
             w.get(
-                floor(state.respawnX).toInt(),
+                floor(state.respawnXD).toInt(),
                 floor(state.respawnY - 1f).toInt(),
-                floor(state.respawnZ).toInt()
+                floor(state.respawnZD).toInt()
             ).let { Blocks.isBed(it) }
         if (bedOk) {
-            state.px = state.respawnX
+            state.pxD = state.respawnXD
             state.py = state.respawnY
-            state.pz = state.respawnZ
+            state.pzD = state.respawnZD
         } else {
             state.px = w.spawnX()
             state.pz = w.spawnZ()
@@ -9528,9 +9543,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             rx += off[0]
             rz += off[1]
         }
-        state.respawnX = rx + 0.5f
+        state.respawnXD = rx + 0.5
         state.respawnY = hit.y + 1.01f
-        state.respawnZ = rz + 0.5f
+        state.respawnZD = rz + 0.5
         if (Survival.canSleep(state.timeOfDay)) {
             state.timeOfDay = Survival.WAKE_TIME
             monsters.clear()
