@@ -260,7 +260,7 @@ class V310Test {
             assertTrue(v >= 0)
             if (v > 0) xpBlocks++
         }
-        assertEquals(5, xpBlocks)
+        assertEquals(10, xpBlocks)
         val dur = ToolDurability()
         var tools = 0
         for (item in 0 until 1024) {
