@@ -1883,8 +1883,13 @@ class MainActivity : Activity() {
         inventoryTabs.removeAllViews()
         for ((cat, name) in Items.CATEGORY_NAMES.withIndex()) {
             val tab = menuButton(
-                name, primary = cat == inventoryCategory
+                name, primary = true
             )
+            if (cat != inventoryCategory) {
+                tab.background = rounded(
+                    0xCC7FB069.toInt(), 0
+                )
+            }
             tab.textSize = fs(16f)
             tab.layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
                 .apply {
@@ -2178,13 +2183,12 @@ class MainActivity : Activity() {
         state.frozen = true
         state.digHeld = false
         state.placeHeld = false
-        // Survival uses the one-screen classic bag
-        // (v6.84.0); creative keeps the catalog panel.
-        if (state.inventory.creative &&
-            openNativePanel(NativeUi.PANEL_INVENTORY)
-        ) {
-            return
-        }
+        // Both modes use the classic slot bag
+        // (v6.142.0): creative was overturned from
+        // the native catalog panel to the same
+        // 9-column full-width slots as survival,
+        // big cells, green category buttons, name
+        // only -- no narration anywhere.
         if (!::inventoryGrid.isInitialized ||
             inventoryOverlay.childCount == 0
         ) {
