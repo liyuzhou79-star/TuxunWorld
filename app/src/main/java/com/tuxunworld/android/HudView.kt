@@ -451,9 +451,10 @@ class HudView(
         if (now - regionCheckAtMs >= 500L) {
             regionCheckAtMs = now
             val w = state.world
-            val bx = kotlin.math.floor(state.px).toInt()
+            // Scan cell from Double (v6.156.0).
+            val bx = kotlin.math.floor(state.pxD).toInt()
             val by = kotlin.math.floor(state.py).toInt()
-            val bz = kotlin.math.floor(state.pz).toInt()
+            val bz = kotlin.math.floor(state.pzD).toInt()
             val height = w.terrainHeight(bx, bz)
             // Precise terrain (v1.71.0): water at feet or
             // head, stalactite/lava in the immediate
@@ -702,8 +703,9 @@ class HudView(
             rect.right + dp(4f), rect.bottom + dp(4f), paint
         )
         val w = state.world
-        val bx = kotlin.math.floor(state.px).toInt()
-        val bz = kotlin.math.floor(state.pz).toInt()
+        // Centre cell from Double (v6.156.0).
+        val bx = kotlin.math.floor(state.pxD).toInt()
+        val bz = kotlin.math.floor(state.pzD).toInt()
         val cell = rect.width() / Minimap.SIZE
         // Unified sampler (v6.4.0): minimap colours come
         // from the same pipeline as the fullscreen map

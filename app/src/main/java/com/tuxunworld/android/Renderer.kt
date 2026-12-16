@@ -1074,9 +1074,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // built when the block really is a plate, and no
         // closure is allocated for the scan.
         run {
-            val cx = floor(state.px).toInt()
+            // Player cell from Double (v6.156.0):
+            // Float floor quantizes to whole blocks
+            // near 10M, plates missed the feet.
+            val cx = floor(state.pxD).toInt()
             val cy = floor(state.py + 0.05f).toInt()
-            val cz = floor(state.pz).toInt()
+            val cz = floor(state.pzD).toInt()
             if (Signal.isPlate(w.get(cx, cy, cz))) {
                 nowPressed.add(CellPos(cx, cy, cz))
             }
@@ -9513,8 +9516,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Throttled minimap sampling (see minimapColors). */
     private fun updateMinimapCache() {
         if (!state.showMinimap) return
-        val bx = floor(state.px).toInt()
-        val bz = floor(state.pz).toInt()
+        // Centre cell from Double (v6.156.0).
+        val bx = floor(state.pxD).toInt()
+        val bz = floor(state.pzD).toInt()
         if (minimapRow >= Minimap.SIZE) {
             val moved = abs(bx - minimapSampleX) >= 3 ||
                 abs(bz - minimapSampleZ) >= 3
