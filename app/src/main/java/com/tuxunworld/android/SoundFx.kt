@@ -74,7 +74,25 @@ object SoundFx {
                 "break", "place", "click", "pickup", "craft", "denied",
                 "step0", "step1", "step2", "jump", "splash", "hurt",
                 "monster_warn", "monster_hit", "monster_die", "death",
-                "tool_break", "sleep", "eat"
+                "tool_break", "sleep", "eat",
+                // Material sounds (v6.86.0, Kenney CC0):
+                // dig/break per material + steps per surface,
+                // three takes each. See CREDITS.md ledger.
+                "dig_stone0", "dig_stone1", "dig_stone2",
+                "dig_wood0", "dig_wood1", "dig_wood2",
+                "dig_soil0", "dig_soil1", "dig_soil2",
+                "dig_glass0", "dig_glass1", "dig_glass2",
+                "dig_ore0", "dig_ore1", "dig_ore2",
+                "break_wood0", "break_wood1", "break_wood2",
+                "break_glass0", "break_glass1", "break_glass2",
+                "break_ore0", "break_ore1", "break_ore2",
+                "break_soil0", "break_soil1", "break_soil2",
+                "break_plank0", "break_plank1", "break_plank2",
+                "step_grass0", "step_grass1", "step_grass2",
+                "step_snow0", "step_snow1", "step_snow2",
+                "step_wood0", "step_wood1", "step_wood2",
+                "step_stone0", "step_stone1", "step_stone2",
+                "step_carpet0", "step_carpet1", "step_carpet2"
             )
             for (name in names) {
                 try {
@@ -191,13 +209,48 @@ object SoundFx {
     private fun jitterRate(material: Int): Float =
         materialRate(material) * (0.92f + rnd.nextFloat() * 0.16f)
 
+    private var variantCounter = 0
+    private fun variant(): Int {
+        variantCounter = (variantCounter + 1) % 3
+        return variantCounter
+    }
+
+    /** Break clip per material (v6.86.0 real CC0 takes). */
+    fun breakClip(material: Int, variant: Int): String =
+        when (material) {
+            MAT_WOOD -> "break_wood$variant"
+            MAT_SOIL, MAT_SAND, MAT_SNOW, MAT_LEAF ->
+                "break_soil$variant"
+            MAT_GLASS -> "break_glass$variant"
+            MAT_ORE -> "break_ore$variant"
+            else -> "dig_stone$variant"
+        }
+
+    /** Dig-tick clip per material (v6.86.0). */
+    fun digClip(material: Int, variant: Int): String =
+        when (material) {
+            MAT_WOOD -> "dig_wood$variant"
+            MAT_SOIL, MAT_SAND, MAT_LEAF -> "dig_soil$variant"
+            MAT_SNOW -> "step_snow$variant"
+            MAT_GLASS -> "dig_glass$variant"
+            MAT_ORE -> "dig_ore$variant"
+            else -> "dig_stone$variant"
+        }
+
+    /** Footstep clip per ground material (v6.86.0). */
+    fun stepClip(material: Int, variant: Int): String =
+        when (material) {
+            MAT_WOOD -> "step_wood$variant"
+            MAT_SOIL, MAT_LEAF -> "step_grass$variant"
+            MAT_SAND -> "step_snow$variant"
+            MAT_SNOW -> "step_snow$variant"
+            MAT_GLASS, MAT_ORE, MAT_STONE -> "step_stone$variant"
+            else -> "step_grass$variant"
+        }
+
     fun playBreakBlock(block: Int) {
         val mat = materialOf(block)
-        val clip = when (mat) {
-            MAT_LEAF, MAT_SNOW -> "step1"
-            MAT_SOIL, MAT_SAND -> "step2"
-            else -> "break"
-        }
+        val clip = breakClip(mat, variant())
         if (!playClip(clip, 1f, jitterRate(mat))) {
             play(noiseBurst(0.14f, 900f, 0.85f))
         }
@@ -213,11 +266,7 @@ object SoundFx {
     /** Short digging tick while holding dig (throttled). */
     fun playDigTick(block: Int) {
         val mat = materialOf(block)
-        val clip = when (mat) {
-            MAT_LEAF, MAT_SNOW, MAT_SOIL, MAT_SAND -> "step0"
-            else -> "break"
-        }
-        playClip(clip, 0.38f, jitterRate(mat))
+        playClip(digClip(mat, variant()), 0.5f, jitterRate(mat))
     }
     fun playClick() {
         if (!playClip("click", 0.7f)) play(tone(660f, 0.045f, 0.22f))
@@ -236,9 +285,13 @@ object SoundFx {
     fun playCraft() {
         if (!playClip("craft", 0.9f)) play(tone(540f, 0.12f, 0.3f))
     }
-    fun playStep() {
+    fun playStep() = playStepOn(Blocks.GRASS)
+
+    /** Footstep on the actual ground block (v6.86.0). */
+    fun playStepOn(groundBlock: Int) {
         stepVariant = (stepVariant + 1) % 3
-        if (!playClip("step$stepVariant", 0.55f)) {
+        val clip = stepClip(materialOf(groundBlock), stepVariant)
+        if (!playClip(clip, 0.55f)) {
             play(noiseBurst(0.05f, 500f, 0.16f))
         }
     }

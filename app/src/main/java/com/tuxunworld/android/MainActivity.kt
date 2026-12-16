@@ -211,7 +211,7 @@ class MainActivity : Activity() {
                 scheduleSave()
             }
         }
-        renderer.onStep = { SoundFx.playStep() }
+        renderer.onStep = { ground -> SoundFx.playStepOn(ground) }
         renderer.onJump = { SoundFx.playJump() }
         renderer.onSplash = { SoundFx.playSplash() }
         renderer.onHurt = {

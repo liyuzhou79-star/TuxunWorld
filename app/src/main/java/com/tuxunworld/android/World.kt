@@ -633,7 +633,10 @@ object Blocks {
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
             Signal.isWire(b) || Signal.isLever(b) || Signal.isPlate(b) ||
-            Rail.isRail(b) || Building.isShape(b) || b == STUMP
+            Rail.isRail(b) || Building.isShape(b) || b == STUMP ||
+            // Cutout-texture plants (v6.86.0 audit):
+            // transparent pixels must not cull neighbours.
+            b == BERRY_BUSH || b == MANGROVE_ROOT
 
     /** True for non-cube building blocks rendered from shape boxes. */
     inline fun isShape(b: Int): Boolean = SHAPE_TABLE[b]
@@ -643,7 +646,8 @@ object Blocks {
             b == STONE_WALL || isDoor(b) || b == TORCH || b == CAMPFIRE ||
             isFarmland(b) || isCrop(b) || isGroundCover(b) || isBed(b) ||
             isStarGate(b) || Signal.isWire(b) || Signal.isLever(b) ||
-            Signal.isPlate(b) || Rail.isRail(b) || Building.isShape(b) || b == STUMP
+            Signal.isPlate(b) || Rail.isRail(b) || Building.isShape(b) || b == STUMP ||
+            b == BERRY_BUSH || b == MANGROVE_ROOT
 
     /**
      * Shape boxes in block-local coords (minX,minY,minZ,maxX,maxY,maxZ).
@@ -813,6 +817,22 @@ object Blocks {
             b == STUMP -> listOf(
                 floatArrayOf(0.14f, 0f, 0.14f, 0.86f, 0.55f, 0.86f),
                 floatArrayOf(0.30f, 0.55f, 0.30f, 0.70f, 0.66f, 0.70f)
+            )
+            // Berry bush (v6.86.0): leafy blob boxes,
+            // gaps show real neighbour faces.
+            b == BERRY_BUSH -> listOf(
+                floatArrayOf(0.10f, 0f, 0.10f, 0.90f, 0.55f, 0.90f),
+                floatArrayOf(0.22f, 0.55f, 0.22f, 0.78f, 0.85f, 0.78f),
+                floatArrayOf(0.38f, 0.85f, 0.38f, 0.62f, 1f, 0.62f)
+            )
+            // Mangrove root (v6.86.0): four corner root
+            // pillars + centre pillar, open between.
+            b == MANGROVE_ROOT -> listOf(
+                floatArrayOf(0.04f, 0f, 0.04f, 0.26f, 1f, 0.26f),
+                floatArrayOf(0.74f, 0f, 0.04f, 0.96f, 1f, 0.26f),
+                floatArrayOf(0.04f, 0f, 0.74f, 0.26f, 1f, 0.96f),
+                floatArrayOf(0.74f, 0f, 0.74f, 0.96f, 1f, 0.96f),
+                floatArrayOf(0.38f, 0f, 0.38f, 0.62f, 1f, 0.62f)
             )
             b == GLOW_BLOOM || b == TREE_SAPLING -> listOf(
                 floatArrayOf(0.46f, 0f, 0.46f, 0.54f, 0.40f, 0.54f),

@@ -46,6 +46,23 @@ CC0 1.0 法律文本：https://creativecommons.org/publicdomain/zero/1.0/
 - impactSoft_medium_000.ogg → jump.ogg（跳跃落地）
 - impactPunch_medium_000.ogg → monster_hit.ogg（怪物攻击）
 - impactMetal_medium_000.ogg → tool_break.ogg（工具损坏）
+- v6.86.0 全新材质音效（同包 CC0，2026-12-16 下载，
+  https://kenney.nl/assets/impact-sounds）：
+  impactMining_000/001/002 → dig_stone0/1/2（挖石）
+  impactWood_light_000/001/002 → dig_wood0/1/2（挖木）
+  impactSoft_medium_000/001/002 → dig_soil0/1/2（挖土沙叶）
+  impactGlass_light_000/001/002 → dig_glass0/1/2（挖玻璃）
+  impactMetal_light_000/001/002 → dig_ore0/1/2（挖矿石）
+  impactWood_heavy_000/001/002 → break_wood0/1/2（破木）
+  impactGlass_heavy_000/001/002 → break_glass0/1/2（破玻璃）
+  impactMetal_heavy_000/001/002 → break_ore0/1/2（破矿石）
+  impactSoft_heavy_000/001/002 → break_soil0/1/2（破土沙雪叶）
+  impactPlank_medium_000/001/002 → break_plank0/1/2（木板）
+  footstep_grass_000/001/002 → step_grass0/1/2（草地脚步）
+  footstep_snow_000/001/002 → step_snow0/1/2（雪沙脚步）
+  footstep_wood_000/001/002 → step_wood0/1/2（木面脚步）
+  footstep_concrete_000/001/002 → step_stone0/1/2（石面脚步）
+  footstep_carpet_000/001/002 → step_carpet0/1/2（软面脚步）
 
 ### Kenney — Interface Sounds（CC0）
 页面：https://kenney.nl/assets/interface-sounds

@@ -357,7 +357,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     var onDigTick: ((Int) -> Unit)? = null
     var onPickup: ((Int) -> Unit)? = null
     var onPlaceDenied: ((Int) -> Unit)? = null
-    var onStep: (() -> Unit)? = null
+    var onStep: ((Int) -> Unit)? = null
     var onJump: (() -> Unit)? = null
     var onSplash: (() -> Unit)? = null
     var onHurt: (() -> Unit)? = null
@@ -5350,7 +5350,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             stepTimer -= dt * if (state.sprintHeld) 1.5f else 1f
             if (stepTimer <= 0f) {
                 stepTimer = 0.38f
-                onStep?.invoke()
+                onStep?.invoke(
+                    w.get(
+                        floor(state.px).toInt(),
+                        floor(state.py - 0.5f).toInt(),
+                        floor(state.pz).toInt()
+                    )
+                )
             }
         }
         tickSurvival(dt, inWater)
