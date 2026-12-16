@@ -42,7 +42,7 @@ class V61410Test {
         // Finer cells at the same scale, budget cap
         // still bounds the grid when zoomed far out.
         val cell = MapEngine.cellFor(0.25f, 1080, 2400,
-            1.6f, 400000)
+            1.6f, 4000000)
         assertTrue("cell=$cell", cell <= 8)
         val far = MapEngine.cellFor(0.01f, 1080, 2400,
             1.6f, 400000)

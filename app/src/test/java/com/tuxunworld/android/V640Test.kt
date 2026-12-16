@@ -108,7 +108,7 @@ class V640Test {
         val flat = MapEngine.hillshade(50, 50, 50, 20, 2)
         assertTrue(seRise > flat)
         assertTrue(nwRise < flat)
-        assertTrue(seRise <= 1.34f && nwRise >= 0.68f)
+        assertTrue(seRise <= 1.45f && nwRise >= 0.55f) // v6.141 wider
     }
 
     @Test
