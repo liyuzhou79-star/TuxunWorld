@@ -9978,17 +9978,26 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (fishing.active) {
             when (fishing.reel()) {
                 Fishing.Reel.CAUGHT -> {
+                    val loot = Fishing.lootFor(rnd.nextFloat())
                     if (!state.inventory.creative) {
-                        state.inventory.add(Items.RAW_FISH, 1)
+                        state.inventory.add(loot, 1)
                     }
                     wearHeldTool()
                     spawnParticles(
                         floor(state.px).toInt(), floor(state.py + 1f).toInt(),
                         floor(state.pz).toInt(), Blocks.WATER, 16
                     )
-                    onPickup?.invoke(Items.RAW_FISH)
+                    onPickup?.invoke(loot)
                     gainXp(Experience.XP_FISH)
-                    onToast?.invoke("钓到一条鲜鱼！用煤矿石可以烤成熟鱼")
+                    onToast?.invoke(
+                        when (loot) {
+                            Items.RAW_FISH ->
+                                "钓到一条鲜鱼！用煤矿石可以烤成熟鱼"
+                            Blocks.GOLD.toInt() ->
+                                "钓到一块金块！河底藏宝"
+                            else -> "钓到一颗水晶！河底藏宝"
+                        }
+                    )
                     onEdit?.invoke()
                 }
                 Fishing.Reel.TOO_EARLY ->

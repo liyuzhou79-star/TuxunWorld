@@ -18,6 +18,16 @@ object Fishing {
     enum class Phase { IDLE, WAITING, BITING }
     enum class Reel { CAUGHT, TOO_EARLY, NONE }
 
+    /**
+     * Catch loot for a 0..1 [roll] (v6.58.0): mostly
+     * fish, rarely a gold block or a crystal.
+     */
+    inline fun lootFor(roll: Float): Int = when {
+        roll < 0.92f -> Items.RAW_FISH
+        roll < 0.97f -> Blocks.GOLD.toInt()
+        else -> Blocks.CRYSTAL.toInt()
+    }
+
     /** Wait seconds for a cast; [roll] is a 0..1 random value. */
     inline fun waitSeconds(roll: Float, raining: Boolean): Float {
         val base = MIN_WAIT + (MAX_WAIT - MIN_WAIT) * roll.coerceIn(0f, 1f)
