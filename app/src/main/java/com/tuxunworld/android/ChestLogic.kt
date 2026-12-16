@@ -27,10 +27,23 @@ data class ChestKey(val dim: Int, val x: Int, val y: Int, val z: Int)
 class ChestStore {
     @PublishedApi internal val chests = LinkedHashMap<ChestKey, MutableList<SlotStack>>()
 
-    /** Slots of the chest at [key], created empty on first use.
-     *  The returned list is live: mutate it, then save. */
-    fun slots(key: ChestKey): MutableList<SlotStack> =
-        chests.getOrPut(key) { MutableList(SLOTS) { SlotStack.EMPTY } }
+    /**
+     * Slots of the chest at [key], created empty on
+     * first use. The returned list is live: mutate it,
+     * then save. Opening a chest moves it to the tail
+     * (v6.101.0) so the save cap keeps recently used
+     * chests instead of the oldest 512.
+     */
+    fun slots(key: ChestKey): MutableList<SlotStack> {
+        val existing = chests.remove(key)
+        if (existing != null) {
+            chests[key] = existing
+            return existing
+        }
+        val created = MutableList(SLOTS) { SlotStack.EMPTY }
+        chests[key] = created
+        return created
+    }
 
     inline fun peek(key: ChestKey): List<SlotStack>? = chests[key]
 
@@ -76,9 +89,13 @@ class ChestStore {
         ): String {
         val sb = StringBuilder()
         var written = 0
-        for ((key, slots) in snapshot) {
-            if (written >= MAX_CHESTS) break
-            if (slots.all { it.isEmpty }) continue
+        // Newest MAX_CHESTS non-empty (v6.101.0): the
+        // old head-first write dropped every chest
+        // past the first 512 from the save.
+        val kept = snapshot.filter { (_, slots) ->
+            slots.any { !it.isEmpty }
+        }.takeLast(MAX_CHESTS)
+        for ((key, slots) in kept) {
             if (written > 0) sb.append(';')
             sb.append(key.dim).append(',').append(key.x).append(',')
                 .append(key.y).append(',').append(key.z).append(':')
