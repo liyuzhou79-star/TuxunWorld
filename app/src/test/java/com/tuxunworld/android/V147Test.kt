@@ -384,7 +384,7 @@ class V147Test {
             mapOf(Blocks.STONE_BRICK to 4, Blocks.FLOWER_BLUE to 2),
             recipe.cost
         )
-        assertEquals(101, Crafting.RECIPES.size) // v6.70.0 glass // v1.53.0 // v1.49.0
+        assertEquals(102, Crafting.RECIPES.size) // v6.70.0 glass // v1.53.0 // v1.49.0
         assertEquals(110, Building.COUNT) // v1.53.0 // v1.49.0
         assertEquals(110, Building.allIds().size) // v1.53.0 // v1.49.0
         assertEquals(308, Building.allIds().last()) // v1.63.0

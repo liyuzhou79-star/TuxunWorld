@@ -270,7 +270,7 @@ class V146Test {
             mapOf(Blocks.STONE_BRICK to 4, Blocks.LEAVES to 2),
             recipe.cost
         )
-        assertEquals(101, Crafting.RECIPES.size) // v6.70.0 glass // v4.2.0 cobble chain
+        assertEquals(102, Crafting.RECIPES.size) // v6.70.0 glass // v4.2.0 cobble chain
         // Native tables carry it as an opaque cube.
         val t = ChunkMesher.buildNativeTables()
         assertEquals(0, t.flags[250].toInt())

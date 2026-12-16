@@ -1065,6 +1065,14 @@ object Crafting {
                 Blocks.DIRT.toInt() to 1,
                 Items.WHEAT_SEEDS to 1
             )
+        ),
+        // Rebound cobble (v6.77.0).
+        Recipe(
+            Blocks.COBBLESTONE, 2,
+            mapOf(
+                Blocks.STONE.toInt() to 1,
+                Blocks.GRAVEL.toInt() to 1
+            )
         )
     )
 
