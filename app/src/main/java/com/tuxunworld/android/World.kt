@@ -14596,9 +14596,25 @@ class World(
             val cx = readInt(bytes, p); p += 4
             val cz = readInt(bytes, p); p += 4
             val count = readInt(bytes, p); p += 4
-            val edits = synchronized(editsLock) {
-                snapshotDirty.add(chunkKey(cx, cz))
-                editsByChunk.getOrPut(chunkKey(cx, cz)) { HashMap() }
+            // Chunk coordinate bounds (v6.177.0): a
+            // corrupt save or LAN payload could park
+            // edits at cx=2e9, and every later save
+            // snapshot/encode carried those unreachable
+            // chunks forever. Legal edits sit within
+            // the player clamp (+/-1e7 blocks); drop
+            // chunks past +/-20M blocks whole, still
+            // reading their bytes so nothing desyncs.
+            val inBounds = cx in -1_250_000..1_250_000 &&
+                cz in -1_250_000..1_250_000
+            val edits = if (inBounds) {
+                synchronized(editsLock) {
+                    snapshotDirty.add(chunkKey(cx, cz))
+                    editsByChunk.getOrPut(
+                        chunkKey(cx, cz)
+                    ) { HashMap() }
+                }
+            } else {
+                null
             }
             repeat(count) {
                 val index = readInt(bytes, p); p += 4
@@ -14609,7 +14625,8 @@ class World(
                 }
                 // Out-of-range ids drop whole, never truncate
                 // into another block (v1.47.0).
-                if (index in 0 until maxPerChunk &&
+                if (edits != null &&
+                    index in 0 until maxPerChunk &&
                     block in 0..Blocks.MAX_ID
                 ) {
                     synchronized(editsLock) {
@@ -14624,8 +14641,12 @@ class World(
                 }
             }
             // If the chunk is already loaded, refresh it with the edits.
-            chunks[chunkKey(cx, cz)]?.let { data ->
-                edits.forEach { (index, block) -> data[index] = block }
+            if (edits != null) {
+                chunks[chunkKey(cx, cz)]?.let { data ->
+                    edits.forEach { (index, block) ->
+                        data[index] = block
+                    }
+                }
             }
         }
         return true
