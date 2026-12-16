@@ -1086,6 +1086,13 @@ object Crafting {
                 Blocks.STONE.toInt() to 2,
                 Blocks.CRYSTAL.toInt() to 1
             )
+        ),
+        // Pressed ice (v6.120.0): snow blocks pack
+        // into ice, so snow country builds with ice
+        // without hunting a frozen lake to mine.
+        Recipe(
+            Blocks.ICE.toInt(), 2,
+            mapOf(Blocks.SNOW.toInt() to 2)
         )
     )
 
