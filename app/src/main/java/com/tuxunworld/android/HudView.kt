@@ -104,6 +104,15 @@ class HudView(
     private val minimapRectScratch = RectF()
     private val minimapSampleScratch = IntArray(3)
     private val labelRectScratch = RectF()
+    private val hitRectScratch = RectF()
+
+    companion object {
+        private val HIT_ROLES = arrayOf(
+            TouchRole.JUMP, TouchRole.DIG, TouchRole.PLACE,
+            TouchRole.DOWN, TouchRole.CRAFT, TouchRole.BAG,
+            TouchRole.FLY, TouchRole.PAUSE
+        )
+    }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
@@ -128,18 +137,32 @@ class HudView(
     // ---- layout ------------------------------------------------------------
 
     private inline fun joyRadius(): Float = dp(64f) * joyScale
-    private inline fun layoutOff(index: Int): Pair<Float, Float> {
+    private inline fun layoutOff(index: Int): Pair<Float, Float> =
+        layoutOffX(index) to layoutOffY(index)
+
+    // Direct reads (v6.173.0): layoutOff built a Pair
+    // per call on the per-frame draw path.
+    private inline fun layoutOffX(index: Int): Float {
         val l = state.hudLayout
         return if (l.size >= (index + 1) * 2) {
-            dp(l[index * 2]) to dp(l[index * 2 + 1])
+            dp(l[index * 2])
         } else {
-            0f to 0f
+            0f
         }
     }
 
-    private inline fun joyCenterX(): Float = dp(18f) + joyRadius() + layoutOff(8).first
+    private inline fun layoutOffY(index: Int): Float {
+        val l = state.hudLayout
+        return if (l.size >= (index + 1) * 2) {
+            dp(l[index * 2 + 1])
+        } else {
+            0f
+        }
+    }
+
+    private inline fun joyCenterX(): Float = dp(18f) + joyRadius() + layoutOffX(8)
     private inline fun joyCenterY(): Float =
-        height - dp(64f) - joyRadius() + layoutOff(8).second
+        height - dp(64f) - joyRadius() + layoutOffY(8)
 
     private fun buttonRect(role: TouchRole): RectF =
         buttonRectInto(role, RectF())
@@ -171,8 +194,7 @@ class HudView(
             else -> { rect.setEmpty(); -1 }
         }
         if (index >= 0) {
-            val (dx, dy) = layoutOff(index)
-            rect.offset(dx, dy)
+            rect.offset(layoutOffX(index), layoutOffY(index))
         }
         return rect
     }
@@ -190,8 +212,8 @@ class HudView(
     private fun hotbarRectInto(index: Int, out: RectF): RectF {
         val size = hotbarSlotSize()
         val total = size * (state.hotbar.size + 1)
-        val startX = (width - total) / 2f + layoutOff(9).first
-        val top = height - dp(4f) - size * 1.08f + layoutOff(9).second
+        val startX = (width - total) / 2f + layoutOffX(9)
+        val top = height - dp(4f) - size * 1.08f + layoutOffY(9)
         val selected = index == state.selected
         val raise = if (selected) dp(3f) else 0f
         val grow = if (selected) size * 0.04f else 0f
@@ -212,17 +234,20 @@ class HudView(
     }
 
     private fun hitRole(x: Float, y: Float): TouchRole {
-        if (state.showMinimap && minimapRect().contains(x, y)) {
+        if (state.showMinimap &&
+            minimapRectInto(hitRectScratch).contains(x, y)
+        ) {
             return TouchRole.MINIMAP
         }
-        for (role in listOf(
-            TouchRole.JUMP, TouchRole.DIG, TouchRole.PLACE, TouchRole.DOWN,
-            TouchRole.CRAFT, TouchRole.BAG, TouchRole.FLY, TouchRole.PAUSE
-        )) {
-            if (buttonRect(role).contains(x, y)) return role
+        for (role in HIT_ROLES) {
+            if (buttonRectInto(role, hitRectScratch)
+                    .contains(x, y)
+            ) return role
         }
         for (i in 0..state.hotbar.size) {
-            if (hotbarRect(i).contains(x, y)) return TouchRole.HOTBAR
+            if (hotbarRectInto(i, hitRectScratch)
+                    .contains(x, y)
+            ) return TouchRole.HOTBAR
         }
         val dx = x - joyCenterX()
         val dy = y - joyCenterY()
