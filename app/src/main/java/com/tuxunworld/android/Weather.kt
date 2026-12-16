@@ -1096,7 +1096,25 @@ object Animals {
         eye[0], eye[1], eye[2], nose[0], nose[1], nose[2]
     )
 
-    fun faceFor(kind: Int): Face = when (kind) {
+    // Face cache (v6.164.0): drawAnimals asked faceFor
+    // for every visible animal every frame, building a
+    // fresh Face plus one or two FloatArrays each time
+    // for parameters that never change. The table is
+    // built once; Face is all-val and drawing only
+    // reads it, so sharing one instance per kind is
+    // value-identical. Out-of-range kinds keep the
+    // old default face through buildFace.
+    private val FACE_CACHE: Array<Face> =
+        Array(KIND_COUNT) { buildFace(it) }
+
+    fun faceFor(kind: Int): Face =
+        if (kind in FACE_CACHE.indices) {
+            FACE_CACHE[kind]
+        } else {
+            buildFace(kind)
+        }
+
+    private fun buildFace(kind: Int): Face = when (kind) {
         SHEEP -> face(0.72f, 0.70f, 0.20f, 0.06f,
             floatArrayOf(0.20f, 0.17f, 0.17f))
         CHICKEN -> face(0.62f, 0.34f, 0.14f, 0.16f,
