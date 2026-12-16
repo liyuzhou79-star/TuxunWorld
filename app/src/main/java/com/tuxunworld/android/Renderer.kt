@@ -32,6 +32,13 @@ class GameState(var world: World) {
     /** Hotbar item ids (block ids for now); the player can swap entries from the bag. */
     @Volatile var hotbar: List<Int> = Blocks.HOTBAR.map { it.toInt() }
     /**
+     * Custom storage layout (v6.137.0): 27 cells,
+     * cell -> item id. Where the player puts an
+     * item is where it stays, across saves.
+     */
+    @Volatile var bagLayout: List<Int> =
+        List(BagSlots.STORAGE_SLOTS) { 0 }
+    /**
      * Player position, Double-authoritative (v1.80.0):
      * Float px/pz quantised movement to 0.125 blocks
      * at 1.9M and whole blocks at 10M. px/pz stay as

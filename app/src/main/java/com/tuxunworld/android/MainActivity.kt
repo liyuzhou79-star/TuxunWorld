@@ -138,6 +138,12 @@ class MainActivity : Activity() {
      * the display always follows the actual tapped cell.
      */
     private val bagSel = BagSelection()
+    /**
+     * 2x2 crafting grid (v6.137.0): item ids the
+     * player placed, 0 = empty. Session only;
+     * placing never deducts, crafting does.
+     */
+    private val craftGrid = IntArray(4)
     /** Native panel long-press timing (v1.24.0 bag drop). */
     private var panelTouchDown = false
     private var panelTouchStartX = 0f
@@ -1204,16 +1210,25 @@ class MainActivity : Activity() {
             { Items.CATEGORY_NAMES[Items.categoryOf(it)] }
         )
         if (state.inventory.creative) return filtered
-        // Survival (v6.81.0): only what is really owned
-        // (storage remainder after hotbar stacks), padded
-        // with empty cells to the classic 27-cell grid.
-        // Never the whole catalog at x0.
-        val owned = filtered.filter { item ->
+        // Survival custom layout (v6.137.0): only
+        // what is really owned (storage remainder
+        // after hotbar stacks), each item staying
+        // in the cell the player put it in; empty
+        // cells stay empty, new pickups fill the
+        // first empty cell. No sorting, ever.
+        val owned = (Blocks.PLACEABLE + Items.ALL +
+            variants).filter { item ->
             BagSlots.storageCount(
                 state.hotbar, item, state.inventory.count(item)
             ) > 0
         }
-        return BagSlots.padToGrid(owned).take(27)
+        val layout = BagSlots.reconcileLayout(
+            state.bagLayout, owned
+        )
+        if (layout != state.bagLayout) {
+            state.bagLayout = layout
+        }
+        return layout
     }
 
     /** Display count for a storage cell (0 = empty). */
@@ -1630,17 +1645,10 @@ class MainActivity : Activity() {
         )
         inventoryGrid.addView(titleRow)
 
-        val held = state.hotbar.getOrElse(state.selected) { 0 }
-        val focus = when {
-            bagSel.selected > 0 -> bagSel.selected
-            bagSel.info > 0 -> bagSel.info
-            else -> held
-        }
-        val recipe = Crafting.RECIPES.firstOrNull {
-            it.result == focus
-        }
-        val ingredients = recipe?.cost?.entries?.toList()
-            ?: emptyList()
+        // Crafting grid (v6.137.0): only what the
+        // player placed can match a recipe. Tapping
+        // a block never auto-shows its recipe.
+        val recipe = Crafting.matchGrid(craftGrid.toList())
 
         // Main row: armor + crafting | storage 3x9.
         val main = LinearLayout(this)
@@ -1676,14 +1684,21 @@ class MainActivity : Activity() {
             val rowLayout = LinearLayout(this)
             rowLayout.orientation = LinearLayout.HORIZONTAL
             for (c in 0 until 2) {
-                val entry = ingredients.getOrNull(r * 2 + c)
+                val cellIndex = r * 2 + c
+                val placed = craftGrid[cellIndex]
                 rowLayout.addView(
                     cellView(
-                        entry?.key ?: 0, entry?.value ?: 0,
+                        placed, if (placed > 0) 1 else 0,
                         false, onClick = {
-                            if (entry != null) {
-                                bagSel.showInfo(entry.key)
+                            val pick = bagSel.selected
+                            if (pick > 0) {
+                                craftGrid[cellIndex] = pick
+                                bagSel.showInfo(pick)
+                                bagSel.clearPick()
+                            } else if (placed > 0) {
+                                craftGrid[cellIndex] = 0
                             }
+                            SoundFx.playClick()
                         }
                     )
                 )
@@ -1712,6 +1727,7 @@ class MainActivity : Activity() {
                                 state.inventory, recipe
                             )
                         ) {
+                            craftGrid.fill(0)
                             SoundFx.playCraft()
                             showPickupToast(
                                 "合成 " + itemName(recipe.result) +
@@ -1763,13 +1779,23 @@ class MainActivity : Activity() {
             rowLayout?.addView(
                 cellView(
                     item, bagCellCount(item),
-                    item > 0 && item == bagSel.selected,
+                    item > 0 && item == bagSel.selected &&
+                        bagSel.heldFromCell == index,
                     onClick = {
-                        applyBagHotbar(
-                            bagSel.clickStorage(
-                                item, state.hotbar
+                        val (nextHot, nextLayout) =
+                            bagSel.clickStorageCell(
+                                index, item, state.hotbar,
+                                state.bagLayout
                             )
-                        )
+                        if (nextLayout != null) {
+                            state.bagLayout = nextLayout
+                        }
+                        applyBagHotbar(nextHot)
+                        if (nextHot != null ||
+                            nextLayout != null
+                        ) {
+                            scheduleSave()
+                        }
                         SoundFx.playClick()
                     },
                     onLong = {
@@ -1798,11 +1824,37 @@ class MainActivity : Activity() {
                     wDp = hotWDp,
                     onClick = {
                         val wasHeld = bagSel.selected > 0
-                        applyBagHotbar(
-                            bagSel.clickHotbarCell(
-                                slot, state.hotbar
-                            )
+                        val fromCell = bagSel.heldFromCell
+                        val pick = bagSel.selected
+                        val target = state.hotbar[slot]
+                        val next = bagSel.clickHotbarCell(
+                            slot, state.hotbar
                         )
+                        applyBagHotbar(next)
+                        if (next != null && fromCell >= 0 &&
+                            pick > 0 &&
+                            BagSlots.storageCount(
+                                state.hotbar, pick,
+                                state.inventory.count(pick)
+                            ) <= 0
+                        ) {
+                            // Swapped-out item takes the
+                            // source cell (v6.137.0).
+                            val layout =
+                                state.bagLayout.toMutableList()
+                            if (fromCell in layout.indices) {
+                                layout[fromCell] =
+                                    if (target > 0 &&
+                                        target != pick
+                                    ) {
+                                        target
+                                    } else {
+                                        0
+                                    }
+                                state.bagLayout = layout
+                            }
+                        }
+                        if (next != null) scheduleSave()
                         if (!wasHeld) state.selected = slot
                         SoundFx.playClick()
                         updateHotbar()
@@ -2122,6 +2174,7 @@ class MainActivity : Activity() {
         // Selection reset (v1.73.0): info shows the held item
         // until a cell is tapped; no stale pick survives.
         bagSel.open(state.hotbar.getOrElse(state.selected) { -1 })
+        craftGrid.fill(0)
         state.frozen = true
         state.digHeld = false
         state.placeHeld = false
@@ -2170,6 +2223,7 @@ class MainActivity : Activity() {
     }
 
     private fun closeInventory() {
+        craftGrid.fill(0)
         inventoryOverlay.visibility = View.GONE
         if (pauseOverlay.visibility != View.VISIBLE &&
             craftOverlay.visibility != View.VISIBLE
@@ -4517,6 +4571,8 @@ class MainActivity : Activity() {
         } else {
             List(Blocks.HOTBAR.size) { 0 }
         }
+        state.bagLayout = List(BagSlots.STORAGE_SLOTS) { 0 }
+        craftGrid.fill(0)
         state.timeOfDay = 0.08f
         state.health = Survival.MAX_HEALTH
         state.air = 1f
@@ -4584,6 +4640,7 @@ class MainActivity : Activity() {
                 inventory = state.inventory.encode(),
                 creative = state.inventory.creative,
                 hotbar = Inventory.encodeHotbar(state.hotbar),
+                bagLayout = BagSlots.encodeLayout(state.bagLayout),
                 legacyPos = false,
                 health = state.health,
                 durability = state.durability.encode(),
@@ -4817,6 +4874,9 @@ class MainActivity : Activity() {
                     item
                 }
             }
+            state.bagLayout =
+                BagSlots.decodeLayout(meta.bagLayout)
+            craftGrid.fill(0)
             state.vx = 0f; state.vy = 0f; state.vz = 0f
             state.health = meta.health.coerceIn(1, Survival.MAX_HEALTH)
             state.air = 1f

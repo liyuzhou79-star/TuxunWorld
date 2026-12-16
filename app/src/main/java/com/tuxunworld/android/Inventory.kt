@@ -278,6 +278,54 @@ object BagSlots {
     fun displayItem(item: Int, count: Int, creative: Boolean): Int =
         if (item > 0 && (creative || count > 0)) item else 0
 
+    /**
+     * Custom storage layout (v6.137.0): 27 cells,
+     * cell -> item id (0 = empty). The player puts
+     * an item in a cell and it stays in that cell:
+     * reconcile keeps every still-owned item in
+     * its cell (empty cells stay empty, nothing is
+     * sorted or compacted), drops cells whose item
+     * left storage, and puts newly owned items
+     * into the first empty cell. Counts stay in
+     * [Inventory]; this only remembers places.
+     */
+    fun reconcileLayout(
+        layout: List<Int>, owned: List<Int>
+    ): List<Int> {
+        val ownedSet = owned.filter { it > 0 }.toSet()
+        val out = MutableList(STORAGE_SLOTS) { 0 }
+        val placed = HashSet<Int>()
+        for (i in 0 until minOf(layout.size, STORAGE_SLOTS)) {
+            val item = layout[i]
+            if (item > 0 && item in ownedSet &&
+                placed.add(item)
+            ) {
+                out[i] = item
+            }
+        }
+        for (item in owned) {
+            if (item <= 0 || item in placed) continue
+            val empty = out.indexOf(0)
+            if (empty < 0) break
+            out[empty] = item
+            placed.add(item)
+        }
+        return out
+    }
+
+    fun encodeLayout(layout: List<Int>): String =
+        layout.take(STORAGE_SLOTS)
+            .joinToString(",")
+
+    /** Tolerant per-cell decode; bad cells go empty. */
+    fun decodeLayout(text: String?): List<Int> {
+        val parts = text?.split(",") ?: emptyList()
+        return List(STORAGE_SLOTS) { i ->
+            val id = parts.getOrNull(i)?.toIntOrNull() ?: 0
+            if (id < 0) 0 else id
+        }
+    }
+
     /** Pad a survival display list to whole 9-cell rows. */
     fun padToGrid(items: List<Int>): List<Int> {
         val target = maxOf(

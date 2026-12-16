@@ -1119,6 +1119,24 @@ object Crafting {
         )
     )
 
+    /**
+     * 2x2 crafting grid match (v6.137.0): the recipe
+     * whose cost is exactly the placed cells (same
+     * item in several cells counts several times),
+     * or null. Tapping an item never shows a recipe;
+     * only what the player placed can match.
+     */
+    fun matchGrid(cells: List<Int>): Recipe? {
+        val counts = HashMap<Int, Int>()
+        for (item in cells) {
+            if (item > 0) {
+                counts[item] = (counts[item] ?: 0) + 1
+            }
+        }
+        if (counts.isEmpty()) return null
+        return RECIPES.firstOrNull { it.cost == counts }
+    }
+
     inline fun canCraft(inventory: Inventory, recipe: Recipe): Boolean =
         inventory.creative || inventory.canAfford(recipe.cost)
 

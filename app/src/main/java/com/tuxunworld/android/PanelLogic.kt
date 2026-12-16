@@ -539,11 +539,78 @@ class BagSelection {
     /** Hotbar slot the pick came from, -1 = storage. */
     var heldFromSlot: Int = -1
         private set
+    /** Storage cell the pick came from, -1 = none. */
+    var heldFromCell: Int = -1
+        private set
 
     fun open(heldItem: Int) {
         selected = -1
         heldFromSlot = -1
+        heldFromCell = -1
         info = heldItem
+    }
+
+    /**
+     * Click storage cell [index] (v6.137.0): the
+     * cell is a place, not a sort position. Pick
+     * up from a cell, then click another cell to
+     * move/swap there (empty cell included); a
+     * hotbar pick placed on a cell swaps with
+     * that cell's item. Returns (newHotbar,
+     * newLayout), either may be null = unchanged.
+     */
+    fun clickStorageCell(
+        index: Int, item: Int,
+        hotbar: List<Int>, layout: List<Int>
+    ): Pair<List<Int>?, List<Int>?> {
+        if (index !in layout.indices) return null to null
+        if (selected > 0 && heldFromCell >= 0) {
+            val from = heldFromCell
+            info = selected
+            selected = -1
+            heldFromCell = -1
+            if (from == index || from !in layout.indices) {
+                return null to null
+            }
+            val next = layout.toMutableList()
+            next[from] = layout[index]
+            next[index] = layout[from]
+            return null to next
+        }
+        if (selected > 0 && heldFromSlot >= 0) {
+            val nextHot = hotbar.toMutableList()
+            val nextLayout = layout.toMutableList()
+            if (heldFromSlot in nextHot.indices) {
+                nextHot[heldFromSlot] =
+                    if (item > 0 && item != selected) {
+                        item
+                    } else {
+                        0
+                    }
+            }
+            nextLayout[index] = selected
+            info = selected
+            selected = -1
+            heldFromSlot = -1
+            return nextHot to nextLayout
+        }
+        if (item <= 0) {
+            selected = -1
+            heldFromCell = -1
+            return null to null
+        }
+        info = item
+        selected = item
+        heldFromCell = index
+        heldFromSlot = -1
+        return null to null
+    }
+
+    /** Clear any pick (crafting grid placement). */
+    fun clearPick() {
+        selected = -1
+        heldFromSlot = -1
+        heldFromCell = -1
     }
 
     /**
@@ -570,6 +637,7 @@ class BagSelection {
         if (item <= 0) {
             selected = -1
             heldFromSlot = -1
+            heldFromCell = -1
             return null
         }
         info = item
@@ -599,12 +667,14 @@ class BagSelection {
             if (item > 0) {
                 selected = item
                 heldFromSlot = slot
+                heldFromCell = -1
             }
             return null
         }
         if (heldFromSlot == slot) {
             selected = -1
             heldFromSlot = -1
+            heldFromCell = -1
             info = hotbar[slot]
             return null
         }
@@ -618,6 +688,7 @@ class BagSelection {
         info = selected
         selected = -1
         heldFromSlot = -1
+        heldFromCell = -1
         return next
     }
 
@@ -636,6 +707,7 @@ class BagSelection {
     fun categoryChanged() {
         selected = -1
         heldFromSlot = -1
+        heldFromCell = -1
     }
 
     /**

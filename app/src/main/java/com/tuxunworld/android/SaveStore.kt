@@ -41,6 +41,8 @@ data class SaveMeta(
     var inventory: String = "",
     var creative: Boolean = false,
     var hotbar: String = "",
+    /** Custom bag layout (v6.137.0); old saves empty. */
+    var bagLayout: String = "",
     /** True when player position still uses pre-infinite island coordinates. */
     var legacyPos: Boolean = false,
     /** Survival health 0..20; old saves without the field load full. */
@@ -317,6 +319,7 @@ class SaveStore(private val dir: File) {
             appendLine("inventory=${meta.inventory.take(8192)}")
             appendLine("creative=${meta.creative}")
             appendLine("hotbar=${meta.hotbar.take(1024)}")
+            appendLine("bagLayout=${meta.bagLayout.take(1024)}")
             appendLine("legacyPos=${meta.legacyPos}")
             appendLine("health=${meta.health}")
             appendLine("durability=${meta.durability.take(8192)}")
@@ -448,6 +451,7 @@ class SaveStore(private val dir: File) {
             meta.inventory = (map["inventory"] ?: "").take(8192)
             meta.creative = map["creative"] == "true"
             meta.hotbar = (map["hotbar"] ?: "").take(1024)
+            meta.bagLayout = (map["bagLayout"] ?: "").take(1024)
             meta.legacyPos = map["legacyPos"] == "true"
             meta.health = (map["health"]?.toIntOrNull() ?: 20).coerceIn(1, 20)
             meta.durability = (map["durability"] ?: "").take(8192)
