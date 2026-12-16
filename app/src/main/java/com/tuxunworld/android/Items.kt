@@ -1073,6 +1073,11 @@ object Crafting {
                 Blocks.STONE.toInt() to 1,
                 Blocks.GRAVEL.toInt() to 1
             )
+        ),
+        // Sifted sand (v6.78.0).
+        Recipe(
+            Blocks.SAND.toInt(), 2,
+            mapOf(Blocks.GRAVEL.toInt() to 2)
         )
     )
 

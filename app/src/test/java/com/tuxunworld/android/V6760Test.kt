@@ -27,14 +27,14 @@ class V6760Test {
         assertEquals(1, recipe.resultCount)
         assertEquals(1, recipe.cost[Blocks.DIRT.toInt()])
         assertEquals(1, recipe.cost[Items.WHEAT_SEEDS])
-        assertEquals(102, Crafting.RECIPES.size)
+        assertEquals(103, Crafting.RECIPES.size)
     }
 
     @Test
     fun isolationAndVersion() {
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 228"))
-        assertTrue(gradle.contains("versionName = \"6.77.0\""))
+        assertTrue(gradle.contains("versionCode = 229"))
+        assertTrue(gradle.contains("versionName = \"6.78.0\""))
     }
 }
