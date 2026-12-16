@@ -1093,6 +1093,18 @@ object Crafting {
         Recipe(
             Blocks.ICE.toInt(), 2,
             mapOf(Blocks.SNOW.toInt() to 2)
+        ),
+        // Fired basalt (v6.130.0): mining natural
+        // basalt drops stone, so the block itself was
+        // unobtainable in survival while its stairs
+        // already had a recipe. Same smelting shorthand
+        // as iron/glass; drop table unchanged.
+        Recipe(
+            Blocks.BASALT.toInt(), 2,
+            mapOf(
+                Blocks.STONE.toInt() to 2,
+                Blocks.COAL.toInt() to 1
+            )
         )
     )
 

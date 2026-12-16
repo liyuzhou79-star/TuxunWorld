@@ -15,7 +15,7 @@ class V61200Test {
 
     @Test
     fun iceRecipeCrafts() {
-        assertEquals(105, Crafting.RECIPES.size)
+        assertEquals(106, Crafting.RECIPES.size)
         val recipe = Crafting.RECIPES.first {
             it.result == Blocks.ICE.toInt()
         }
@@ -34,7 +34,7 @@ class V61200Test {
     @Test
     fun version() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 280"))
-        assertTrue(gradle.contains("versionName = \"6.129.0\""))
+        assertTrue(gradle.contains("versionCode = 281"))
+        assertTrue(gradle.contains("versionName = \"6.130.0\""))
     }
 }
