@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private lateinit var pauseOverlay: FrameLayout
     private lateinit var inventoryOverlay: FrameLayout
     private lateinit var inventoryGrid: LinearLayout
+    private lateinit var inventoryPanel: LinearLayout
     private lateinit var inventoryTabs: LinearLayout
     private lateinit var inventoryPreview: TextView
     private lateinit var inventoryHotbarRow: LinearLayout
@@ -1393,6 +1394,7 @@ class MainActivity : Activity() {
         val overlay = FrameLayout(this)
         overlay.setBackgroundColor(0x99000000.toInt())
         val panel = LinearLayout(this)
+        inventoryPanel = panel
         panel.orientation = LinearLayout.VERTICAL
         panel.setPadding(dp(10), dp(8), dp(10), dp(8))
         panel.background = rounded(0xFFC6C6C6.toInt(), 0)
@@ -1522,6 +1524,8 @@ class MainActivity : Activity() {
      * the Kenney CC0 slot (see slotDrawable).
      */
     private fun refreshSurvivalBag() {
+        creativeRoot?.visibility = View.GONE
+        inventoryGridScroll?.visibility = View.VISIBLE
         modeButton.visibility = View.GONE
         inventoryTitleView?.visibility = View.GONE
         inventorySearchView?.visibility = View.GONE
@@ -1866,180 +1870,431 @@ class MainActivity : Activity() {
         inventoryGrid.addView(hotRow)
     }
 
+    /**
+     * Creative bag, rebuilt from scratch
+     * (v6.152.0 device order). The old creative
+     * branch is deleted, not reused: classic
+     * icon tabs top and bottom, scrolling slot
+     * grid, name line, hotbar with delete slot.
+     * Survival (refreshSurvivalBag) is untouched.
+     */
+    private var creativeRoot: LinearLayout? = null
+    private var creativeTopTabs: LinearLayout? = null
+    private var creativeBottomTabs: LinearLayout? = null
+    private var creativeSearchRow: LinearLayout? = null
+    private var creativeGrid: LinearLayout? = null
+    private var creativeGridScroll: ScrollView? = null
+    private var creativeNameIcon:
+        android.widget.ImageView? = null
+    private var creativeNameText: TextView? = null
+    private var creativeHotbarRow: LinearLayout? = null
+    private var creativeTab = CreativeBag.TAB_BUILDING
+    private var creativeQuery = ""
+    private val creativeCursor = CreativeCursor()
+
     private fun refreshInventory() {
         if (!state.inventory.creative) {
             refreshSurvivalBag()
             return
         }
-        modeButton.visibility = View.VISIBLE
-        inventoryTitleView?.visibility = View.VISIBLE
-        inventorySearchView?.visibility = View.VISIBLE
-        inventoryTabs.visibility = View.VISIBLE
-        inventoryPreview.visibility = View.VISIBLE
-        inventoryHotbarRow.visibility = View.VISIBLE
-        inventoryCloseView?.visibility = View.VISIBLE
-        modeButton.text = modeLabel()
-        // Category tabs + info + hotbar row (v1.73.0 zones).
-        inventoryTabs.removeAllViews()
-        for ((cat, name) in Items.CATEGORY_NAMES.withIndex()) {
-            val tab = menuButton(
-                name, primary = true
-            )
-            if (cat != inventoryCategory) {
-                tab.background = rounded(
-                    0xCC7FB069.toInt(), 0
-                )
+        refreshCreativeBag()
+    }
+
+    private fun creativeCellDp(): Int {
+        val dm = resources.displayMetrics
+        val contentWDp = dm.widthPixels / dm.density - 36f
+        val cols = CreativeBag.cols(contentWDp)
+        return (contentWDp / cols).toInt().coerceAtLeast(44)
+    }
+
+    private fun buildCreativeRoot(): LinearLayout {
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        creativeTopTabs = LinearLayout(this)
+        creativeTopTabs?.orientation =
+            LinearLayout.HORIZONTAL
+        root.addView(
+            creativeTopTabs,
+            LinearLayout.LayoutParams(-1, dp(66))
+        )
+        creativeSearchRow = LinearLayout(this)
+        creativeSearchRow?.orientation =
+            LinearLayout.HORIZONTAL
+        val search = EditText(this)
+        pixelizeInput(search)
+        search.hint = "搜索物品"
+        search.textSize = fs(16f)
+        search.setTextColor(0xFF2B2B2B.toInt())
+        search.setHintTextColor(0x882B2B2B.toInt())
+        search.background = rounded(
+            0xFF8B8B8B.toInt(), 0, 0xFF373737.toInt(), 2
+        )
+        search.setPadding(dp(14), dp(8), dp(14), dp(8))
+        search.isSingleLine = true
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(
+                c: CharSequence?, a: Int, b: Int, d: Int
+            ) = Unit
+            override fun onTextChanged(
+                c: CharSequence?, a: Int, b: Int, d: Int
+            ) {
+                creativeQuery = c?.toString() ?: ""
+                refreshCreativeGrid()
             }
-            tab.textSize = fs(16f)
-            tab.layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f)
-                .apply {
-                    leftMargin = dp(3)
-                    rightMargin = dp(3)
-                }
-            tab.setOnClickListener {
-                inventoryCategory = cat
-                bagSel.categoryChanged()
-                SoundFx.playClick()
-                refreshInventory()
-                inventoryGridScroll?.scrollTo(0, 0)
+            override fun afterTextChanged(e: Editable?) = Unit
+        })
+        creativeSearchRow?.addView(
+            search, LinearLayout.LayoutParams(-1, dp(48))
+        )
+        root.addView(
+            creativeSearchRow,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(6)
             }
-            inventoryTabs.addView(tab)
+        )
+        creativeGrid = LinearLayout(this)
+        creativeGrid?.orientation = LinearLayout.VERTICAL
+        creativeGridScroll = ScrollView(this)
+        creativeGridScroll?.isFillViewport = false
+        attachView(
+            creativeGridScroll!!, creativeGrid!!,
+            FrameLayout.LayoutParams(-1, -2)
+        )
+        root.addView(
+            creativeGridScroll,
+            LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(6)
+            }
+        )
+        val nameRow = LinearLayout(this)
+        nameRow.orientation = LinearLayout.HORIZONTAL
+        nameRow.gravity = Gravity.CENTER_VERTICAL
+        creativeNameIcon = android.widget.ImageView(this)
+        nameRow.addView(
+            creativeNameIcon,
+            LinearLayout.LayoutParams(dp(40), dp(40))
+        )
+        creativeNameText = TextView(this)
+        creativeNameText?.textSize = fs(18f)
+        creativeNameText?.setTextColor(0xFF2B2B2B.toInt())
+        creativeNameText?.typeface =
+            android.graphics.Typeface.DEFAULT_BOLD
+        creativeNameText?.maxLines = 1
+        creativeNameText?.ellipsize =
+            android.text.TextUtils.TruncateAt.END
+        nameRow.addView(
+            creativeNameText,
+            LinearLayout.LayoutParams(0, -2, 1f).apply {
+                leftMargin = dp(10)
+            }
+        )
+        val toSurvival = menuButton("生存")
+        toSurvival.setOnClickListener {
+            toggleMode()
+            SoundFx.playClick()
+            refreshInventory()
         }
-        inventoryPreview.text = bagInfoText()
-        // Hotbar: each slot shows its own item icon + name.
-        inventoryHotbarRow.removeAllViews()
-        val screenWDp = resources.displayMetrics.widthPixels /
-            resources.displayMetrics.density
-        val contentWDp = BagLayout.contentW(BagLayout.panelW(screenWDp))
-        val slotPitchDp = (contentWDp / BagLayout.HOTBAR_SLOTS).toInt()
-        for ((slot, item) in state.hotbar.withIndex()) {
-            val cell = FrameLayout(this)
-            cell.background = slotDrawable(slot == state.selected)
-            val iconDp = (slotPitchDp - 10).coerceAtLeast(28)
-            val icon = BlockIconView(this, item)
-            cell.addView(
-                icon,
-                FrameLayout.LayoutParams(
-                    dp(iconDp), dp(iconDp), Gravity.CENTER
-                )
-            )
-            val count = TextView(this)
-            count.text = Inventory.countLabel(
-                bagHotbarCount(slot, item),
-                state.inventory.creative
-            )
-            count.textSize = fs(12f)
-            count.setTextColor(0xFFFFD98A.toInt())
-            count.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            count.setShadowLayer(3f, 0f, 1f, Color.BLACK)
-            count.setPadding(dp(2), 0, dp(2), 0)
-            cell.addView(
-                count,
-                FrameLayout.LayoutParams(
-                    -2, -2, Gravity.END or Gravity.BOTTOM
-                ).apply {
-                    rightMargin = dp(3); bottomMargin = dp(3)
-                }
-            )
-            cell.setOnClickListener {
-                val wasHeld = bagSel.selected > 0
-                applyBagHotbar(
-                    bagSel.clickHotbarCell(slot, state.hotbar)
-                )
-                if (!wasHeld) state.selected = slot
+        nameRow.addView(
+            toSurvival,
+            LinearLayout.LayoutParams(dp(110), dp(44))
+        )
+        root.addView(
+            nameRow, LinearLayout.LayoutParams(-1, dp(48))
+        )
+        creativeHotbarRow = LinearLayout(this)
+        creativeHotbarRow?.orientation =
+            LinearLayout.HORIZONTAL
+        creativeHotbarRow?.gravity = Gravity.CENTER
+        root.addView(
+            creativeHotbarRow,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(6)
+            }
+        )
+        creativeBottomTabs = LinearLayout(this)
+        creativeBottomTabs?.orientation =
+            LinearLayout.HORIZONTAL
+        root.addView(
+            creativeBottomTabs,
+            LinearLayout.LayoutParams(-1, dp(66))
+        )
+        return root
+    }
+
+    private fun creativeTabCell(
+        tab: CreativeBag.Tab
+    ): LinearLayout {
+        val selected = tab.id == creativeTab
+        val cell = LinearLayout(this)
+        cell.orientation = LinearLayout.VERTICAL
+        cell.gravity = Gravity.CENTER
+        cell.background = rounded(
+            if (selected) {
+                0xFFFFFFFF.toInt()
+            } else {
+                0xFF9A9A9A.toInt()
+            },
+            0, 0xFF373737.toInt(), 2
+        )
+        val icon = android.widget.ImageView(this)
+        icon.setImageBitmap(itemIconBitmap(tab.icon))
+        cell.addView(
+            icon, LinearLayout.LayoutParams(dp(36), dp(36))
+        )
+        val label = TextView(this)
+        label.text = tab.label
+        label.textSize = fs(13f)
+        label.setTextColor(0xFF2B2B2B.toInt())
+        label.gravity = Gravity.CENTER
+        cell.addView(label)
+        cell.setOnClickListener {
+            if (creativeTab != tab.id) {
+                creativeTab = tab.id
                 SoundFx.playClick()
-                refreshInventory()
-                updateHotbar()
+                it.performHapticFeedback(1)
+                refreshCreativeBag()
+                creativeGridScroll?.scrollTo(0, 0)
             }
-            cell.layoutParams = LinearLayout.LayoutParams(
-                dp(slotPitchDp - 4), dp(slotPitchDp - 4)
-            ).apply {
-                leftMargin = dp(2)
-                rightMargin = dp(2)
-            }
-            inventoryHotbarRow.addView(cell)
         }
-        // Array: square cells, aligned rows/columns (v1.73.0).
-        inventoryGrid.removeAllViews()
-        val items = bagItems()
-        if (items.isEmpty() || items.all { it <= 0 }) {
+        cell.layoutParams = LinearLayout.LayoutParams(
+            0, if (selected) dp(66) else dp(58), 1f
+        ).apply {
+            leftMargin = dp(3)
+            rightMargin = dp(3)
+        }
+        return cell
+    }
+
+    private fun refreshCreativeTabs() {
+        creativeTopTabs?.removeAllViews()
+        for (tab in CreativeBag.TOP_TABS) {
+            creativeTopTabs?.addView(creativeTabCell(tab))
+        }
+        creativeBottomTabs?.removeAllViews()
+        for (tab in CreativeBag.BOTTOM_TABS) {
+            creativeBottomTabs?.addView(creativeTabCell(tab))
+        }
+        val close = LinearLayout(this)
+        close.orientation = LinearLayout.VERTICAL
+        close.gravity = Gravity.CENTER
+        close.background = rounded(
+            0xFF9A9A9A.toInt(), 0, 0xFF373737.toInt(), 2
+        )
+        val x = TextView(this)
+        x.text = "✕"
+        x.textSize = fs(24f)
+        x.setTextColor(0xFFB03030.toInt())
+        x.gravity = Gravity.CENTER
+        close.addView(x)
+        val label = TextView(this)
+        label.text = "关闭"
+        label.textSize = fs(13f)
+        label.setTextColor(0xFF2B2B2B.toInt())
+        label.gravity = Gravity.CENTER
+        close.addView(label)
+        close.setOnClickListener {
+            SoundFx.playClick()
+            closeInventory()
+        }
+        close.layoutParams = LinearLayout.LayoutParams(
+            0, dp(58), 1f
+        ).apply {
+            leftMargin = dp(3)
+            rightMargin = dp(3)
+        }
+        creativeBottomTabs?.addView(close)
+        creativeSearchRow?.visibility =
+            if (creativeTab == CreativeBag.TAB_SEARCH) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+    }
+
+    private fun refreshCreativeGrid() {
+        val grid = creativeGrid ?: return
+        grid.removeAllViews()
+        val items = CreativeBag.itemsFor(
+            creativeTab, creativeQuery
+        )
+        if (items.isEmpty()) {
             val empty = TextView(this)
             empty.text = "没有物品"
             empty.textSize = fs(16f)
-            empty.setTextColor(0xFFBFE3F2.toInt())
+            empty.setTextColor(0xFF2B2B2B.toInt())
             empty.gravity = Gravity.CENTER
             empty.setPadding(dp(16), dp(32), dp(16), dp(32))
-            inventoryGrid.addView(empty)
+            grid.addView(empty)
+            return
         }
-        val cols = BagLayout.cols(contentWDp)
-        val cellDp = (BagLayout.cellPitch(contentWDp) - BagLayout.GAP)
-            .toInt().coerceAtLeast(37)
+        val cellDp = creativeCellDp()
+        val dm = resources.displayMetrics
+        val cols = CreativeBag.cols(
+            dm.widthPixels / dm.density - 36f
+        )
         var row: LinearLayout? = null
         for ((index, item) in items.withIndex()) {
             if (index % cols == 0) {
                 row = LinearLayout(this)
                 row.orientation = LinearLayout.HORIZONTAL
                 row.gravity = Gravity.CENTER_HORIZONTAL
-                inventoryGrid.addView(row)
+                grid.addView(row)
             }
             val cell = FrameLayout(this)
-            val picked = item == bagSel.selected
-            cell.background = slotDrawable(picked)
-            val swatch = android.widget.ImageView(this)
-            if (item > 0) {
-                swatch.setImageBitmap(itemIconBitmap(item))
-            }
-            val iconDp = BagLayout.iconSize(cellDp.toFloat()).toInt()
+            cell.background = slotDrawable(
+                item == creativeCursor.held
+            )
+            val icon = android.widget.ImageView(this)
+            icon.setImageBitmap(itemIconBitmap(item))
+            val iconDp = (cellDp * 0.84f).toInt()
             cell.addView(
-                swatch,
+                icon,
                 FrameLayout.LayoutParams(
                     dp(iconDp), dp(iconDp), Gravity.CENTER
                 )
             )
-            val count = TextView(this)
-            val have = bagCellCount(item)
-            count.text = if (item <= 0) "" else Inventory.countLabel(
-                have, state.inventory.creative
-            )
-            count.textSize = fs(13f)
-            count.setTextColor(Color.WHITE)
-            count.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            count.setShadowLayer(3f, 0f, 1f, Color.BLACK)
-            count.setPadding(dp(2), 0, dp(2), 0)
-            cell.addView(
-                count,
-                FrameLayout.LayoutParams(
-                    -2, -2, Gravity.END or Gravity.BOTTOM
-                ).apply {
-                    rightMargin = dp(3)
-                    bottomMargin = dp(3)
-                }
-            )
-            cell.alpha = 1f
             cell.setOnClickListener {
-                applyBagHotbar(
-                    bagSel.clickStorage(item, state.hotbar)
-                )
+                creativeCursor.clickCatalog(item)
+                creativeNameText?.text = itemName(item)
                 SoundFx.playClick()
                 it.performHapticFeedback(1)
-                refreshInventory()
+                refreshCreativeName()
             }
             cell.setOnLongClickListener {
-                if (item <= 0) return@setOnLongClickListener true
-                bagSel.showInfo(item)
-                dropBagStack(item)
-                refreshInventory()
+                creativeNameText?.text = itemName(item)
                 true
             }
-            val cellLp = LinearLayout.LayoutParams(dp(cellDp), dp(cellDp))
-            cellLp.leftMargin = dp(3)
-            cellLp.rightMargin = dp(3)
-            cellLp.topMargin = dp(3)
-            cellLp.bottomMargin = dp(3)
-            cell.layoutParams = cellLp
+            cell.layoutParams = LinearLayout.LayoutParams(
+                dp(cellDp - 4), dp(cellDp - 4)
+            ).apply {
+                leftMargin = dp(2)
+                rightMargin = dp(2)
+                topMargin = dp(2)
+                bottomMargin = dp(2)
+            }
             row?.addView(cell)
         }
+        grid.alpha = 0f
+        grid.animate().alpha(1f).setDuration(140).start()
     }
+
+    private fun refreshCreativeName() {
+        val held = creativeCursor.held
+        if (held > 0) {
+            creativeNameIcon?.visibility = View.VISIBLE
+            creativeNameIcon?.setImageBitmap(
+                itemIconBitmap(held)
+            )
+            creativeNameText?.text = itemName(held)
+        } else {
+            creativeNameIcon?.visibility = View.INVISIBLE
+            if (creativeNameText?.text.isNullOrEmpty()) {
+                creativeNameText?.text = ""
+            }
+        }
+    }
+
+    private fun refreshCreativeHotbar() {
+        val row = creativeHotbarRow ?: return
+        row.removeAllViews()
+        val cellDp = creativeCellDp()
+        for ((slot, item) in state.hotbar.withIndex()) {
+            val cell = FrameLayout(this)
+            cell.background = slotDrawable(
+                slot == state.selected
+            )
+            if (item > 0) {
+                val icon = android.widget.ImageView(this)
+                icon.setImageBitmap(itemIconBitmap(item))
+                val iconDp = (cellDp * 0.84f).toInt()
+                cell.addView(
+                    icon,
+                    FrameLayout.LayoutParams(
+                        dp(iconDp), dp(iconDp),
+                        Gravity.CENTER
+                    )
+                )
+            }
+            cell.setOnClickListener {
+                val next = creativeCursor.clickHotbar(
+                    slot, state.hotbar
+                )
+                if (next != null) {
+                    state.hotbar = next
+                    updateHotbar()
+                    scheduleSave()
+                }
+                state.selected = slot
+                SoundFx.playClick()
+                it.performHapticFeedback(1)
+                refreshCreativeName()
+                refreshCreativeHotbar()
+            }
+            cell.setOnLongClickListener {
+                if (item > 0) {
+                    creativeNameText?.text = itemName(item)
+                }
+                true
+            }
+            cell.layoutParams = LinearLayout.LayoutParams(
+                dp(cellDp - 4), dp(cellDp - 4)
+            ).apply {
+                leftMargin = dp(2)
+                rightMargin = dp(2)
+            }
+            row.addView(cell)
+        }
+        val delete = FrameLayout(this)
+        delete.background = slotDrawable(false)
+        val x = TextView(this)
+        x.text = "✕"
+        x.textSize = fs(26f)
+        x.setTextColor(0xFFB03030.toInt())
+        x.gravity = Gravity.CENTER
+        delete.addView(
+            x, FrameLayout.LayoutParams(-1, -1)
+        )
+        delete.setOnClickListener {
+            creativeCursor.clickDelete()
+            creativeNameText?.text = ""
+            SoundFx.playClick()
+            refreshCreativeName()
+        }
+        delete.layoutParams = LinearLayout.LayoutParams(
+            dp(cellDp - 4), dp(cellDp - 4)
+        ).apply {
+            leftMargin = dp(10)
+            rightMargin = dp(2)
+        }
+        row.addView(delete)
+    }
+
+    private fun refreshCreativeBag() {
+        if (creativeRoot == null) {
+            creativeRoot = buildCreativeRoot()
+            inventoryPanel.addView(
+                creativeRoot,
+                LinearLayout.LayoutParams(-1, 0, 1f)
+            )
+        }
+        for (i in 0 until inventoryPanel.childCount) {
+            val child = inventoryPanel.getChildAt(i)
+            child.visibility =
+                if (child === creativeRoot) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
+        }
+        refreshCreativeTabs()
+        refreshCreativeGrid()
+        refreshCreativeName()
+        refreshCreativeHotbar()
+    }
+
 
     private var mapOverlay: FrameLayout? = null
 
@@ -2179,6 +2434,7 @@ class MainActivity : Activity() {
         // Selection reset (v1.73.0): info shows the held item
         // until a cell is tapped; no stale pick survives.
         bagSel.open(state.hotbar.getOrElse(state.selected) { -1 })
+        creativeCursor.open()
         craftGrid.fill(0)
         state.frozen = true
         state.digHeld = false
