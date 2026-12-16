@@ -1119,6 +1119,19 @@ object ChunkPipeline {
     // entries estimated ~1.9MB resident; 24000 keeps
     // the same map behaviour near the player (oldest
     // tenth trims first) for ~1.15MB.
+    /**
+     * Cell key (v6.100.0): 25+25+9 bits, unique for
+     * x/z within +-16,777,216 and y 0..511. The old
+     * 21/22-bit packings collided for cells a few
+     * million blocks apart (fluid queue dedup, piston
+     * sweep, dig target), inside the 10M-block range
+     * that must work.
+     */
+    inline fun cellKey(x: Int, y: Int, z: Int): Long =
+        ((x.toLong() and 0x1FFFFFFL) shl 34) or
+            ((z.toLong() and 0x1FFFFFFL) shl 9) or
+            (y.toLong() and 0x1FFL)
+
     const val EXPLORED_CAP = 24000
     inline fun exploredTrimCount(size: Int): Int =
         if (size > EXPLORED_CAP) EXPLORED_CAP / 10 else 0

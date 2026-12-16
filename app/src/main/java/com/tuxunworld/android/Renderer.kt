@@ -574,8 +574,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // plus every chain cell the blocks vacate into.
         val swept = HashSet<Long>()
         fun cellKey(cx: Int, cy: Int, cz: Int): Long =
-            (cx.toLong() shl 42) xor (cy.toLong() shl 21) xor
-                (cz.toLong() and 0x1FFFFFL)
+            ChunkPipeline.cellKey(cx, cy, cz)
         swept.add(cellKey(headX, headY, headZ))
         for (m in plan) swept.add(cellKey(m.x, m.y, m.z))
         for (m in plan.asReversed()) {
@@ -657,8 +656,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun shoveEntities(swept: Set<Long>, d: IntArray) {
         fun inSwept(px: Float, py: Float, pz: Float): Boolean {
             fun key(cx: Int, cy: Int, cz: Int): Long =
-                (cx.toLong() shl 42) xor (cy.toLong() shl 21) xor
-                    (cz.toLong() and 0x1FFFFFL)
+                ChunkPipeline.cellKey(cx, cy, cz)
             val cx = floor(px).toInt()
             val cz = floor(pz).toInt()
             return key(cx, floor(py).toInt(), cz) in swept ||
@@ -9786,7 +9784,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             digKey = Long.MIN_VALUE
             return
         }
-        val key = (hit.x.toLong() shl 42) or (hit.y.toLong() shl 21) or hit.z.toLong()
+        val key = ChunkPipeline.cellKey(hit.x, hit.y, hit.z)
         if (key != digKey) {
             digKey = key
             state.digProgress = 0f
@@ -10692,9 +10690,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // nothing.
 
     private inline fun flowKey(x: Int, y: Int, z: Int): Long =
-        ((x.toLong() and 0x3FFFFF) shl 42) or
-            ((y.toLong() and 0x3FF) shl 32) or
-            (z.toLong() and 0xFFFFFFFFL)
+        ChunkPipeline.cellKey(x, y, z)
 
     /** Queue a cell on its fluid's active set (no-op if dry). */
     private fun enqueueFlow(x: Int, y: Int, z: Int) {
