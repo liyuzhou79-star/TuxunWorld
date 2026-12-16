@@ -554,19 +554,15 @@ class HudView(
                         mansion[0], mansion[2]
                     )
                     synchronized(state.mansionLock) {
-                        if (key !in state.mansionEntries) {
-                            state.mansionEntries[key] = 0
-                            while (state.mansionEntries.size >
-                                MansionState.MAX_ENTRIES
-                            ) {
-                                state.mansionEntries.remove(
-                                    state.mansionEntries.keys
-                                        .first()
-                                )
-                            }
-                        } else {
-                            toast = false
-                        }
+                        val known =
+                            state.mansionEntries[key]
+                        // Revisit refreshes recency
+                        // (v6.121.0), mask kept.
+                        MansionState.touch(
+                            state.mansionEntries, key,
+                            known ?: 0
+                        )
+                        if (known != null) toast = false
                     }
                 }
                 if (toast) {

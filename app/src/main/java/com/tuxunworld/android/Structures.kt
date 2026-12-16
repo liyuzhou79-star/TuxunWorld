@@ -1174,12 +1174,37 @@ object MansionState {
             val cz = coords[1].toIntOrNull() ?: continue
             val mask = part.substring(colon + 1)
                 .toIntOrNull() ?: continue
-            out[key(cx, cz)] = mask
+            // Duplicate keys move to the tail
+            // (v6.121.0): order is recency, a plain
+            // put kept the old slot.
+            val k = key(cx, cz)
+            out.remove(k)
+            out[k] = mask
             if (out.size > MAX_ENTRIES) {
                 out.remove(out.keys.first())
             }
         }
         return out
+    }
+
+    /**
+     * Record/refresh one entry as most-recent
+     * (v6.121.0): revisiting a manor or killing
+     * its guard used to leave the entry in its
+     * old slot, so a frequently visited manor
+     * was evicted as "oldest" at the 64 cap and
+     * its killed guards respawned. Caller holds
+     * the mansion lock.
+     */
+    fun touch(
+        entries: LinkedHashMap<Long, Int>,
+        key: Long, mask: Int
+    ) {
+        entries.remove(key)
+        entries[key] = mask
+        while (entries.size > MAX_ENTRIES) {
+            entries.remove(entries.keys.first())
+        }
     }
 
     inline fun key(cx: Int, cz: Int): Long =

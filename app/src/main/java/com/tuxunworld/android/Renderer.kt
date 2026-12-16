@@ -6151,15 +6151,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 synchronized(state.mansionLock) {
                     val mask = state.mansionEntries[m.guardKey]
                         ?: 0
-                    state.mansionEntries[m.guardKey] =
+                    // Kill refreshes recency (v6.121.0).
+                    MansionState.touch(
+                        state.mansionEntries, m.guardKey,
                         mask or (1 shl m.guardIndex)
-                    while (state.mansionEntries.size >
-                        MansionState.MAX_ENTRIES
-                    ) {
-                        state.mansionEntries.remove(
-                            state.mansionEntries.keys.first()
-                        )
-                    }
+                    )
                 }
             }
             spawnParticles(
