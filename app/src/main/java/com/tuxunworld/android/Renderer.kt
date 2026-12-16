@@ -6097,9 +6097,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var best: Monster? = null
         var bestT = 4.6f
         for (m in monsters) {
-            val cx = m.x - state.px
+            // Double subtraction (v6.125.0): aim
+            // tolerance is sub-block, Float broke
+            // it near 10M.
+            val cx = (m.xD - state.pxD).toFloat()
             val cy = (m.y + 0.95f) - state.eyeY()
-            val cz = m.z - state.pz
+            val cz = (m.zD - state.pzD).toFloat()
             val t = cx * dir[0] + cy * dir[1] + cz * dir[2]
             if (t < 0.4f || t > bestT) continue
             val px = cx - dir[0] * t
@@ -6120,10 +6123,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (attackAnimal(dir, hit)) return
         val m = aimedMonster(dir) ?: return
         // A block much closer than the monster blocks the swing.
-        val mDist = kotlin.math.sqrt(
-            (m.x - state.px) * (m.x - state.px) +
-                (m.z - state.pz) * (m.z - state.pz)
-        )
+        val mdx = (m.xD - state.pxD).toFloat()
+        val mdz = (m.zD - state.pzD).toFloat()
+        val mDist = kotlin.math.sqrt(mdx * mdx + mdz * mdz)
         if (hit != null && hit.dist < mDist - 0.6f) return
         attackCooldown = 0.38f
         val heldItem = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
@@ -6131,8 +6133,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         wearHeldTool()
         m.flash = 1f
         // Knock the monster back.
-        val dx = m.x - state.px
-        val dz = m.z - state.pz
+        val dx = mdx
+        val dz = mdz
         val len = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.1f)
         val nx = m.xD + (dx / len * 0.7f).toDouble()
         val nz = m.zD + (dz / len * 0.7f).toDouble()
@@ -6807,9 +6809,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var best: Animal? = null
         var bestT = 4.6f
         for (a in animals) {
-            val cx = a.x - state.px
+            val cx = (a.xD - state.pxD).toFloat()
             val cy = (a.y + 0.5f) - state.eyeY()
-            val cz = a.z - state.pz
+            val cz = (a.zD - state.pzD).toFloat()
             val t = cx * dir[0] + cy * dir[1] + cz * dir[2]
             if (t < 0.4f || t > bestT) continue
             val px = cx - dir[0] * t
@@ -6821,17 +6823,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         val a = best ?: return false
-        val dist = kotlin.math.sqrt(
-            (a.x - state.px) * (a.x - state.px) +
-                (a.z - state.pz) * (a.z - state.pz)
-        )
+        val adx = (a.xD - state.pxD).toFloat()
+        val adz = (a.zD - state.pzD).toFloat()
+        val dist = kotlin.math.sqrt(adx * adx + adz * adz)
         if (hit != null && hit.dist < dist - 0.6f) return false
         attackCooldown = 0.38f
         val held = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
         a.health -= Survival.attackDamage(held)
         wearHeldTool()
         a.flash = 1f
-        val flee = Animals.fleeDirection(a.x, a.z, state.px, state.pz)
+        val flee = Animals.fleeDirection(adx, adz, 0f, 0f)
         a.fleeX = flee[0]
         a.fleeZ = flee[1]
         a.facing = kotlin.math.atan2(a.fleeX, a.fleeZ)
