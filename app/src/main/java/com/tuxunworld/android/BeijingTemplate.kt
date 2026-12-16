@@ -807,7 +807,8 @@ object BeijingTemplate {
         name == "正阳门" || name == "正阳门箭楼" ||
             name == "德胜门箭楼" || name == "永定门" ||
             name == "北京城东南角楼" ||
-            name == "左安门角楼" -> LM_GATE
+            name == "左安门角楼" || name == "钟楼" ||
+            name == "鼓楼" -> LM_GATE
         name == "上海站" || name == "北京南站" ||
             name == "北京北站" -> LM_STATION
         name == "国家体育馆" || name == "首都体育馆" ||
