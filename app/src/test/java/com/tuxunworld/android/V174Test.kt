@@ -269,7 +269,7 @@ class V174Test {
             ModeSwitch.label(true, false).contains("创造")
         )
         assertTrue(
-            ModeSwitch.label(false, true).contains("不能切换")
+            ModeSwitch.label(false, true) == "生存"
         )
         // Mode survives a save-meta round trip (existing field).
         val meta = SaveMeta(creative = true)
