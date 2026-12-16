@@ -74,7 +74,9 @@ object HudLayout {
     const val IDLE_ALPHA = 0.45f
 
     inline fun clampButtonScale(scale: Float): Float =
-        scale.coerceIn(BUTTON_SCALE_MIN, BUTTON_SCALE_MAX)
+        Perf.finiteClamp(
+            scale, 1f, BUTTON_SCALE_MIN, BUTTON_SCALE_MAX
+        )
 
     inline fun buttonSize(baseDp: Float, scale: Float): Float =
         baseDp * clampButtonScale(scale)

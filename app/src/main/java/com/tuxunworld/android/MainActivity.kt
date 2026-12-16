@@ -5351,19 +5351,25 @@ class MainActivity : Activity() {
             "fontScaleIndex", Perf.DEFAULT_FONT_SCALE_INDEX
         ).coerceIn(0, Perf.FONT_SCALES.size - 1)
         NativeUi.setFontScale(Perf.fontScale(state.fontScaleIndex))
-        state.sensitivity = prefs.getFloat("sensitivity", 1f).coerceIn(0.4f, 2.2f)
-        settingVolume = prefs.getFloat("volume", 0.9f).coerceIn(0f, 1f)
+        state.sensitivity = Perf.finiteClamp(
+            prefs.getFloat("sensitivity", 1f), 1f, 0.4f, 2.2f
+        )
+        settingVolume = Perf.finiteClamp(
+            prefs.getFloat("volume", 0.9f), 0.9f, 0f, 1f
+        )
         settingMuted = prefs.getBoolean("muted", false)
         settingMusic = prefs.getBoolean("musicOn", true)
         settingAmbience = prefs.getBoolean("ambienceOn", true)
         settingExaggerated = prefs.getBoolean("exaggeratedTerrain", false)
         settingAbstract = prefs.getBoolean("abstractTerrain", false)
-        settingAbstractProb = prefs.getFloat(
-            "abstractProb", 0.75f
-        ).coerceIn(0f, 1f)
-        settingAbstractArea = prefs.getFloat(
-            "abstractArea", 1f
-        ).coerceIn(0.4f, 3f)
+        settingAbstractProb = Perf.finiteClamp(
+            prefs.getFloat("abstractProb", 0.75f),
+            0.75f, 0f, 1f
+        )
+        settingAbstractArea = Perf.finiteClamp(
+            prefs.getFloat("abstractArea", 1f),
+            1f, 0.4f, 3f
+        )
         settingAbstractLayers = prefs.getInt(
             "abstractLayers", 3
         ).coerceIn(1, 6)
@@ -5410,8 +5416,13 @@ class MainActivity : Activity() {
         state.renderScaleIndex = prefs.getInt("renderScaleIndex", 1)
             .coerceIn(0, Perf.RENDER_SCALES.size - 1)
         if (::hudView.isInitialized) {
-            hudView.joyScale = prefs.getFloat("joyScale", 1f).coerceIn(0.7f, 1.4f)
-            hudView.joyAlpha = prefs.getFloat("joyAlpha", 0.85f).coerceIn(0.3f, 1f)
+            hudView.joyScale = Perf.finiteClamp(
+                prefs.getFloat("joyScale", 1f), 1f, 0.7f, 1.4f
+            )
+            hudView.joyAlpha = Perf.finiteClamp(
+                prefs.getFloat("joyAlpha", 0.85f),
+                0.85f, 0.3f, 1f
+            )
         }
         applyVolume()
     }

@@ -36,6 +36,22 @@ object Perf {
      * paying up to nine world lookups per drop per
      * frame; anything else rescans.
      */
+    /**
+     * Finite clamp (v6.129.0): Float.coerceIn returns
+     * NaN verbatim (both comparisons are false), so a
+     * corrupt save / preference / peer field holding
+     * NaN used to flow straight into earth scale,
+     * abstract-terrain odds, sensitivity, volume and
+     * joystick settings and never self-heal. Non-finite
+     * values fall back, finite ones clamp as before.
+     */
+    inline fun finiteClamp(
+        value: Float, fallback: Float,
+        min: Float, max: Float
+    ): Float =
+        (if (value.isFinite()) value else fallback)
+            .coerceIn(min, max)
+
     inline fun dropShadowStale(
         cellX: Int, cellZ: Int, startY: Int,
         cachedX: Int, cachedZ: Int, cachedY: Int,

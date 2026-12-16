@@ -484,8 +484,7 @@ class SaveStore(private val dir: File) {
                 EarthTemplate.isRemoved(rawTemplate)
             meta.earthTemplate = EarthTemplate.migrate(rawTemplate)
             meta.earthScale =
-                (map["earthScale"]?.toFloatOrNull() ?: 1f)
-                    .coerceIn(0.5f, 2f)
+                finite("earthScale", 1f).coerceIn(0.5f, 2f)
             meta.villagers = (map["villagers"] ?: "").take(65536)
             meta.experience = map["experience"] ?: ""
             meta.dimension =

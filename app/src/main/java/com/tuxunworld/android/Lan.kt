@@ -218,12 +218,16 @@ object LanProtocol {
                     ),
                     pxD = finiteDoubleOrNaN(parts.getOrNull(13)),
                     pzD = finiteDoubleOrNaN(parts.getOrNull(14)),
-                    abstractProb = (parts.getOrNull(15)
-                        ?.toFloatOrNull() ?: 0f)
-                        .coerceIn(0f, 1f),
-                    abstractArea = (parts.getOrNull(16)
-                        ?.toFloatOrNull() ?: 1f)
-                        .coerceIn(0.25f, 4f),
+                    abstractProb = Perf.finiteClamp(
+                        parts.getOrNull(15)
+                            ?.toFloatOrNull() ?: 0f,
+                        0f, 0f, 1f
+                    ),
+                    abstractArea = Perf.finiteClamp(
+                        parts.getOrNull(16)
+                            ?.toFloatOrNull() ?: 1f,
+                        1f, 0.25f, 4f
+                    ),
                     abstractLayers = (parts.getOrNull(17)
                         ?.toIntOrNull() ?: 3).coerceIn(1, 8),
                     abstractLayerHeight = (parts.getOrNull(18)
