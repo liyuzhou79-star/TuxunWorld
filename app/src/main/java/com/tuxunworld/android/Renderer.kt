@@ -10883,17 +10883,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      * hotbar stack first, then first empty hotbar slot,
      * else storage only. Total count always grows.
      */
+    // Reused pickup scratch (v6.133.0): no mapped
+    // list per pickup while the magnet vacuums.
+    private val pickupSlotCounts = IntArray(16)
+
     private fun addPickedUp(item: Int, count: Int) {
         if (item <= 0 || count <= 0) return
-        val slotCounts = state.hotbar.indices.map { s ->
-            BagSlots.slotCount(
-                state.hotbar, s,
-                state.inventory.count(state.hotbar[s])
-            )
+        for (s in state.hotbar.indices) {
+            if (s < pickupSlotCounts.size) {
+                pickupSlotCounts[s] = BagSlots.slotCount(
+                    state.hotbar, s,
+                    state.inventory.count(state.hotbar[s])
+                )
+            }
         }
-        val slot = BagSlots.pickupSlot(
+        val slot = BagSlots.pickupSlotArray(
             state.hotbar, item, state.inventory.count(item),
-            slotCounts
+            pickupSlotCounts
         )
         state.inventory.add(item, count)
         if (slot in state.hotbar.indices &&

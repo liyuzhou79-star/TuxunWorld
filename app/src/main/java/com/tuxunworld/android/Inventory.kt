@@ -242,6 +242,38 @@ object BagSlots {
         return -1
     }
 
+    /**
+     * Allocation-free [pickupSlot] (v6.133.0): magnet
+     * vacuuming many drops in one frame paid a mapped
+     * slotCounts list per pickup. Same scan order and
+     * verdicts; counts ride a reused IntArray.
+     */
+    fun pickupSlotArray(
+        hotbar: List<Int>, item: Int, totalBefore: Int,
+        slotCounts: IntArray
+    ): Int {
+        if (item <= 0) return -1
+        for (slot in hotbar.indices) {
+            if (hotbar[slot] == item &&
+                slotCount(hotbar, slot, totalBefore) <
+                Inventory.MAX_STACK
+            ) {
+                return slot
+            }
+        }
+        for (slot in hotbar.indices) {
+            val count = if (slot < slotCounts.size) {
+                slotCounts[slot]
+            } else {
+                0
+            }
+            if (hotbar[slot] <= 0 || count <= 0) {
+                return slot
+            }
+        }
+        return -1
+    }
+
     /** Survival display: count-0 slots render empty. */
     fun displayItem(item: Int, count: Int, creative: Boolean): Int =
         if (item > 0 && (creative || count > 0)) item else 0
