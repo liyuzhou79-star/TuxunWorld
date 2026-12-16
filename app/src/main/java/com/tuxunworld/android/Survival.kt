@@ -435,7 +435,8 @@ object Survival {
         nEco: Float, nEco2: Float, nRare: Float, exK: Float,
         anchorEntry: Int = -1, v17ShareAdjust: Boolean = false,
         v28SnowAdjust: Boolean = false,
-        v36ScaleAdjust: Boolean = false
+        v36ScaleAdjust: Boolean = false,
+        v38BlackSand: Boolean = false
     ): Biome {
         val ex = exK.coerceIn(0f, 3.5f)
         // Sea floor / shallow coast.
@@ -462,7 +463,20 @@ object Survival {
             return Biome.MUSHROOM_ISLE
         }
         // Black-sand basalt coast: shore strip only.
-        if (height <= seaLevel + 2 && nEco2 > 0.93f &&
+        // v38 (v6.138.0, new saves only): the old gate
+        // (sea+2, noise tail 0.93) made it nearly
+        // unfindable; widen the shore band and the
+        // noise/climate window so coasts form real
+        // stretches. Old generators keep the old gate.
+        if (v38BlackSand) {
+            if (height <= seaLevel + 5 && nEco2 > 0.80f &&
+                temperature in 0.26f..0.88f &&
+                humidity > 0.28f
+            ) {
+                return Biome.BLACK_SAND
+            }
+        } else if (height <= seaLevel + 2 &&
+            nEco2 > 0.93f &&
             temperature in 0.30f..0.85f && humidity > 0.34f
         ) {
             return Biome.BLACK_SAND

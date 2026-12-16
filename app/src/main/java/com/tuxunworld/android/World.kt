@@ -2953,7 +2953,8 @@ class World(
                 anchorEntryFor(x, z, eco, eco2),
                 v17ShareAdjust = generatorVersion >= 17,
                 v28SnowAdjust = generatorVersion >= 28,
-                v36ScaleAdjust = generatorVersion >= 36
+                v36ScaleAdjust = generatorVersion >= 36,
+                v38BlackSand = generatorVersion >= 38
             )
             )
         )
@@ -5554,7 +5555,8 @@ class World(
                     ),
                     v17ShareAdjust = generatorVersion >= 17,
                     v28SnowAdjust = generatorVersion >= 28,
-                v36ScaleAdjust = generatorVersion >= 36
+                v36ScaleAdjust = generatorVersion >= 36,
+                    v38BlackSand = generatorVersion >= 38
                 )
             )
             if (display != base) return base
