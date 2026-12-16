@@ -143,7 +143,10 @@ object Piston {
     inline fun isPushable(b: Int): Boolean =
         !isReplaceable(b) && b != Blocks.BEDROCK && !isAny(b) &&
             !Blocks.isStarGate(b) && !Blocks.isDoor(b) &&
-            !Blocks.isBed(b) && !Rail.isRail(b)
+            !Blocks.isBed(b) && !Rail.isRail(b) &&
+            // Chest contents are keyed by position
+            // (v6.66.0); a push would orphan them.
+            b != Blocks.CHEST && b != Blocks.CHEST_EMPTY
 
     /** One block of a push chain, at its current cell. */
     class Move(val x: Int, val y: Int, val z: Int, val block: Int)
