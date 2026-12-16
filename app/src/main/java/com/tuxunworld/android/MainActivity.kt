@@ -4298,11 +4298,11 @@ class MainActivity : Activity() {
         closeButton.isAllCaps = false
         closeButton.textSize = fs(20f)
         closeButton.setTextColor(Color.WHITE)
-        closeButton.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(0xFF44586A.toInt())
-            setStroke(dp(2), 0xFF101418.toInt())
-        }
+        // Pixel close with pressed state (v6.115.0).
+        closeButton.stateListAnimator = null
+        closeButton.background = pixelState(
+            0xFF44586A.toInt(), 0xFF2E3E4C.toInt()
+        )
         closeButton.contentDescription = "关闭说明"
         header.addView(
             closeButton, LinearLayout.LayoutParams(dp(48), dp(48))
@@ -6731,6 +6731,13 @@ class MainActivity : Activity() {
             val packLabel = TextView(this)
             packLabel.textSize = fs(15f)
             val packButton = Button(this)
+            // Pixel pack button (v6.115.0).
+            packButton.stateListAnimator = null
+            packButton.isAllCaps = false
+            packButton.setTextColor(Color.WHITE)
+            packButton.background = pixelState(
+                0xE63E8E41.toInt(), 0xE62E6E31.toInt()
+            )
             fun refreshPack() {
                 if (footwayPackFile().isFile) {
                     packLabel.text =
@@ -6769,6 +6776,13 @@ class MainActivity : Activity() {
             val packLabel = TextView(this)
             packLabel.textSize = fs(15f)
             val packButton = Button(this)
+            // Pixel pack button (v6.115.0).
+            packButton.stateListAnimator = null
+            packButton.isAllCaps = false
+            packButton.setTextColor(Color.WHITE)
+            packButton.background = pixelState(
+                0xE63E8E41.toInt(), 0xE62E6E31.toInt()
+            )
             fun refreshShanghaiPack() {
                 if (shanghaiPackFile().isFile) {
                     packLabel.text =
