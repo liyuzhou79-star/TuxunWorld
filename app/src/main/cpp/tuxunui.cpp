@@ -933,6 +933,51 @@ RectF minimapRect() {
 }
 
 // Durability bar: green -> yellow -> red as the fraction drops.
+
+// Original pixel survival icons (v6.80.0): compact
+// 185dp-wide heart/drumstick rows, full/half/empty.
+// Layout learned from classic statbars; artwork is
+// drawn here from these original pixel maps.
+void drawPixelIcon(float x, float y, float px,
+                   const char *rows[8], int points,
+                   uint32_t fill, uint32_t light) {
+    for (int r = 0; r < 8; r++) {
+        for (int c = 0; c < 9; c++) {
+            char ch = rows[r][c];
+            if (ch == '.') continue;
+            uint32_t col = 0xFF23232B; // empty silhouette
+            if (ch == '#') col = 0xFF141419; // outline
+            else if (points >= 2 || (points == 1 && (c < 5 || ch == 'b'))) {
+                col = (ch == 'o') ? light : (ch == 'b' ? 0xFFF2EDE0 : fill);
+            }
+            rect(x + c * px, y + r * px, px + 0.6f,
+                 px + 0.6f, argb(col));
+        }
+    }
+}
+void drawPixelHeart(float x, float y, float px, int points) {
+    static const char *rows[8] = {
+        ".##...##.", "#oo#.#rr#", "#ooorrrrr", "#orrrrrr#",
+        ".rrrrrr#.", "..rrrr#..", "...rr#...", "....#...."
+    };
+    drawPixelIcon(x, y, px, rows, points,
+                  0xFFE63A3A, 0xFFFFB3B3);
+}
+void drawPixelDrumstick(float x, float y, float px, int points) {
+    static const char *rows[8] = {
+        ".#####...", "#ooorrr#.", "#oorrrrr#", "#rrrrrr#.",
+        ".rrrr#...", "..rr#bb..", "...#b#b..", "....#bb.."
+    };
+    // Bone pixels stay pale while any meat remains.
+    drawPixelIcon(x, y, px, rows, points,
+                  0xFFB5651D, 0xFFE0A458);
+}
+double hudNowSeconds() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
 void durabilityBar(float x, float y, float w, float frac) {
     if (frac < 0.0f) return;
     if (frac > 1.0f) frac = 1.0f;
@@ -2332,90 +2377,54 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
                    argb(0xFF9FE8A8, ha));
     }
 
-    // Hearts (survival) top-left, air bubbles above them underwater,
-    // red hurt flash over the whole screen.
-    if (!creative && health >= 0) {
-        float hx = dp(24);
-        float hy = dp(64);
-        float hs = dp(15);
-        for (int i = 0; i < 10; i++) {
-            float cx = hx + i * dp(30);
-            int points = health - i * 2;
-            Color dark = argb(0xAA2A2A30);
-            Color red = argb(0xFFE63A3A);
-            // Dark heart silhouette.
-            circle(cx - hs * 0.42f, hy - hs * 0.25f, hs * 0.52f, dark, 18);
-            circle(cx + hs * 0.42f, hy - hs * 0.25f, hs * 0.52f, dark, 18);
-            pushTri(gAtlasBatch, cx - hs * 0.9f, hy - hs * 0.05f, -1, -1,
-                    cx + hs * 0.9f, hy - hs * 0.05f, -1, -1,
-                    cx, hy + hs * 1.05f, -1, -1, dark);
-            if (points >= 2) {
-                circle(cx - hs * 0.42f, hy - hs * 0.25f, hs * 0.46f, red, 18);
-                circle(cx + hs * 0.42f, hy - hs * 0.25f, hs * 0.46f, red, 18);
-                pushTri(gAtlasBatch, cx - hs * 0.8f, hy - hs * 0.05f, -1, -1,
-                        cx + hs * 0.8f, hy - hs * 0.05f, -1, -1,
-                        cx, hy + hs * 0.95f, -1, -1, red);
-                circle(cx - hs * 0.42f, hy - hs * 0.42f, hs * 0.16f,
-                       argb(0xFFFFB3B3), 12);
-            } else if (points == 1) {
-                circle(cx - hs * 0.42f, hy - hs * 0.25f, hs * 0.46f, red, 18);
-                pushTri(gAtlasBatch, cx - hs * 0.8f, hy - hs * 0.05f, -1, -1,
-                        cx, hy - hs * 0.05f, -1, -1,
-                        cx, hy + hs * 0.95f, -1, -1, red);
-            }
-        }
-        if (air < 0.999f) {
-            int bubbles = (int) std::ceil(air * 10.0f);
+    // Hearts + drumsticks (v6.80.0): original pixel
+    // icons, two compact rows about 185dp wide at the
+    // top-left; low health pulses, hurt shakes, low
+    // hunger jitters. Air bubbles sit above the hearts.
+    if (!creative && (health >= 0 || hunger >= 0)) {
+        double now = hudNowSeconds();
+        float baseX = dp(10);
+        float pitch = dp(17.5f);
+        float px = dp(1.8f); // 9px icon = 16.2dp
+        if (!creative && health >= 0) {
+            float pulse = health <= 6
+                ? 1.0f + 0.10f * (float) std::sin(now * 6.0)
+                : 1.0f;
+            float shake = hurtFlash > 0.01f
+                ? (float) std::sin(now * 42.0) * dp(2.5f) * hurtFlash
+                : 0.0f;
             for (int i = 0; i < 10; i++) {
-                float cx = hx + i * dp(30);
-                float cy = hy - dp(30);
-                if (i < bubbles) {
-                    circle(cx, cy, dp(8), argb(0xCC7FD4F2), 16);
-                    circle(cx - dp(2.5f), cy - dp(2.5f), dp(2.5f),
-                           argb(0xFFFFFFFF), 10);
-                } else {
-                    ring(cx, cy, dp(8), dp(2), argb(0x667FD4F2), 16);
+                int points = health - i * 2;
+                float cx = baseX + i * pitch + shake;
+                float cy = dp(52);
+                float s = px * pulse;
+                drawPixelHeart(cx - (s - px) * 4.5f,
+                               cy - (s - px) * 4.0f, s, points);
+            }
+            if (air < 0.999f) {
+                int bubbles = (int) std::ceil(air * 10.0f);
+                for (int i = 0; i < 10; i++) {
+                    float cx = baseX + i * pitch + dp(8);
+                    float cy = dp(40);
+                    if (i < bubbles) {
+                        circle(cx, cy, dp(6), argb(0xCC7FD4F2), 14);
+                        circle(cx - dp(2), cy - dp(2), dp(2),
+                               argb(0xFFFFFFFF), 8);
+                    } else {
+                        ring(cx, cy, dp(6), dp(1.6f),
+                             argb(0x667FD4F2), 14);
+                    }
                 }
             }
         }
-    }
-    // Hunger drumsticks under the hearts (original icon: meat + bone).
-    if (!creative && hunger >= 0) {
-        float hx = dp(24);
-        float hy = dp(98);
-        float hs = dp(13);
-        for (int i = 0; i < 10; i++) {
-            float cx = hx + i * dp(30);
-            int points = hunger - i * 2;
-            Color dark = argb(0xAA2A2A30);
-            Color meat = argb(0xFFB5651D);
-            Color meatLight = argb(0xFFD98A3A);
-            // Bone handle.
-            seg(cx + hs * 0.25f, hy + hs * 0.35f, cx + hs * 0.85f,
-                hy + hs * 0.95f, dp(4.5f),
-                points > 0 ? argb(0xFFF2EDE0) : dark);
-            circle(cx + hs * 0.92f, hy + hs * 0.88f, hs * 0.24f,
-                   points > 0 ? argb(0xFFF2EDE0) : dark, 12);
-            // Meat blob (dark silhouette first).
-            circle(cx - hs * 0.15f, hy - hs * 0.10f, hs * 0.78f, dark, 20);
-            if (points >= 2) {
-                circle(cx - hs * 0.15f, hy - hs * 0.10f, hs * 0.68f, meat, 20);
-                circle(cx - hs * 0.38f, hy - hs * 0.34f, hs * 0.28f,
-                       meatLight, 14);
-            } else if (points == 1) {
-                // Half: left half of the meat only.
-                for (int k = 0; k < 10; k++) {
-                    float a1 = 1.5708f + k * 0.31416f;
-                    float a2 = 1.5708f + (k + 1) * 0.31416f;
-                    pushTri(gAtlasBatch, cx - hs * 0.15f, hy - hs * 0.10f,
-                            -1, -1,
-                            cx - hs * 0.15f + std::cos(a1) * hs * 0.68f,
-                            hy - hs * 0.10f + std::sin(a1) * hs * 0.68f,
-                            -1, -1,
-                            cx - hs * 0.15f + std::cos(a2) * hs * 0.68f,
-                            hy - hs * 0.10f + std::sin(a2) * hs * 0.68f,
-                            -1, -1, meat);
-                }
+        if (!creative && hunger >= 0) {
+            for (int i = 0; i < 10; i++) {
+                int points = hunger - i * 2;
+                float jitter = hunger <= 6
+                    ? (float) std::sin(now * 9.0 + i * 1.7) * dp(1.6f)
+                    : 0.0f;
+                drawPixelDrumstick(baseX + i * pitch,
+                                   dp(74) + jitter, px, points);
             }
         }
     }

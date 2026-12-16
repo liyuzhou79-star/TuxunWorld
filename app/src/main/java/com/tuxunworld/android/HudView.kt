@@ -758,70 +758,79 @@ class HudView(
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         }
         if (state.inventory.creative) return
-        val startX = dp(24f)
-        val cy = dp(64f)
-        val hs = dp(15f)
-        for (i in 0 until 10) {
-            val cx = startX + i * dp(30f)
-            val points = state.health - i * 2
-            fun heart(color: Int, leftHalfOnly: Boolean) {
-                paint.style = Paint.Style.FILL
-                paint.color = color
-                canvas.drawCircle(cx - hs * 0.42f, cy - hs * 0.25f, hs * 0.52f, paint)
-                if (!leftHalfOnly) {
-                    canvas.drawCircle(cx + hs * 0.42f, cy - hs * 0.25f, hs * 0.52f, paint)
+        // Original pixel icons (v6.80.0), same 185dp
+        // compact rows as the native HUD.
+        val nowMs = System.currentTimeMillis()
+        fun pixelIcon(
+            x: Float, y: Float, px: Float,
+            rows: Array<String>, points: Int,
+            fill: Int, light: Int
+        ) {
+            paint.style = Paint.Style.FILL
+            for (r in rows.indices) {
+                for (c in rows[r].indices) {
+                    val ch = rows[r][c]
+                    if (ch == '.') continue
+                    paint.color = when {
+                        ch == '#' -> 0xFF141419.toInt()
+                        points >= 2 || (points == 1 && (c < 5 || ch == 'b')) ->
+                            when (ch) { 'o' -> light; 'b' -> 0xFFF2EDE0.toInt(); else -> fill }
+                        else -> 0xFF23232B.toInt()
+                    }
+                    canvas.drawRect(
+                        x + c * px, y + r * px,
+                        x + (c + 1) * px + 0.6f,
+                        y + (r + 1) * px + 0.6f, paint
+                    )
                 }
-                val path = android.graphics.Path()
-                path.moveTo(cx - hs * 0.9f, cy - hs * 0.05f)
-                path.lineTo(if (leftHalfOnly) cx else cx + hs * 0.9f, cy - hs * 0.05f)
-                path.lineTo(cx, cy + hs * 1.05f)
-                path.close()
-                canvas.drawPath(path, paint)
             }
-            heart(0xAA2A2A30.toInt(), false)
-            if (points >= 2) heart(0xFFE63A3A.toInt(), false)
-            else if (points == 1) heart(0xFFE63A3A.toInt(), true)
         }
-        // Hunger drumsticks under the hearts (fallback).
+        val heartRows = arrayOf(
+            ".##...##.", "#oo#.#rr#", "#ooorrrrr", "#orrrrrr#",
+            ".rrrrrr#.", "..rrrr#..", "...rr#...", "....#...."
+        )
+        val drumRows = arrayOf(
+            ".#####...", "#ooorrr#.", "#oorrrrr#", "#rrrrrr#.",
+            ".rrrr#...", "..rr#bb..", "...#b#b..", "....#bb.."
+        )
+        val baseX = dp(10f)
+        val pitch = dp(17.5f)
+        val px = dp(1.8f)
+        val pulse = if (state.health <= 6) {
+            1f + 0.10f * kotlin.math.sin(nowMs / 1000.0 * 6.0).toFloat()
+        } else 1f
+        val shake = if (state.hurtFlash > 0.01f) {
+            kotlin.math.sin(nowMs / 1000.0 * 42.0).toFloat() *
+                dp(2.5f) * state.hurtFlash
+        } else 0f
+        for (i in 0 until 10) {
+            val s = px * pulse
+            pixelIcon(
+                baseX + i * pitch + shake - (s - px) * 4.5f,
+                dp(52f) - (s - px) * 4f, s, heartRows,
+                state.health - i * 2,
+                0xFFE63A3A.toInt(), 0xFFFFB3B3.toInt()
+            )
+        }
         val hungerPoints = Hunger.displayPoints(state.hunger)
         for (i in 0 until 10) {
-            val cx = startX + i * dp(30f)
-            val hy = cy + dp(34f)
-            val hs = dp(13f)
-            val points = hungerPoints - i * 2
-            paint.style = Paint.Style.FILL
-            paint.color = if (points > 0) 0xFFF2EDE0.toInt() else 0xAA2A2A30.toInt()
-            paint.strokeWidth = dp(4.5f)
-            paint.style = Paint.Style.STROKE
-            canvas.drawLine(
-                cx + hs * 0.25f, hy + hs * 0.35f,
-                cx + hs * 0.85f, hy + hs * 0.95f, paint
+            val jitter = if (hungerPoints <= 6) {
+                kotlin.math.sin(nowMs / 1000.0 * 9.0 + i * 1.7)
+                    .toFloat() * dp(1.6f)
+            } else 0f
+            pixelIcon(
+                baseX + i * pitch, dp(74f) + jitter, px,
+                drumRows, hungerPoints - i * 2,
+                0xFFB5651D.toInt(), 0xFFE0A458.toInt()
             )
-            paint.style = Paint.Style.FILL
-            paint.color = 0xAA2A2A30.toInt()
-            canvas.drawCircle(cx - hs * 0.15f, hy - hs * 0.10f, hs * 0.78f, paint)
-            if (points >= 1) {
-                paint.color = 0xFFB5651D.toInt()
-                if (points >= 2) {
-                    canvas.drawCircle(
-                        cx - hs * 0.15f, hy - hs * 0.10f, hs * 0.68f, paint
-                    )
-                } else {
-                    canvas.drawArc(
-                        android.graphics.RectF(
-                            cx - hs * 0.83f, hy - hs * 0.78f,
-                            cx + hs * 0.53f, hy + hs * 0.58f
-                        ),
-                        90f, 180f, true, paint
-                    )
-                }
-            }
         }
+        val startX = baseX
+        val cy = dp(64f)
         if (state.air < 0.999f) {
             val bubbles = kotlin.math.ceil(state.air * 10f).toInt()
             for (i in 0 until 10) {
-                val cx = startX + i * dp(30f)
-                val by = cy - dp(30f)
+                val cx = startX + i * pitch + dp(8f)
+                val by = dp(40f)
                 paint.style = Paint.Style.FILL
                 paint.color = if (i < bubbles) {
                     0xCC7FD4F2.toInt()
