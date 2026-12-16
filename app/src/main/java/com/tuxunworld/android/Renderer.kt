@@ -11246,11 +11246,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private fun updateParticles(dt: Float) {
-        val it = particles.iterator()
-        while (it.hasNext()) {
-            val p = it.next()
+        // Reverse index loop + swap-remove (v6.136.0):
+        // no iterator allocation, no O(n) shift per
+        // dying particle; points are unordered.
+        for (i in particles.indices.reversed()) {
+            val p = particles[i]
             p.life -= dt
-            if (p.life <= 0f) { it.remove(); continue }
+            if (p.life <= 0f) {
+                Perf.swapRemove(particles, i)
+                continue
+            }
             if (p.sway > 0f) {
                 // Falling leaf (v6.6.0): terminal slow
                 // fall plus sideways sway, no gravity

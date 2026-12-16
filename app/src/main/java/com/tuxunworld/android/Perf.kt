@@ -71,6 +71,19 @@ object Perf {
             vx * vx + vz * vz < 0.0001f &&
             age - restCheckedAge < 0.25f
 
+    /**
+     * O(1) removal for unordered lists (v6.136.0):
+     * iterator remove shifts every later element, so
+     * a burst of dying particles paid O(n^2) moves on
+     * the GL thread. The last element fills the hole;
+     * order is meaningless for point clouds.
+     */
+    fun <T> swapRemove(list: MutableList<T>, index: Int) {
+        val last = list.size - 1
+        if (index != last) list[index] = list[last]
+        list.removeAt(last)
+    }
+
     inline fun dropShadowStale(
         cellX: Int, cellZ: Int, startY: Int,
         cachedX: Int, cachedZ: Int, cachedY: Int,
