@@ -322,6 +322,39 @@ class MainActivity : Activity() {
         input.setPadding(dp(14), dp(10), dp(14), dp(10))
     }
 
+    /** Pixel switch: square track + knob (v6.104.0). */
+    private fun pixelizeSwitch(sw: Switch) {
+        fun state(checked: Boolean, thumb: Boolean):
+            GradientDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(
+                    when {
+                        thumb && checked -> 0xFFBFE8C8.toInt()
+                        thumb -> 0xFF8A9BA8.toInt()
+                        checked -> 0xFF2E7A3E.toInt()
+                        else -> 0xAA33424E.toInt()
+                    }
+                )
+                setStroke(dp(2), 0xFF101418.toInt())
+                if (thumb) setSize(dp(34), dp(34))
+                else setSize(dp(64), dp(36))
+            }
+        fun states(thumb: Boolean):
+            android.graphics.drawable.StateListDrawable {
+            val s =
+                android.graphics.drawable.StateListDrawable()
+            s.addState(
+                intArrayOf(android.R.attr.state_checked),
+                state(true, thumb)
+            )
+            s.addState(intArrayOf(), state(false, thumb))
+            return s
+        }
+        sw.thumbDrawable = states(true)
+        sw.trackDrawable = states(false)
+        sw.switchMinWidth = dp(72)
+    }
+
     private fun circle(color: Int): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.OVAL
@@ -1318,6 +1351,7 @@ class MainActivity : Activity() {
         // Catalog search (v6.7.0): name / description /
         // category, stacked with the category tabs.
         val search = EditText(this)
+        pixelizeInput(search)
         search.hint = "搜索物品（名称、说明、分类）"
         search.textSize = fs(16f)
         search.setTextColor(Color.WHITE)
@@ -3588,11 +3622,13 @@ class MainActivity : Activity() {
         }
         layout.addView(status)
         val ipInput = EditText(this)
+        pixelizeInput(ipInput)
         ipInput.hint = "房主 IP（例如 192.168.1.5）"
         ipInput.inputType =
             android.text.InputType.TYPE_CLASS_TEXT
         layout.addView(ipInput)
         val chatInput = EditText(this)
+        pixelizeInput(chatInput)
         chatInput.hint = "发一句聊天（联机中可用）"
         layout.addView(chatInput)
         val scroll = ScrollView(this)
@@ -5490,6 +5526,7 @@ class MainActivity : Activity() {
         label.layoutParams = labelLp
         parent.addView(label)
         val seek = GuardedSeekBar(this)
+        pixelizeSeek(seek)
         seek.max = max
         seek.progress = progress
         seek.capFraction = capFraction()
@@ -5738,6 +5775,7 @@ class MainActivity : Activity() {
         }
         content.addView(fpsNote)
         val muteSwitch = Switch(this)
+        pixelizeSwitch(muteSwitch)
         muteSwitch.text = "静音"
         muteSwitch.textSize = fs(17f)
         muteSwitch.setTextColor(Color.WHITE)
@@ -5752,6 +5790,7 @@ class MainActivity : Activity() {
         muteSwitch.layoutParams = muteLp
         content.addView(muteSwitch)
         val musicSwitch = Switch(this)
+        pixelizeSwitch(musicSwitch)
         musicSwitch.text = "背景音乐"
         musicSwitch.textSize = fs(17f)
         musicSwitch.setTextColor(Color.WHITE)
@@ -5765,6 +5804,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-1, dp(52))
         content.addView(musicSwitch)
         val ambienceSwitch = Switch(this)
+        pixelizeSwitch(ambienceSwitch)
         ambienceSwitch.text = "环境声（鸟鸣虫鸣风声浪声）"
         ambienceSwitch.textSize = fs(17f)
         ambienceSwitch.setTextColor(Color.WHITE)
@@ -5778,6 +5818,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(-1, dp(52))
         content.addView(ambienceSwitch)
         val fpsSwitch = Switch(this)
+        pixelizeSwitch(fpsSwitch)
         fpsSwitch.text = "显示帧率"
         fpsSwitch.textSize = fs(17f)
         fpsSwitch.setTextColor(Color.WHITE)
@@ -5789,6 +5830,7 @@ class MainActivity : Activity() {
         fpsSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(fpsSwitch)
         val minimapSwitch = Switch(this)
+        pixelizeSwitch(minimapSwitch)
         minimapSwitch.text = "小地图"
         minimapSwitch.textSize = fs(17f)
         minimapSwitch.setTextColor(Color.WHITE)
@@ -5800,6 +5842,7 @@ class MainActivity : Activity() {
         minimapSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(minimapSwitch)
         val regionSwitch = Switch(this)
+        pixelizeSwitch(regionSwitch)
         regionSwitch.text = "区域名称（左上角）"
         regionSwitch.textSize = fs(17f)
         regionSwitch.setTextColor(Color.WHITE)
@@ -5811,6 +5854,7 @@ class MainActivity : Activity() {
         regionSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(regionSwitch)
         val weatherSwitch = Switch(this)
+        pixelizeSwitch(weatherSwitch)
         weatherSwitch.text = "天气（雨雪雷雾）"
         weatherSwitch.textSize = fs(17f)
         weatherSwitch.setTextColor(Color.WHITE)
@@ -5823,6 +5867,7 @@ class MainActivity : Activity() {
         weatherSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(weatherSwitch)
         val exaggeratedSwitch = Switch(this)
+        pixelizeSwitch(exaggeratedSwitch)
         exaggeratedSwitch.text = "夸张的地形生成器（新建存档生效）"
         exaggeratedSwitch.textSize = fs(17f)
         exaggeratedSwitch.setTextColor(Color.WHITE)
@@ -5834,6 +5879,7 @@ class MainActivity : Activity() {
         exaggeratedSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(exaggeratedSwitch)
         val styleSwitch = Switch(this)
+        pixelizeSwitch(styleSwitch)
         styleSwitch.text = "写实风贴图（关=像素风，立即生效）"
         styleSwitch.textSize = fs(17f)
         styleSwitch.setTextColor(Color.WHITE)
@@ -5848,6 +5894,7 @@ class MainActivity : Activity() {
         styleSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(styleSwitch)
         val nativeSwitch = Switch(this)
+        pixelizeSwitch(nativeSwitch)
         nativeSwitch.text = "快速生成地形（关掉更慢但更稳）"
         nativeSwitch.textSize = fs(17f)
         nativeSwitch.setTextColor(Color.WHITE)
@@ -5860,6 +5907,7 @@ class MainActivity : Activity() {
         nativeSwitch.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
         content.addView(nativeSwitch)
         val simplifySwitch = Switch(this)
+        pixelizeSwitch(simplifySwitch)
         simplifySwitch.text = "远处地形省电简化（只简化方块范围外的光滑地平线）"
         simplifySwitch.textSize = fs(17f)
         simplifySwitch.setTextColor(Color.WHITE)
@@ -5888,6 +5936,7 @@ class MainActivity : Activity() {
         // Settings search (v6.7.0): filter rows by title
         // or group; clearing restores everything.
         val settingSearch = EditText(this)
+        pixelizeInput(settingSearch)
         settingSearch.hint = "搜索设置（画面、音量、帧率…）"
         settingSearch.textSize = fs(16f)
         settingSearch.setTextColor(Color.WHITE)
@@ -5986,6 +6035,7 @@ class MainActivity : Activity() {
             onChange: (Boolean) -> Unit
         ) {
             val sw = Switch(this)
+        pixelizeSwitch(sw)
             sw.text = label
             sw.textSize = fs(16f)
             sw.isChecked = checked
@@ -6113,6 +6163,7 @@ class MainActivity : Activity() {
         panel.addView(tabRow)
 
         saveSearch = EditText(this)
+        pixelizeInput(saveSearch)
         saveSearch.hint = "搜索存档名字"
         saveSearch.setTextColor(Color.WHITE)
         saveSearch.setHintTextColor(0x88FFFFFF.toInt())
@@ -6286,6 +6337,7 @@ class MainActivity : Activity() {
 
     private fun renameSaveDialog(entry: SaveEntry) {
         val input = EditText(this)
+        pixelizeInput(input)
         input.setText(entry.name)
         input.setSelection(entry.name.length)
         AlertDialog.Builder(this)
@@ -6362,6 +6414,7 @@ class MainActivity : Activity() {
         // Search box (v6.16.0): instant filter, stacked
         // on the chips; typing never rebuilds the page.
         val search = EditText(this)
+        pixelizeInput(search)
         search.hint = "搜索模板：北京 / 冰岛 / 城市"
         search.setText(templateQuery)
         search.setSelection(templateQuery.length)
@@ -6620,6 +6673,7 @@ class MainActivity : Activity() {
         scaleLabel.textSize = fs(15f)
         layout.addView(scaleLabel)
         val scaleSeek = GuardedSeekBar(this)
+        pixelizeSeek(scaleSeek)
         scaleSeek.max = 100
         scaleSeek.progress = 33
         scaleSeek.layoutParams = LinearLayout.LayoutParams(-1, dp(56))
@@ -6820,6 +6874,7 @@ class MainActivity : Activity() {
         }
         layer.addView(touch, FrameLayout.LayoutParams(-1, -1))
         panelSearch = EditText(this)
+        pixelizeInput(panelSearch)
         panelSearch.hint = "搜索存档名字"
         panelSearch.setTextColor(Color.WHITE)
         panelSearch.setHintTextColor(0xAAFFFFFF.toInt())
