@@ -9416,10 +9416,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             }
             for (dz in -2..2) for (dx in -2..2) {
-                state.exploredChunks.add(
-                    ((pcx + dx).toLong() shl 32) or
-                        ((pcz + dz).toLong() and 0xFFFFFFFFL)
-                )
+                // Revisit refreshes recency (v6.119.0):
+                // plain add left a long-lived home area
+                // at the oldest end, so the trim above
+                // eventually blanked the map around the
+                // place the player actually lives.
+                val k = ((pcx + dx).toLong() shl 32) or
+                    ((pcz + dz).toLong() and 0xFFFFFFFFL)
+                state.exploredChunks.remove(k)
+                state.exploredChunks.add(k)
             }
         }
     }

@@ -317,11 +317,18 @@ object ExploredMap {
         return out
     }
 
-    fun decode(text: String?): HashSet<Long> {
-        val out = HashSet<Long>()
+    fun decode(text: String?): LinkedHashSet<Long> {
+        // Order is recency (v6.119.0): the in-memory set
+        // trims oldest-first and the save keeps the
+        // newest tail, both by insertion order. A plain
+        // HashSet here scrambled that order on every
+        // reload, so trimming/saving then dropped newly
+        // explored chunks at random. Keep text order,
+        // move duplicates to the tail, and over the cap
+        // evict oldest (keep newest, like encode).
+        val out = LinkedHashSet<Long>()
         if (text.isNullOrEmpty()) return out
         for (part in text.split(';')) {
-            if (out.size >= MAX_ENTRIES) break
             val comma = part.indexOf(',')
             if (comma <= 0) continue
             val cx = part.substring(0, comma).toIntOrNull() ?: continue
@@ -331,7 +338,12 @@ object ExploredMap {
             ) {
                 continue
             }
-            out.add(key(cx, cz))
+            val k = key(cx, cz)
+            out.remove(k)
+            out.add(k)
+            if (out.size > MAX_ENTRIES) {
+                out.remove(out.first())
+            }
         }
         return out
     }
