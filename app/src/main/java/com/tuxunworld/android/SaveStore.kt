@@ -271,8 +271,16 @@ class SaveStore(private val dir: File) {
 
     companion object {
         const val MAX_SAVES = 10000
-        /** Meta files are a few hundred bytes; cap corrupt reads. */
-        const val MAX_META_BYTES = 256 * 1024L
+        /**
+         * Meta read cap (v6.96.0): was 256KB, but the
+         * chests field alone may hold 262144 chars and
+         * explored 120000, so a long-played save wrote
+         * a meta it could never read back and vanished
+         * from the list. 2MB still caps corrupt reads;
+         * encodeMeta truncates every field to its decode
+         * cap so written metas always fit.
+         */
+        const val MAX_META_BYTES = 2 * 1024 * 1024L
 
         fun sanitizeName(name: String): String {
             val cleaned = name.replace(Regex("[\\r\\n=]"), " ").trim()
@@ -301,12 +309,12 @@ class SaveStore(private val dir: File) {
             appendLine("timeOfDay=${meta.timeOfDay}")
             appendLine("fly=${meta.fly}")
             appendLine("selected=${meta.selected}")
-            appendLine("inventory=${meta.inventory}")
+            appendLine("inventory=${meta.inventory.take(8192)}")
             appendLine("creative=${meta.creative}")
-            appendLine("hotbar=${meta.hotbar}")
+            appendLine("hotbar=${meta.hotbar.take(1024)}")
             appendLine("legacyPos=${meta.legacyPos}")
             appendLine("health=${meta.health}")
-            appendLine("durability=${meta.durability}")
+            appendLine("durability=${meta.durability.take(8192)}")
             appendLine("hasRespawn=${meta.hasRespawn}")
             appendLine("respawnX=${meta.respawnX}")
             appendLine("respawnY=${meta.respawnY}")
@@ -318,7 +326,7 @@ class SaveStore(private val dir: File) {
             appendLine("generatorVersion=${meta.generatorVersion}")
             appendLine("exaggerated=${meta.exaggerated}")
             appendLine("exaggeratedLevel=${meta.exaggeratedLevel}")
-            appendLine("villagers=${meta.villagers}")
+            appendLine("villagers=${meta.villagers.take(65536)}")
             appendLine("experience=${meta.experience}")
             appendLine("dimension=${meta.dimension}")
             appendLine("hasMainPos=${meta.hasMainPos}")
@@ -329,10 +337,10 @@ class SaveStore(private val dir: File) {
             appendLine("dimX=${meta.dimX}")
             appendLine("dimY=${meta.dimY}")
             appendLine("dimZ=${meta.dimZ}")
-            appendLine("carts=${meta.carts}")
-            appendLine("explored=${meta.explored}")
-            appendLine("mansionState=${meta.mansionState}")
-            appendLine("chests=${meta.chests}")
+            appendLine("carts=${meta.carts.take(4096)}")
+            appendLine("explored=${meta.explored.take(120000)}")
+            appendLine("mansionState=${meta.mansionState.take(8192)}")
+            appendLine("chests=${meta.chests.take(262144)}")
             appendLine("undergroundDepth=${meta.undergroundDepth}")
             appendLine("abstractProb=${meta.abstractProb}")
             appendLine("abstractArea=${meta.abstractArea}")
@@ -393,12 +401,12 @@ class SaveStore(private val dir: File) {
             }
             meta.fly = map["fly"] == "true"
             meta.selected = (map["selected"]?.toIntOrNull() ?: 0).coerceIn(0, 11)
-            meta.inventory = map["inventory"] ?: ""
+            meta.inventory = (map["inventory"] ?: "").take(8192)
             meta.creative = map["creative"] == "true"
-            meta.hotbar = map["hotbar"] ?: ""
+            meta.hotbar = (map["hotbar"] ?: "").take(1024)
             meta.legacyPos = map["legacyPos"] == "true"
             meta.health = (map["health"]?.toIntOrNull() ?: 20).coerceIn(1, 20)
-            meta.durability = map["durability"] ?: ""
+            meta.durability = (map["durability"] ?: "").take(8192)
             meta.hasRespawn = map["hasRespawn"] == "true"
             meta.respawnX = finite("respawnX", 0f).coerceIn(-1e7f, 1e7f)
             meta.respawnY = finite("respawnY", 0f).coerceIn(0f, 4096f)
@@ -434,7 +442,7 @@ class SaveStore(private val dir: File) {
             meta.earthScale =
                 (map["earthScale"]?.toFloatOrNull() ?: 1f)
                     .coerceIn(0.5f, 2f)
-            meta.villagers = map["villagers"] ?: ""
+            meta.villagers = (map["villagers"] ?: "").take(65536)
             meta.experience = map["experience"] ?: ""
             meta.dimension =
                 (map["dimension"]?.toIntOrNull() ?: 0).coerceIn(0, 1)
