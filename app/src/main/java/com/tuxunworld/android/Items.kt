@@ -1036,6 +1036,14 @@ object Crafting {
         Recipe(
             Blocks.SANDSTONE.toInt(), 1,
             mapOf(Blocks.SAND.toInt() to 4)
+        ),
+        // Fired brick (v6.73.0).
+        Recipe(
+            Blocks.BRICK.toInt(), 2,
+            mapOf(
+                Blocks.STONE.toInt() to 2,
+                Blocks.GRAVEL.toInt() to 2
+            )
         )
     )
 
