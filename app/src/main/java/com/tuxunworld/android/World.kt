@@ -7350,6 +7350,24 @@ class World(
                         data.setLocal(
                             lx, ground, lz, Blocks.PLAZA_TILE
                         )
+                        // Plaza fountain (v6.55.0),
+                        // very sparse.
+                        if (Math.floorMod(
+                                x * 31 + z * 17, 401
+                            ) == 0
+                        ) {
+                            for (y in ground + 1..
+                                ground + 3) {
+                                data.setLocal(
+                                    lx, y, lz,
+                                    Blocks.WATER
+                                )
+                            }
+                            data.setLocal(
+                                lx, ground + 4, lz,
+                                Blocks.SIGN_BLOCK
+                            )
+                        }
                         cantilever(lx, lz, x, z)
                     }
                     BeijingTemplate.FIELD -> data.setLocal(
