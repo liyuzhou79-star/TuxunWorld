@@ -149,12 +149,17 @@ class Inventory {
          */
         fun decodeHotbar(text: String?, fallback: List<Int>): List<Int> {
             if (text.isNullOrBlank()) return fallback
-            val ids = text.split(",").map {
-                it.toIntOrNull() ?: return fallback
-            }
+            // Per-slot tolerant decode (v6.131.0): one
+            // corrupt slot used to return the whole
+            // fallback hotbar, wiping a long-played
+            // arrangement; same rule as the bag decode
+            // (v6.105.0). Bad/negative slots go empty,
+            // good slots keep their place.
+            val parts = text.split(",")
             val out = ArrayList<Int>(fallback.size)
             for (i in fallback.indices) {
-                val id = ids.getOrElse(i) { 0 }
+                val id = parts.getOrNull(i)
+                    ?.toIntOrNull() ?: 0
                 out.add(if (id < 0) 0 else id)
             }
             return out
