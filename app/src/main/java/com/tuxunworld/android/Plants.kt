@@ -39,7 +39,11 @@ object Plants {
             block == Blocks.LEAVES_DARK ||
             block == Blocks.LEAVES_LIGHT ||
             block == Blocks.CHERRY_LEAVES ||
-            block == Blocks.MAPLE_LEAVES
+            block == Blocks.MAPLE_LEAVES ||
+            // Rainforest big leaves and bamboo
+            // shed too (v6.56.0).
+            block == Blocks.BIG_LEAF ||
+            block == Blocks.BAMBOO
 
     /** Falling-leaf particle colour (ARGB) per leaf block. */
     fun leafParticleColor(block: Int): Int = when (block) {
@@ -47,6 +51,8 @@ object Plants {
         Blocks.LEAVES_LIGHT -> 0xFF7ED957.toInt()
         Blocks.CHERRY_LEAVES -> 0xFFF6B8D0.toInt()
         Blocks.MAPLE_LEAVES -> 0xFFE07B2A.toInt()
+        Blocks.BIG_LEAF -> 0xFF2E8A3E.toInt()
+        Blocks.BAMBOO -> 0xFF8ED957.toInt()
         else -> 0xFF4CAF50.toInt()
     }
 
