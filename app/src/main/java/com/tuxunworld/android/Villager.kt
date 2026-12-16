@@ -367,24 +367,42 @@ object Villagers {
  * with the new fourth tier starting full (v1.36.0).
  */
 class VillagerBook {
-    private val states = HashMap<String, Villagers.VillagerState>()
+    // Recent-use order with a hard cap (v6.102.0):
+    // the book used to grow without bound as the
+    // player met villages, inflating heap and the
+    // save field until truncation cut an entry.
+    private val states =
+        LinkedHashMap<String, Villagers.VillagerState>()
 
     private inline fun key(centerX: Int, centerZ: Int, index: Int): String =
         "$centerX:$centerZ:$index"
 
     fun stateFor(
         centerX: Int, centerZ: Int, index: Int
-    ): Villagers.VillagerState =
-        states.getOrPut(key(centerX, centerZ, index)) {
-            Villagers.VillagerState()
+    ): Villagers.VillagerState {
+        val k = key(centerX, centerZ, index)
+        val existing = states.remove(k)
+        if (existing != null) {
+            states[k] = existing
+            return existing
         }
+        val created = Villagers.VillagerState()
+        states[k] = created
+        while (states.size > MAX_STATES) {
+            states.remove(states.keys.first())
+        }
+        return created
+    }
+
+    val size: Int get() = states.size
 
     /** Dawn restock: every known villager refills every tier. */
     fun restockAll() {
         for (state in states.values) state.restock()
     }
 
-    fun encode(): String = states.entries.sortedBy { it.key }
+    fun encode(): String = states.entries
+        .toList().takeLast(MAX_STATES)
         .joinToString(";") { (k, v) ->
             k + ":" + v.affection + ":" + v.stock.joinToString("-")
         }
@@ -415,7 +433,14 @@ class VillagerBook {
             states[key(cx, cz, index)] = Villagers.VillagerState(
                 affection.coerceIn(0, Villagers.MAX_AFFECTION), stock
             )
+            while (states.size > MAX_STATES) {
+                states.remove(states.keys.first())
+            }
         }
+    }
+
+    companion object {
+        const val MAX_STATES = 2048
     }
 }
 
