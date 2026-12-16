@@ -219,7 +219,7 @@ class V136Test {
 
     @Test
     fun tilesAndLabels() {
-        assertEquals(24, Textures.ROWS)
+        assertEquals(25, Textures.ROWS)
         assertEquals(203, NativeUi.LABELS.size) // v1.53.0 // v1.51.0 // v1.49.0 // v1.42.0
         val tiles = HashSet<Int>()
         for (item in Items.CARPET_RED..Items.GLASS_PINK) {

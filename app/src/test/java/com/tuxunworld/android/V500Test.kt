@@ -187,12 +187,12 @@ class V500Test {
         assertTrue(checked > 50)
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 43")
+                .contains("generatorVersion = 44")
         )
         assertTrue(
-            src("SaveStore.kt").contains("coerceIn(1, 43)")
+            src("SaveStore.kt").contains("coerceIn(1, 44)")
         )
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 43)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 44)"))
         assertTrue(src("World.kt").contains("Nature22."))
         assertTrue(
             src("Survival.kt").contains("object Nature22")

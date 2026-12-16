@@ -42,7 +42,7 @@ class V61400Test {
         var regions = 0
         for (seed in longArrayOf(650650L, 20261216L)) {
             val w = World(
-                seed, generatorVersion = 43,
+                seed, generatorVersion = 44,
                 exaggerated = true
             )
             val old = World(

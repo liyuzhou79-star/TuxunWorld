@@ -98,7 +98,7 @@ class V151Test {
         assertEquals(1, inv.count(Items.DISPLAY_CABINET))
         assertEquals(0, inv.count(Blocks.PLANKS.toInt()))
         assertEquals(0, inv.count(Blocks.GLASS.toInt()))
-        assertEquals(24, Textures.ROWS)
+        assertEquals(25, Textures.ROWS)
         assertEquals(203, NativeUi.LABELS.size) // v1.53.0
         assertEquals("展示柜", NativeUi.LABELS[191])
         for (name in Building.KIND_NAMES) {
