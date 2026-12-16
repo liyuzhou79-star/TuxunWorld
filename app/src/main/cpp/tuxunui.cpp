@@ -139,7 +139,7 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
 void slotBox(float x, float y, float w, float h,
           bool selected, float alpha) {
     rect(x, y, w, h, argb(0xFF373737, alpha));
-    float e = dp(selected ? 4 : 3);
+    float e = dp(2); // v6.126.0 fine groove
     rect(x + e, y + e, w - e, h - e,
          argb(0xFFFFFFFF, alpha));
     rect(x + e, y + e, w - e * 2, h - e * 2,
@@ -1667,9 +1667,12 @@ RectF panelRowRect(const PanelLayout &L, int absRow, const PanelRow &row) {
             case ROW_HOTBAR: {
                 int slot = inventoryIndexOf(absRow, ROW_HOTBAR);
                 float pitch = L.contentW / 10.0f;
-                return {L.contentX + slot * pitch + dp(3),
+                float size = std::min(pitch - dp(4),
+                                      dp(bagHotbarH()));
+                return {L.contentX + slot * pitch +
+                            (pitch - size) * 0.5f,
                         L.y + dp(bagHotbarY()),
-                        pitch - dp(6), dp(bagHotbarH())};
+                        size, size};
             }
             default:
                 return {L.contentX, L.y + dp(bagModeY()),
@@ -1890,8 +1893,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             float cellAlpha = alpha * (row.count == 0 ? 0.58f : 1.0f);
             slotBox(r.x, r.y, r.w, r.h, picked || pressed,
                  cellAlpha);
-            float icon = std::min(r.w, r.h) *
-                         (picked ? 0.96f : 0.92f);
+            float icon = std::min(r.w, r.h) * 0.84f;
             if (row.item > 0) {
                 drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.50f, icon,
                          row.item, cellAlpha);
@@ -1904,13 +1906,8 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                 durabilityBar(r.x + dp(5), r.y + r.h - dp(7),
                               r.w - dp(10), row.value);
             }
-            if (row.count != 0) {
-                // Count badge bottom-right with its own backing
-                // so it stays readable over the enlarged icon
-                // (v1.87.0: bigger, white on dark).
-                rect(r.x + r.w - dp(36), r.y + r.h - dp(25),
-                     dp(34), dp(23), argb(0xCC0A1620, cellAlpha));
-            }
+            // Count badge bottom-right, no backing
+            // plate (v6.126.0 classic slot).
             if (row.count < 0) {
                 label(L_INFINITY, r.x + r.w - dp(19),
                       r.y + r.h - dp(13), dp(20),
@@ -1973,42 +1970,22 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             slotBox(r.x, r.y, r.w, r.h, sel, alpha);
             if (row.item > 0) {
                 float slot = std::min(r.w, r.h);
-                drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.40f,
-                         slot * 0.82f, row.item, alpha);
+                drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.5f,
+                         slot * 0.84f, row.item, alpha);
                 if (row.item >= 1000) {
                     enchantDiamonds(r.x + dp(9), r.y + dp(9), dp(5),
                                     row.item, alpha);
                 }
-                {
-                    // Name comes from Kotlin per slot (dyn1)
-                    // so it always matches this slot's item;
-                    // height fits the slot at any font scale.
-                    float nh = 13.0f;
-                    float fit = (bagContentWDp() / 10.0f * 0.24f) /
-                                gFontScale;
-                    if (nh > fit) nh = fit;
-                    if (row.dyn1 >= 0) {
-                        dynTextCenter(row.dyn1, r.x + r.w * 0.5f,
-                                      r.y + r.h * 0.88f, dp(nh),
-                                      white);
-                    } else {
-                        label(itemLabel(row.item), r.x + r.w * 0.5f,
-                              r.y + r.h * 0.88f, dp(nh),
-                              argb(0xFFFFFFFF, alpha));
-                    }
-                }
-                if (row.count != 0) {
-                    rect(r.x + r.w - dp(38), r.y + dp(3),
-                         dp(35), dp(20),
-                         argb(0xCC0A1620, alpha));
-                }
+                // No in-slot name (v6.126.0).
                 if (row.count < 0) {
-                    label(L_INFINITY, r.x + r.w - dp(11), r.y + dp(11),
-                          dp(18), argb(0xFFFFD54A, alpha));
+                    label(L_INFINITY, r.x + r.w - dp(11),
+                          r.y + r.h - dp(11), dp(18),
+                          argb(0xFFFFFFFF, alpha));
                 } else if (row.count > 0) {
                     drawNumber((float) row.count, 0, false,
-                               r.x + r.w - dp(4), r.y + dp(11), dp(18),
-                               argb(0xFFFFD98A, alpha));
+                               r.x + r.w - dp(4),
+                               r.y + r.h - dp(11), dp(18),
+                               argb(0xFFFFFFFF, alpha));
                 }
                 if (row.value >= 0.0f) {
                     durabilityBar(r.x + dp(4), r.y + r.h - dp(6),

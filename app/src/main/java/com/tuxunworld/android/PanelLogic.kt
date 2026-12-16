@@ -380,8 +380,8 @@ object BagLayout {
     inline fun survivalCellDp(
         panelWDp: Float, panelHDp: Float
     ): Float = min(
-        (panelWDp - 36f) / 14.4f,
-        (panelHDp - 104f) / 5.2f
+        (panelWDp - 20f) / 13.85f,
+        (panelHDp - 92f) / 5.15f
     ).coerceIn(30f, 96f)
 
     /** Text-zone growth with the font setting (capped). */
@@ -520,10 +520,89 @@ class BagSelection {
         private set
     var info: Int = -1
         private set
+    /** Hotbar slot the pick came from, -1 = storage. */
+    var heldFromSlot: Int = -1
+        private set
 
     fun open(heldItem: Int) {
         selected = -1
+        heldFromSlot = -1
         info = heldItem
+    }
+
+    /**
+     * Click a storage cell (v6.126.0 click-take/
+     * click-place): pick up, switch pick, cancel
+     * on same item, or place a hotbar pick back
+     * into storage (returns hotbar with that slot
+     * cleared; the total-count model puts the
+     * remainder back in storage by itself).
+     */
+    fun clickStorage(
+        item: Int, hotbar: List<Int>
+    ): List<Int>? {
+        if (selected > 0 && heldFromSlot >= 0) {
+            val next = hotbar.toMutableList()
+            if (heldFromSlot in next.indices) {
+                next[heldFromSlot] = 0
+            }
+            info = selected
+            selected = -1
+            heldFromSlot = -1
+            return next
+        }
+        if (item <= 0) {
+            selected = -1
+            heldFromSlot = -1
+            return null
+        }
+        info = item
+        if (selected == item) {
+            selected = -1
+        } else {
+            selected = item
+        }
+        heldFromSlot = -1
+        return null
+    }
+
+    /**
+     * Click a hotbar cell (v6.126.0): pick up from
+     * the slot, swap two hotbar slots, replace a
+     * slot with a storage pick (old item returns
+     * to storage via the remainder), or cancel by
+     * clicking the source slot again.
+     */
+    fun clickHotbarCell(
+        slot: Int, hotbar: List<Int>
+    ): List<Int>? {
+        if (slot !in hotbar.indices) return null
+        if (selected <= 0) {
+            val item = hotbar[slot]
+            info = item
+            if (item > 0) {
+                selected = item
+                heldFromSlot = slot
+            }
+            return null
+        }
+        if (heldFromSlot == slot) {
+            selected = -1
+            heldFromSlot = -1
+            info = hotbar[slot]
+            return null
+        }
+        val next = hotbar.toMutableList()
+        if (heldFromSlot >= 0 &&
+            heldFromSlot in next.indices
+        ) {
+            next[heldFromSlot] = hotbar[slot]
+        }
+        next[slot] = selected
+        info = selected
+        selected = -1
+        heldFromSlot = -1
+        return next
     }
 
     /** Tap an array cell: info follows it, pick toggles. */
@@ -540,6 +619,7 @@ class BagSelection {
     /** Category switch clears the pick, info stays truthful. */
     fun categoryChanged() {
         selected = -1
+        heldFromSlot = -1
     }
 
     /**
@@ -677,12 +757,10 @@ object ModeSwitch {
     /** LAN guests may not switch: the host world sets the mode. */
     inline fun canSwitch(lanGuest: Boolean): Boolean = !lanGuest
 
-    inline fun label(creative: Boolean, lanGuest: Boolean): String = when {
-        lanGuest && creative -> "模式：创造（联机客人不能切换）"
-        lanGuest -> "模式：生存（联机客人不能切换）"
-        creative -> "模式：创造（放方块不消耗）"
-        else -> "模式：生存（放方块消耗数量）"
-    }
+    // Short label only (v6.126.0): the long form
+    // truncated in the bag title row.
+    inline fun label(creative: Boolean, lanGuest: Boolean): String =
+        if (creative) "创造" else "生存"
 
     class Result(
         val creative: Boolean,

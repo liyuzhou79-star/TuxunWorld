@@ -263,7 +263,7 @@ class MainActivity : Activity() {
             d.setColor(c)
             return d
         }
-        val edge = dp(if (selected) 4 else 3)
+        val edge = dp(2) // v6.126.0 fine groove
         val layers = android.graphics.drawable.LayerDrawable(
             arrayOf(
                 layer(0xFF373737.toInt()),
@@ -1213,7 +1213,7 @@ class MainActivity : Activity() {
                 state.hotbar, item, state.inventory.count(item)
             ) > 0
         }
-        return BagSlots.padToGrid(owned)
+        return BagSlots.padToGrid(owned).take(27)
     }
 
     /** Display count for a storage cell (0 = empty). */
@@ -1264,6 +1264,15 @@ class MainActivity : Activity() {
     private fun bagInfoText(): String {
         val item = bagSel.info
         return if (item <= 0) "" else itemName(item)
+    }
+
+    /** Apply a click-take/place hotbar result. */
+    private fun applyBagHotbar(next: List<Int>?) {
+        if (next == null) return
+        state.hotbar = next
+        rebuildHotbar()
+        updateHotbar()
+        scheduleSave()
     }
 
     /** Swap the picked bag item into a hotbar slot (v1.24.0). */
@@ -1370,7 +1379,7 @@ class MainActivity : Activity() {
         overlay.setBackgroundColor(0x99000000.toInt())
         val panel = LinearLayout(this)
         panel.orientation = LinearLayout.VERTICAL
-        panel.setPadding(dp(18), dp(12), dp(18), dp(12))
+        panel.setPadding(dp(10), dp(8), dp(10), dp(8))
         panel.background = rounded(0xFFC6C6C6.toInt(), 0)
 
         val title = TextView(this)
@@ -1513,7 +1522,7 @@ class MainActivity : Activity() {
         val panelHDp = screenHDp - 12f
         val cellDp = BagLayout.survivalCellDp(panelWDp, panelHDp)
         val cell = dp(cellDp.toInt())
-        val gap = dp(3)
+        val gap = dp(2)
 
         fun cellView(
             item: Int, count: Int, selected: Boolean,
@@ -1527,7 +1536,7 @@ class MainActivity : Activity() {
             if (item > 0 && count > 0) {
                 val icon = android.widget.ImageView(this)
                 icon.setImageBitmap(itemIconBitmap(item))
-                val iconDp = (min(wDp, hDp) * 0.78f).toInt()
+                val iconDp = (min(wDp, hDp) * 0.84f).toInt()
                 frame.addView(
                     icon,
                     FrameLayout.LayoutParams(
@@ -1541,8 +1550,10 @@ class MainActivity : Activity() {
                     badge.setTextColor(Color.WHITE)
                     badge.typeface =
                         android.graphics.Typeface.DEFAULT_BOLD
-                    badge.background = rounded(0xCC0A1620.toInt(), 6)
-                    badge.setPadding(dp(4), 0, dp(4), 0)
+                    badge.setShadowLayer(
+                        3f, 0f, 1f, Color.BLACK
+                    )
+                    badge.setPadding(dp(2), 0, dp(2), 0)
                     frame.addView(
                         badge,
                         FrameLayout.LayoutParams(
@@ -1557,7 +1568,7 @@ class MainActivity : Activity() {
                 val text = TextView(this)
                 text.text = label
                 text.textSize = fs(13f)
-                text.setTextColor(Color.WHITE)
+                text.setTextColor(0xFF2B2B2B.toInt())
                 text.typeface =
                     android.graphics.Typeface.DEFAULT_BOLD
                 text.gravity = Gravity.CENTER
@@ -1607,7 +1618,7 @@ class MainActivity : Activity() {
         }
         titleRow.addView(
             modeBtn,
-            LinearLayout.LayoutParams(dp(170), dp(44)).apply {
+            LinearLayout.LayoutParams(dp(96), dp(40)).apply {
                 rightMargin = dp(8)
             }
         )
@@ -1615,7 +1626,7 @@ class MainActivity : Activity() {
         closeBtn.setOnClickListener { closeInventory() }
         titleRow.addView(
             closeBtn,
-            LinearLayout.LayoutParams(dp(110), dp(44))
+            LinearLayout.LayoutParams(dp(96), dp(40))
         )
         inventoryGrid.addView(titleRow)
 
@@ -1754,10 +1765,12 @@ class MainActivity : Activity() {
                     item, bagCellCount(item),
                     item > 0 && item == bagSel.selected,
                     onClick = {
-                        if (item > 0) {
-                            bagSel.clickItem(item)
-                            SoundFx.playClick()
-                        }
+                        applyBagHotbar(
+                            bagSel.clickStorage(
+                                item, state.hotbar
+                            )
+                        )
+                        SoundFx.playClick()
                     },
                     onLong = {
                         if (item > 0) {
@@ -1774,7 +1787,8 @@ class MainActivity : Activity() {
         // Hotbar row along the bottom, full width.
         val hotRow = LinearLayout(this)
         hotRow.orientation = LinearLayout.HORIZONTAL
-        val hotWDp = (panelWDp - 36f) / 10f - 6f
+        hotRow.gravity = Gravity.CENTER_HORIZONTAL
+        val hotWDp = cellDp
         for ((slot, item) in state.hotbar.withIndex()) {
             val count = bagHotbarCount(slot, item)
             hotRow.addView(
@@ -1783,16 +1797,15 @@ class MainActivity : Activity() {
                     count, slot == state.selected,
                     wDp = hotWDp,
                     onClick = {
-                        if (bagSel.selected > 0) {
-                            swapBagIntoHotbar(slot)
-                        } else {
-                            state.selected = slot
-                            if (item > 0 && count > 0) {
-                                bagSel.showInfo(item)
-                            }
-                            SoundFx.playClick()
-                            updateHotbar()
-                        }
+                        val wasHeld = bagSel.selected > 0
+                        applyBagHotbar(
+                            bagSel.clickHotbarCell(
+                                slot, state.hotbar
+                            )
+                        )
+                        if (!wasHeld) state.selected = slot
+                        SoundFx.playClick()
+                        updateHotbar()
                     },
                     onLong = { dropHotbarStack(slot) }
                 )
@@ -1850,23 +1863,8 @@ class MainActivity : Activity() {
             cell.addView(
                 icon,
                 FrameLayout.LayoutParams(
-                    dp(iconDp), dp(iconDp),
-                    Gravity.CENTER_HORIZONTAL or Gravity.TOP
-                ).apply { topMargin = dp(2) }
-            )
-            val name = TextView(this)
-            name.text = itemName(item)
-            name.textSize = BagLayout.hotbarNameH(
-                contentWDp, Perf.fontScale(state.fontScaleIndex)
-            )
-            name.setTextColor(Color.WHITE)
-            name.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            name.gravity = Gravity.CENTER
-            name.maxLines = 1
-            name.ellipsize = android.text.TextUtils.TruncateAt.END
-            cell.addView(
-                name,
-                FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+                    dp(iconDp), dp(iconDp), Gravity.CENTER
+                )
             )
             val count = TextView(this)
             count.text = Inventory.countLabel(
@@ -1876,29 +1874,31 @@ class MainActivity : Activity() {
             count.textSize = fs(12f)
             count.setTextColor(0xFFFFD98A.toInt())
             count.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            count.background = rounded(0xCC0A1620.toInt(), 6)
-            count.setPadding(dp(4), 0, dp(4), 0)
-            count.gravity = Gravity.END or Gravity.TOP
+            count.setShadowLayer(3f, 0f, 1f, Color.BLACK)
+            count.setPadding(dp(2), 0, dp(2), 0)
             cell.addView(
                 count,
-                FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP)
+                FrameLayout.LayoutParams(
+                    -2, -2, Gravity.END or Gravity.BOTTOM
+                ).apply {
+                    rightMargin = dp(3); bottomMargin = dp(3)
+                }
             )
             cell.setOnClickListener {
-                if (bagSel.selected > 0) {
-                    swapBagIntoHotbar(slot)
-                } else {
-                    state.selected = slot
-                    bagSel.showInfo(item)
-                    SoundFx.playClick()
-                }
+                val wasHeld = bagSel.selected > 0
+                applyBagHotbar(
+                    bagSel.clickHotbarCell(slot, state.hotbar)
+                )
+                if (!wasHeld) state.selected = slot
+                SoundFx.playClick()
                 refreshInventory()
                 updateHotbar()
             }
             cell.layoutParams = LinearLayout.LayoutParams(
-                dp(slotPitchDp - 6), dp(56)
+                dp(slotPitchDp - 4), dp(slotPitchDp - 4)
             ).apply {
-                leftMargin = dp(3)
-                rightMargin = dp(3)
+                leftMargin = dp(2)
+                rightMargin = dp(2)
             }
             inventoryHotbarRow.addView(cell)
         }
@@ -1948,8 +1948,7 @@ class MainActivity : Activity() {
             count.setTextColor(Color.WHITE)
             count.typeface = android.graphics.Typeface.DEFAULT_BOLD
             count.setShadowLayer(3f, 0f, 1f, Color.BLACK)
-            count.background = rounded(0xCC0A1620.toInt(), 6)
-            count.setPadding(dp(5), 0, dp(5), 0)
+            count.setPadding(dp(2), 0, dp(2), 0)
             cell.addView(
                 count,
                 FrameLayout.LayoutParams(
@@ -1961,8 +1960,9 @@ class MainActivity : Activity() {
             )
             cell.alpha = 1f
             cell.setOnClickListener {
-                if (item <= 0) return@setOnClickListener
-                bagSel.clickItem(item)
+                applyBagHotbar(
+                    bagSel.clickStorage(item, state.hotbar)
+                )
                 SoundFx.playClick()
                 it.performHapticFeedback(1)
                 refreshInventory()
@@ -7854,22 +7854,29 @@ class MainActivity : Activity() {
                     }
                     row in 2 until 2 + items.size -> {
                         val item = items[row - 2]
-                        if (item <= 0) return
-                        bagSel.clickItem(item)
+                        applyBagHotbar(
+                            bagSel.clickStorage(
+                                item, state.hotbar
+                            )
+                        )
                         SoundFx.playClick()
                         queueNativePanel(kind)
                     }
                     row > 2 + items.size -> {
                         val slot = row - (3 + items.size)
                         if (slot in state.hotbar.indices) {
-                            if (bagSel.selected > 0) {
-                                swapBagIntoHotbar(slot)
-                            } else {
+                            val wasHeld =
+                                bagSel.selected > 0
+                            applyBagHotbar(
+                                bagSel.clickHotbarCell(
+                                    slot, state.hotbar
+                                )
+                            )
+                            if (!wasHeld) {
                                 state.selected = slot
-                                bagSel.showInfo(state.hotbar[slot])
-                                SoundFx.playClick()
-                                updateHotbar()
                             }
+                            SoundFx.playClick()
+                            updateHotbar()
                             queueNativePanel(kind)
                         }
                     }
