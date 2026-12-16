@@ -94,6 +94,17 @@ class V122Test {
                 }
             }
         }
+        for (base in Items.ALL) {
+            if (!Items.isTool(base)) continue
+            for (t1 in Enchants.TYPES) {
+                for (t2 in Enchants.TYPES) {
+                    if (t2 <= t1) continue
+                    known.add(Enchants.dualVariantOf(
+                        base, t1, 1, t2, 1
+                    ))
+                }
+            }
+        }
         val ids = known.toList()
         assertTrue(ids.size >= 600)
         assertTrue(inv.decode(
