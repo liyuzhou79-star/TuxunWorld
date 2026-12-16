@@ -1,0 +1,51 @@
+package com.tuxunworld.android
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class V61720Test {
+    private fun repoFile(path: String): File {
+        var dir: File? = File(System.getProperty("user.dir"))
+        while (dir != null) {
+            val f = File(dir, path)
+            if (f.exists()) return f
+            dir = dir.parentFile
+        }
+        return File(path)
+    }
+
+    @Test
+    fun desertAndSnowFloorGen52() {
+        val world = repoFile(
+            "app/src/main/java/com/tuxunworld/android/" +
+                "World.kt"
+        ).readText()
+        assertTrue(world.contains("Desert blooms"))
+        assertTrue(world.contains("Snowdrops"))
+        assertTrue(world.contains(
+            "generatorVersion >= 52"))
+        val main = repoFile(
+            "app/src/main/java/com/tuxunworld/android/" +
+                "MainActivity.kt"
+        ).readText()
+        assertTrue(main.contains(
+            "generatorVersion = 52"))
+        val save = repoFile(
+            "app/src/main/java/com/tuxunworld/android/" +
+                "SaveStore.kt"
+        ).readText()
+        assertTrue(save.contains("coerceIn(1, 52)"))
+        val lan = repoFile(
+            "app/src/main/java/com/tuxunworld/android/" +
+                "Lan.kt"
+        ).readText()
+        assertTrue(lan.contains("coerceIn(1, 52)"))
+        assertTrue(TemplateIsolation.TABLE.size >= 70)
+        val gradle = repoFile("app/build.gradle.kts")
+            .readText()
+        assertTrue(gradle.contains("versionCode = 323"))
+        assertTrue(gradle.contains(
+            "versionName = \"6.172.0\""))
+    }
+}

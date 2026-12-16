@@ -13596,13 +13596,31 @@ class World(
                     }
                     Survival.Biome.DESERT -> if (
                         generatorVersion >= 44 &&
-                        hi > SEA + 1 && roll > 0.94f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 52
+                        ) {
+                            // Desert blooms (v6.172.0,
+                            // gen v52): denser signature
+                            // flowers on the sand.
+                            0.90f
+                        } else {
+                            0.94f
+                        }
                     ) {
                         put(gx, hi + 1, gz, Blocks.DESERT_BLOOM)
                     }
                     Survival.Biome.SNOW -> if (
                         generatorVersion >= 44 &&
-                        hi > SEA && roll > 0.92f
+                        hi > SEA && roll > if (
+                            generatorVersion >= 52
+                        ) {
+                            // Snowdrops (v6.172.0,
+                            // gen v52): denser signature
+                            // bells on the snow.
+                            0.88f
+                        } else {
+                            0.92f
+                        }
                     ) {
                         put(gx, hi + 1, gz, Blocks.SNOWDROP)
                     }
