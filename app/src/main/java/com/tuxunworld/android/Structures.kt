@@ -1172,8 +1172,22 @@ object MansionState {
             if (coords.size != 2) continue
             val cx = coords[0].toIntOrNull() ?: continue
             val cz = coords[1].toIntOrNull() ?: continue
-            val mask = part.substring(colon + 1)
+            val rawMask = part.substring(colon + 1)
                 .toIntOrNull() ?: continue
+            // Mask/coordinate bounds (v6.162.0): a
+            // corrupt mask of -1 marked every mansion
+            // guard (bits 0..11) and tower guard
+            // (bits 16/17) killed forever, and
+            // out-of-world coordinates ate slots of
+            // the 64-entry cap. Keep only legal bits;
+            // entries left empty or out of bounds
+            // drop. Legal saves are bit-identical.
+            if (rawMask < 0) continue
+            if (cx !in -20_000_000..20_000_000 ||
+                cz !in -20_000_000..20_000_000
+            ) continue
+            val mask = rawMask and 0x30FFF
+            if (mask == 0) continue
             // Duplicate keys move to the tail
             // (v6.121.0): order is recency, a plain
             // put kept the old slot.
