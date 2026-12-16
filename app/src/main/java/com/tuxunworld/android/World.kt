@@ -13372,7 +13372,16 @@ class World(
                         )
                     }
                     Survival.Biome.GRASSLAND -> if (
-                        hi > SEA + 1 && roll > 0.82f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 55
+                        ) {
+                            // Grassland floor (v6.181.0,
+                            // gen v55): denser tufts,
+                            // yellow-flower mix same.
+                            0.78f
+                        } else {
+                            0.82f
+                        }
                     ) {
                         put(
                             gx, hi + 1, gz,
@@ -13610,7 +13619,16 @@ class World(
                     // keep these biomes bare here).
                     Survival.Biome.PLAINS -> if (
                         generatorVersion >= 44 &&
-                        hi > SEA + 1 && roll > 0.86f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 55
+                        ) {
+                            // Plains floor (v6.181.0,
+                            // gen v55): denser clover
+                            // and tufts at spawn.
+                            0.82f
+                        } else {
+                            0.86f
+                        }
                     ) {
                         put(
                             gx, hi + 1, gz,

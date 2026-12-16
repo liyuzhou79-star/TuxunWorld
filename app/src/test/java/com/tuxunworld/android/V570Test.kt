@@ -215,12 +215,12 @@ class V570Test {
         assertTrue(checked > 50)
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 54")
+                .contains("generatorVersion = 55")
         )
         assertTrue(
-            src("SaveStore.kt").contains("coerceIn(1, 54)")
+            src("SaveStore.kt").contains("coerceIn(1, 55)")
         )
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 54)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 55)"))
         assertTrue(src("World.kt").contains("Nature29."))
         // Far-slope audit wiring: exactly one abs
         // of the south drop per far cell remains.
@@ -241,7 +241,7 @@ class V570Test {
                 .generatorVersion
         )
         assertEquals(
-54,
+55,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
@@ -250,7 +250,7 @@ class V570Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 331"))
-        assertTrue(gradle.contains("versionName = \"6.180.0\""))
+        assertTrue(gradle.contains("versionCode = 332"))
+        assertTrue(gradle.contains("versionName = \"6.181.0\""))
     }
 }
