@@ -756,6 +756,13 @@ object BeijingTemplate {
         "有利大楼", "友邦大厦"
     )
 
+    /** Named palace halls with eaved roofs. */
+    val PALACE_HALL_NAMES = setOf(
+        "太和殿", "保和殿", "乾清宫", "坤宁宫",
+        "慈宁宫", "午门", "神武门", "皇穹宇",
+        "佛香阁", "万春亭"
+    )
+
     /** Landmark recipe id for a real building name. */
     fun landmarkOf(name: String): Int = when {
         name.contains("国家体育场") ||
@@ -806,6 +813,9 @@ object BeijingTemplate {
         name == "北京展览馆" || name == "民族文化宫" ||
             name == "北京饭店" || name == "民族饭店" ||
             name == "昆仑饭店" -> LM_BUND_CLASSIC
+        // Forbidden City halls (v6.51.0) wear the
+        // flying-eaves recipe by exact name.
+        name in PALACE_HALL_NAMES -> LM_EAVES
         else -> LM_NONE
     }
 
