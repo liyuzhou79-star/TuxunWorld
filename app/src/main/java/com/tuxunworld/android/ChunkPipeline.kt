@@ -1194,6 +1194,13 @@ object ChunkPipeline {
      */
     private val candidateCache = HashMap<Int, IntArray>()
 
+    /** Candidate-table cap (v6.114.0): dragging the
+     *  render/view sliders through every step used to
+     *  keep one table per step forever. Tables are
+     *  pure functions, so evicting half recomputes
+     *  identically; the render radius never shrinks. */
+    const val MAX_CANDIDATE_TABLES = 24
+
     fun streamCandidates(radius: Int, minChebyshev: Int = -1): IntArray {
         val cacheKey = (radius shl 8) or (minChebyshev + 1)
         synchronized(candidateCache) {
@@ -1222,6 +1229,15 @@ object ChunkPipeline {
         }
         out.sort()
         synchronized(candidateCache) {
+            if (candidateCache.size >= MAX_CANDIDATE_TABLES &&
+                cacheKey !in candidateCache
+            ) {
+                var drop = candidateCache.size / 2
+                val it = candidateCache.keys.iterator()
+                while (drop > 0 && it.hasNext()) {
+                    it.next(); it.remove(); drop--
+                }
+            }
             candidateCache[cacheKey] = out
         }
         return out
