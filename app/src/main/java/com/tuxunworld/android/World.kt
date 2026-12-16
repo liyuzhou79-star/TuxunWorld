@@ -9662,6 +9662,9 @@ class World(
         if (generatorVersion >= 42 && !isEarth) {
             stampSurfaceAttach(data, baseX, baseZ)
         }
+        if (generatorVersion >= 43 && !isEarth) {
+            stampTreehouses(data, baseX, baseZ)
+        }
         if (generatorVersion >= 17 && yOffset == 0 && !isEarth) {
             // Legacy-depth v17 worlds stamp here; deep
             // worlds stamp after the deep fill below so
@@ -12164,6 +12167,158 @@ class World(
                 if (next != top) {
                     data.setLocal(lx, h, lz, next)
                 }
+            }
+        }
+    }
+
+
+    private val treehouseCache = HashMap<Long, IntArray>()
+
+    /** Treehouse centre [cx, groundY, cz] raw, or null. */
+    fun treehouseCenter(rx: Int, rz: Int): IntArray? {
+        if (generatorVersion < 43 || isDimension) return null
+        val key = (rx.toLong() shl 32) or
+            (rz.toLong() and 0xFFFFFFFFL)
+        synchronized(treehouseCache) {
+            treehouseCache[key]?.let {
+                return if (it.isEmpty()) null else it
+            }
+        }
+        val found = computeTreehouse(rx, rz)
+        synchronized(treehouseCache) {
+            trimCacheHalf(treehouseCache)
+            treehouseCache[key] = found ?: IntArray(0)
+        }
+        return found
+    }
+
+    private fun computeTreehouse(
+        rx: Int, rz: Int
+    ): IntArray? {
+        if (hash2(rx * 1031 + 51001, rz * 1031 - 41007) >
+            Treehouse.PASS_RATE
+        ) {
+            return null
+        }
+        val cx = rx * Treehouse.REGION + 70 +
+            (hash2(rx * 719 + 7, rz * 719 + 3) * 244).toInt()
+        val cz = rz * Treehouse.REGION + 70 +
+            (hash2(rx * 631 - 5, rz * 631 + 11) * 244).toInt()
+        val spawn = spawnBlock()
+        val sdx = (cx - spawn[0]).toLong()
+        val sdz = (cz - spawn[2]).toLong()
+        if (sdx * sdx + sdz * sdz < 128L * 128L) return null
+        val h = terrainHeightRaw(cx, cz)
+        if (h <= SEA + 1 || h >= snowLine() - 4) return null
+        if (!Treehouse.isForest(biomeAt(cx, cz))) return null
+        return intArrayOf(cx, h, cz)
+    }
+
+    /**
+     * Stamp treehouses (raw coordinates): 2x2 trunk,
+     * big canopy, 7x7 plank platform house with
+     * half walls, glass, leaf roof, corner chest,
+     * torch and climbable vines to the ground.
+     */
+    private fun stampTreehouses(
+        data: ChunkColumn, baseX: Int, baseZ: Int
+    ) {
+        val reach = 10
+        val rx0 = Math.floorDiv(
+            baseX - reach, Treehouse.REGION
+        )
+        val rx1 = Math.floorDiv(
+            baseX + CHUNK + reach, Treehouse.REGION
+        )
+        val rz0 = Math.floorDiv(
+            baseZ - reach, Treehouse.REGION
+        )
+        val rz1 = Math.floorDiv(
+            baseZ + CHUNK + reach, Treehouse.REGION
+        )
+        for (rz in rz0..rz1) for (rx in rx0..rx1) {
+            val c = treehouseCenter(rx, rz) ?: continue
+            if (!stampReaches(c[0], c[2], baseX, baseZ, reach)) {
+                continue
+            }
+            val species = GiantTree.species(
+                biomeAt(c[0], c[2])
+            ) ?: intArrayOf(Blocks.LEAVES, Blocks.LOG)
+            val leaf = species[0]
+            val log = species[1]
+            val ground = c[1]
+            val floorY = ground + Treehouse.TRUNK_H
+            fun put(x: Int, y: Int, z: Int, b: Int) {
+                val lx = x - baseX
+                val lz = z - baseZ
+                if (lx in 0 until CHUNK &&
+                    lz in 0 until CHUNK &&
+                    y in 1 until HEIGHT
+                ) {
+                    data.setLocal(lx, y, lz, b)
+                }
+            }
+            // Canopy first, house carved into it.
+            for (dy in -2..6) {
+                val r = when {
+                    dy < 0 -> 6
+                    dy <= 2 -> 7
+                    dy <= 4 -> 5
+                    else -> 3
+                }
+                for (dx in -r..r) for (dz in -r..r) {
+                    if (kotlin.math.abs(dx) == r &&
+                        kotlin.math.abs(dz) == r &&
+                        hash3(c[0] + dx, floorY + dy, c[2] + dz) < 0.6f
+                    ) {
+                        continue
+                    }
+                    put(
+                        c[0] + dx, floorY + dy, c[2] + dz,
+                        leaf
+                    )
+                }
+            }
+            // Trunk.
+            for (dy in 1..Treehouse.TRUNK_H + 4) {
+                for (dx in 0..1) for (dz in 0..1) {
+                    put(c[0] + dx, ground + dy, c[2] + dz, log)
+                }
+            }
+            // Platform + room (air inside, half walls).
+            val pr = Treehouse.PLATFORM_R
+            for (dx in -pr..pr) for (dz in -pr..pr) {
+                put(c[0] + dx, floorY, c[2] + dz, Blocks.PLANKS)
+                for (dy in 1..3) {
+                    val edge = kotlin.math.abs(dx) == pr ||
+                        kotlin.math.abs(dz) == pr
+                    val door = dz == pr && dx == 0
+                    val window = dy == 2 &&
+                        (dx == 0 || dz == 0)
+                    val b = when {
+                        !edge -> Blocks.AIR
+                        door && dy <= 2 -> Blocks.AIR
+                        window -> Blocks.GLASS
+                        else -> Blocks.PLANKS
+                    }
+                    put(c[0] + dx, floorY + dy, c[2] + dz, b)
+                }
+                put(
+                    c[0] + dx, floorY + 4, c[2] + dz,
+                    Blocks.PLANKS
+                )
+            }
+            // Corner chest + torch.
+            put(
+                c[0] - pr + 1, floorY + 1, c[2] - pr + 1,
+                Blocks.CHEST
+            )
+            put(c[0] + pr - 1, floorY + 1, c[2] - pr + 1,
+                Blocks.TORCH)
+            // Vines from platform edge to the ground.
+            for (y in ground + 1 until floorY) {
+                put(c[0], y, c[2] + pr + 1, Blocks.VINE)
+                put(c[0] + 1, y, c[2] + pr + 1, Blocks.VINE)
             }
         }
     }

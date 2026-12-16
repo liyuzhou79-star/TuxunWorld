@@ -370,7 +370,7 @@ class V420Test {
             "TW1 WORLD 99 99 1 0 1.0 40.0 2.0 - - 1.0 128 " +
                 "0 0 9.0 99.0 99 9999"
         ) as LanProtocol.Msg.WorldMsg
-        assertEquals(42, hostile.generatorVersion)
+        assertEquals(43, hostile.generatorVersion)
         assertEquals(1f, hostile.abstractProb)
         assertEquals(4f, hostile.abstractArea)
         assertEquals(8, hostile.abstractLayers)
@@ -385,7 +385,7 @@ class V420Test {
         assertTrue(renderer.contains("separationInto"))
         assertTrue(renderer.contains("WATCHER_DAMAGE"))
         val main = src("MainActivity.kt")
-        assertTrue(main.contains("generatorVersion = 42"))
+        assertTrue(main.contains("generatorVersion = 43"))
         assertTrue(main.contains("abstractProb = main.abstractProb"))
         assertTrue(
             main.contains("abstractProb = world.abstractProb")
@@ -394,13 +394,13 @@ class V420Test {
         assertTrue(world.contains("stampWatchtowers"))
         assertTrue(world.contains("generatorVersion >= 16"))
         val save = src("SaveStore.kt")
-        assertTrue(save.contains("coerceIn(1, 42)"))
+        assertTrue(save.contains("coerceIn(1, 43)"))
     }
 
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 296"))
-        assertTrue(gradle.contains("versionName = \"6.145.0\""))
+        assertTrue(gradle.contains("versionCode = 297"))
+        assertTrue(gradle.contains("versionName = \"6.146.0\""))
     }
 }
