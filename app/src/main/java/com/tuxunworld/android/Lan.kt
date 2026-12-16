@@ -256,7 +256,16 @@ object LanProtocol {
                     clampedCoord(parts[4], false),
                     clampedCoord(parts[5], true),
                     clampedCoord(parts[6], false),
-                    finiteFloat(parts[7]),
+                    // Peer yaw normalised (v6.180.0):
+                    // coordinates were clamped but yaw
+                    // only checked finite, so 1e30 fed
+                    // the remote model a heading with
+                    // no float precision left. Same
+                    // heading, wrapped to -pi..pi like
+                    // the save decode (v6.174.0).
+                    GlWorldState.sanitizeYaw(
+                        finiteFloat(parts[7])
+                    ),
                     finiteDoubleOrNaN(parts.getOrNull(8)),
                     finiteDoubleOrNaN(parts.getOrNull(9))
                 )
