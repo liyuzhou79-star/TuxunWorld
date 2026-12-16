@@ -357,6 +357,21 @@ object BagLayout {
     /** Classic storage grid (v6.81.0): 3 rows x 9. */
     const val STORAGE_COLS = 9
 
+    /**
+     * Survival bag cell (v6.117.0): armor + crafting on
+     * the left, 3x9 storage on the right, hotbar along
+     * the bottom. The cell is the largest that fills
+     * the panel width and still fits one screen tall,
+     * so there are no big side blanks and no scrolling
+     * for the classic 27 cells.
+     */
+    inline fun survivalCellDp(
+        panelWDp: Float, panelHDp: Float
+    ): Float = min(
+        (panelWDp - 36f) / 14.4f,
+        (panelHDp - 104f) / 5.2f
+    ).coerceIn(30f, 96f)
+
     /** Text-zone growth with the font setting (capped). */
     inline fun textScale(fontScale: Float): Float =
         1f + (fontScale.coerceIn(0.8f, 1.6f) - 1f) * 0.7f

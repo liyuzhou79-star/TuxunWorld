@@ -244,6 +244,35 @@ class MainActivity : Activity() {
         return states
     }
 
+    private var slotGreyBmp: android.graphics.Bitmap? = null
+    private var slotGreenBmp: android.graphics.Bitmap? = null
+
+    /**
+     * Classic inventory slot (v6.117.0): Kenney UI Pack
+     * 2.0 (CC0) button_square_depth_line artwork from
+     * assets/ui -- light grey face, grey border, inner
+     * line; green inner line when selected. Every item
+     * cell in the game uses this, empty cells included,
+     * so the grid is readable at a glance. No generated
+     * gradient faces.
+     */
+    private fun slotDrawable(
+        selected: Boolean
+    ): android.graphics.drawable.Drawable {
+        val bmp = if (selected) {
+            slotGreenBmp ?: android.graphics.BitmapFactory
+                .decodeStream(assets.open("ui/slot_green.png"))
+                .also { slotGreenBmp = it }
+        } else {
+            slotGreyBmp ?: android.graphics.BitmapFactory
+                .decodeStream(assets.open("ui/slot_grey.png"))
+                .also { slotGreyBmp = it }
+        }
+        return android.graphics.drawable.BitmapDrawable(
+            resources, bmp
+        )
+    }
+
     /**
      * Pixel compound-button box (v6.103.0): square
      * outline, green face with white core when checked.
@@ -1221,21 +1250,14 @@ class MainActivity : Activity() {
             }.start()
     }
 
-    /** Info line under the bag array (v1.24.0). */
+    /**
+     * Bag info line (v6.117.0): name only. No hardness,
+     * use, food or owned-count narration anywhere; the
+     * count lives on the cell badge.
+     */
     private fun bagInfoText(): String {
         val item = bagSel.info
-        if (item <= 0) {
-            return "单击物品选中看说明，再点下方快捷栏换进去；长按丢出一组"
-        }
-        val count = if (state.inventory.creative) {
-            "创造模式 · 无限"
-        } else {
-            "背包里有 " + state.inventory.count(item) + " 个"
-        }
-        val food = UiLogic.foodLabel(Items.foodValue(item))
-        return itemName(item) + " · " + Items.describe(item) +
-            (if (food.isEmpty()) "" else " · " + food) +
-            " · " + count
+        return if (item <= 0) "" else itemName(item)
     }
 
     /** Swap the picked bag item into a hotbar slot (v1.24.0). */
@@ -1462,16 +1484,15 @@ class MainActivity : Activity() {
 
 
     /**
-     * One-screen classic survival bag (v6.84.0),
-     * layout proportions after the reference shot:
-     * armor column + player preview + 2x2 crafting on
-     * top, 3x9 storage + hotbar below, all visible
-     * without scrolling. Cell size is computed from
-     * the screen so the grid fills the panel. All
-     * artwork is original drawing.
+     * One-screen classic survival bag (v6.117.0):
+     * no player figure; armor column + crafting with
+     * its info on the left, 3x9 storage on the right,
+     * hotbar along the bottom, cells sized to fill
+     * the panel width on one screen. Slot artwork is
+     * the Kenney CC0 slot (see slotDrawable).
      */
     private fun refreshSurvivalBag() {
-        modeButton.text = modeLabel()
+        modeButton.visibility = View.GONE
         inventoryTitleView?.visibility = View.GONE
         inventorySearchView?.visibility = View.GONE
         inventoryTabs.visibility = View.GONE
@@ -1482,35 +1503,25 @@ class MainActivity : Activity() {
         val dm = resources.displayMetrics
         val screenWDp = dm.widthPixels / dm.density
         val screenHDp = dm.heightPixels / dm.density
-        val panelWDp = min(screenWDp - 16f, 920f)
+        val panelWDp = screenWDp - 16f
         val panelHDp = screenHDp - 12f
-        // Rows: top section ~3.2 cells + storage 3 +
-        // hotbar 1 + title/info gaps.
-        val cellDp = min(
-            (panelWDp - 40f) / 10.2f,
-            (panelHDp - 118f) / 7.3f
-        ).coerceIn(28f, 76f)
+        val cellDp = BagLayout.survivalCellDp(panelWDp, panelHDp)
         val cell = dp(cellDp.toInt())
         val gap = dp(3)
 
         fun cellView(
             item: Int, count: Int, selected: Boolean,
             label: String = "",
+            wDp: Float = cellDp, hDp: Float = cellDp,
             onClick: () -> Unit,
             onLong: (() -> Unit)? = null
         ): FrameLayout {
             val frame = FrameLayout(this)
-            frame.background = rounded(
-                if (selected) 0xCC3E8A4E.toInt()
-                else 0xB04A6E58.toInt(),
-                8,
-                if (selected) 0xFFE3B84A.toInt() else 0x33FFFFFF,
-                if (selected) 3 else 1
-            )
+            frame.background = slotDrawable(selected)
             if (item > 0 && count > 0) {
                 val icon = android.widget.ImageView(this)
                 icon.setImageBitmap(itemIconBitmap(item))
-                val iconDp = (cellDp * 0.82f).toInt()
+                val iconDp = (min(wDp, hDp) * 0.78f).toInt()
                 frame.addView(
                     icon,
                     FrameLayout.LayoutParams(
@@ -1524,14 +1535,15 @@ class MainActivity : Activity() {
                     badge.setTextColor(Color.WHITE)
                     badge.typeface =
                         android.graphics.Typeface.DEFAULT_BOLD
-                    badge.setShadowLayer(3f, 0f, 1f, Color.BLACK)
+                    badge.background = rounded(0xCC0A1620.toInt(), 6)
+                    badge.setPadding(dp(4), 0, dp(4), 0)
                     frame.addView(
                         badge,
                         FrameLayout.LayoutParams(
                             -2, -2, Gravity.END or Gravity.BOTTOM
                         ).apply {
-                            rightMargin = dp(4)
-                            bottomMargin = dp(2)
+                            rightMargin = dp(3)
+                            bottomMargin = dp(3)
                         }
                     )
                 }
@@ -1539,7 +1551,9 @@ class MainActivity : Activity() {
                 val text = TextView(this)
                 text.text = label
                 text.textSize = fs(13f)
-                text.setTextColor(0x99FFFFFF.toInt())
+                text.setTextColor(0xFF4A4A55.toInt())
+                text.typeface =
+                    android.graphics.Typeface.DEFAULT_BOLD
                 text.gravity = Gravity.CENTER
                 frame.addView(
                     text,
@@ -1558,7 +1572,7 @@ class MainActivity : Activity() {
                 }
             }
             frame.layoutParams = LinearLayout.LayoutParams(
-                cell, cell
+                dp(wDp.toInt()), dp(hDp.toInt())
             ).apply {
                 leftMargin = gap; rightMargin = gap
                 topMargin = gap; bottomMargin = gap
@@ -1579,6 +1593,18 @@ class MainActivity : Activity() {
             titleText,
             LinearLayout.LayoutParams(0, -2, 1f)
         )
+        val modeBtn = menuButton(modeLabel())
+        modeBtn.textSize = fs(15f)
+        modeBtn.setOnClickListener {
+            toggleMode()
+            refreshInventory()
+        }
+        titleRow.addView(
+            modeBtn,
+            LinearLayout.LayoutParams(dp(170), dp(44)).apply {
+                rightMargin = dp(8)
+            }
+        )
         val closeBtn = menuButton("关闭", primary = true)
         closeBtn.setOnClickListener { closeInventory() }
         titleRow.addView(
@@ -1587,105 +1613,7 @@ class MainActivity : Activity() {
         )
         inventoryGrid.addView(titleRow)
 
-        // Top section: armor + preview + 2x2 crafting.
-        val top = LinearLayout(this)
-        top.orientation = LinearLayout.HORIZONTAL
-        top.gravity = Gravity.CENTER_HORIZONTAL
-        val armorCol = LinearLayout(this)
-        armorCol.orientation = LinearLayout.VERTICAL
-        for (label in listOf("头盔", "胸甲", "护腿", "靴子")) {
-            armorCol.addView(
-                cellView(0, 0, false, label, onClick = {
-                    showPickupToast("盔甲系统还没做，先占个位")
-                })
-            )
-        }
-        top.addView(armorCol)
-        // Player preview: original blocky figure.
         val held = state.hotbar.getOrElse(state.selected) { 0 }
-        val preview = object : View(this) {
-            override fun onDraw(canvas: Canvas) {
-                super.onDraw(canvas)
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-                val w = width.toFloat()
-                val h = height.toFloat()
-                paint.color = 0xFF101820.toInt()
-                canvas.drawRect(RectF(0f, 0f, w, h), paint)
-                val cx = w / 2f
-                val unit = h / 8f
-                // Legs, torso, arms, head.
-                paint.color = 0xFF4A5A8A.toInt()
-                canvas.drawRect(
-                    cx - unit * 0.75f, unit * 5.4f,
-                    cx - unit * 0.08f, unit * 7.6f, paint
-                )
-                canvas.drawRect(
-                    cx + unit * 0.08f, unit * 5.4f,
-                    cx + unit * 0.75f, unit * 7.6f, paint
-                )
-                paint.color = 0xFF3E8A6E.toInt()
-                canvas.drawRect(
-                    cx - unit * 0.95f, unit * 3.1f,
-                    cx + unit * 0.95f, unit * 5.5f, paint
-                )
-                paint.color = 0xFFE0B48A.toInt()
-                canvas.drawRect(
-                    cx - unit * 1.45f, unit * 3.2f,
-                    cx - unit * 0.95f, unit * 5.3f, paint
-                )
-                canvas.drawRect(
-                    cx + unit * 0.95f, unit * 3.2f,
-                    cx + unit * 1.45f, unit * 5.3f, paint
-                )
-                canvas.drawRect(
-                    cx - unit * 0.85f, unit * 0.7f,
-                    cx + unit * 0.85f, unit * 3.0f, paint
-                )
-                paint.color = 0xFF5A3A1E.toInt()
-                canvas.drawRect(
-                    cx - unit * 0.85f, unit * 0.7f,
-                    cx + unit * 0.85f, unit * 1.25f, paint
-                )
-                paint.color = 0xFF20242A.toInt()
-                canvas.drawRect(
-                    cx - unit * 0.48f, unit * 1.95f,
-                    cx - unit * 0.16f, unit * 2.25f, paint
-                )
-                canvas.drawRect(
-                    cx + unit * 0.16f, unit * 1.95f,
-                    cx + unit * 0.48f, unit * 2.25f, paint
-                )
-                if (held > 0 &&
-                    state.inventory.count(held) > 0
-                ) {
-                    val bmp = itemIconBitmap(held)
-                    canvas.drawBitmap(
-                        bmp, null,
-                        RectF(
-                            cx + unit * 1.1f, unit * 4.6f,
-                            cx + unit * 2.3f, unit * 5.8f
-                        ),
-                        paint
-                    )
-                }
-            }
-        }
-        preview.layoutParams = LinearLayout.LayoutParams(
-            (cell * 1.7f).toInt(), cell * 4 + gap * 8
-        ).apply {
-            leftMargin = dp(10); rightMargin = dp(10)
-        }
-        top.addView(preview)
-        // 2x2 crafting: selected item recipe, tap
-        // the result to really craft it.
-        val craftCol = LinearLayout(this)
-        craftCol.orientation = LinearLayout.VERTICAL
-        val craftTitle = TextView(this)
-        craftTitle.text = "合成"
-        craftTitle.textSize = fs(16f)
-        craftTitle.setTextColor(Color.WHITE)
-        craftTitle.gravity = Gravity.CENTER
-        craftCol.addView(craftTitle)
         val focus = when {
             bagSel.selected > 0 -> bagSel.selected
             bagSel.info > 0 -> bagSel.info
@@ -1696,6 +1624,32 @@ class MainActivity : Activity() {
         }
         val ingredients = recipe?.cost?.entries?.toList()
             ?: emptyList()
+
+        // Main row: armor + crafting | storage 3x9.
+        val main = LinearLayout(this)
+        main.orientation = LinearLayout.HORIZONTAL
+        main.gravity = Gravity.TOP
+        val armorCol = LinearLayout(this)
+        armorCol.orientation = LinearLayout.VERTICAL
+        for (label in listOf("头盔", "胸甲", "护腿", "靴子")) {
+            armorCol.addView(
+                cellView(0, 0, false, label, onClick = {
+                    showPickupToast("盔甲系统还没做，先占个位")
+                })
+            )
+        }
+        main.addView(armorCol)
+
+        val craftCol = LinearLayout(this)
+        craftCol.orientation = LinearLayout.VERTICAL
+        val craftTitle = TextView(this)
+        craftTitle.text = "合成"
+        craftTitle.textSize = fs(16f)
+        craftTitle.setTextColor(Color.WHITE)
+        craftTitle.typeface =
+            android.graphics.Typeface.DEFAULT_BOLD
+        craftTitle.gravity = Gravity.CENTER
+        craftCol.addView(craftTitle)
         val craftRow = LinearLayout(this)
         craftRow.orientation = LinearLayout.HORIZONTAL
         craftRow.gravity = Gravity.CENTER_VERTICAL
@@ -1727,7 +1681,7 @@ class MainActivity : Activity() {
         arrow.gravity = Gravity.CENTER
         craftRow.addView(
             arrow,
-            LinearLayout.LayoutParams(dp(44), -2)
+            LinearLayout.LayoutParams(dp(40), -2)
         )
         craftRow.addView(
             cellView(
@@ -1765,25 +1719,28 @@ class MainActivity : Activity() {
         info.text = bagInfoText()
         info.textSize = fs(14f)
         info.setTextColor(0xFFBFE3F2.toInt())
-        info.maxLines = 3
+        info.maxLines = 4
         craftCol.addView(
             info,
             LinearLayout.LayoutParams(
-                (cell * 4.2f).toInt(), -2
-            ).apply { topMargin = dp(6) }
+                (cell * 3.7f).toInt(), -2
+            ).apply {
+                topMargin = dp(4)
+                leftMargin = dp(4)
+                rightMargin = dp(4)
+            }
         )
-        top.addView(craftCol)
-        inventoryGrid.addView(top)
+        main.addView(craftCol)
 
-        // Storage 3x9 (extras scroll below the fold).
+        val storageCol = LinearLayout(this)
+        storageCol.orientation = LinearLayout.VERTICAL
         val items = bagItems()
         var rowLayout: LinearLayout? = null
         for ((index, item) in items.withIndex()) {
             if (index % 9 == 0) {
                 rowLayout = LinearLayout(this)
                 rowLayout.orientation = LinearLayout.HORIZONTAL
-                rowLayout.gravity = Gravity.CENTER_HORIZONTAL
-                inventoryGrid.addView(rowLayout)
+                storageCol.addView(rowLayout)
             }
             rowLayout?.addView(
                 cellView(
@@ -1804,16 +1761,20 @@ class MainActivity : Activity() {
                 )
             )
         }
-        // Hotbar row: 10 usable slots, empty is empty.
+        main.addView(storageCol)
+        inventoryGrid.addView(main)
+
+        // Hotbar row along the bottom, full width.
         val hotRow = LinearLayout(this)
         hotRow.orientation = LinearLayout.HORIZONTAL
-        hotRow.gravity = Gravity.CENTER_HORIZONTAL
+        val hotWDp = (panelWDp - 36f) / 10f - 6f
         for ((slot, item) in state.hotbar.withIndex()) {
             val count = bagHotbarCount(slot, item)
             hotRow.addView(
                 cellView(
                     BagSlots.displayItem(item, count, false),
                     count, slot == state.selected,
+                    wDp = hotWDp,
                     onClick = {
                         if (bagSel.selected > 0) {
                             swapBagIntoHotbar(slot)
@@ -1838,6 +1799,7 @@ class MainActivity : Activity() {
             refreshSurvivalBag()
             return
         }
+        modeButton.visibility = View.VISIBLE
         inventoryTitleView?.visibility = View.VISIBLE
         inventorySearchView?.visibility = View.VISIBLE
         inventoryTabs.visibility = View.VISIBLE
@@ -1875,12 +1837,7 @@ class MainActivity : Activity() {
         val slotPitchDp = (contentWDp / BagLayout.HOTBAR_SLOTS).toInt()
         for ((slot, item) in state.hotbar.withIndex()) {
             val cell = FrameLayout(this)
-            cell.background = rounded(
-                if (slot == state.selected) 0xCC2E7A3E.toInt()
-                else 0x664A6E58.toInt(), 10,
-                if (slot == state.selected) 0xFFE3B84A.toInt() else 0,
-                if (slot == state.selected) 2 else 0
-            )
+            cell.background = slotDrawable(slot == state.selected)
             val iconDp = (slotPitchDp - 10).coerceAtLeast(28)
             val icon = BlockIconView(this, item)
             cell.addView(
@@ -1895,7 +1852,8 @@ class MainActivity : Activity() {
             name.textSize = BagLayout.hotbarNameH(
                 contentWDp, Perf.fontScale(state.fontScaleIndex)
             )
-            name.setTextColor(Color.WHITE)
+            name.setTextColor(0xFF333340.toInt())
+            name.typeface = android.graphics.Typeface.DEFAULT_BOLD
             name.gravity = Gravity.CENTER
             name.maxLines = 1
             name.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -1962,12 +1920,7 @@ class MainActivity : Activity() {
             }
             val cell = FrameLayout(this)
             val picked = item == bagSel.selected
-            cell.background = rounded(
-                if (picked) 0xCC3E8A4E.toInt() else 0xB04A6E58.toInt(),
-                11,
-                if (picked) 0xFFE3B84A.toInt() else 0,
-                if (picked) 3 else 0
-            )
+            cell.background = slotDrawable(picked)
             val swatch = android.widget.ImageView(this)
             if (item > 0) {
                 swatch.setImageBitmap(itemIconBitmap(item))
@@ -1999,7 +1952,7 @@ class MainActivity : Activity() {
                     bottomMargin = dp(3)
                 }
             )
-            cell.alpha = if (item <= 0) 0.45f else 1f
+            cell.alpha = 1f
             cell.setOnClickListener {
                 if (item <= 0) return@setOnClickListener
                 bagSel.clickItem(item)
@@ -2305,7 +2258,7 @@ class MainActivity : Activity() {
 
     private fun makeChestCell(cellDp: Int): ChestCell {
         val root = FrameLayout(this)
-        root.background = rounded(0xB04A6E58.toInt(), 11)
+        root.background = slotDrawable(false)
         val icon = android.widget.ImageView(this)
         val iconDp = (cellDp * 0.84f).toInt().coerceAtLeast(24)
         root.addView(
@@ -2353,16 +2306,7 @@ class MainActivity : Activity() {
         cell.shown = stack
         cell.shownSelected = selected
         cell.shownCreative = creative
-        cell.root.background = rounded(
-            when {
-                selected -> 0xCC3E8A4E.toInt()
-                stack.isEmpty -> 0x664A6E58
-                else -> 0xB04A6E58.toInt()
-            },
-            11,
-            if (selected) 0xFFE3B84A.toInt() else 0,
-            if (selected) 3 else 0
-        )
+        cell.root.background = slotDrawable(selected)
         if (stack.item <= 0) {
             cell.icon.setImageBitmap(null)
             cell.count.text = ""
@@ -2929,24 +2873,9 @@ class MainActivity : Activity() {
 
         // Detail bar follows cursor, else last tapped/held.
         val detail = t.detailItem(chestDetailItem)
-        chestDetail.text = when {
-            detail <= 0 && stacks.isEmpty() &&
-                !state.inventory.creative ->
-                "背包是空的，去挖点方块吧；箱子里的东西点一下就能拿"
-            detail <= 0 ->
-                "点右边的格子拿东西，点左边的格子放回去"
-            else -> {
-                val held = t.cursor
-                val countText = when {
-                    held != null && held.item == detail ->
-                        "手上拿着 ×${held.count}"
-                    state.inventory.creative -> "创造模式 · 无限"
-                    else -> "背包里有 ${state.inventory.count(detail)} 个"
-                }
-                itemName(detail) + " · " + Items.describe(detail) +
-                    " · " + countText
-            }
-        }
+        // Name only (v6.117.0), count on the badge.
+        chestDetail.text =
+            if (detail <= 0) "" else itemName(detail)
 
         // Cursor follow view.
         val held = t.cursor
@@ -3130,8 +3059,8 @@ class MainActivity : Activity() {
             val texts = LinearLayout(this)
             texts.orientation = LinearLayout.VERTICAL
             val resultText = TextView(this)
-            resultText.text = itemName(recipe.result) + " ×" + recipe.resultCount +
-                "   （背包里有 " + state.inventory.count(recipe.result) + "）"
+            resultText.text =
+                itemName(recipe.result) + " ×" + recipe.resultCount
             resultText.textSize = fs(19f)
             resultText.setTextColor(Color.WHITE)
             resultText.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -7351,7 +7280,7 @@ class MainActivity : Activity() {
             NativeUi.PANEL_CRAFT -> {
                 title = NativeUi.L_CRAFT_FULL
                 footer0 = NativeUi.L_CLOSE
-                subtitle = dyn.add("点一行合成一次，材料从背包里扣")
+                subtitle = -1
                 for (recipe in Crafting.RECIPES) {
                     val canCraft = Crafting.canCraft(state.inventory, recipe)
                     rows.add(
@@ -7359,9 +7288,8 @@ class MainActivity : Activity() {
                             type = NativeUi.ROW_RECIPE,
                             item = recipe.result,
                             dyn1 = dyn.add(
-                                itemName(recipe.result) + " ×" + recipe.resultCount +
-                                    "（背包里有 " +
-                                    state.inventory.count(recipe.result) + "）"
+                                itemName(recipe.result) +
+                                    " ×" + recipe.resultCount
                             ),
                             dyn2 = dyn.add("材料：" + recipe.costText()),
                             flags = if (canCraft) NativeUi.FLAG_ENABLED else 0

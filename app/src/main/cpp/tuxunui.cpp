@@ -132,6 +132,22 @@ void bevel(float x, float y, float w, float h, Color fill, bool pressed) {
     frame(x, y + off, w, h, dp(1.5f), argb(0xAA0A1620));
 }
 
+// Classic inventory slot (v6.117.0): Kenney UI Pack
+// 2.0 (CC0) slot colours -- dark border, white frame,
+// light grey face, inner line (green when selected).
+// Every item cell uses this; no bevel gradient face.
+void slot(float x, float y, float w, float h,
+          bool selected, float alpha) {
+    rect(x, y, w, h, argb(0xFF747487, alpha));
+    rect(x + dp(2), y + dp(2), w - dp(4), h - dp(4),
+         argb(0xFFFFFFFF, alpha));
+    rect(x + dp(4), y + dp(4), w - dp(8), h - dp(8),
+         argb(0xFFDADCE7, alpha));
+    frame(x + dp(6), y + dp(6), w - dp(12), h - dp(12),
+          dp(2), argb(selected ? 0xFF2FD792 : 0xFF9696A3,
+                      alpha));
+}
+
 // ---- label atlas -----------------------------------------------------------
 // Grid shared with NativeUi.kt: 6 columns, cell 256x96, 34 rows
 // (199 labels since v1.65.0) in a 1536x3264 atlas.
@@ -1874,13 +1890,310 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             // the name/description lives in the info row below.
             bool picked = (row.flags & 4) != 0;
             float cellAlpha = alpha * (row.count == 0 ? 0.58f : 1.0f);
-            bevel(r.x, r.y, r.w, r.h,
-                  argb(picked || pressed ? 0xCC3E8A4E : 0xB04A6E58,
-                       cellAlpha), pressed);
-            if (picked) {
-                frame(r.x + dp(1), r.y + dp(1), r.w - dp(2), r.h - dp(2),
-                      dp(3.5f), argb(0xFFE3B84A));
+            slot(r.x, r.y, r.w, r.h, picked || pressed,
+                 cellAlpha);
+            float icon = std::min(r.w, r.h) *
+                         (picked ? 0.96f : 0.92f);
+            if (row.item > 0) {
+                drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.50f, icon,
+                         row.item, cellAlpha);
             }
+            if (row.item >= 1000) {
+                enchantDiamonds(r.x + dp(10), r.y + dp(10), dp(6),
+                                row.item, cellAlpha);
+            }
+            if (row.value >= 0.0f) {
+                durabilityBar(r.x + dp(5), r.y + r.h - dp(7),
+                              r.w - dp(10), row.value);
+            }
+            if (row.count != 0) {
+                // Count badge bottom-right with its own backing
+                // so it stays readable over the enlarged icon
+                // (v1.87.0: bigger, white on dark).
+                rect(r.x + r.w - dp(36), r.y + r.h - dp(25),
+                     dp(34), dp(23), argb(0xCC0A1620, cellAlpha));
+            }
+            if (row.count < 0) {
+                label(L_INFINITY, r.x + r.w - dp(19),
+                      r.y + r.h - dp(13), dp(20),
+                      argb(0xFFFFFFFF, cellAlpha));
+            } else if (row.count > 0) {
+                drawNumber((float) row.count, 0, false,
+                           r.x + r.w - dp(6), r.y + r.h - dp(13),
+                           dp(20), argb(0xFFFFFFFF, cellAlpha));
+            }
+            break;
+        }
+        case ROW_TABS: {
+            // Four category tabs; row.item = selected, dyn1 = first
+            // of four consecutive category texts.
+            float tabW = r.w / 4.0f;
+            for (int t = 0; t < 4; t++) {
+                bool sel = row.item == t;
+                RectF tr{r.x + tabW * t + dp(3), r.y + dp(4),
+                         tabW - dp(6), r.h - dp(8)};
+                bevel(tr.x, tr.y, tr.w, tr.h,
+                      argb(sel ? 0xFF2E7A3E : 0xFF16262E), pressed && sel);
+                if (row.dyn1 >= 0) {
+                    float th = 24.0f;
+                    float fit = (bagContentWDp() / 4.0f * 0.16f) /
+                                gFontScale;
+                    if (th > fit) th = fit;
+                    dynTextCenter(row.dyn1 + t, tr.x + tr.w * 0.5f,
+                                  tr.y + tr.h * 0.5f, dp(th),
+                                  argb(0xFFFFFFFF));
+                }
+            }
+            break;
+        }
+        case ROW_PREVIEW: {
+            // Selected-item info only (v6.117.0): the
+            // player figure is gone. dyn1 = held name,
+            // dyn2 = mode/count line.
+            bevel(r.x, r.y, r.w, r.h, argb(0x593E5A44), false);
+            if (row.item > 0) {
+                slot(r.x + dp(18), r.y + dp(18),
+                     r.h - dp(36), r.h - dp(36), false, alpha);
+                drawCube(r.x + dp(18) + (r.h - dp(36)) * 0.5f,
+                         r.y + r.h * 0.5f,
+                         (r.h - dp(36)) * 0.8f, row.item, 1.0f);
+            }
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(170), r.y + dp(52),
+                        dp(34), white);
+            }
+            if (row.dyn2 >= 0) {
+                dynText(row.dyn2, r.x + dp(170), r.y + dp(100),
+                        dp(28), pale);
+            }
+            break;
+        }
+        case ROW_HOTBAR: {
+                int slot = inventoryIndexOf(absRow, ROW_HOTBAR);
+                float pitch = L.contentW / 10.0f;
+                return {L.contentX + slot * pitch + dp(3),
+                        L.y + dp(bagHotbarY()),
+                        pitch - dp(6), dp(bagHotbarH())};
+            }
+            default:
+                return {L.contentX, L.y + dp(bagModeY()),
+                        L.contentW, dp(bagModeH())};
+        }
+    }
+    float y = L.contentY + panelRowOffsetY(absRow) - gPanelScroll;
+    return {L.contentX, y, L.contentW, panelRowHeight(row)};
+}
+
+RectF panelFooterRect(const PanelLayout &L, int index) {
+    int count = (gPanelFooter[0] >= 0 ? 1 : 0) + (gPanelFooter[1] >= 0 ? 1 : 0);
+    if (count == 0) return {0, 0, 0, 0};
+    float btnW = dp(280);
+    float gap = dp(14);
+    float total = btnW * count + gap * (count - 1);
+    float startX = L.x + (L.w - total) * 0.5f;
+    int slot = (index == 1 && gPanelFooter[0] >= 0) ? 1 : 0;
+    return {startX + slot * (btnW + gap), L.footerY, btnW, dp(58)};
+}
+
+// Number drawing with digit labels; supports one decimal and percent.
+void drawNumber(float value, int decimals, bool percent,
+                float rightX, float cy, float heightPx, Color tint) {
+    char buf[24];
+    if (decimals > 0) {
+        int scaled = (int) std::lround(value * 10.0f);
+        int whole = scaled / 10;
+        int frac = scaled < 0 ? -(scaled % 10) : scaled % 10;
+        if (whole < 0 && scaled > -10) {
+            // -0.x
+            buf[0] = '-'; buf[1] = '0'; buf[2] = '.';
+            buf[3] = (char) ('0' + frac); buf[4] = 0;
+        } else {
+            int n = 0;
+            char rev[12]; int r = 0;
+            int w = whole < 0 ? -whole : whole;
+            if (w == 0) rev[r++] = '0';
+            while (w > 0) { rev[r++] = (char) ('0' + w % 10); w /= 10; }
+            if (whole < 0) buf[n++] = '-';
+            while (r > 0) buf[n++] = rev[--r];
+            buf[n++] = '.';
+            buf[n++] = (char) ('0' + frac);
+            buf[n] = 0;
+        }
+    } else {
+        int v = (int) std::lround(value);
+        int n = 0;
+        char rev[12]; int r = 0;
+        int w = v < 0 ? -v : v;
+        if (w == 0) rev[r++] = '0';
+        while (w > 0) { rev[r++] = (char) ('0' + w % 10); w /= 10; }
+        if (v < 0) buf[n++] = '-';
+        while (r > 0) buf[n++] = rev[--r];
+        buf[n] = 0;
+    }
+    float digitW = heightPx * 0.62f;
+    int len = 0;
+    while (buf[len]) len++;
+    float totalW = digitW * len + (percent ? digitW * 1.1f : 0.0f);
+    float x = rightX - totalW;
+    for (int i = 0; i < len; i++) {
+        float cx = x + digitW * (i + 0.5f);
+        if (buf[i] >= '0' && buf[i] <= '9') {
+            label(L_DIGIT_BASE + (buf[i] - '0'), cx, cy, heightPx, tint);
+        } else if (buf[i] == '.') {
+            circle(cx, cy + heightPx * 0.32f, heightPx * 0.09f, tint, 10);
+        } else if (buf[i] == '-') {
+            rect(cx - digitW * 0.3f, cy - dp(1.5f), digitW * 0.6f, dp(3), tint);
+        }
+    }
+    if (percent) {
+        float px = x + digitW * len + digitW * 0.55f;
+        ring(px - digitW * 0.22f, cy - heightPx * 0.22f, heightPx * 0.16f,
+             dp(2), tint, 14);
+        ring(px + digitW * 0.22f, cy + heightPx * 0.22f, heightPx * 0.16f,
+             dp(2), tint, 14);
+        seg(px + digitW * 0.3f, cy - heightPx * 0.38f,
+            px - digitW * 0.3f, cy + heightPx * 0.38f, dp(2.5f), tint);
+    }
+}
+
+void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
+    RectF r = panelRowRect(L, absRow, row);
+    if (gPanelKind == PANEL_INVENTORY && row.type == ROW_ITEM) {
+        float gy = L.y + dp(bagGridY());
+        if (r.y + r.h < gy - dp(4) ||
+            r.y > gy + dp(bagGridH()) + dp(4)) return;
+    } else if (r.y + r.h < L.contentY - dp(4) ||
+               r.y > L.contentY + L.contentH + dp(4)) return;
+    bool enabled = (row.flags & 1) != 0;
+    bool primary = (row.flags & 2) != 0;
+    bool pressed = gPanelPressedRow == absRow;
+    float alpha = enabled ? 1.0f : 0.5f;
+    Color white = argb(0xFFFFFFFF, alpha);
+    Color pale = argb(0xFFBFE3F2, alpha);
+    switch (row.type) {
+        case ROW_BUTTON: {
+            bevel(r.x, r.y, r.w, r.h,
+                  argb(primary ? 0xFF2E7A3E : 0xFF16262E, alpha), pressed);
+            float off = pressed ? dp(2) : 0.0f;
+            if (row.dyn1 >= 0) {
+                dynTextCenter(row.dyn1, r.x + r.w * 0.5f, r.y + off + r.h * 0.5f,
+                              dp(30), white);
+            } else if (row.label >= 0) {
+                label(row.label, r.x + r.w * 0.5f, r.y + off + r.h * 0.5f,
+                      dp(30), white);
+            }
+            break;
+        }
+        case ROW_TEXT: {
+            if (gPanelKind == PANEL_INVENTORY) {
+                bevel(r.x, r.y, r.w, r.h, argb(0xCC16262E), false);
+            }
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(10), r.y + r.h * 0.5f,
+                        dp(gPanelKind == PANEL_INVENTORY ? 22 : 26),
+                        pale);
+            } else if (row.label >= 0) {
+                label(row.label, r.x + r.w * 0.5f, r.y + r.h * 0.5f, dp(24), pale);
+            }
+            break;
+        }
+        case ROW_SLIDER: {
+            // item = min*10, count = max*10; flags: 8=percent 16=one decimal.
+            float minV = row.item / 10.0f;
+            float maxV = row.count / 10.0f;
+            float frac = (gPanelSliderRow == absRow) ? gPanelSliderValue : row.value;
+            float display = minV + (maxV - minV) * frac;
+            if (row.dyn1 >= 0) dynText(row.dyn1, r.x + dp(4), r.y + dp(18), dp(28), white);
+            drawNumber(display, (row.flags & 16) ? 1 : 0, (row.flags & 8) != 0,
+                       r.x + r.w - dp(6), r.y + dp(18), dp(26),
+                       argb(0xFFFFD98A, alpha));
+            float trackX = r.x + dp(8);
+            float trackW = r.w - dp(16);
+            float trackY = r.y + dp(50);
+            bevel(trackX, trackY, trackW, dp(16), argb(0xAA0A1620, alpha), false);
+            rect(trackX + dp(2), trackY + dp(2), (trackW - dp(4)) * frac,
+                 dp(12), argb(0xFF57B84A, alpha));
+            // Grey zone past the cap (flag 32, dyn2 = cap
+            // permille): render distance may not pass the view
+            // distance (v1.27.0). Drawn over the fill so dragging
+            // into it visibly enters dead territory.
+            if ((row.flags & 32) != 0 && row.dyn2 >= 0 &&
+                row.dyn2 < 1000) {
+                float capFrac = row.dyn2 / 1000.0f;
+                float capX = trackX + trackW * capFrac;
+                rect(capX, trackY + dp(1), trackX + trackW - capX,
+                     dp(14), argb(0xD9555555, alpha));
+                // Hatch marks so it reads as disabled, not empty.
+                for (float hx = capX + dp(10);
+                     hx < trackX + trackW - dp(4); hx += dp(18)) {
+                    seg(hx, trackY + dp(14), hx + dp(7),
+                        trackY + dp(2), dp(2.5f),
+                        argb(0xFF8A8A8A, alpha));
+                }
+                rect(capX - dp(2), trackY - dp(5), dp(4), dp(26),
+                     argb(0xFFC8C8C8, alpha));
+            }
+            float knobX = trackX + trackW * frac;
+            bevel(knobX - dp(18), trackY - dp(10), dp(36), dp(36),
+                  argb(0xE62E5A3E, alpha), gPanelSliderRow == absRow);
+            // Pixel grip stripes on the slider knob (v6.94.0).
+            for (int gi = -1; gi <= 1; gi++) {
+                rect(knobX + gi * dp(8) - dp(1.5f), trackY - dp(2),
+                     dp(3), dp(20), argb(0x99FFFFFF, alpha));
+            }
+            break;
+        }
+        case ROW_TOGGLE: {
+            bevel(r.x, r.y, r.w, r.h, argb(pressed ? 0x993E7A4E : 0x663A4A3E, alpha), pressed);
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(16), r.y + r.h * 0.5f, dp(30), white);
+            }
+            bool on = (row.flags & 4) != 0;
+            float pillW = dp(104), pillH = dp(44);
+            float pillX = r.x + r.w - pillW - dp(14);
+            float pillY = r.y + (r.h - pillH) * 0.5f;
+            // Pixel toggle track + square knob (v6.94.0):
+            // knob right = on, left = off, word opposite.
+            bevel(pillX, pillY, pillW, pillH,
+                  argb(on ? 0xFF2E7A3E : 0xAA33424E, alpha), false);
+            float knobW = dp(40), knobH = dp(36);
+            float knobX = on ? pillX + pillW - knobW - dp(4)
+                             : pillX + dp(4);
+            bevel(knobX, pillY + dp(4), knobW, knobH,
+                  argb(on ? 0xFFBFE8C8 : 0xFF8A9BA8, alpha), pressed);
+            label(on ? L_ON : L_OFF,
+                  on ? pillX + dp(28) : pillX + pillW - dp(28),
+                  pillY + pillH * 0.5f, dp(24), white);
+            break;
+        }
+        case ROW_CYCLE: {
+            bevel(r.x, r.y, r.w, r.h, argb(pressed ? 0x993E7A4E : 0x663A4A3E, alpha), pressed);
+            if (row.dyn1 >= 0) {
+                dynText(row.dyn1, r.x + dp(16), r.y + r.h * 0.5f, dp(30), white);
+            }
+            if (row.dyn2 >= 0) {
+                float w = dynTextWidth(row.dyn2, dp(30));
+                // Pixel value chip behind cycle value (v6.94.0).
+                bevel(r.x + r.w - dp(52) - w, r.y + dp(8),
+                      w + dp(44), r.h - dp(16),
+                      argb(0xCC0A1620, alpha), false);
+                dynText(row.dyn2, r.x + r.w - dp(44) - w, r.y + r.h * 0.5f,
+                        dp(30), argb(0xFFFFD98A, alpha));
+            }
+            // Cycle arrows on the right edge.
+            float ax = r.x + r.w - dp(26);
+            float ay = r.y + r.h * 0.5f;
+            seg(ax - dp(7), ay - dp(12), ax + dp(3), ay - dp(2), dp(3.5f), white);
+            seg(ax + dp(3), ay - dp(2), ax - dp(7), ay + dp(8), dp(3.5f), white);
+            break;
+        }
+        case ROW_ITEM: {
+            // Compact one-screen cell (v1.24.0): icon + count only,
+            // the name/description lives in the info row below.
+            bool picked = (row.flags & 4) != 0;
+            float cellAlpha = alpha * (row.count == 0 ? 0.58f : 1.0f);
+            slot(r.x, r.y, r.w, r.h, picked || pressed,
+                 cellAlpha);
             float icon = std::min(r.w, r.h) *
                          (picked ? 0.96f : 0.92f);
             if (row.item > 0) {
@@ -1974,13 +2287,7 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
             // gold frame on the selected slot, icon, small name,
             // count corner and durability bar.
             bool sel = (row.flags & 4) != 0;
-            rect(r.x, r.y, r.w, r.h,
-                 argb(sel ? 0xFF2E5A3E : 0xFF16262E,
-                      (sel ? 0.85f : 0.72f) * alpha));
-            if (sel) {
-                frame(r.x, r.y, r.w, r.h, dp(2.5f),
-                      argb(0xFFE3B84A, 0.95f * alpha));
-            }
+            slot(r.x, r.y, r.w, r.h, sel, alpha);
             if (row.item > 0) {
                 float slot = std::min(r.w, r.h);
                 drawCube(r.x + r.w * 0.5f, r.y + r.h * 0.40f,
@@ -2000,12 +2307,17 @@ void drawPanelRow(const PanelLayout &L, int absRow, const PanelRow &row) {
                     if (row.dyn1 >= 0) {
                         dynTextCenter(row.dyn1, r.x + r.w * 0.5f,
                                       r.y + r.h * 0.88f, dp(nh),
-                                      white);
+                                      argb(0xFF333340, alpha));
                     } else {
                         label(itemLabel(row.item), r.x + r.w * 0.5f,
                               r.y + r.h * 0.88f, dp(nh),
-                              argb(0xFFFFFFFF, alpha));
+                              argb(0xFF333340, alpha));
                     }
+                }
+                if (row.count != 0) {
+                    rect(r.x + r.w - dp(38), r.y + dp(3),
+                         dp(35), dp(20),
+                         argb(0xCC0A1620, alpha));
                 }
                 if (row.count < 0) {
                     label(L_INFINITY, r.x + r.w - dp(11), r.y + dp(11),
@@ -2356,11 +2668,7 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
     for (int i = 0; i < count; i++) {
         RectF r = hotbarRect(i, selected);
         bool sel = i == selected;
-        rect(r.x, r.y, r.w, r.h,
-             argb(sel ? 0xFF2E5A3E : 0xFF16262E,
-                  (sel ? 0.45f : 0.22f) * ha));
-        if (sel) frame(r.x, r.y, r.w, r.h, dp(2.5f),
-                       argb(0xFFE3B84A, 0.95f * ha));
+        slot(r.x, r.y, r.w, r.h, sel, ha);
         int item = itemVec[i];
         int cnt = countVec[i];
         float alpha = ((!creative && cnt == 0 && item > 0)
@@ -2386,7 +2694,7 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
                 cx + s * 0.45f, cy - s * 1.05f, dp(3),
                 argb(0xFF5A3A1E, ha));
             label(L_BAG, cx, r.y + r.h * 0.88f, dp(11),
-                  argb(0xFFFFFFFF, ha));
+                  argb(0xFF333340, ha));
             continue;
         }
         if (item > 0) {
@@ -2394,7 +2702,7 @@ Java_com_tuxunworld_android_NativeUi_nativeDrawHud(
                      slot * 0.74f, item, alpha);
             label(itemLabel(item), r.x + r.w * 0.5f,
                   r.y + r.h * 0.88f, dp(11),
-                  argb(0xFFFFFFFF, alpha));
+                  argb(0xFF333340, alpha));
         }
         if (item >= 1000) {
             enchantDiamonds(r.x + dp(11), r.y + dp(11), dp(6),

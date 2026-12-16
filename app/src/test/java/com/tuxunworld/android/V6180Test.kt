@@ -118,7 +118,7 @@ class V6180Test {
         // Isolation table stays the 70-item standard.
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 267"))
-        assertTrue(gradle.contains("versionName = \"6.116.0\""))
+        assertTrue(gradle.contains("versionCode = 268"))
+        assertTrue(gradle.contains("versionName = \"6.117.0\""))
     }
 }

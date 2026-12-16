@@ -1059,20 +1059,36 @@ class HudView(
             } else 0
             val have = rawHave
             val dimmed = item > 0 && !state.inventory.creative && have == 0
+            // Classic slot (v6.117.0), Kenney UI Pack CC0
+            // slot colours: dark border, white frame,
+            // light grey face, inner line (green when
+            // selected). Same slot as every bag cell.
             paint.style = Paint.Style.FILL
-            paint.color = if (selected) {
-                Color.argb((115 * idle).toInt(), 46, 90, 62)
-            } else {
-                Color.argb((56 * idle).toInt(), 22, 38, 46)
-            }
+            val slotA = (255 * idle).toInt()
+            paint.color = Color.argb(slotA, 116, 116, 135)
             canvas.drawRect(rect, paint)
-            if (selected) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = dp(2f)
-                paint.color = Color.argb((230 * idle).toInt(), 255, 255, 255)
-                canvas.drawRect(rect, paint)
-                paint.style = Paint.Style.FILL
+            paint.color = Color.argb(slotA, 255, 255, 255)
+            canvas.drawRect(
+                rect.left + dp(2f), rect.top + dp(2f),
+                rect.right - dp(2f), rect.bottom - dp(2f), paint
+            )
+            paint.color = Color.argb(slotA, 218, 220, 231)
+            canvas.drawRect(
+                rect.left + dp(4f), rect.top + dp(4f),
+                rect.right - dp(4f), rect.bottom - dp(4f), paint
+            )
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(2f)
+            paint.color = if (selected) {
+                Color.argb(slotA, 47, 215, 146)
+            } else {
+                Color.argb(slotA, 150, 150, 163)
             }
+            canvas.drawRect(
+                rect.left + dp(6f), rect.top + dp(6f),
+                rect.right - dp(6f), rect.bottom - dp(6f), paint
+            )
+            paint.style = Paint.Style.FILL
             val iconRect = RectF(
                 rect.left + rect.width() * 0.10f,
                 rect.top + rect.height() * 0.04f,
@@ -1132,6 +1148,7 @@ class HudView(
             }
             // Name under the icon.
             textPaint.textSize = dp((10f) * Perf.fontScale(state.fontScaleIndex))
+            textPaint.color = 0xFF333340.toInt()
             textPaint.alpha = alpha
             canvas.drawText(
                 if (item == -2) "背包" else if (item > 0 && have > 0) {
