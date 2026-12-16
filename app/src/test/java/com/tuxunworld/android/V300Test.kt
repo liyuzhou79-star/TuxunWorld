@@ -396,13 +396,13 @@ class V300Test {
             val inset = 0.5f / (8 * 128)
             assertEquals(col.toFloat() / 8 + inset, scratch[0], 0f)
             assertEquals(
-                row.toFloat() / 24 + inset * 2, scratch[1], 0f
+                row.toFloat() / 25 + inset * 2, scratch[1], 0f
             )
             assertEquals(
                 (col + 1).toFloat() / 8 - inset, scratch[2], 0f
             )
             assertEquals(
-                (row + 1).toFloat() / 24 - inset * 2,
+                (row + 1).toFloat() / 25 - inset * 2,
                 scratch[3], 0f
             )
             val uv = Textures.uv(tile)

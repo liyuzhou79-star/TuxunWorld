@@ -381,7 +381,7 @@ class V430Test {
         assertEquals(44, hostile.generatorVersion)
         // Save clamp raised to v17, old saves keep theirs.
         assertEquals(
-43,
+44,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
