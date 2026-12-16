@@ -48,7 +48,7 @@ class V61170Test {
         val cpp = repoFile(
             "app/src/main/cpp/tuxunui.cpp").readText()
         assertTrue(cpp.contains("void slot("))
-        assertFalse(cpp.contains("ROW_PREVIEW: {\n            // Original pixel character"))
+        assertFalse(cpp.contains("pixel character preview"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
     }
 

@@ -33,7 +33,7 @@ class V6140Test {
         assertEquals(0.5f, bj5.baseMetersPerCell)
         assertTrue(bj5.attribution.contains("ODbL"))
         assertEquals(4, EarthTemplate.migrate(4))
-        assertEquals(2, TemplateLibrary.filter("北京").size)
+        assertEquals(2, TemplateLibrary.search("北京", "全部").size)
     }
 
     @Test
