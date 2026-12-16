@@ -328,7 +328,11 @@ class V560Test {
         assertTrue(
             src("MapEngine.kt").contains("fun highlightMask(")
         )
-        assertFalse(map.contains("stride++"))
+        // v6.139.0: bounded stride sampling is the
+        // fix for villages vanishing zoomed out;
+        // the old span cap must stay gone.
+        assertTrue(map.contains("fun scanStride("))
+        assertFalse(map.contains("span <= 8000f"))
         // Contrast pushes channels apart.
         val raw = 0xFFF082B4.toInt()
         val boosted = Ecology32.contrast(raw)
