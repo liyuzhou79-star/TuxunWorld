@@ -7026,6 +7026,17 @@ class World(
                                         else ->
                                             Blocks.PARAPET
                                     }
+                                // Church spire
+                                // (v6.53.0).
+                                recipe != null &&
+                                    recipe.shell == 26 ->
+                                    when {
+                                        relFrac > 0.78f ->
+                                            Blocks.GLASS_WALL
+                                        rel == hBlocks ->
+                                            Blocks.ROOF_SLOPE
+                                        else -> Blocks.BRICK
+                                    }
                                 recipe != null &&
                                     recipe.shell == 3 ->
                                     when {

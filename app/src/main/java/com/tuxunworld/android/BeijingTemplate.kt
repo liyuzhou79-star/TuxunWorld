@@ -741,6 +741,8 @@ object BeijingTemplate {
     const val LM_BROADWAY = 28
     // Beijing pagodas (v6.52.0).
     const val LM_PAGODA = 29
+    // Shanghai church spires (v6.53.0).
+    const val LM_CHURCH = 30
     const val OLDTOWN_RADIUS_U = 1100f
 
     // Yuyuan garden centre (Huxinting), asset units,
@@ -763,6 +765,13 @@ object BeijingTemplate {
         "太和殿", "保和殿", "乾清宫", "坤宁宫",
         "慈宁宫", "午门", "神武门", "皇穹宇",
         "佛香阁", "万春亭"
+    )
+
+    /** Named Shanghai churches with spires. */
+    val CHURCH_NAMES = setOf(
+        "圣三一堂", "新乐路东正教堂",
+        "董家渡圣方济各沙勿略堂", "基督教诸圣堂",
+        "大田路天主堂"
     )
 
     /** Landmark recipe id for a real building name. */
@@ -820,6 +829,7 @@ object BeijingTemplate {
         name in PALACE_HALL_NAMES -> LM_EAVES
         name == "白塔" || name == "天宁寺塔" ||
             name == "博雅塔" -> LM_PAGODA
+        name in CHURCH_NAMES -> LM_CHURCH
         else -> LM_NONE
     }
 
@@ -1149,6 +1159,14 @@ object BeijingTemplate {
             LM_PAGODA -> Recipe(
                 1f - 0.28f * minOf(r, 1f), 0f, 25
             )
+            LM_CHURCH -> {
+                val h = when {
+                    r <= 0.20f -> 1f
+                    r <= 0.42f -> 0.62f
+                    else -> 0.45f
+                }
+                Recipe(h, 0f, 26)
+            }
             else -> null
         }
     }
