@@ -1057,6 +1057,14 @@ object Crafting {
                 Blocks.GRAVEL.toInt() to 1,
                 Blocks.SAND.toInt() to 1
             )
+        ),
+        // Seeded grass block (v6.76.0).
+        Recipe(
+            Blocks.GRASS.toInt(), 1,
+            mapOf(
+                Blocks.DIRT.toInt() to 1,
+                Items.WHEAT_SEEDS to 1
+            )
         )
     )
 
