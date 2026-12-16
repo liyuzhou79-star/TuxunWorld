@@ -192,6 +192,44 @@ class MainActivity : Activity() {
         return layers
     }
 
+    /**
+     * Pixel dialog (v6.95.0): every AlertDialog gets the
+     * square bevel face and pixel buttons, matching the
+     * menus. Content and actions are unchanged.
+     */
+    private fun AlertDialog.showPixel(): AlertDialog {
+        show()
+        window?.setBackgroundDrawable(
+            rounded(0xF01C2B22.toInt(), 0)
+        )
+        for (which in intArrayOf(
+            AlertDialog.BUTTON_POSITIVE,
+            AlertDialog.BUTTON_NEGATIVE,
+            AlertDialog.BUTTON_NEUTRAL
+        )) {
+            getButton(which)?.apply {
+                setTextColor(
+                    if (which == AlertDialog.BUTTON_POSITIVE) {
+                        0xFFFFD98A.toInt()
+                    } else {
+                        Color.WHITE
+                    }
+                )
+                background = rounded(
+                    if (which == AlertDialog.BUTTON_POSITIVE) {
+                        0xE63E8E41.toInt()
+                    } else {
+                        0xCC1E3A4A.toInt()
+                    }, 0
+                )
+            }
+        }
+        return this
+    }
+
+    private fun AlertDialog.Builder.showPixel(): AlertDialog =
+        create().showPixel()
+
     private fun circle(color: Int): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.OVAL
@@ -723,7 +761,7 @@ class MainActivity : Activity() {
                             "存档最多 ${SaveStore.MAX_SAVES} 个，先删掉一些旧存档再新建。"
                         )
                         .setPositiveButton("知道了", null)
-                        .show()
+                        .showPixel()
                 } else {
                     showNewGameDialog()
                 }
@@ -862,13 +900,13 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("关于 TuxunWorld")
             .setMessage(
-                "TuxunWorld（图寻世界）v1.27.0\n\n" +
+                "TuxunWorld（图寻世界）v" + appVersionName() + "\n\n" +
                     "一款方块沙盒游戏：无限程序世界，挖矿、盖房子、合成工具、打怪求生，看日出日落。\n\n" +
                     "代码与贴图全部原创，贴图由程序现场生成。\n" +
                     "免费开源，协议 GPLv3，源码见 GitHub 仓库 TuxunWorld。"
             )
             .setPositiveButton("好", null)
-            .show()
+            .showPixel()
     }
 
     // ---- HUD ------------------------------------------------------------------
@@ -1959,7 +1997,7 @@ class MainActivity : Activity() {
                 scheduleSave()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .showPixel()
     }
 
     private fun closeMap() {
@@ -3526,7 +3564,7 @@ class MainActivity : Activity() {
                 onLanDisconnected("已断开联机")
             }
         }
-        builder.show()
+        builder.showPixel()
     }
 
     private fun startLanPosTicker() {
@@ -4063,7 +4101,7 @@ class MainActivity : Activity() {
                 )
             }
             .setNegativeButton("取消", null)
-            .show()
+            .showPixel()
     }
 
     /**
@@ -4128,7 +4166,7 @@ class MainActivity : Activity() {
         closeButton.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener { onClose() }
         dialog.setCanceledOnTouchOutside(true)
-        dialog.show()
+        dialog.showPixel()
         // Near-full width, tall enough to read the table;
         // the body scrolls to the bottom on any screen.
         dialog.window?.setLayout(
@@ -4942,11 +4980,11 @@ class MainActivity : Activity() {
                         dialog.dismiss()
                     }
                     .setNegativeButton("取消", null)
-                    .show()
+                    .showPixel()
             }
         }
         actionButton("关闭") { dialog.dismiss() }
-        dialog.show()
+        dialog.showPixel()
     }
 
     /** Combined log text for copy/share/capture (v1.73.0). */
@@ -5014,7 +5052,7 @@ class MainActivity : Activity() {
             showPickupToast("渲染诊断日志已清空")
         }
         actionButton("关闭") { dialog.dismiss() }
-        dialog.show()
+        dialog.showPixel()
     }
 
     private fun shareLog() {
@@ -5868,7 +5906,7 @@ class MainActivity : Activity() {
             .setTitle("日志")
             .setView(scroll)
             .setPositiveButton("关闭", null)
-            .show()
+            .showPixel()
     }
 
     private fun openSettings() {
@@ -5988,7 +6026,7 @@ class MainActivity : Activity() {
                     .setTitle("存档已满")
                     .setMessage("存档最多 ${SaveStore.MAX_SAVES} 个，先删掉一些旧存档再新建。")
                     .setPositiveButton("知道了", null)
-                    .show()
+                    .showPixel()
             } else {
                 savesOverlay.visibility = View.GONE
                 showNewGameDialog()
@@ -6114,7 +6152,7 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .showPixel()
     }
 
     private fun deleteSaveDialog(entry: SaveEntry) {
@@ -6132,7 +6170,7 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("取消", null)
-            .show()
+            .showPixel()
     }
 
 
@@ -6538,7 +6576,7 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("返回", null)
-            .show()
+            .showPixel()
     }
 
     private fun openSaves() {
@@ -7379,7 +7417,7 @@ class MainActivity : Activity() {
                                     "先删掉一些旧存档再新建。"
                             )
                             .setPositiveButton("知道了", null)
-                            .show()
+                            .showPixel()
                     } else {
                         hideNativePanel()
                         showNewGameDialog()
