@@ -5854,8 +5854,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             m.dashCd = max(0f, m.dashCd - dt)
             m.dashTimer = max(0f, m.dashTimer - dt)
             m.retreatTimer = max(0f, m.retreatTimer - dt)
-            val dx = state.px - m.x
-            val dz = state.pz - m.z
+            // Double subtraction (v6.124.0): Float
+            // quantizes chase/attack distance to
+            // whole blocks near 10M.
+            val dx = (state.pxD - m.xD).toFloat()
+            val dz = (state.pzD - m.zD).toFloat()
             val distSq = dx * dx + dz * dz
             val despawn = if (m.guard) 96f else 56f
             if (distSq > despawn * despawn) {
@@ -6565,8 +6568,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val a = it.next()
             animalIndex++
             a.flash = max(0f, a.flash - dt * 5f)
-            val dx = state.px - a.x
-            val dz = state.pz - a.z
+            val dx = (state.pxD - a.xD).toFloat()
+            val dz = (state.pzD - a.zD).toFloat()
             val distSq = dx * dx + dz * dz
             if (distSq > Animals.DESPAWN_RADIUS * Animals.DESPAWN_RADIUS) {
                 it.remove()
@@ -6937,8 +6940,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val it = villagers.iterator()
         while (it.hasNext()) {
             val v = it.next()
-            val pdx = state.px - v.x
-            val pdz = state.pz - v.z
+            val pdx = (state.pxD - v.xD).toFloat()
+            val pdz = (state.pzD - v.zD).toFloat()
             if (pdx * pdx + pdz * pdz > 92f * 92f) {
                 it.remove()
                 villagerRemoved = true
