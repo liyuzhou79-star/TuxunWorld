@@ -15399,6 +15399,18 @@ void main() {
             : vec3(0.12, 0.04, 0.07)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Bamboo mangrove sapling night glow
+    // (v6.265.0): tiles 70/76/141 were dead
+    // at night.
+    if (cutTile == 70 || cutTile == 76 ||
+        cutTile == 141) {
+        col += (cutTile == 70
+            ? vec3(0.04, 0.13, 0.05)
+            : cutTile == 76
+            ? vec3(0.08, 0.10, 0.03)
+            : vec3(0.05, 0.12, 0.06)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15829,6 +15841,18 @@ void main() {
         col += (cutTile == 35
             ? vec3(0.04, 0.12, 0.05)
             : vec3(0.12, 0.04, 0.07)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Bamboo mangrove sapling night glow
+    // (v6.265.0): tiles 70/76/141 were dead
+    // at night.
+    if (cutTile == 70 || cutTile == 76 ||
+        cutTile == 141) {
+        col += (cutTile == 70
+            ? vec3(0.04, 0.13, 0.05)
+            : cutTile == 76
+            ? vec3(0.08, 0.10, 0.03)
+            : vec3(0.05, 0.12, 0.06)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
