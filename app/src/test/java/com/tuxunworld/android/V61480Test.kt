@@ -66,7 +66,7 @@ class V61480Test {
             "app/src/main/java/com/tuxunworld/android/" +
                 "MainActivity.kt"
         ).readText()
-        assertTrue(main.contains("generatorVersion = 58"))
+        assertTrue(main.contains("generatorVersion = 59"))
         val cpp = repoFile("app/src/main/cpp/tuxunui.cpp")
             .readText()
         assertTrue(cpp.contains("row / 25.0f"))
@@ -74,8 +74,8 @@ class V61480Test {
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
-        assertTrue(gradle.contains("versionCode = 343"))
+        assertTrue(gradle.contains("versionCode = 344"))
         assertTrue(gradle.contains(
-            "versionName = \"6.192.0\""))
+            "versionName = \"6.193.0\""))
     }
 }

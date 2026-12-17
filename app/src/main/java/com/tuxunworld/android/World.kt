@@ -13124,7 +13124,15 @@ class World(
             v10 -> 0.78f
             else -> 0.90f
         }
-        val reedAt = if (v10) 0.76f else 0.86f
+        val reedAt = when {
+            // Wetland/swamp reeds (v6.193.0,
+            // gen v59): denser shoreline reeds.
+            // ecoCut derives from reedAt, so the
+            // early-reject follows automatically.
+            generatorVersion >= 59 -> 0.72f
+            v10 -> 0.76f
+            else -> 0.86f
+        }
         val meadowAt = when {
             generatorVersion >= 56 -> 0.78f
             v10 -> 0.82f

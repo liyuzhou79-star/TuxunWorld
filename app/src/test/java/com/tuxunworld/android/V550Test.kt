@@ -215,12 +215,12 @@ class V550Test {
         assertTrue(checked > 50)
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 58")
+                .contains("generatorVersion = 59")
         )
         assertTrue(
-            src("SaveStore.kt").contains("coerceIn(1, 58)")
+            src("SaveStore.kt").contains("coerceIn(1, 59)")
         )
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 58)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 59)"))
         assertTrue(src("World.kt").contains("Nature27."))
         // Chest hotfix wiring: detach-first attach
         // and in-place overlay rebuild on open.
@@ -240,7 +240,7 @@ class V550Test {
                 .generatorVersion
         )
         assertEquals(
-58,
+59,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
@@ -249,7 +249,7 @@ class V550Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 343"))
-        assertTrue(gradle.contains("versionName = \"6.192.0\""))
+        assertTrue(gradle.contains("versionCode = 344"))
+        assertTrue(gradle.contains("versionName = \"6.193.0\""))
     }
 }
