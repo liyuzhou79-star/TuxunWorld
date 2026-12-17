@@ -15173,6 +15173,20 @@ void main() {
             + 0.04 * sin(uTime * 13.7 + uv.y * 20.0);
         col += vec3(0.30, 0.19, 0.05) * flicker;
     }
+    // Ore glow (v6.231.0): tiles 145-148 emit faint
+    // light (5/8/5/10) but rendered dead matte.
+    if (cutTile >= 145 && cutTile <= 148) {
+        float pulse = 0.85 + 0.15 *
+            sin(uTime * 1.9 + uv.x * 34.0 + uv.y * 26.0);
+        vec3 oreCol = cutTile == 145
+            ? vec3(0.03, 0.06, 0.14)
+            : cutTile == 146
+            ? vec3(0.14, 0.11, 0.04)
+            : cutTile == 147
+            ? vec3(0.03, 0.11, 0.06)
+            : vec3(0.07, 0.13, 0.15);
+        col += oreCol * pulse;
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15454,6 +15468,20 @@ void main() {
         float flicker = 0.90 + 0.06 * sin(uTime * 7.3)
             + 0.04 * sin(uTime * 13.7 + uv.y * 20.0);
         col += vec3(0.30, 0.19, 0.05) * flicker;
+    }
+    // Ore glow (v6.231.0): tiles 145-148 emit faint
+    // light (5/8/5/10) but rendered dead matte.
+    if (cutTile >= 145 && cutTile <= 148) {
+        float pulse = 0.85 + 0.15 *
+            sin(uTime * 1.9 + uv.x * 34.0 + uv.y * 26.0);
+        vec3 oreCol = cutTile == 145
+            ? vec3(0.03, 0.06, 0.14)
+            : cutTile == 146
+            ? vec3(0.14, 0.11, 0.04)
+            : cutTile == 147
+            ? vec3(0.03, 0.11, 0.06)
+            : vec3(0.07, 0.13, 0.15);
+        col += oreCol * pulse;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
