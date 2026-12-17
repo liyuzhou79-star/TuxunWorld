@@ -13119,7 +13119,11 @@ class World(
         val v10 = generatorVersion >= 10
         val bambooAt = if (v10) 0.78f else 0.90f
         val reedAt = if (v10) 0.76f else 0.86f
-        val meadowAt = if (v10) 0.82f else 0.90f
+        val meadowAt = when {
+            generatorVersion >= 56 -> 0.78f
+            v10 -> 0.82f
+            else -> 0.90f
+        }
         val groveAt = if (v10) 0.86f else 0.93f
         val shroomAt = if (v10) 0.80f else 0.90f
         // v19 ground bonus tops out at +0.09, so the
@@ -13358,7 +13362,16 @@ class World(
                     }
                     // 32-ecosystem ground cover (v15).
                     Survival.Biome.FLOWER_PLAINS -> if (
-                        hi > SEA + 1 && roll > 0.80f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 56
+                        ) {
+                            // Flower plains (v6.184.0,
+                            // gen v56): denser blooms,
+                            // five-colour mix same.
+                            0.76f
+                        } else {
+                            0.80f
+                        }
                     ) {
                         put(
                             gx, hi + 1, gz,
