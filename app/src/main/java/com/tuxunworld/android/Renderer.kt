@@ -15197,6 +15197,15 @@ void main() {
             : vec3(0.07, 0.13, 0.15);
         col += oreCol * pulse;
     }
+    // Ember glow (v6.233.0): tiles 53/55 emit 9/13
+    // but rendered dead matte in the lava layer.
+    if (cutTile == 53 || cutTile == 55) {
+        float pulse = 0.80 + 0.20 *
+            sin(uTime * 2.0 + uv.x * 40.0 + uv.y * 30.0);
+        col += (cutTile == 55
+            ? vec3(0.30, 0.10, 0.02)
+            : vec3(0.18, 0.06, 0.01)) * pulse;
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15492,6 +15501,15 @@ void main() {
             ? vec3(0.03, 0.11, 0.06)
             : vec3(0.07, 0.13, 0.15);
         col += oreCol * pulse;
+    }
+    // Ember glow (v6.233.0): tiles 53/55 emit 9/13
+    // but rendered dead matte in the lava layer.
+    if (cutTile == 53 || cutTile == 55) {
+        float pulse = 0.80 + 0.20 *
+            sin(uTime * 2.0 + uv.x * 40.0 + uv.y * 30.0);
+        col += (cutTile == 55
+            ? vec3(0.30, 0.10, 0.02)
+            : vec3(0.18, 0.06, 0.01)) * pulse;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
