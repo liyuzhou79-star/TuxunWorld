@@ -4094,7 +4094,13 @@ class MainActivity : Activity() {
         mainPos = null
         dimPos = null
         val dimEdits = LanProtocol.decodeBytes(world.dimEditsB64)
-        if (dimEdits != null) {
+        // Dimension cap (v6.204.0): main edits were
+        // bounded by MAX_WORLD_BYTES but dimension
+        // edits were not; oversized dimension edits
+        // drop whole instead of kicking the guest.
+        if (dimEdits != null &&
+            dimEdits.size <= LanProtocol.MAX_WORLD_BYTES
+        ) {
             val dim = World(
                 World.StarDimension.seedFor(world.seed),
                 generatorVersion = 1, exaggerated = false, dimension = 1
