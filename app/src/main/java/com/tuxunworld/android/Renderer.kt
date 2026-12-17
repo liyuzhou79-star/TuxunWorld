@@ -12535,8 +12535,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             var bestIdx = 0
             var bestDist = Int.MAX_VALUE
             var bestHot = false
-            for (gi in genScratch.indices) {
+            // Count hoist (v6.242.0): no indices
+            // range per install round.
+            val genCount = genScratch.size
+            var gi = 0
+            while (gi < genCount) {
                 val cand = genScratch[gi]
+                gi++
                 val candDist = ChunkPipeline.distance(
                     cand.cx, cand.cz, ccx, ccz
                 )
@@ -12547,7 +12552,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     (candHot == bestHot &&
                         candDist < bestDist)
                 ) {
-                    bestIdx = gi
+                    bestIdx = gi - 1
                     bestDist = candDist
                     bestHot = candHot
                 }
