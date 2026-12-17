@@ -1,0 +1,32 @@
+package com.tuxunworld.android
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class V62860Test {
+    private fun repoFile(path: String): File {
+        var dir: File? = File(System.getProperty("user.dir"))
+        while (dir != null) {
+            val f = File(dir, path)
+            if (f.exists()) return f
+            dir = dir.parentFile
+        }
+        return File(path)
+    }
+
+    @Test
+    fun sectionPackScanHoist() {
+        val src = repoFile(
+            "app/src/main/java/com/tuxunworld/android/World.kt"
+        ).readText()
+        assertTrue(src.contains("Section pack scan hoist (v6.286.0)"))
+        assertTrue(src.contains("while (++local < sectionCellCount)"))
+        assertTrue(!src.contains("section.indices"))
+        assertTrue(TemplateIsolation.TABLE.size >= 70)
+        val gradle = repoFile("app/build.gradle.kts").readText()
+        assertTrue(gradle.contains("versionCode = 437"))
+        assertTrue(gradle.contains(
+            "versionName = \"6.286.0\""))
+    }
+}

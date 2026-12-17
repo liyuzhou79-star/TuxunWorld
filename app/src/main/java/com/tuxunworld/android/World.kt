@@ -1675,7 +1675,11 @@ class ChunkColumn {
         // the packed bytes are identical.
         var word = 0
         var shift = 0
-        for (local in section.indices) {
+        // Section pack scan hoist (v6.286.0):
+        // count once, no indices range.
+        val sectionCellCount = section.size
+        var local = -1
+        while (++local < sectionCellCount) {
             val index = scratch.seenIndex[section[local].toInt()]
             data[word] = data[word] or
                 (index.toLong() shl shift)
