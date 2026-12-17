@@ -2907,7 +2907,10 @@ class MainActivity : Activity() {
         val held = t.cursor ?: return false
         var left = held.count
         synchronized(state.chestLock) {
-            for (i in t.chest.indices) {
+            // Chest scan hoist (v6.262.0): while steps.
+            val chestCount = t.chest.size
+            var i = -1
+            while (++i < chestCount) {
                 if (left <= 0) break
                 val slot = t.chest[i]
                 if (!slot.isEmpty && slot.item == held.item &&
@@ -2920,7 +2923,8 @@ class MainActivity : Activity() {
                     left -= move
                 }
             }
-            for (i in t.chest.indices) {
+            i = -1
+            while (++i < chestCount) {
                 if (left <= 0) break
                 if (t.chest[i].isEmpty) {
                     val move = minOf(Inventory.MAX_STACK, left)
