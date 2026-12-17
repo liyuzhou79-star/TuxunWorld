@@ -14152,11 +14152,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
         }
         var kept = 0
-        for (li in structureLights.indices) {
+        // Count hoist (v6.234.0): no indices range,
+        // shared by both passes below.
+        val structureLightCount = structureLights.size
+        var li = 0
+        while (li < structureLightCount) {
             val verdict =
                 structureLightKept(w, structureLights[li])
             structureKeptScratch[li] = verdict
             if (verdict) kept++
+            li++
         }
         if (placed + kept == 0) return ChunkMesher.EMPTY_TORCHES
         val torches = FloatArray((placed + kept) * 4)
@@ -14172,10 +14177,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 cx + dx, cz + dz, placedScale, torches, count
             )
         }
-        for (li in structureLights.indices) {
-            if (!structureKeptScratch[li]) continue
+        li = 0
+        while (li < structureLightCount) {
+            val cur = li++
+            if (!structureKeptScratch[cur]) continue
             if (count + 4 > torches.size) break
-            val light = structureLights[li]
+            val light = structureLights[cur]
             torches[count++] = light[0]
             torches[count++] = light[1]
             torches[count++] = light[2]
