@@ -13808,8 +13808,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Reused id list (v1.60.0): was an ArrayList plus
         // a toIntArray copy per unloaded chunk.
         var idCount = 0
-        for (bi in mesh.bands.indices) {
+        // Count hoist (v6.240.0): no indices ranges
+        // in mesh teardown/upload tail loops.
+        val delBandCount = mesh.bands.size
+        var bi = 0
+        while (bi < delBandCount) {
             val band = mesh.bands[bi]
+            bi++
             deleteVao(band.opaqueVao)
             deleteVao(band.transVao)
             band.opaqueVao = 0
@@ -13835,8 +13840,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             GLES30.glDeleteBuffers(idCount, glIdListScratch, 0)
             idCount = 0
         }
-        for (gi in mesh.groups.indices) {
+        val delGroupCount = mesh.groups.size
+        var gi = 0
+        while (gi < delGroupCount) {
             val group = mesh.groups[gi]
+            gi++
             deleteVao(group.vao)
             group.vao = 0
             if (group.vbo != 0) {
@@ -14366,8 +14374,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         result.upPackedDone = true
         result.upBand = result.bands.size
         if (result.upOk) {
-            for (g in result.newGroups.indices) {
+            val newGroupCount = result.newGroups.size
+            var g = 0
+            while (g < newGroupCount) {
                 val group = result.newGroups[g]
+                g++
                 val ids = IntArray(1)
                 GLES30.glGenVertexArrays(1, ids, 0)
                 if (ids[0] == 0 || group.vbo == 0 ||
@@ -14397,8 +14408,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (!result.upOk) {
             // Drop the fresh groups, keep the old mesh
             // drawing, queue the self-heal remesh.
-            for (g in result.newGroups.indices) {
+            val failGroupCount = result.newGroups.size
+            var g = 0
+            while (g < failGroupCount) {
                 val group = result.newGroups[g]
+                g++
                 deleteVao(group.vao)
                 val ids = IntArray(2)
                 var n = 0
@@ -14417,8 +14431,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         deleteMeshBuffers(mesh)
         mesh.uploadedAtMs = uploadedAt
         mesh.bands.clear()
-        for (bi in result.bands.indices) {
+        val resultBandCount = result.bands.size
+        var bi = 0
+        while (bi < resultBandCount) {
             val data = result.bands[bi]
+            bi++
             val band = ChunkMesh.Band()
             band.minY = data.minY
             band.maxY = data.maxY
@@ -14661,8 +14678,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         mesh.meshedEmpty = result.bands.isEmpty()
         setDeepDeferred(mesh, result.deepDeferredFaces)
         var anyDrawable = false
-        for (bi in mesh.bands.indices) {
+        val drawableBandCount = mesh.bands.size
+        var bi = 0
+        while (bi < drawableBandCount) {
             val band = mesh.bands[bi]
+            bi++
             if ((band.opaqueVao != 0 &&
                     band.opaqueCount > 0) ||
                 (band.transVao != 0 &&
