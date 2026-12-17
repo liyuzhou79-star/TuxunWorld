@@ -2752,7 +2752,11 @@ object Textures {
                 argb(196, 84, 72), argb(84, 140, 196),
                 argb(110, 176, 96), argb(232, 176, 72)
             )
-            for (i in jars.indices) {
+            // Jar scan hoist (v6.282.0): count
+            // once, no indices range.
+            val jarCount = jars.size
+            var i = -1
+            while (++i < jarCount) {
                 val jx = 6 + i * 6
                 for (y in 7..11) for (x in jx until jx + 4) {
                     c.set(x, y, jars[i])
