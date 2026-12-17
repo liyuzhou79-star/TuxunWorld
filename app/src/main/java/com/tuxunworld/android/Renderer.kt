@@ -11204,6 +11204,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     }
 
     private fun tickDrops(dt: Float) {
+        // Frame hoist (v6.228.0): player pos, despawn
+        // square and dt terms once, not per drop.
+        val pxD = state.pxD
+        val pzD = state.pzD
+        val eyeY = state.py + 0.9f
+        val despawn = ChunkPipeline.DROP_DESPAWN_DIST
+        val despawnSq = despawn * despawn
+        val dtD = dt.toDouble()
+        val gravDt = 18f * dt
         val it = drops.iterator()
         while (it.hasNext()) {
             val d = it.next()
@@ -11215,16 +11224,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // px-d.x quantizes to whole blocks near
             // 10M, breaking the 3.4-block magnet and
             // 0.95-block pickup radii.
-            val farX = (state.pxD - d.xD).toFloat()
-            val farZ = (state.pzD - d.zD).toFloat()
-            val despawn = ChunkPipeline.DROP_DESPAWN_DIST
-            if (farX * farX + farZ * farZ > despawn * despawn) {
+            val farX = (pxD - d.xD).toFloat()
+            val farZ = (pzD - d.zD).toFloat()
+            if (farX * farX + farZ * farZ > despawnSq) {
                 it.remove()
                 recycleDrop(d)
                 continue
             }
             val dx = farX
-            val dy = (state.py + 0.9f) - d.y
+            val dy = eyeY - d.y
             val dz = farZ
             // Squared gate (v1.39.0): most drops sit outside
             // magnet/pickup range and never need the root.
@@ -11250,13 +11258,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
                 d.vx *= 0.86f; d.vy *= 0.86f; d.vz *= 0.86f
             } else if (!resting) {
-                d.vy -= 18f * dt
+                d.vy -= gravDt
                 d.vx *= 0.98f; d.vz *= 0.98f
             }
             if (!resting) {
-                d.xD += (d.vx * dt).toDouble()
+                d.xD += d.vx * dtD
                 d.y += d.vy * dt
-                d.zD += (d.vz * dt).toDouble()
+                d.zD += d.vz * dtD
                 // Rest on top of solid blocks, little bounce.
                 val below = state.world.get(
                     floor(d.xD).toInt(),
