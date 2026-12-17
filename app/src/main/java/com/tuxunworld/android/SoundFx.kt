@@ -466,7 +466,11 @@ object SoundFx {
                     val samples = ShortArray(rate * 2)
                     var last = 0f
                     val r = Random(99)
-                    for (i in samples.indices) {
+                    // Rain sample scan hoist (v6.284.0):
+                    // count once, no indices range.
+                    val sampleCount = samples.size
+                    var i = -1
+                    while (++i < sampleCount) {
                         val white = r.nextFloat() * 2f - 1f
                         last += 0.18f * (white - last)
                         val fade = minOf(1f, minOf(i, samples.size - i) / 2205f)
