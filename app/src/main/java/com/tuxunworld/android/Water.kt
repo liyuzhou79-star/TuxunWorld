@@ -45,6 +45,13 @@ package com.tuxunworld.android
 object Fluid {
     enum class Kind { WATER, LAVA }
 
+    // Corner-height 3x3 grid scratch (v6.209.0):
+    // cornerHeights runs per fluid cell while meshing;
+    // one reused grid per thread instead of a fresh
+    // FloatArray(9) per call. Not reentrant.
+    private val cornerGridScratch =
+        ThreadLocal.withInitial { FloatArray(9) }
+
     /** New fluid cells one edit event may create. */
     fun eventBudget(kind: Kind): Int = when (kind) {
         Kind.WATER -> 768
@@ -579,7 +586,7 @@ object Fluid {
         }
         // 3x3 surface-height grid read once; each corner
         // averages the four cells touching it.
-        val grid = FloatArray(9)
+        val grid = cornerGridScratch.get()
         for (dz in -1..1) {
             for (dx in -1..1) {
                 grid[(dz + 1) * 3 + (dx + 1)] =
