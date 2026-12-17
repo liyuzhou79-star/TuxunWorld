@@ -38,7 +38,7 @@ class V6900Test {
                     "app/build.gradle.kts"
             )
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 388"))
-        assertTrue(gradle.contains("versionName = \"6.237.0\""))
+        assertTrue(gradle.contains("versionCode = 389"))
+        assertTrue(gradle.contains("versionName = \"6.238.0\""))
     }
 }

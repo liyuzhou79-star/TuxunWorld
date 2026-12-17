@@ -947,15 +947,22 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             }
         }
         // Cart-cart: simple push-apart with velocity sharing.
-        for (a in carts.indices) {
-            for (b in a + 1 until carts.size) {
-                val ca = carts[a]
+        // Count hoist (v6.238.0): no indices range and
+        // no size re-read per pair; 0.7225f is 0.85^2.
+        val cartCount = carts.size
+        var a = 0
+        while (a < cartCount) {
+            val ca = carts[a]
+            var b = a + 1
+            a++
+            while (b < cartCount) {
                 val cb = carts[b]
+                b++
                 if (ca.dimension != dim || cb.dimension != dim) continue
                 val dx = (cb.xD - ca.xD).toFloat()
                 val dz = (cb.zD - ca.zD).toFloat()
                 val dist2 = dx * dx + dz * dz
-                if (dist2 > 0.85f * 0.85f || dist2 < 0.0001f) continue
+                if (dist2 > 0.7225f || dist2 < 0.0001f) continue
                 val dist = sqrt(dist2)
                 val nx = dx / dist
                 val nz = dz / dist

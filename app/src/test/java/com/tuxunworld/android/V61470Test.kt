@@ -109,8 +109,8 @@ class V61470Test {
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
-        assertTrue(gradle.contains("versionCode = 388"))
+        assertTrue(gradle.contains("versionCode = 389"))
         assertTrue(gradle.contains(
-            "versionName = \"6.237.0\""))
+            "versionName = \"6.238.0\""))
     }
 }
