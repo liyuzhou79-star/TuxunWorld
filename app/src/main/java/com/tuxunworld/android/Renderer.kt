@@ -15477,6 +15477,14 @@ void main() {
             : vec3(0.05, 0.03, 0.09)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Brick night glow (v6.279.0): tiles
+    // 123/124 were dead at night.
+    if (cutTile == 123 || cutTile == 124) {
+        col += (cutTile == 123
+            ? vec3(0.03, 0.08, 0.03)
+            : vec3(0.03, 0.05, 0.11)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15985,6 +15993,14 @@ void main() {
         col += (cutTile == 144
             ? vec3(0.13, 0.06, 0.02)
             : vec3(0.05, 0.03, 0.09)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Brick night glow (v6.279.0): tiles
+    // 123/124 were dead at night.
+    if (cutTile == 123 || cutTile == 124) {
+        col += (cutTile == 123
+            ? vec3(0.03, 0.08, 0.03)
+            : vec3(0.03, 0.05, 0.11)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
