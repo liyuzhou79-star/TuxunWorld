@@ -1209,6 +1209,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // immediately and none re-enters, so one
     // reused array replaces per-call allocation.
     private val lookDirScratch = FloatArray(3)
+    // Remote nameplate vertex scratch (v6.191.0):
+    // refilled per player per frame instead of a
+    // fresh floatArrayOf(36) each time.
+    private val nameVertsScratch = FloatArray(36)
     private val particlePool = ArrayList<Particle>()
 
     private fun obtainParticle(
@@ -9227,14 +9231,25 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val cz = p.z
             val hw = 0.85f
             val hh = 0.21f
-            val verts = floatArrayOf(
-                cx - rx * hw, cy - hh, cz - rz * hw, 0f, 1f, 1f,
-                cx + rx * hw, cy - hh, cz + rz * hw, 1f, 1f, 1f,
-                cx + rx * hw, cy + hh, cz + rz * hw, 1f, 0f, 1f,
-                cx - rx * hw, cy - hh, cz - rz * hw, 0f, 1f, 1f,
-                cx + rx * hw, cy + hh, cz + rz * hw, 1f, 0f, 1f,
-                cx - rx * hw, cy + hh, cz - rz * hw, 0f, 0f, 1f
-            )
+            val verts = nameVertsScratch
+            verts[0] = cx - rx * hw; verts[1] = cy - hh
+            verts[2] = cz - rz * hw; verts[3] = 0f
+            verts[4] = 1f; verts[5] = 1f
+            verts[6] = cx + rx * hw; verts[7] = cy - hh
+            verts[8] = cz + rz * hw; verts[9] = 1f
+            verts[10] = 1f; verts[11] = 1f
+            verts[12] = cx + rx * hw; verts[13] = cy + hh
+            verts[14] = cz + rz * hw; verts[15] = 1f
+            verts[16] = 0f; verts[17] = 1f
+            verts[18] = cx - rx * hw; verts[19] = cy - hh
+            verts[20] = cz - rz * hw; verts[21] = 0f
+            verts[22] = 1f; verts[23] = 1f
+            verts[24] = cx + rx * hw; verts[25] = cy + hh
+            verts[26] = cz + rz * hw; verts[27] = 1f
+            verts[28] = 0f; verts[29] = 1f
+            verts[30] = cx - rx * hw; verts[31] = cy + hh
+            verts[32] = cz - rz * hw; verts[33] = 0f
+            verts[34] = 0f; verts[35] = 1f
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
             val buf = directBuffer(verts.size)
             buf.put(verts).position(0)
