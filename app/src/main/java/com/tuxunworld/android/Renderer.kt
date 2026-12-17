@@ -15332,6 +15332,15 @@ void main() {
             (0.85 + 0.15 * sin(uTime * 2.6 +
                 uv.x * 30.0));
     }
+    // Enchant/star-sand glow (v6.251.0): tiles
+    // 49/51 were dead matte magic blocks.
+    if (cutTile == 49 || cutTile == 51) {
+        float pulse = 0.82 + 0.18 *
+            sin(uTime * 1.8 + uv.x * 34.0 + uv.y * 26.0);
+        col += (cutTile == 49
+            ? vec3(0.10, 0.04, 0.16)
+            : vec3(0.13, 0.10, 0.03)) * pulse;
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15696,6 +15705,15 @@ void main() {
         col += vec3(0.14, 0.09, 0.02) *
             (0.85 + 0.15 * sin(uTime * 2.6 +
                 uv.x * 30.0));
+    }
+    // Enchant/star-sand glow (v6.251.0): tiles
+    // 49/51 were dead matte magic blocks.
+    if (cutTile == 49 || cutTile == 51) {
+        float pulse = 0.82 + 0.18 *
+            sin(uTime * 1.8 + uv.x * 34.0 + uv.y * 26.0);
+        col += (cutTile == 49
+            ? vec3(0.10, 0.04, 0.16)
+            : vec3(0.13, 0.10, 0.03)) * pulse;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
