@@ -1,0 +1,31 @@
+package com.tuxunworld.android
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class V62870Test {
+    private fun repoFile(path: String): File {
+        var dir: File? = File(System.getProperty("user.dir"))
+        while (dir != null) {
+            val f = File(dir, path)
+            if (f.exists()) return f
+            dir = dir.parentFile
+        }
+        return File(path)
+    }
+
+    @Test
+    fun stairDeepNightGlow() {
+        val ren = repoFile(
+            "app/src/main/java/com/tuxunworld/android/Renderer.kt"
+        ).readText()
+        assertTrue(ren.contains("Stair deep night glow (v6.287.0)"))
+        assertTrue(ren.contains("cutTile >= 132 && cutTile <= 134"))
+        assertTrue(TemplateIsolation.TABLE.size >= 70)
+        val gradle = repoFile("app/build.gradle.kts").readText()
+        assertTrue(gradle.contains("versionCode = 438"))
+        assertTrue(gradle.contains(
+            "versionName = \"6.287.0\""))
+    }
+}
