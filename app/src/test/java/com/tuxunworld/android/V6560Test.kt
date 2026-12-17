@@ -31,7 +31,7 @@ class V6560Test {
             Plants.leafParticleColor(Blocks.BIG_LEAF)
         )
         assertEquals(
-            0xFF8ED957.toInt(),
+            0xFF6FA85C.toInt(),
             Plants.leafParticleColor(Blocks.BAMBOO)
         )
     }

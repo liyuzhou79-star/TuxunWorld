@@ -30,7 +30,7 @@ class V61420Test {
             main.indexOf("private fun openInventory()")
         ).take(1200)
         assertTrue(!open.contains("openNativePanel"))
-        assertTrue(main.contains("CreativeBag.TOP_TABS"))
+        assertTrue(main.contains("CreativeBag.SINGLE_TABS"))
         // Classic 9-column full-width grid.
         assertEquals(9, BagLayout.STORAGE_COLS)
         assertEquals(9, BagLayout.cols(884f))

@@ -50,7 +50,7 @@ class V61520Test {
         assertTrue(found.all {
             Items.name(it).contains("砖")
         })
-        assertEquals(6, CreativeBag.TOP_TABS.size)
+        assertEquals(6, CreativeBag.SINGLE_TABS.size)
         assertEquals(4, CreativeBag.BOTTOM_TABS.size)
     }
 
@@ -83,7 +83,7 @@ class V61520Test {
                 "MainActivity.kt"
         ).readText()
         assertTrue(main.contains("refreshCreativeBag()"))
-        assertTrue(main.contains("CreativeBag.TOP_TABS"))
+        assertTrue(main.contains("CreativeBag.SINGLE_TABS"))
         // Old creative branch markers are gone.
         assertFalse(main.contains(
             "Category tabs + info + hotbar row"))

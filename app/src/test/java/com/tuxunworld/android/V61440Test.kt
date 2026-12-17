@@ -26,7 +26,7 @@ class V61440Test {
             Survival.Biome.OAK_FOREST,
             Survival.Biome.CONIFER_FOREST,
             Survival.Biome.CHERRY, Survival.Biome.MAPLE,
-            Survival.Biome.BAMBOO, Survival.Biome.SAVANNA,
+            Survival.Biome.SAVANNA,
             Survival.Biome.GRASSLAND,
             Survival.Biome.FLOWER_PLAINS,
             Survival.Biome.SWAMP, Survival.Biome.WETLAND,
