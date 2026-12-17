@@ -103,6 +103,13 @@ class HudView(
     private val hudPathScratch = Path()
     private val minimapRectScratch = RectF()
     private val minimapSampleScratch = IntArray(3)
+    // Fallback HUD label caches (v6.194.0): the
+    // marker distance and level strings rebuilt
+    // every frame even when the value held still.
+    private var markerLabelValue = Int.MIN_VALUE
+    private var markerLabelCache = ""
+    private var levelLabelValue = Int.MIN_VALUE
+    private var levelLabelCache = 
     // Fallback minimap colour cache (v6.185.0):
     // resample only when the centre moves a whole
     // cell (STEP blocks) or the world switches;
@@ -742,7 +749,12 @@ class HudView(
             path.close()
             canvas.drawPath(path, paint)
         }
-        val label = dist.toInt().toString() + "格"
+        val distInt = dist.toInt()
+        if (distInt != markerLabelValue) {
+            markerLabelValue = distInt
+            markerLabelCache = distInt.toString() + "格"
+        }
+        val label = markerLabelCache
         textPaint.textSize = dp(12f)
         textPaint.color = 0xFFFFD9D9.toInt()
         val tw = textPaint.measureText(label)
@@ -1126,8 +1138,13 @@ class HudView(
         textPaint.textSize =
             dp(15f * Perf.fontScale(state.fontScaleIndex))
         textPaint.color = 0xFF9FE8A8.toInt()
+        if (state.experience.level != levelLabelValue) {
+            levelLabelValue = state.experience.level
+            levelLabelCache =
+                state.experience.level.toString()
+        }
         canvas.drawText(
-            state.experience.level.toString(),
+            levelLabelCache,
             (first.left + last.right) / 2f, barY - dp(4f), textPaint
         )
         textPaint.color = Color.WHITE
