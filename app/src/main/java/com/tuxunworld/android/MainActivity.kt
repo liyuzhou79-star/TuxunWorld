@@ -5547,6 +5547,14 @@ class MainActivity : Activity() {
         try {
             val legacyBin = File(filesDir, "world_save.bin")
             if (!legacyBin.exists()) return
+            // Size cap (v6.198.0): same 64MB bound as
+            // the world-bin read (v6.195.0); migration
+            // runs on the startup path.
+            if (legacyBin.length() >
+                SaveStore.MAX_WORLD_FILE_BYTES
+            ) {
+                return
+            }
             if (saveStore.list().isNotEmpty()) return
             val bytes = legacyBin.readBytes()
             val seed = World.seedFromEncoded(bytes) ?: DEFAULT_SEED
