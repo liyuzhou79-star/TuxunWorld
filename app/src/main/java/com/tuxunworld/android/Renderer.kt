@@ -11307,8 +11307,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         cubeData.clear()
         val colorData = dropColorData
         colorData.clear()
-        for (di in drops.indices) {
+        // Count hoist (v6.230.0): no indices range.
+        val dropCount = drops.size
+        var di = 0
+        while (di < dropCount) {
             val d = drops[di]
+            di++
             val bob = sin(d.age * 3.4f) * 0.06f
             val cy = d.y + bob
             // Relative to render origin (v1.81.0):
