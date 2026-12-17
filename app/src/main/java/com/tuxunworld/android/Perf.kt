@@ -237,7 +237,11 @@ object Perf {
         var bestSameRate = 0f
         var bestAny = -1
         var bestAnyRate = 0f
-        for (i in modes.indices) {
+        // Mode scan hoist (v6.280.0): count
+        // once, no indices range.
+        val modeCount = modes.size
+        var i = -1
+        while (++i < modeCount) {
             val rate = rates.getOrElse(i) { 0f }
             if (rate > bestAnyRate) {
                 bestAnyRate = rate
