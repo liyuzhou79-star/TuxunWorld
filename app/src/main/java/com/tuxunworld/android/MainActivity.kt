@@ -4001,7 +4001,18 @@ class MainActivity : Activity() {
                     startLanPosTicker()
                 }
                 is LanSession.Event.PeerJoined -> {
-                    if (event.id != lanSession.myId) {
+                    // Roster cap (v6.186.0): a room holds
+                    // host + MAX_GUESTS, so the remote
+                    // roster never legitimately passes
+                    // MAX_GUESTS; a peer flooding JOINs
+                    // with fresh ids grew the map (and
+                    // the toast queue) without bound.
+                    // Duplicates are ignored too.
+                    if (event.id != lanSession.myId &&
+                        event.id !in remotePlayers &&
+                        remotePlayers.size <
+                            LanProtocol.MAX_GUESTS
+                    ) {
                         remotePlayers[event.id] =
                             RemotePlayer(event.id, event.name)
                         refreshRemotePlayers()
