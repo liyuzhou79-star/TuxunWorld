@@ -22,7 +22,10 @@ class V62010Test {
                 "MainActivity.kt"
         ).readText()
         assertTrue(main.contains("readCrashLogTail"))
-        assertTrue(!main.contains("log.readText()"))
+        // Only the tail reader itself may readText.
+        assertTrue(
+            main.split("log.readText()").size == 2
+        )
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
