@@ -15506,6 +15506,16 @@ void main() {
             : vec3(0.11, 0.06, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Stair cover night glow (v6.285.0):
+    // tiles 129-131 were dead at night.
+    if (cutTile >= 129 && cutTile <= 131) {
+        col += (cutTile == 129
+            ? vec3(0.06, 0.06, 0.06)
+            : cutTile == 130
+            ? vec3(0.05, 0.10, 0.03)
+            : vec3(0.03, 0.08, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16043,6 +16053,16 @@ void main() {
             : cutTile == 127
             ? vec3(0.03, 0.05, 0.11)
             : vec3(0.11, 0.06, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Stair cover night glow (v6.285.0):
+    // tiles 129-131 were dead at night.
+    if (cutTile >= 129 && cutTile <= 131) {
+        col += (cutTile == 129
+            ? vec3(0.06, 0.06, 0.06)
+            : cutTile == 130
+            ? vec3(0.05, 0.10, 0.03)
+            : vec3(0.03, 0.08, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
