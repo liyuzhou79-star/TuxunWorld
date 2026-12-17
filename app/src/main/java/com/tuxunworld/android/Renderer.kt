@@ -15391,6 +15391,14 @@ void main() {
             : vec3(0.14, 0.10, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Sprout berry crop night glow (v6.263.0):
+    // tiles 35/36 were dead at night.
+    if (cutTile == 35 || cutTile == 36) {
+        col += (cutTile == 35
+            ? vec3(0.04, 0.12, 0.05)
+            : vec3(0.12, 0.04, 0.07)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15813,6 +15821,14 @@ void main() {
         col += (cutTile == 37
             ? vec3(0.05, 0.11, 0.04)
             : vec3(0.14, 0.10, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Sprout berry crop night glow (v6.263.0):
+    // tiles 35/36 were dead at night.
+    if (cutTile == 35 || cutTile == 36) {
+        col += (cutTile == 35
+            ? vec3(0.04, 0.12, 0.05)
+            : vec3(0.12, 0.04, 0.07)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
