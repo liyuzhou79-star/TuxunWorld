@@ -13320,13 +13320,19 @@ class World(
                         )
                     }
                     Survival.Biome.GLACIER -> if (hi > SEA &&
-                        roll > if (generatorVersion >= 49) {
-                            // Glacier pillars (v6.163.0,
-                            // gen v49): denser signature
-                            // ice, same height formula.
-                            0.92f
-                        } else {
-                            0.955f
+                        roll > when {
+                            generatorVersion >= 63 -> {
+                                // Glacier pillars
+                                // (v6.205.0, gen v63):
+                                // denser still.
+                                0.88f
+                            }
+                            generatorVersion >= 49 -> {
+                                // Glacier pillars
+                                // (v6.163.0, gen v49).
+                                0.92f
+                            }
+                            else -> 0.955f
                         }
                     ) {
                         val tall = 2 + (roll * 60f).toInt() % 4
@@ -13669,7 +13675,16 @@ class World(
                         )
                     } else if (
                         generatorVersion >= 49 &&
-                        hi > SEA + 3 && roll > 0.94f
+                        hi > SEA + 3 && roll > if (
+                            generatorVersion >= 63
+                        ) {
+                            // Volcano embers
+                            // (v6.205.0, gen v63):
+                            // denser.
+                            0.90f
+                        } else {
+                            0.94f
+                        }
                     ) {
                         // Volcano embers (v6.163.0,
                         // gen v49): ember rocks between
