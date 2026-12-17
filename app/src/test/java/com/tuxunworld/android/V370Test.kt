@@ -448,7 +448,7 @@ class V370Test {
         )
         assertTrue(renderer.contains("Fluid.flowVector("))
         assertTrue(renderer.contains("Fluid.buoyancyVy("))
-        assertTrue(renderer.contains("enqueueFlow(c[0] + 1"))
+        assertTrue(renderer.contains("enqueueFlow(cx + 1"))
         val mesher = source("ChunkMesher.kt")
         assertTrue(mesher.contains("Fluid.cornerHeights("))
         assertTrue(mesher.contains("FLAG_LAVA"))
