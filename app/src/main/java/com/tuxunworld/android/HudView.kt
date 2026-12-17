@@ -103,6 +103,15 @@ class HudView(
     private val hudPathScratch = Path()
     private val minimapRectScratch = RectF()
     private val minimapSampleScratch = IntArray(3)
+    // Fallback minimap colour cache (v6.185.0):
+    // resample only when the centre moves a whole
+    // cell (STEP blocks) or the world switches;
+    // the arrow still draws every frame.
+    private val minimapColorCache =
+        IntArray(Minimap.SIZE * Minimap.SIZE)
+    private var minimapCacheX = Int.MIN_VALUE
+    private var minimapCacheZ = Int.MIN_VALUE
+    private var minimapCacheWorld: World? = null
     private val labelRectScratch = RectF()
     private val hitRectScratch = RectF()
 
@@ -774,13 +783,35 @@ class HudView(
         // surface), so the same place is the same colour
         // on both maps.
         val scratch = minimapSampleScratch
+        if (minimapCacheWorld !== w ||
+            kotlin.math.abs(bx - minimapCacheX) >=
+                Minimap.STEP ||
+            kotlin.math.abs(bz - minimapCacheZ) >=
+                Minimap.STEP
+        ) {
+            minimapCacheWorld = w
+            minimapCacheX = bx
+            minimapCacheZ = bz
+            for (dz in -Minimap.RADIUS..Minimap.RADIUS) {
+                for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
+                    val x = bx + dx * Minimap.STEP
+                    val z = bz + dz * Minimap.STEP
+                    minimapColorCache[
+                        (dz + Minimap.RADIUS) *
+                            Minimap.SIZE +
+                            (dx + Minimap.RADIUS)
+                    ] = MapEngine.colorAt(
+                        w, x, z, Minimap.STEP, scratch
+                    )
+                }
+            }
+        }
         for (dz in -Minimap.RADIUS..Minimap.RADIUS) {
             for (dx in -Minimap.RADIUS..Minimap.RADIUS) {
-                val x = bx + dx * Minimap.STEP
-                val z = bz + dz * Minimap.STEP
-                paint.color = MapEngine.colorAt(
-                    w, x, z, Minimap.STEP, scratch
-                )
+                paint.color = minimapColorCache[
+                    (dz + Minimap.RADIUS) * Minimap.SIZE +
+                        (dx + Minimap.RADIUS)
+                ]
                 val left = rect.left + (dx + Minimap.RADIUS) * cell
                 val top = rect.top + (dz + Minimap.RADIUS) * cell
                 canvas.drawRect(left, top, left + cell + 0.6f, top + cell + 0.6f, paint)
