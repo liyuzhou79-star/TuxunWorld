@@ -409,7 +409,11 @@ object Fluid {
         var candPacked = 0L
         var candCount = 0
         var bestDrop = Int.MAX_VALUE
-        for (i in DIRS.indices) {
+        // Water dir scan hoist (v6.274.0):
+        // count once, no indices range.
+        val dirCount = DIRS.size
+        var i = -1
+        while (++i < dirCount) {
             val dir = DIRS[i]
             val nx = x + dir[0]
             val nz = z + dir[1]
