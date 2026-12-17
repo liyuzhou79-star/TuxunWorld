@@ -873,7 +873,11 @@ object ChunkMesher {
             groupVertBase[g] =
                 base + band.transFaces * 4
         }
-        for (g in groupFaces.indices) {
+        // Packed group scan hoist (v6.266.0):
+        // count once, no indices range.
+        val groupCount = groupFaces.size
+        var g = -1
+        while (++g < groupCount) {
             indexBufs[g].position(0)
             groups.add(
                 PackedGroup(
