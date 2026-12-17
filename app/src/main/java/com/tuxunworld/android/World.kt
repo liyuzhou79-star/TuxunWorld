@@ -14744,16 +14744,18 @@ class World(
             // checked, so a negative index wrapped
             // through Kotlin's signed % into negative
             // ox/oz and still placed a block off-island.
-            if (index !in 0 until
+            if (index in 0 until
                 LEGACY_SX * LEGACY_SZ * HEIGHT
             ) {
-                continue
-            }
-            val ox = index % LEGACY_SX
-            val oz = (index / LEGACY_SX) % LEGACY_SZ
-            val oy = index / (LEGACY_SX * LEGACY_SZ)
-            if (oy in 0 until HEIGHT) {
-                set(ox - LEGACY_SX / 2, oy, oz - LEGACY_SZ / 2, block)
+                val ox = index % LEGACY_SX
+                val oz = (index / LEGACY_SX) % LEGACY_SZ
+                val oy = index / (LEGACY_SX * LEGACY_SZ)
+                if (oy in 0 until HEIGHT) {
+                    set(
+                        ox - LEGACY_SX / 2, oy,
+                        oz - LEGACY_SZ / 2, block
+                    )
+                }
             }
         }
         return true
