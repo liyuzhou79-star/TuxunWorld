@@ -58,7 +58,7 @@ class V6350Test {
         assertTrue(tpl.contains("OLDTOWN_RADIUS_U"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 400"))
-        assertTrue(gradle.contains("versionName = \"6.249.0\""))
+        assertTrue(gradle.contains("versionCode = 401"))
+        assertTrue(gradle.contains("versionName = \"6.250.0\""))
     }
 }

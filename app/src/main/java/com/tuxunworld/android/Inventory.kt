@@ -205,7 +205,10 @@ object BagSlots {
         val item = hotbar[slot]
         if (item <= 0) return 0
         var remaining = total
-        for (i in 0..slot) {
+        // Bag scan hoist (v6.250.0): while steps,
+        // no range objects per call.
+        var i = -1
+        while (++i <= slot) {
             if (hotbar[i] != item) continue
             val here = minOf(Inventory.MAX_STACK, remaining)
             if (i == slot) return here
@@ -221,7 +224,9 @@ object BagSlots {
     ): Int {
         if (item <= 0 || total <= 0) return 0
         var remaining = total
-        for (slot in hotbar.indices) {
+        val hotbarCount = hotbar.size
+        var slot = -1
+        while (++slot < hotbarCount) {
             if (hotbar[slot] != item) continue
             remaining -= minOf(Inventory.MAX_STACK, remaining)
             if (remaining <= 0) return 0
@@ -239,7 +244,9 @@ object BagSlots {
         slotCounts: List<Int> = hotbar.map { if (it > 0) 1 else 0 }
     ): Int {
         if (item <= 0) return -1
-        for (slot in hotbar.indices) {
+        val hotbarCount = hotbar.size
+        var slot = -1
+        while (++slot < hotbarCount) {
             if (hotbar[slot] == item &&
                 slotCount(hotbar, slot, totalBefore) <
                 Inventory.MAX_STACK
@@ -249,7 +256,8 @@ object BagSlots {
         }
         // Empty means empty (v6.84.0): a slot whose
         // item count is 0 (old prefill) is a free slot.
-        for (slot in hotbar.indices) {
+        slot = -1
+        while (++slot < hotbarCount) {
             if (hotbar[slot] <= 0 ||
                 slotCounts.getOrElse(slot) { 0 } <= 0
             ) {
@@ -270,7 +278,9 @@ object BagSlots {
         slotCounts: IntArray
     ): Int {
         if (item <= 0) return -1
-        for (slot in hotbar.indices) {
+        val hotbarCount = hotbar.size
+        var slot = -1
+        while (++slot < hotbarCount) {
             if (hotbar[slot] == item &&
                 slotCount(hotbar, slot, totalBefore) <
                 Inventory.MAX_STACK
@@ -278,7 +288,8 @@ object BagSlots {
                 return slot
             }
         }
-        for (slot in hotbar.indices) {
+        slot = -1
+        while (++slot < hotbarCount) {
             val count = if (slot < slotCounts.size) {
                 slotCounts[slot]
             } else {
