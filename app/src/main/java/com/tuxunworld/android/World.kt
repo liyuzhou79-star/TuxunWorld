@@ -14740,6 +14740,15 @@ class World(
             val index = readInt(bytes, p); p += 4
             val block = bytes[p++].toInt() and 0xFF
             // Old island was 96x48x96; centre it on the origin.
+            // Index bounds (v6.192.0): only oy was
+            // checked, so a negative index wrapped
+            // through Kotlin's signed % into negative
+            // ox/oz and still placed a block off-island.
+            if (index !in 0 until
+                LEGACY_SX * LEGACY_SZ * HEIGHT
+            ) {
+                continue
+            }
             val ox = index % LEGACY_SX
             val oz = (index / LEGACY_SX) % LEGACY_SZ
             val oy = index / (LEGACY_SX * LEGACY_SZ)
