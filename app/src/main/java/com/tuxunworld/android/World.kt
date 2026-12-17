@@ -1374,7 +1374,10 @@ class ChunkColumn {
     /** Allocated section count (memory checks/tests). */
     fun sectionCount(): Int {
         var n = 0
-        for (i in sections.indices) {
+        // Section scan hoist (v6.256.0): while steps.
+        val secCount = sections.size
+        var i = -1
+        while (++i < secCount) {
             if (sections[i] != null || packed[i] != null) n++
         }
         return n
@@ -1399,7 +1402,9 @@ class ChunkColumn {
      *  their data + palette size. */
     fun residentBytes(): Long {
         var bytes = 0L
-        for (i in sections.indices) {
+        val secCount = sections.size
+        var i = -1
+        while (++i < secCount) {
             if (sections[i] != null) {
                 bytes += World.SECTION * 16L * 16L * 2L
             } else {
@@ -1581,7 +1586,9 @@ class ChunkColumn {
      * [residentBytes].
      */
     fun packStatsInto(acc: LongArray) {
-        for (i in sections.indices) {
+        val secCount = sections.size
+        var i = -1
+        while (++i < secCount) {
             if (sections[i] != null) {
                 acc[1]++
                 acc[2] += World.SECTION * 16L * 16L * 2L
@@ -1622,7 +1629,9 @@ class ChunkColumn {
      * edit replay unpacked. Idempotent.
      */
     fun compact() {
-        for (i in sections.indices) {
+        val secCount = sections.size
+        var i = -1
+        while (++i < secCount) {
             val section = sections[i] ?: continue
             if (sectionCounts[i] <= 0) {
                 sections[i] = null
@@ -1868,7 +1877,9 @@ class ChunkColumn {
     fun snapshot(): ShortArray {
         val out = ShortArray(sectionCount() * World.SECTION * 16 * 16)
         var at = 0
-        for (i in sections.indices) {
+        val secCount = sections.size
+        var i = -1
+        while (++i < secCount) {
             val section = sections[i]
             val p = packed[i]
             if (section != null) {
@@ -1922,7 +1933,9 @@ class ChunkColumn {
      *  never leak into a mesh that is already being built. */
     fun copy(): ChunkColumn {
         val out = ChunkColumn()
-        for (i in sections.indices) {
+        val secCount = sections.size
+        var i = -1
+        while (++i < secCount) {
             out.sections[i] = sections[i]?.copyOf()
             // Packed sections are immutable (v1.89.0):
             // sharing is safe, a write on either column
@@ -1997,7 +2010,9 @@ class ChunkColumn {
         }
         // Settle counts / highest section exactly.
         var hi = -1
-        for (i in sections.indices) {
+        val secCount = sections.size
+        var i = -1
+        while (++i < secCount) {
             val sec = sections[i] ?: continue
             var n = 0
             for (v in sec) if (v.toInt() != Blocks.AIR) n++
@@ -3754,7 +3769,9 @@ class World(
         // from there; missing sections read as air,
         // explicit zero (v1.84.0, the pool no longer
         // pre-zeroes).
-        for (sectionIndex in centre.sections.indices) {
+        val secCount = centre.sections.size
+        var sectionIndex = -1
+        while (++sectionIndex < secCount) {
             val baseY = sectionIndex * SECTION
             if (baseY > topY) continue
             val rows = minOf(SECTION, topY - baseY + 1)
