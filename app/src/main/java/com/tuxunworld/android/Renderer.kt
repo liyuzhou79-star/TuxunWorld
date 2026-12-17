@@ -15526,6 +15526,12 @@ void main() {
             : vec3(0.05, 0.05, 0.07)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Cabinet night glow (v6.289.0): tile
+    // 126 was dead at night.
+    if (cutTile == 126) {
+        col += vec3(0.10, 0.07, 0.03) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16083,6 +16089,12 @@ void main() {
             : cutTile == 133
             ? vec3(0.11, 0.09, 0.04)
             : vec3(0.05, 0.05, 0.07)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Cabinet night glow (v6.289.0): tile
+    // 126 was dead at night.
+    if (cutTile == 126) {
+        col += vec3(0.10, 0.07, 0.03) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 

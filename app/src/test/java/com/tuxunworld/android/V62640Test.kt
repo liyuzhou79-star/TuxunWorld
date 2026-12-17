@@ -25,8 +25,8 @@ class V62640Test {
         assertTrue(!main.contains("for (slot in state.hotbar.indices)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 439"))
+        assertTrue(gradle.contains("versionCode = 440"))
         assertTrue(gradle.contains(
-            "versionName = \"6.288.0\""))
+            "versionName = \"6.289.0\""))
     }
 }
