@@ -165,12 +165,12 @@ class V620Test {
         assertTrue(checked > 50)
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 63")
+                .contains("generatorVersion = 64")
         )
         assertTrue(
-            src("SaveStore.kt").contains("coerceIn(1, 63)")
+            src("SaveStore.kt").contains("coerceIn(1, 64)")
         )
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 63)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 64)"))
         assertTrue(src("World.kt").contains("Nature34."))
         assertTrue(
             src("Survival.kt").contains("object Nature34")
@@ -181,7 +181,7 @@ class V620Test {
                 .generatorVersion
         )
         assertEquals(
-63,
+64,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )
@@ -190,7 +190,7 @@ class V620Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 358"))
-        assertTrue(gradle.contains("versionName = \"6.207.0\""))
+        assertTrue(gradle.contains("versionCode = 359"))
+        assertTrue(gradle.contains("versionName = \"6.208.0\""))
     }
 }

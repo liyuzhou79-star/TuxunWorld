@@ -13498,6 +13498,13 @@ class World(
                     }
                     Survival.Biome.CONIFER_FOREST -> if (
                         hi > SEA + 1 && roll > if (
+                            generatorVersion >= 64
+                        ) {
+                            // Conifer floor (v6.208.0,
+                            // gen v64): denser snow
+                            // layer, shade term same.
+                            0.88f - (0.5f - sunlit) * 0.08f
+                        } else if (
                             generatorVersion >= 19
                         ) {
                             // Shaded conifer floor holds
@@ -13524,6 +13531,13 @@ class World(
                     }
                     Survival.Biome.TUNDRA -> if (
                         hi > SEA + 1 && roll > if (
+                            generatorVersion >= 64
+                        ) {
+                            // Tundra floor (v6.208.0,
+                            // gen v64): denser still,
+                            // same brush mix.
+                            0.82f
+                        } else if (
                             generatorVersion >= 51
                         ) {
                             // Tundra floor (v6.169.0,
