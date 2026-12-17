@@ -1961,8 +1961,12 @@ class ChunkColumn {
         // Generation-time only (pre-compact in practice);
         // unpack defensively so the moves below see the
         // flat form they were written against (v1.89.0).
-        for (i in packed.indices) {
-            if (packed[i] != null) unpackSection(i)
+        // Shift scan hoist (v6.276.0): counts
+        // once, no indices ranges.
+        val packedCount = packed.size
+        var pi = -1
+        while (++pi < packedCount) {
+            if (packed[pi] != null) unpackSection(pi)
         }
         val secShift = offset shr 4
         val rowShift = offset and 15
@@ -1970,9 +1974,11 @@ class ChunkColumn {
         sections.fill(null)
         sectionCounts.fill(0)
         highestSection = -1
-        for (i in old.indices) {
-            val src = old[i] ?: continue
-            val dstIndex = i + secShift
+        val oldCount = old.size
+        var oi = -1
+        while (++oi < oldCount) {
+            val src = old[oi] ?: continue
+            val dstIndex = oi + secShift
             if (dstIndex >= sections.size) continue
             if (rowShift == 0) {
                 sections[dstIndex] = src
@@ -2024,9 +2030,11 @@ class ChunkColumn {
             }
         }
         highestSection = hi
-        for (i in columnTops.indices) {
-            val t = columnTops[i]
-            columnTops[i] = if (t < 0) {
+        val topCount = columnTops.size
+        var ti = -1
+        while (++ti < topCount) {
+            val t = columnTops[ti]
+            columnTops[ti] = if (t < 0) {
                 -1
             } else {
                 minOf(World.HEIGHT - 1, t + offset)
