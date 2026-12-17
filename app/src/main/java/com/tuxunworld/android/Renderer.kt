@@ -1430,6 +1430,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var leafInit = false
     private val leafData = FloatArray(220 * 24)
     private val rainbowData = FloatArray(28 * 7 * 36)
+    private var rainbowBuilt = false
     private val boltData = FloatArray(14 * 2 * 6)
 
     /** Passive animal (v1.4.0): sheep / chicken, wanders and flees. */
@@ -11827,45 +11828,69 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Arc plane: horizontal perpendicular + up.
         val px = -dz
         val pz = dx
-        var o = 0
-        val segments = 28
-        for (band in 0 until 7) {
-            val radius = 88f - band * 3.4f
-            val inner = radius - 3.4f
-            val col = RAINBOW_COLORS[band]
-            for (seg in 0 until segments) {
-                // Segment angles are band-independent: static
-                // table (v1.33.0) instead of ~784 trig calls a
-                // frame for the rainbow's whole 45 seconds.
-                val c0 = Perf.RAINBOW_COS[seg]
-                val s0 = Perf.RAINBOW_SIN[seg]
-                val c1 = Perf.RAINBOW_COS[seg + 1]
-                val s1 = Perf.RAINBOW_SIN[seg + 1]
-                for (qi in 0 until 6) {
-                    val rr = if (qi == 0 || qi == 1 || qi == 3) {
-                        radius
-                    } else {
-                        inner
+        // Static arc (v6.218.0): local vertices built
+        // once; per frame only the model matrix moves
+        // (translate to the arc centre, rotate about Y
+        // so local +X lands on the perpendicular).
+        if (!rainbowBuilt) {
+            rainbowBuilt = true
+            var o = 0
+            val segments = 28
+            for (band in 0 until 7) {
+                val radius = 88f - band * 3.4f
+                val inner = radius - 3.4f
+                val col = RAINBOW_COLORS[band]
+                for (seg in 0 until segments) {
+                    val c0 = Perf.RAINBOW_COS[seg]
+                    val s0 = Perf.RAINBOW_SIN[seg]
+                    val c1 = Perf.RAINBOW_COS[seg + 1]
+                    val s1 = Perf.RAINBOW_SIN[seg + 1]
+                    for (qi in 0 until 6) {
+                        val rr = if (qi == 0 || qi == 1 ||
+                            qi == 3
+                        ) {
+                            radius
+                        } else {
+                            inner
+                        }
+                        val c = if (qi == 0 || qi == 3 ||
+                            qi == 5
+                        ) c0 else c1
+                        val sn = if (qi == 0 || qi == 3 ||
+                            qi == 5
+                        ) s0 else s1
+                        rainbowData[o++] = c * rr
+                        rainbowData[o++] = sn * rr
+                        rainbowData[o++] = 0f
+                        rainbowData[o++] = col[0]
+                        rainbowData[o++] = col[1]
+                        rainbowData[o++] = col[2]
                     }
-                    val c = if (qi == 0 || qi == 3 || qi == 5) c0 else c1
-                    val sn = if (qi == 0 || qi == 3 || qi == 5) s0 else s1
-                    rainbowData[o++] = cx + px * c * rr
-                    rainbowData[o++] = cy + sn * rr
-                    rainbowData[o++] = cz + pz * c * rr
-                    rainbowData[o++] = col[0]
-                    rainbowData[o++] = col[1]
-                    rainbowData[o++] = col[2]
                 }
             }
         }
-        GLES30.glUniformMatrix4fv(lineUMvp, 1, false, mvp, 0)
-        GLES30.glUniform3f(
-            lineUOrigin, originX.toFloat(), 0f,
-            originZ.toFloat()
+        val model = cloudModel
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(
+            model, 0,
+            cx - originX.toFloat(), cy,
+            cz - originZ.toFloat()
         )
+        Matrix.rotateM(
+            model, 0,
+            kotlin.math.atan2(-pz, px) * 57.29578f,
+            0f, 1f, 0f
+        )
+        val vm = cloudVm
+        Matrix.multiplyMM(vm, 0, view, 0, model, 0)
+        Matrix.multiplyMM(cloudMvp, 0, proj, 0, vm, 0)
+        GLES30.glUniformMatrix4fv(
+            lineUMvp, 1, false, cloudMvp, 0
+        )
+        GLES30.glUniform3f(lineUOrigin, 0f, 0f, 0f)
         drawColored(
             rainbowData, GLES30.GL_TRIANGLES, alpha * 0.5f,
-            keepMvp = true, count = o
+            keepMvp = true, count = rainbowData.size
         )
     }
 
