@@ -13117,7 +13117,13 @@ class World(
         // v10 (v1.27.0): denser ground cover so each ecosystem
         // reads at a glance; v9 thresholds unchanged.
         val v10 = generatorVersion >= 10
-        val bambooAt = if (v10) 0.78f else 0.90f
+        val bambooAt = when {
+            // Bamboo grove (v6.190.0, gen v58):
+            // denser signature stalks.
+            generatorVersion >= 58 -> 0.74f
+            v10 -> 0.78f
+            else -> 0.90f
+        }
         val reedAt = if (v10) 0.76f else 0.86f
         val meadowAt = when {
             generatorVersion >= 56 -> 0.78f
@@ -13131,7 +13137,13 @@ class World(
             v10 -> 0.86f
             else -> 0.93f
         }
-        val shroomAt = if (v10) 0.80f else 0.90f
+        val shroomAt = when {
+            // Mushroom isle (v6.190.0, gen v58):
+            // denser signature mushrooms.
+            generatorVersion >= 58 -> 0.76f
+            v10 -> 0.80f
+            else -> 0.90f
+        }
         // v19 ground bonus tops out at +0.09, so the
         // early-reject widens by exactly that; older
         // generators keep the exact old cut.

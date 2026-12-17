@@ -68,7 +68,7 @@ class V61210Test {
         ).readText()
         assertTrue(renderer.contains("MansionState.touch("))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 340"))
-        assertTrue(gradle.contains("versionName = \"6.189.0\""))
+        assertTrue(gradle.contains("versionCode = 341"))
+        assertTrue(gradle.contains("versionName = \"6.190.0\""))
     }
 }
