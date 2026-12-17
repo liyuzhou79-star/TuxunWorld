@@ -26,8 +26,8 @@ class V62200Test {
         assertTrue(!ren.contains("fall * precip[i * 4 + 3] * dt"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 375"))
+        assertTrue(gradle.contains("versionCode = 376"))
         assertTrue(gradle.contains(
-            "versionName = \"6.224.0\""))
+            "versionName = \"6.225.0\""))
     }
 }
