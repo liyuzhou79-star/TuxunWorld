@@ -15062,6 +15062,10 @@ void main() {
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
+    // Dither (v6.213.0): sub-LSB screen hash breaks
+    // fog-gradient banding on the 8-bit framebuffer.
+    col += (fract(sin(dot(gl_FragCoord.xy,
+        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
@@ -15087,7 +15091,8 @@ in float vShade;
 in float vDist;
 out vec4 fragColor;
 void main() {
-    vec4 c = texture(uTex, vUv);
+    vec2 uv = vUv;
+    vec4 c = texture(uTex, uv);
     // Alpha-cutout plant tiles (v4.3.0): transparent
     // pixels discard even in the opaque pass; the grey
     // fallback below turned crossed plants into boards.
@@ -15360,6 +15365,10 @@ void main() {
             normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
         col += uSunTint * sunAmt * fogAmt * 0.10;
     }
+    // Dither (v6.213.0): sub-LSB screen hash breaks
+    // fog-gradient banding on the 8-bit framebuffer.
+    col += (fract(sin(dot(gl_FragCoord.xy,
+        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
@@ -15525,6 +15534,10 @@ void main() {
             normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
         col += uSunTint * sunAmt * fogAmt * 0.10;
     }
+    // Dither (v6.213.0): sub-LSB screen hash breaks
+    // fog-gradient banding on the 8-bit framebuffer.
+    col += (fract(sin(dot(gl_FragCoord.xy,
+        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
