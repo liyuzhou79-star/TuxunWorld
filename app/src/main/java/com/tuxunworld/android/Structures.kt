@@ -400,7 +400,11 @@ object Mansion {
                 )
             }
             val floorRooms = ArrayList<Room>()
-            for (i in rooms.indices) {
+            // Room scan hoist (v6.278.0): count
+            // once, no indices range.
+            val roomCount = rooms.size
+            var i = -1
+            while (++i < roomCount) {
                 if (i in mergedAway) continue
                 floorRooms.add(mergedRect[i] ?: rooms[i])
             }
