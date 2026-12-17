@@ -239,10 +239,41 @@ object Fluid {
         x: Int, y: Int, z: Int,
         get: (Int, Int, Int) -> Int
     ): List<IntArray> {
-        val here = get(x, y, z)
-        val kind = kindOf(here) ?: return emptyList()
-        val lvl = level(here)
         val out = ArrayList<IntArray>(5)
+        stepCore(x, y, z, get) { cx, cy, cz, block ->
+            out.add(intArrayOf(cx, cy, cz, block))
+        }
+        return out
+    }
+
+    /**
+     * Allocation-free step (v6.203.0): fills [out]
+     * with (x, y, z, newBlock) quads, returns the
+     * change count. At most 5 changes per step.
+     */
+    fun stepInto(
+        x: Int, y: Int, z: Int,
+        get: (Int, Int, Int) -> Int,
+        out: IntArray
+    ): Int {
+        var n = 0
+        stepCore(x, y, z, get) { cx, cy, cz, block ->
+            val o = n * 4
+            out[o] = cx; out[o + 1] = cy
+            out[o + 2] = cz; out[o + 3] = block
+            n++
+        }
+        return n
+    }
+
+    private inline fun stepCore(
+        x: Int, y: Int, z: Int,
+        get: (Int, Int, Int) -> Int,
+        emit: (Int, Int, Int, Int) -> Unit
+    ) {
+        val here = get(x, y, z)
+        val kind = kindOf(here) ?: return
+        val lvl = level(here)
         val below = get(x, y - 1, z)
 
         // 1. Encounter: lava touching water solidifies in
@@ -259,8 +290,8 @@ object Fluid {
                 }
             }
             if (touchesWater) {
-                out.add(intArrayOf(x, y, z, encounter(here, Blocks.WATER)))
-                return out
+                emit(x, y, z, encounter(here, Blocks.WATER))
+                return
             }
         }
 
@@ -278,13 +309,11 @@ object Fluid {
             if (above != Blocks.WATERFALL &&
                 above != Blocks.WATER && !sideSource
             ) {
-                out.add(
-                    intArrayOf(
-                        x, y, z,
-                        blockForLevel(Kind.WATER, maxFlowLevel(Kind.WATER))
-                    )
+                emit(
+                    x, y, z,
+                    blockForLevel(Kind.WATER, maxFlowLevel(Kind.WATER))
                 )
-                return out
+                return
             }
         }
 
@@ -304,8 +333,8 @@ object Fluid {
             if (kind == Kind.WATER && sourceNeighbours >= 2 &&
                 supported(kind, x, y, z, get) && !isWater(above)
             ) {
-                out.add(intArrayOf(x, y, z, Blocks.WATER))
-                return out
+                emit(x, y, z, Blocks.WATER)
+                return
             }
             // Level out / retreat toward the ideal level.
             val ideal = when {
@@ -315,40 +344,34 @@ object Fluid {
             }
             if (lvl != ideal) {
                 val next = if (lvl < ideal) lvl + 1 else lvl - 1
-                out.add(
-                    intArrayOf(
-                        x, y, z, blockForLevel(kind, next)
-                    )
-                )
-                return out
+                emit(x, y, z, blockForLevel(kind, next))
+                return
             }
-            if (ideal == 0) return out
+            if (ideal == 0) return
         }
 
         // 2. Fall first. Onto the opposite fluid the meeting
         // solidifies the lava cell instead.
         if (y > 1 && below == Blocks.AIR) {
-            out.add(
-                intArrayOf(
-                    x, y - 1, z,
-                    blockForLevel(kind, maxFlowLevel(kind))
-                )
+            emit(
+                x, y - 1, z,
+                blockForLevel(kind, maxFlowLevel(kind))
             )
-            return out
+            return
         }
         if (isFluid(below) && kindOf(below) != kind) {
             val solid = encounter(here, below)
             if (kind == Kind.LAVA) {
-                out.add(intArrayOf(x, y, z, solid))
+                emit(x, y, z, solid)
             } else {
-                out.add(intArrayOf(x, y - 1, z, solid))
+                emit(x, y - 1, z, solid)
             }
-            return out
+            return
         }
 
         // 4. Sideways, resting only, toward the nearest
         // drop when one is in range.
-        if (lvl <= 1 || !supported(kind, x, y, z, get)) return out
+        if (lvl <= 1 || !supported(kind, x, y, z, get)) return
         val nextLevel = if (isSource(here) ||
             here == Blocks.WATERFALL
         ) {
@@ -405,32 +428,25 @@ object Fluid {
                 target == Blocks.AIR ||
                     (kindOf(target) == kind &&
                         level(target) < nextLevel) ->
-                    out.add(
-                        intArrayOf(
-                            nx, y, nz,
-                            blockForLevel(kind, nextLevel)
-                        )
+                    emit(
+                        nx, y, nz,
+                        blockForLevel(kind, nextLevel)
                     )
                 isFluid(target) && kindOf(target) != kind -> {
                     // Meeting sideways: the lava cell of the
                     // pair solidifies.
                     if (kind == Kind.LAVA) {
-                        out.add(
-                            intArrayOf(
-                                x, y, z, encounter(here, target)
-                            )
+                        emit(
+                            x, y, z, encounter(here, target)
                         )
                     } else {
-                        out.add(
-                            intArrayOf(
-                                nx, y, nz, encounter(here, target)
-                            )
+                        emit(
+                            nx, y, nz, encounter(here, target)
                         )
                     }
                 }
             }
         }
-        return out
     }
 
     /**
