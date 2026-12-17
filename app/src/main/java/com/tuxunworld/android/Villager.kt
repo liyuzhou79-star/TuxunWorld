@@ -184,7 +184,12 @@ object Villagers {
         val stock: IntArray = IntArray(TIERS) { STOCK_PER_TIER }
     ) {
         fun restock() {
-            for (i in stock.indices) stock[i] = STOCK_PER_TIER
+            // Stock scan hoist (v6.258.0): while steps.
+            val stockCount = stock.size
+            var i = -1
+            while (++i < stockCount) {
+                stock[i] = STOCK_PER_TIER
+            }
         }
     }
 
@@ -434,7 +439,9 @@ class VillagerBook {
                 Villagers.STOCK_PER_TIER
             }
             var ok = true
-            for (i in stockParts.indices) {
+            val stockPartCount = stockParts.size
+            var i = -1
+            while (++i < stockPartCount) {
                 val v = stockParts[i].toIntOrNull()
                 if (v == null) { ok = false; break }
                 stock[i] = v.coerceIn(0, Villagers.STOCK_PER_TIER)

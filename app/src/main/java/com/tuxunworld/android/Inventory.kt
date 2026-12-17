@@ -172,7 +172,10 @@ class Inventory {
             // good slots keep their place.
             val parts = text.split(",")
             val out = ArrayList<Int>(fallback.size)
-            for (i in fallback.indices) {
+            // Fallback scan hoist (v6.258.0): while.
+            val fallbackCount = fallback.size
+            var i = -1
+            while (++i < fallbackCount) {
                 val id = parts.getOrNull(i)
                     ?.toIntOrNull() ?: 0
                 out.add(
