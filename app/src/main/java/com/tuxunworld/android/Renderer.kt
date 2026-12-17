@@ -2272,7 +2272,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // world switch instead of leaking ids (v1.22.0 audit).
         for ((_, cached) in nameTextures) {
             if (cached.second != 0) {
-                GLES30.glDeleteTextures(1, intArrayOf(cached.second), 0)
+                glIdScratch[0] = cached.second
+                GLES30.glDeleteTextures(1, glIdScratch, 0)
             }
         }
         nameTextures.clear()
@@ -4478,9 +4479,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // attachment the draw/read buffers must be
         // declared NONE, or strict drivers report
         // the framebuffer incomplete.
-        GLES30.glDrawBuffers(
-            1, intArrayOf(GLES30.GL_NONE), 0
-        )
+        glIdScratch[0] = GLES30.GL_NONE
+        GLES30.glDrawBuffers(1, glIdScratch, 0)
         GLES30.glReadBuffer(GLES30.GL_NONE)
         val complete = GLES30.glCheckFramebufferStatus(
             GLES30.GL_FRAMEBUFFER
@@ -9063,7 +9063,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             return cached.second
         }
         if (cached != null && cached.second != 0) {
-            GLES30.glDeleteTextures(1, intArrayOf(cached.second), 0)
+            glIdScratch[0] = cached.second
+                GLES30.glDeleteTextures(1, glIdScratch, 0)
         }
         val tex = try {
             val bmp = android.graphics.Bitmap.createBitmap(
@@ -9130,8 +9131,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val entry = it.next()
                 if (entry.key !in alive) {
                     if (entry.value.second != 0) {
+                        glIdScratch[0] = entry.value.second
                         GLES30.glDeleteTextures(
-                            1, intArrayOf(entry.value.second), 0
+                            1, glIdScratch, 0
                         )
                     }
                     it.remove()
