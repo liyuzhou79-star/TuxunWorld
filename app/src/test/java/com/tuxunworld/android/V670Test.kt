@@ -75,7 +75,7 @@ class V670Test {
         assertTrue(main.contains("搜索物品"))
         assertTrue(main.contains("搜索设置"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 385"))
-        assertTrue(gradle.contains("versionName = \"6.234.0\""))
+        assertTrue(gradle.contains("versionCode = 386"))
+        assertTrue(gradle.contains("versionName = \"6.235.0\""))
     }
 }

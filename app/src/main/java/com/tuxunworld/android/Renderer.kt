@@ -15213,6 +15213,16 @@ void main() {
             ? vec3(0.30, 0.10, 0.02)
             : vec3(0.18, 0.06, 0.01)) * pulse;
     }
+    // Flame glow (v6.235.0): campfire tile 32 and
+    // torch tile 30 are the brightest emitters but
+    // rendered dead matte at night.
+    if (cutTile == 30 || cutTile == 32) {
+        float flicker = 0.88 + 0.07 * sin(uTime * 8.1)
+            + 0.05 * sin(uTime * 15.3 + uv.y * 24.0);
+        col += (cutTile == 32
+            ? vec3(0.34, 0.20, 0.05)
+            : vec3(0.28, 0.17, 0.04)) * flicker;
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15517,6 +15527,16 @@ void main() {
         col += (cutTile == 55
             ? vec3(0.30, 0.10, 0.02)
             : vec3(0.18, 0.06, 0.01)) * pulse;
+    }
+    // Flame glow (v6.235.0): campfire tile 32 and
+    // torch tile 30 are the brightest emitters but
+    // rendered dead matte at night.
+    if (cutTile == 30 || cutTile == 32) {
+        float flicker = 0.88 + 0.07 * sin(uTime * 8.1)
+            + 0.05 * sin(uTime * 15.3 + uv.y * 24.0);
+        col += (cutTile == 32
+            ? vec3(0.34, 0.20, 0.05)
+            : vec3(0.28, 0.17, 0.04)) * flicker;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
