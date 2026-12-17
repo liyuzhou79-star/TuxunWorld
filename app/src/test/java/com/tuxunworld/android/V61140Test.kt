@@ -32,7 +32,7 @@ class V61140Test {
                 "/workspace/tuxunworld-project/repo/" +
                 "app/build.gradle.kts")
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 420"))
-        assertTrue(gradle.contains("versionName = \"6.269.0\""))
+        assertTrue(gradle.contains("versionCode = 421"))
+        assertTrue(gradle.contains("versionName = \"6.270.0\""))
     }
 }

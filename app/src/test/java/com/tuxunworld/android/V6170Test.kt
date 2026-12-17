@@ -59,7 +59,7 @@ class V6170Test {
         assertTrue(world.contains("Blocks.ZEBRA"))
         assertTrue(world.contains("pierAt"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 420"))
-        assertTrue(gradle.contains("versionName = \"6.269.0\""))
+        assertTrue(gradle.contains("versionCode = 421"))
+        assertTrue(gradle.contains("versionName = \"6.270.0\""))
     }
 }

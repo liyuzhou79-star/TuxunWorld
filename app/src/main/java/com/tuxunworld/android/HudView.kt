@@ -888,9 +888,16 @@ class HudView(
             fill: Int, light: Int
         ) {
             paint.style = Paint.Style.FILL
-            for (r in rows.indices) {
-                for (c in rows[r].indices) {
-                    val ch = rows[r][c]
+            // HUD pixel scan hoist (v6.270.0):
+            // counts once, no indices ranges.
+            val rowCount = rows.size
+            var r = -1
+            while (++r < rowCount) {
+                val row = rows[r]
+                val colCount = row.length
+                var c = -1
+                while (++c < colCount) {
+                    val ch = row[c]
                     if (ch == '.') continue
                     paint.color = when {
                         ch == '#' -> 0xFF141419.toInt()
