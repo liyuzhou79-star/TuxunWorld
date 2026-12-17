@@ -15423,6 +15423,14 @@ void main() {
             : vec3(0.05, 0.06, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Leaf night glow (v6.269.0): tiles
+    // 149/150 were dead at night.
+    if (cutTile == 149 || cutTile == 150) {
+        col += (cutTile == 149
+            ? vec3(0.02, 0.08, 0.03)
+            : vec3(0.05, 0.12, 0.04)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15877,6 +15885,14 @@ void main() {
             : cutTile == 140
             ? vec3(0.04, 0.11, 0.13)
             : vec3(0.05, 0.06, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Leaf night glow (v6.269.0): tiles
+    // 149/150 were dead at night.
+    if (cutTile == 149 || cutTile == 150) {
+        col += (cutTile == 149
+            ? vec3(0.02, 0.08, 0.03)
+            : vec3(0.05, 0.12, 0.04)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
