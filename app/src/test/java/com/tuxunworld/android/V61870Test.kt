@@ -27,7 +27,7 @@ class V61870Test {
             "app/src/main/java/com/tuxunworld/android/" +
                 "MainActivity.kt"
         ).readText()
-        assertTrue(main.contains("generatorVersion = 64"))
+        assertTrue(main.contains("generatorVersion = 65"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts")
             .readText()

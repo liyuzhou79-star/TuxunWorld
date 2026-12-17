@@ -9664,7 +9664,7 @@ class World(
                     val species = if (
                         generatorVersion >= 41
                     ) {
-                        GiantTree.species(biome)
+                        GiantTree.species(biome, generatorVersion >= 65)
                     } else if (
                         biome == Survival.Biome.PLAINS ||
                         biome == Survival.Biome.JUNGLE ||
@@ -12260,7 +12260,7 @@ class World(
         if (sdx * sdx + sdz * sdz < 128L * 128L) return null
         val h = terrainHeightRaw(cx, cz)
         if (h <= SEA + 1 || h >= snowLine() - 4) return null
-        if (!Treehouse.isForest(biomeAt(cx, cz))) return null
+        if (!Treehouse.isForest(biomeAt(cx, cz), generatorVersion >= 65)) return null
         return intArrayOf(cx, h, cz)
     }
 
@@ -12292,7 +12292,8 @@ class World(
                 continue
             }
             val species = GiantTree.species(
-                biomeAt(c[0], c[2])
+                biomeAt(c[0], c[2]),
+                generatorVersion >= 65
             ) ?: intArrayOf(Blocks.LEAVES, Blocks.LOG)
             val leaf = species[0]
             val log = species[1]

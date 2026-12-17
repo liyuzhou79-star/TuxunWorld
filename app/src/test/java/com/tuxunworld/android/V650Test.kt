@@ -182,10 +182,10 @@ class V650Test {
         assertTrue(gradle.contains("versionName = \"6.210.0\""))
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 64")
+                .contains("generatorVersion = 65")
         )
-        assertTrue(src("SaveStore.kt").contains("coerceIn(1, 64)"))
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 64)"))
+        assertTrue(src("SaveStore.kt").contains("coerceIn(1, 65)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 65)"))
         val world = src("World.kt")
         assertTrue(world.contains("generatorVersion >= 36 -> 0.00030f"))
         assertTrue(world.contains("generatorVersion >= 36 -> 512"))

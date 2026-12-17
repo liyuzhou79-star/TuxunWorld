@@ -47,6 +47,18 @@ object CreativeBag {
         Tab(TAB_ALL, "全部", Blocks.CHEST)
     )
     val ALL_TABS = TOP_TABS + BOTTOM_TABS
+    /** One merged tab row (v6.210.0 device order):
+     *  all first and default, then categories,
+     *  search last. No second row. */
+    val SINGLE_TABS = listOf(
+        Tab(TAB_ALL, "全部", Blocks.CHEST)
+    ) + TOP_TABS.filter { it.id != TAB_SEARCH } +
+        BOTTOM_TABS.filter { it.id != TAB_ALL } +
+        listOf(Tab(TAB_SEARCH, "搜索", Blocks.CRYSTAL))
+    /** Grid cells built per batch (v6.210.0):
+     *  building the whole catalog at once crashed
+     *  all/search on device. */
+    const val GRID_BATCH_ROWS = 8
 
     /** Every item the creative grid can offer. */
     fun catalog(): List<Int> =

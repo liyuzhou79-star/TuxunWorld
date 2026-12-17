@@ -215,12 +215,12 @@ class V570Test {
         assertTrue(checked > 50)
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 64")
+                .contains("generatorVersion = 65")
         )
         assertTrue(
-            src("SaveStore.kt").contains("coerceIn(1, 64)")
+            src("SaveStore.kt").contains("coerceIn(1, 65)")
         )
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 64)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 65)"))
         assertTrue(src("World.kt").contains("Nature29."))
         // Far-slope audit wiring: exactly one abs
         // of the south drop per far cell remains.
@@ -241,7 +241,7 @@ class V570Test {
                 .generatorVersion
         )
         assertEquals(
-64,
+65,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )

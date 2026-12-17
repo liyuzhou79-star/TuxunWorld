@@ -1889,9 +1889,11 @@ class MainActivity : Activity() {
         android.widget.ImageView? = null
     private var creativeNameText: TextView? = null
     private var creativeHotbarRow: LinearLayout? = null
-    private var creativeTab = CreativeBag.TAB_BUILDING
+    private var creativeTab = CreativeBag.TAB_ALL
     private var creativeQuery = ""
     private val creativeCursor = CreativeCursor()
+    private var creativeItems: List<Int> = emptyList()
+    private var creativeShown = 0
 
     private fun refreshInventory() {
         if (!state.inventory.creative) {
@@ -1914,9 +1916,13 @@ class MainActivity : Activity() {
         creativeTopTabs = LinearLayout(this)
         creativeTopTabs?.orientation =
             LinearLayout.HORIZONTAL
+        val tabScroll =
+            android.widget.HorizontalScrollView(this)
+        tabScroll.isHorizontalScrollBarEnabled = false
+        tabScroll.addView(creativeTopTabs)
         root.addView(
-            creativeTopTabs,
-            LinearLayout.LayoutParams(-1, dp(66))
+            tabScroll,
+            LinearLayout.LayoutParams(-1, dp(60))
         )
         creativeSearchRow = LinearLayout(this)
         creativeSearchRow?.orientation =
@@ -1958,6 +1964,15 @@ class MainActivity : Activity() {
         creativeGrid?.orientation = LinearLayout.VERTICAL
         creativeGridScroll = ScrollView(this)
         creativeGridScroll?.isFillViewport = false
+        creativeGridScroll?.setOnScrollChangeListener {
+                v, _, scrollY, _, _ ->
+            val child = (v as ScrollView).getChildAt(0)
+            if (child != null &&
+                scrollY + v.height >= child.height - dp(240)
+            ) {
+                appendCreativeRows()
+            }
+        }
         attachView(
             creativeGridScroll!!, creativeGrid!!,
             FrameLayout.LayoutParams(-1, -2)
@@ -2002,7 +2017,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(dp(110), dp(44))
         )
         root.addView(
-            nameRow, LinearLayout.LayoutParams(-1, dp(48))
+            nameRow, LinearLayout.LayoutParams(-1, dp(40))
         )
         creativeHotbarRow = LinearLayout(this)
         creativeHotbarRow?.orientation =
@@ -2014,13 +2029,6 @@ class MainActivity : Activity() {
                 topMargin = dp(4)
                 bottomMargin = dp(6)
             }
-        )
-        creativeBottomTabs = LinearLayout(this)
-        creativeBottomTabs?.orientation =
-            LinearLayout.HORIZONTAL
-        root.addView(
-            creativeBottomTabs,
-            LinearLayout.LayoutParams(-1, dp(66))
         )
         return root
     }
@@ -2043,7 +2051,7 @@ class MainActivity : Activity() {
         val icon = android.widget.ImageView(this)
         icon.setImageBitmap(itemIconBitmap(tab.icon))
         cell.addView(
-            icon, LinearLayout.LayoutParams(dp(36), dp(36))
+            icon, LinearLayout.LayoutParams(dp(32), dp(32))
         )
         val label = TextView(this)
         label.text = tab.label
@@ -2061,7 +2069,7 @@ class MainActivity : Activity() {
             }
         }
         cell.layoutParams = LinearLayout.LayoutParams(
-            0, if (selected) dp(66) else dp(58), 1f
+            dp(76), dp(56)
         ).apply {
             leftMargin = dp(3)
             rightMargin = dp(3)
@@ -2071,12 +2079,8 @@ class MainActivity : Activity() {
 
     private fun refreshCreativeTabs() {
         creativeTopTabs?.removeAllViews()
-        for (tab in CreativeBag.TOP_TABS) {
+        for (tab in CreativeBag.SINGLE_TABS) {
             creativeTopTabs?.addView(creativeTabCell(tab))
-        }
-        creativeBottomTabs?.removeAllViews()
-        for (tab in CreativeBag.BOTTOM_TABS) {
-            creativeBottomTabs?.addView(creativeTabCell(tab))
         }
         val close = LinearLayout(this)
         close.orientation = LinearLayout.VERTICAL
@@ -2101,12 +2105,12 @@ class MainActivity : Activity() {
             closeInventory()
         }
         close.layoutParams = LinearLayout.LayoutParams(
-            0, dp(58), 1f
+            dp(76), dp(56)
         ).apply {
             leftMargin = dp(3)
             rightMargin = dp(3)
         }
-        creativeBottomTabs?.addView(close)
+        creativeTopTabs?.addView(close)
         creativeSearchRow?.visibility =
             if (creativeTab == CreativeBag.TAB_SEARCH) {
                 View.VISIBLE
@@ -2118,10 +2122,11 @@ class MainActivity : Activity() {
     private fun refreshCreativeGrid() {
         val grid = creativeGrid ?: return
         grid.removeAllViews()
-        val items = CreativeBag.itemsFor(
+        creativeItems = CreativeBag.itemsFor(
             creativeTab, creativeQuery
         )
-        if (items.isEmpty()) {
+        creativeShown = 0
+        if (creativeItems.isEmpty()) {
             val empty = TextView(this)
             empty.text = "没有物品"
             empty.textSize = fs(16f)
@@ -2131,13 +2136,29 @@ class MainActivity : Activity() {
             grid.addView(empty)
             return
         }
+        appendCreativeRows()
+        grid.alpha = 0f
+        grid.animate().alpha(1f).setDuration(140).start()
+    }
+
+    /** Build the next batch of grid rows only
+     *  (v6.210.0): all/search used to build the
+     *  whole catalog synchronously and crash. */
+    private fun appendCreativeRows() {
+        val grid = creativeGrid ?: return
+        if (creativeShown >= creativeItems.size) return
         val cellDp = creativeCellDp()
         val dm = resources.displayMetrics
         val cols = CreativeBag.cols(
             dm.widthPixels / dm.density - 36f
         )
+        val end = minOf(
+            creativeItems.size,
+            creativeShown + cols * CreativeBag.GRID_BATCH_ROWS
+        )
         var row: LinearLayout? = null
-        for ((index, item) in items.withIndex()) {
+        for (index in creativeShown until end) {
+            val item = creativeItems[index]
             if (index % cols == 0) {
                 row = LinearLayout(this)
                 row.orientation = LinearLayout.HORIZONTAL
@@ -2178,8 +2199,7 @@ class MainActivity : Activity() {
             }
             row?.addView(cell)
         }
-        grid.alpha = 0f
-        grid.animate().alpha(1f).setDuration(140).start()
+        creativeShown = end
     }
 
     private fun refreshCreativeName() {
@@ -4812,7 +4832,7 @@ class MainActivity : Activity() {
         // terrain exactly.
         val template = earthTemplate != EarthTemplate.NONE
         val world = World(
-            seed, generatorVersion = 64,
+            seed, generatorVersion = 65,
             // Generation settings never enter templates.
             exaggerated = exaggerated && !template,
             exaggeratedLevel = TerrainScale.clampLevel(exaggeratedLevel),

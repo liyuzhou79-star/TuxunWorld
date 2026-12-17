@@ -48,11 +48,11 @@ object Plants {
     /** Falling-leaf particle colour (ARGB) per leaf block. */
     fun leafParticleColor(block: Int): Int = when (block) {
         Blocks.LEAVES_DARK -> 0xFF1E6B4A.toInt()
-        Blocks.LEAVES_LIGHT -> 0xFF7ED957.toInt()
+        Blocks.LEAVES_LIGHT -> 0xFF6FA85C.toInt()
         Blocks.CHERRY_LEAVES -> 0xFFF6B8D0.toInt()
         Blocks.MAPLE_LEAVES -> 0xFFE07B2A.toInt()
         Blocks.BIG_LEAF -> 0xFF2E8A3E.toInt()
-        Blocks.BAMBOO -> 0xFF8ED957.toInt()
+        Blocks.BAMBOO -> 0xFF6FA85C.toInt()
         else -> 0xFF4CAF50.toInt()
     }
 

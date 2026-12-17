@@ -66,7 +66,7 @@ class V61480Test {
             "app/src/main/java/com/tuxunworld/android/" +
                 "MainActivity.kt"
         ).readText()
-        assertTrue(main.contains("generatorVersion = 64"))
+        assertTrue(main.contains("generatorVersion = 65"))
         val cpp = repoFile("app/src/main/cpp/tuxunui.cpp")
             .readText()
         assertTrue(cpp.contains("row / 25.0f"))

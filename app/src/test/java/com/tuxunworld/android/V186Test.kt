@@ -522,7 +522,7 @@ class V186Test {
         }
         val main = src("MainActivity.kt")
         if (main.isNotEmpty()) {
-            assertTrue(main.contains("generatorVersion = 64"))
+            assertTrue(main.contains("generatorVersion = 65"))
             assertTrue(main.contains("mansionState"))
         }
         val map = src("MapView.kt")

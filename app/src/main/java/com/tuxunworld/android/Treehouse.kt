@@ -13,6 +13,6 @@ object Treehouse {
     const val TRUNK_H = 16
     const val PLATFORM_R = 3
 
-    fun isForest(biome: Survival.Biome): Boolean =
-        GiantTree.species(biome) != null
+    fun isForest(biome: Survival.Biome, gen65: Boolean = true): Boolean =
+        GiantTree.species(biome, gen65) != null
 }

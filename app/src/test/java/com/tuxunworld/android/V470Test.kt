@@ -180,12 +180,12 @@ class V470Test {
         assertTrue(checked > 50)
         assertTrue(
             src("MainActivity.kt")
-                .contains("generatorVersion = 64")
+                .contains("generatorVersion = 65")
         )
         assertTrue(
-            src("SaveStore.kt").contains("coerceIn(1, 64)")
+            src("SaveStore.kt").contains("coerceIn(1, 65)")
         )
-        assertTrue(src("Lan.kt").contains("coerceIn(1, 64)"))
+        assertTrue(src("Lan.kt").contains("coerceIn(1, 65)"))
         assertTrue(src("World.kt").contains("Nature20."))
         assertTrue(
             src("Survival.kt").contains("object Nature20")
@@ -196,7 +196,7 @@ class V470Test {
                 .generatorVersion
         )
         assertEquals(
-64,
+65,
             SaveStore.decodeMeta("generatorVersion=99\n")
                 .generatorVersion
         )

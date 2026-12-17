@@ -9,7 +9,7 @@ package com.tuxunworld.android
  */
 object GiantTree {
     /** [leaf, log] for [biome], or null. */
-    fun species(biome: Survival.Biome): IntArray? =
+    fun species(biome: Survival.Biome, gen65: Boolean = true): IntArray? =
         when (biome) {
             Survival.Biome.PLAINS,
             Survival.Biome.GRASSLAND,
@@ -29,8 +29,14 @@ object GiantTree {
                 )
             Survival.Biome.MAPLE ->
                 intArrayOf(Blocks.MAPLE_LEAVES, Blocks.LOG)
-            Survival.Biome.BAMBOO ->
+            // Bamboo grows no giant canopy from
+            // gen65 (v6.210.0 device order);
+            // older saves keep theirs.
+            Survival.Biome.BAMBOO -> if (gen65) {
+                null
+            } else {
                 intArrayOf(Blocks.LEAVES_LIGHT, Blocks.BAMBOO)
+            }
             Survival.Biome.SAVANNA ->
                 intArrayOf(Blocks.LEAVES_LIGHT, Blocks.LOG)
             Survival.Biome.SWAMP,
