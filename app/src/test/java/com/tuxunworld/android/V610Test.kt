@@ -233,7 +233,7 @@ class V610Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 404"))
-        assertTrue(gradle.contains("versionName = \"6.253.0\""))
+        assertTrue(gradle.contains("versionCode = 405"))
+        assertTrue(gradle.contains("versionName = \"6.254.0\""))
     }
 }

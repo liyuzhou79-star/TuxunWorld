@@ -98,7 +98,10 @@ object HudLayout {
         val out = defaultLayout()
         if (text.isNullOrBlank()) return out
         val parts = text.split(",")
-        for (i in out.indices) {
+        // Panel scan hoist (v6.254.0): while steps.
+        val outCount = out.size
+        var i = -1
+        while (++i < outCount) {
             // Finite + clamped (v6.128.0): a corrupt
             // or hand-edited preference holding NaN /
             // Infinity / 1e30 used to be accepted
@@ -1037,7 +1040,9 @@ sb.appendLine(
 "（固定种子采样：4 颗种子、每 16 格取一点、" +
 "共 161604 个采样点，下同）"
 )
-for (i in RARE_NAMES.indices) {
+var rareI = -1
+while (++rareI < RARE_NAMES.size) {
+val i = rareI
 sb.appendLine(
 " ${RARE_NAMES[i]} ${pct(sample.rare[i])}"
 )
