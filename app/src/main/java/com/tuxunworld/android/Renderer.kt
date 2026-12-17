@@ -15040,28 +15040,31 @@ in float vDist;
 out vec4 fragColor;
 void main() {
     vec2 uv = vUv;
-    // Water tile 11 (col 3, row 1 of the 8x19 atlas): ripple UVs
+    // Water tile 11 (col 3, row 1 of the 8x25 atlas): ripple UVs
+    // Atlas rows (v6.219.0): far shaders still used the old
+    // 19-row constants after ROWS grew to 25, so far water/
+    // waterfall/cutout tile tests all missed their tiles.
     // and force translucency. The shipped tile is opaque, which
     // made every lake a solid blue block (v1.24.0 fix); the old
     // ripple bounds also predated the taller atlas.
     float alphaMul = 1.0;
-    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.0526 && uv.y < 0.1053) {
+    if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.04 && uv.y < 0.08) {
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
-        uv = clamp(uv, vec2(0.378, 0.0556), vec2(0.497, 0.1023));
+        uv = clamp(uv, vec2(0.378, 0.043), vec2(0.497, 0.077));
         alphaMul = 0.62;
     }
-    // Waterfall curtain tile 48 (col 0, row 6 of 8x19): scroll,
+    // Waterfall curtain tile 48 (col 0, row 6 of 8x25): scroll,
     // translucent sheet instead of a solid slab.
-    if (uv.x < 0.125 && uv.y > 0.3158 && uv.y < 0.3684) {
-        uv.y = 0.3158 + fract((uv.y - 0.3158) * 19.0 + uTime * 0.35) * 0.0526;
+    if (uv.x < 0.125 && uv.y > 0.24 && uv.y < 0.28) {
+        uv.y = 0.24 + fract((uv.y - 0.24) * 25.0 + uTime * 0.35) * 0.04;
         alphaMul = 0.55;
     }
     vec4 c = texture(uTex, uv);
     // Alpha-cutout plant tiles (v4.3.0): transparent
     // pixels discard even in the opaque pass; the grey
     // fallback below turned crossed plants into boards.
-    int cutTile = int(floor(uv.y * 19.0)) * 8 + int(floor(uv.x * 8.0));
+    int cutTile = int(floor(uv.y * 25.0)) * 8 + int(floor(uv.x * 8.0));
     bool cutout = cutTile == 27 ||
         (cutTile >= 35 && cutTile <= 38) ||
         (cutTile >= 40 && cutTile <= 45) ||
@@ -15139,7 +15142,7 @@ void main() {
     // Alpha-cutout plant tiles (v4.3.0): transparent
     // pixels discard even in the opaque pass; the grey
     // fallback below turned crossed plants into boards.
-    int cutTile = int(floor(uv.y * 19.0)) * 8 + int(floor(uv.x * 8.0));
+    int cutTile = int(floor(uv.y * 25.0)) * 8 + int(floor(uv.x * 8.0));
     bool cutout = cutTile == 27 ||
         (cutTile >= 35 && cutTile <= 38) ||
         (cutTile >= 40 && cutTile <= 45) ||
@@ -15277,11 +15280,11 @@ void main() {
         isWater = 1.0;
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
-        uv = clamp(uv, vec2(0.378, 0.0556), vec2(0.497, 0.1023));
+        uv = clamp(uv, vec2(0.378, 0.043), vec2(0.497, 0.077));
         alphaMul = 0.62;
     }
     if (int(vTile + 0.5) == 48) {
-        uv.y = 0.3158 + fract((uv.y - 0.3158) * 19.0 + uTime * 0.35) * 0.0526;
+        uv.y = 0.24 + fract((uv.y - 0.24) * 25.0 + uTime * 0.35) * 0.04;
         alphaMul = 0.55;
     }
     vec4 c = textureGrad(uTex, uv, gradX, gradY);
