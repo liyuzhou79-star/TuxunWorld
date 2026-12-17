@@ -13337,7 +13337,15 @@ class World(
                     Survival.Biome.OASIS -> if (
                         generatorVersion >= 46 &&
                         hi >= SEA && hi <= SEA + 2 &&
-                        roll > 0.82f
+                        roll > if (
+                            generatorVersion >= 60
+                        ) {
+                            // Oasis shore (v6.196.0,
+                            // gen v60): denser reeds.
+                            0.78f
+                        } else {
+                            0.82f
+                        }
                     ) {
                         // Oasis shore (v6.154.0, gen v46):
                         // reeds at the water edge, two
@@ -13728,7 +13736,16 @@ class World(
                     // keep these biomes bare here).
                     Survival.Biome.JUNGLE -> if (
                         generatorVersion >= 45 &&
-                        hi > SEA + 1 && roll > 0.84f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 60
+                        ) {
+                            // Jungle floor (v6.196.0,
+                            // gen v60): denser big
+                            // leaves and berries.
+                            0.80f
+                        } else {
+                            0.84f
+                        }
                     ) {
                         put(
                             gx, hi + 1, gz,
