@@ -15411,6 +15411,18 @@ void main() {
             : vec3(0.05, 0.12, 0.06)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Glow bloom mushroom stalactite night
+    // glow (v6.267.0): tiles 139/140/74
+    // were dead at night.
+    if (cutTile == 139 || cutTile == 140 ||
+        cutTile == 74) {
+        col += (cutTile == 139
+            ? vec3(0.10, 0.06, 0.13)
+            : cutTile == 140
+            ? vec3(0.04, 0.11, 0.13)
+            : vec3(0.05, 0.06, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15853,6 +15865,18 @@ void main() {
             : cutTile == 76
             ? vec3(0.08, 0.10, 0.03)
             : vec3(0.05, 0.12, 0.06)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Glow bloom mushroom stalactite night
+    // glow (v6.267.0): tiles 139/140/74
+    // were dead at night.
+    if (cutTile == 139 || cutTile == 140 ||
+        cutTile == 74) {
+        col += (cutTile == 139
+            ? vec3(0.10, 0.06, 0.13)
+            : cutTile == 140
+            ? vec3(0.04, 0.11, 0.13)
+            : vec3(0.05, 0.06, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
