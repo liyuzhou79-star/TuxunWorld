@@ -268,7 +268,7 @@ object Fluid {
 
     private inline fun stepCore(
         x: Int, y: Int, z: Int,
-        get: (Int, Int, Int) -> Int,
+        noinline get: (Int, Int, Int) -> Int,
         emit: (Int, Int, Int, Int) -> Unit
     ) {
         val here = get(x, y, z)
