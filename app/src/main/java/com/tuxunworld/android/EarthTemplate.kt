@@ -57,13 +57,42 @@ object EarthTemplate {
     val loaded: Boolean
         get() = heights != null && biomes != null
 
+    /**
+     * Bounded grid read (v6.210.0): decompress at most
+     * [limit] bytes plus a one-byte probe, so a corrupt
+     * or oversized asset is rejected without first
+     * inflating unboundedly. Exact-size input returns
+     * with no copy; short input returns what arrived
+     * and the caller's size require rejects it.
+     */
+    internal fun readBoundedGrid(
+        gz: InputStream,
+        limit: Int = WIDTH * HEIGHT
+    ): ByteArray {
+        val out = ByteArray(limit)
+        var n = 0
+        GZIPInputStream(gz).use { input ->
+            while (n < limit) {
+                val r = input.read(out, n, limit - n)
+                if (r < 0) break
+                n += r
+            }
+            if (n == limit && input.read() >= 0) {
+                throw IllegalArgumentException(
+                    "earth grid oversized"
+                )
+            }
+        }
+        return if (n == limit) out else out.copyOf(n)
+    }
+
     /** Load both grids from gzipped asset streams. */
     fun load(heightGz: InputStream, biomeGz: InputStream) {
         if (loaded) return
         synchronized(this) {
             if (loaded) return
-            val h = GZIPInputStream(heightGz).readBytes()
-            val b = GZIPInputStream(biomeGz).readBytes()
+            val h = readBoundedGrid(heightGz)
+            val b = readBoundedGrid(biomeGz)
             require(h.size == WIDTH * HEIGHT) {
                 "earth height grid size ${h.size}"
             }
