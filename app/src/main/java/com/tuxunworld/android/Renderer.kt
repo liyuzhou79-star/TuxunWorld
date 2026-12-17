@@ -455,7 +455,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             remoteEditCount.decrementAndGet()
             // A guest digging a shore wakes the water here too;
             // queueWaterAround is defined below but same class.
-            pendingFlowWake.add(intArrayOf(edit.x, edit.y, edit.z))
+            pendingFlowWake.add(flowKey(edit.x, edit.y, edit.z))
             // Edits for the other dimension are dropped (documented):
             // both players should travel together.
             if (edit.dimension != state.world.dimension) continue
@@ -1532,13 +1532,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var waterfallReportedLevel = -1f
     private var nearestFall: IntArray? = null
     private var flowBudget = 0
-    private val flowQueue = ArrayDeque<IntArray>()
+    private val flowQueue = ArrayDeque<Long>()
     private val flowQueued = HashSet<Long>()
     // Lava active set (v3.7.0): its own queue, clock and
     // budgets, so viscous lava never delays water.
     private var lavaFlowTimer = 0f
     private var lavaBudget = 0
-    private val lavaQueue = ArrayDeque<IntArray>()
+    private val lavaQueue = ArrayDeque<Long>()
     private val lavaQueued = HashSet<Long>()
     private val flowPush = FloatArray(3)
 
@@ -10957,6 +10957,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private inline fun flowKey(x: Int, y: Int, z: Int): Long =
         ChunkPipeline.cellKey(x, y, z)
 
+    // Packed flow queue (v6.197.0): queues hold the
+    // cellKey Long instead of an IntArray per cell.
+    // 25-bit x/z sign-extend back; y is 9 bits.
+    private inline fun flowKeyX(key: Long): Int =
+        ((key shr 34).toInt() shl 7) shr 7
+
+    private inline fun flowKeyZ(key: Long): Int =
+        (((key shr 9) and 0x1FFFFFFL).toInt() shl 7) shr 7
+
+    private inline fun flowKeyY(key: Long): Int =
+        (key and 0x1FFL).toInt()
+
     /** Queue a cell on its fluid's active set (no-op if dry). */
     private fun enqueueFlow(x: Int, y: Int, z: Int) {
         when (Fluid.kindOf(state.world.get(x, y, z))) {
@@ -10966,8 +10978,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ) {
                     return
                 }
-                if (flowQueued.add(flowKey(x, y, z))) {
-                    flowQueue.addLast(intArrayOf(x, y, z))
+                val key = flowKey(x, y, z)
+                if (flowQueued.add(key)) {
+                    flowQueue.addLast(key)
                 }
             }
             Fluid.Kind.LAVA -> {
@@ -10976,8 +10989,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ) {
                     return
                 }
-                if (lavaQueued.add(flowKey(x, y, z))) {
-                    lavaQueue.addLast(intArrayOf(x, y, z))
+                val key = flowKey(x, y, z)
+                if (lavaQueued.add(key)) {
+                    lavaQueue.addLast(key)
                 }
             }
             null -> Unit
@@ -11003,7 +11017,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
     }
 
-    private val pendingFlowWake = ArrayDeque<IntArray>()
+    private val pendingFlowWake = ArrayDeque<Long>()
 
     /**
      * One fluid's tick: at most [Fluid.tickCells] active
@@ -11015,7 +11029,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
      */
     private fun tickFluidQueue(
         kind: Fluid.Kind,
-        queue: ArrayDeque<IntArray>,
+        queue: ArrayDeque<Long>,
         queued: HashSet<Long>,
         budgetIn: Int
     ): Int {
@@ -11024,9 +11038,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val cap = Fluid.tickCells(kind)
         while (queue.isNotEmpty() && processed < cap) {
             val pos = queue.removeFirst()
-            queued.remove(flowKey(pos[0], pos[1], pos[2]))
+            queued.remove(pos)
             processed++
-            val x = pos[0]; val y = pos[1]; val z = pos[2]
+            val x = flowKeyX(pos)
+            val y = flowKeyY(pos)
+            val z = flowKeyZ(pos)
             if (Fluid.kindOf(state.world.get(x, y, z)) != kind) {
                 // Cell changed fluid since it was queued:
                 // hand it to the other active set.
@@ -11079,7 +11095,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val p = pendingFlowWake.removeFirstOrNull()
                 ?: break
             wakes++
-            queueWaterAround(p[0], p[1], p[2])
+            queueWaterAround(
+                flowKeyX(p), flowKeyY(p), flowKeyZ(p)
+            )
         }
         if (flowQueue.isNotEmpty()) {
             flowTimer -= dt
