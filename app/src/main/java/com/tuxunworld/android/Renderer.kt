@@ -11588,26 +11588,32 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         GLES30.glUniform1f(lineUAlpha, 1f)
         val aPos = lineAPos
         val aColor = lineAColor
-        if (particleData.size < particles.size * 6) {
-            particleData = FloatArray(particles.size * 6)
+        // Count hoist (v6.224.0): one size read, no
+        // indices IntRange allocation per frame.
+        val count = particles.size
+        val floats = count * 6
+        if (particleData.size < floats) {
+            particleData = FloatArray(floats)
         }
         val data = particleData
         var i = 0
-        for (pi in particles.indices) {
+        var pi = 0
+        while (pi < count) {
             val p = particles[pi]
+            pi++
             data[i++] = (p.xD - originX).toFloat()
             data[i++] = p.y
             data[i++] = (p.zD - originZ).toFloat()
             data[i++] = p.r; data[i++] = p.g; data[i++] = p.b
         }
-        val buf = directBuffer(particles.size * 6)
-        buf.put(data, 0, particles.size * 6).position(0)
+        val buf = directBuffer(floats)
+        buf.put(data, 0, floats).position(0)
         GLES30.glEnableVertexAttribArray(aPos)
         GLES30.glVertexAttribPointer(aPos, 3, GLES30.GL_FLOAT, false, 24, buf)
         buf.position(3)
         GLES30.glEnableVertexAttribArray(aColor)
         GLES30.glVertexAttribPointer(aColor, 3, GLES30.GL_FLOAT, false, 24, buf)
-        GLES30.glDrawArrays(GLES30.GL_POINTS, 0, particles.size)
+        GLES30.glDrawArrays(GLES30.GL_POINTS, 0, count)
         GLES30.glDisableVertexAttribArray(aPos)
         GLES30.glDisableVertexAttribArray(aColor)
     }
