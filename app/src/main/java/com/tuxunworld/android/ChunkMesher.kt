@@ -923,12 +923,18 @@ object ChunkMesher {
         val out = IntArray(segCount * SEG_STRIDE)
         val groupDst = IntArray(plan.groups.size)
         var at = 0
-        for (bi in bands.indices) {
+        // Segment table hoist (v6.244.0): counts once,
+        // while steps instead of indices ranges.
+        val bandCount = bands.size
+        val groupCount = plan.groups.size
+        var bi = 0
+        while (bi < bandCount) {
             val band = bands[bi]
+            bi++
             if (band.opaqueFaces > 0) {
                 out[at] = 0
                 out[at + 1] = band.group
-                out[at + 2] = bi
+                out[at + 2] = bi - 1
                 out[at + 3] = 0
                 out[at + 4] = groupDst[band.group]
                 out[at + 5] = band.opaqueFaces * 32
@@ -938,7 +944,7 @@ object ChunkMesher {
             if (band.transFaces > 0) {
                 out[at] = 0
                 out[at + 1] = band.group
-                out[at + 2] = bi
+                out[at + 2] = bi - 1
                 out[at + 3] = 1
                 out[at + 4] = groupDst[band.group]
                 out[at + 5] = band.transFaces * 32
@@ -946,7 +952,8 @@ object ChunkMesher {
                 at += SEG_STRIDE
             }
         }
-        for (g in plan.groups.indices) {
+        var g = 0
+        while (g < groupCount) {
             out[at] = 1
             out[at + 1] = g
             out[at + 2] = -1
@@ -954,6 +961,7 @@ object ChunkMesher {
             out[at + 4] = 0
             out[at + 5] = plan.groups[g].indexBytes
             at += SEG_STRIDE
+            g++
         }
         return out
     }
