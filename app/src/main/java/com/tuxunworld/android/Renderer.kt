@@ -7440,8 +7440,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (villagers.isEmpty()) return
         dropData.clear()
         val data = dropData
-        for (vi in villagers.indices) {
-            val v = villagers[vi]
+        // Count hoist (v6.232.0): no indices range.
+        var vi = 0
+        val villagerCount = villagers.size
+        while (vi < villagerCount) {
+            val v = villagers[vi++]
             val erx = (v.xD - originX).toFloat()
             val erz = (v.zD - originZ).toFloat()
             if (!entityVisible(erx, v.y, erz)) continue
@@ -7496,15 +7499,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (animals.isEmpty()) return
         dropData.clear()
         val data = dropData
-        for (ai in animals.indices) {
-            val a = animals[ai]
+        // Count hoist (v6.232.0): no indices range,
+        // draw radius squared once per frame.
+        var ai = 0
+        val animalCount = animals.size
+        val animalDrawSq =
+            Animals.DRAW_RADIUS * Animals.DRAW_RADIUS
+        while (ai < animalCount) {
+            val a = animals[ai++]
             val erx = (a.xD - originX).toFloat()
             val erz = (a.zD - originZ).toFloat()
             val adx = state.px - a.x
             val adz = state.pz - a.z
-            if (adx * adx + adz * adz >
-                Animals.DRAW_RADIUS * Animals.DRAW_RADIUS
-            ) {
+            if (adx * adx + adz * adz > animalDrawSq) {
                 continue
             }
             if (!entityVisible(erx, a.y, erz)) continue
@@ -9313,8 +9320,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (monsters.isEmpty()) return
         dropData.clear()
         val data = dropData
-        for (mi in monsters.indices) {
-            val m = monsters[mi]
+        // Count hoist (v6.232.0): no indices range.
+        var mi = 0
+        val monsterCount = monsters.size
+        while (mi < monsterCount) {
+            val m = monsters[mi++]
             val erx = (m.xD - originX).toFloat()
             val erz = (m.zD - originZ).toFloat()
             if (!entityVisible(erx, m.y, erz)) continue
