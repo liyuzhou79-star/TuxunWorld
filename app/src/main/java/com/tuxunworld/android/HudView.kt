@@ -109,7 +109,7 @@ class HudView(
     private var markerLabelValue = Int.MIN_VALUE
     private var markerLabelCache = ""
     private var levelLabelValue = Int.MIN_VALUE
-    private var levelLabelCache = 
+    private var levelLabelCache = ""
     // Fallback minimap colour cache (v6.185.0):
     // resample only when the centre moves a whole
     // cell (STEP blocks) or the world switches;
