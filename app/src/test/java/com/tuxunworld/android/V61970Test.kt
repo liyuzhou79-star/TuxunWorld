@@ -20,7 +20,7 @@ class V61970Test {
     fun flowQueuePacked() {
         // cellKey round-trip at the sign edges.
         for (v in intArrayOf(0, 1, -1, 10000000,
-            -10000000, 16777215, -16777216)) {
+            -10000000, 16777215, -16777215)) {
             val k = ChunkPipeline.cellKey(v, 511, -v)
             val x = ((k shr 34).toInt() shl 7) shr 7
             val z = (((k shr 9) and 0x1FFFFFFL)

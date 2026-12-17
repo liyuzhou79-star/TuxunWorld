@@ -10971,6 +10971,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     /** Queue a cell on its fluid's active set (no-op if dry). */
     private fun enqueueFlow(x: Int, y: Int, z: Int) {
+        // Packed-key range (v6.197.0): past the 25-bit
+        // x/z span the key wraps, so a far remote edit
+        // could wake flow at the wrapped cell. Legal
+        // play sits inside the +/-10M player clamp.
+        if (x !in -16777216..16777215 ||
+            z !in -16777216..16777215
+        ) {
+            return
+        }
         when (Fluid.kindOf(state.world.get(x, y, z))) {
             Fluid.Kind.WATER -> {
                 if (flowQueue.size >=
