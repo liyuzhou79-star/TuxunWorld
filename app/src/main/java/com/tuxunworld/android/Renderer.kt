@@ -1657,7 +1657,6 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val sunDirScratch = FloatArray(3)
     private val dirScratch = FloatArray(3)
     private val skyScratch = FloatArray(3)
-    private var starPlaced: FloatArray? = null
     private val cloudMvp = FloatArray(16)
     private val cloudModel = FloatArray(16)
     private val cloudVm = FloatArray(16)
@@ -11746,20 +11745,31 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             (1f - daylight() * 1.6f).coerceIn(0f, 1f)
         }
         if (night > 0.03f) {
+            // Static star dome (v6.216.0): vertices never
+            // change, only the eye translation does, so
+            // ride the model matrix like the clouds
+            // instead of rewriting 2520 floats a frame.
+            // Night fade folds into alpha squared, the
+            // old colour*night by alpha=night product.
             val stars = starData ?: buildStars().also { starData = it }
-            val placed = starPlaced?.takeIf { it.size == stars.size }
-                ?: FloatArray(stars.size).also { starPlaced = it }
-            var i = 0
-            while (i < stars.size) {
-                placed[i] = eye[0] + stars[i]
-                placed[i + 1] = eye[1] + stars[i + 1]
-                placed[i + 2] = eye[2] + stars[i + 2]
-                placed[i + 3] = stars[i + 3] * night
-                placed[i + 4] = stars[i + 4] * night
-                placed[i + 5] = stars[i + 5] * night
-                i += 6
-            }
-            drawColored(placed, GLES30.GL_POINTS, night)
+            val model = cloudModel
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(
+                model, 0,
+                eye[0] - originX.toFloat(), eye[1],
+                eye[2] - originZ.toFloat()
+            )
+            val vm = cloudVm
+            Matrix.multiplyMM(vm, 0, view, 0, model, 0)
+            Matrix.multiplyMM(cloudMvp, 0, proj, 0, vm, 0)
+            GLES30.glUniformMatrix4fv(
+                lineUMvp, 1, false, cloudMvp, 0
+            )
+            GLES30.glUniform3f(lineUOrigin, 0f, 0f, 0f)
+            drawColored(
+                stars, GLES30.GL_POINTS, night * night,
+                keepMvp = true
+            )
         }
 
         // Blocky clouds drifting overhead (none in the dimension).
