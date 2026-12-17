@@ -433,7 +433,7 @@ object Fluid {
         for (c in 0 until candCount) {
             // A drop in range pulls the flow: only the
             // nearest-drop directions spread this tick.
-            val cand = (candPacked shr (c * 8)).toInt()
+            val cand = ((candPacked shr (c * 8)) and 0xFFL).toInt()
             if (bestDrop != Int.MAX_VALUE &&
                 (cand shr 2) - 1 != bestDrop
             ) {
