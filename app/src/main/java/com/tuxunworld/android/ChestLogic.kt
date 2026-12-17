@@ -367,7 +367,10 @@ class ChestTransfer(
         }
         if (want <= 0) return 0
         var moved = 0
-        for (i in chest.indices) {
+        // Chest scan hoist (v6.252.0): while steps.
+        val chestCount = chest.size
+        var i = -1
+        while (++i < chestCount) {
             if (want <= 0) break
             val slot = chest[i]
             if (!slot.isEmpty && slot.item == item &&
@@ -381,7 +384,8 @@ class ChestTransfer(
                 moved += move
             }
         }
-        for (i in chest.indices) {
+        i = -1
+        while (++i < chestCount) {
             if (want <= 0) break
             if (chest[i].isEmpty) {
                 val move = minOf(Inventory.MAX_STACK, want)
@@ -397,7 +401,9 @@ class ChestTransfer(
     /** Sort the chest side (merge + category order). */
     fun sortChest() {
         val next = BagStacks.sorted(chest)
-        for (i in chest.indices) chest[i] = next[i]
+        val chestCount = chest.size
+        var i = -1
+        while (++i < chestCount) chest[i] = next[i]
     }
 
     /** Seed loot into empty slots (first opening of a loot
@@ -407,7 +413,9 @@ class ChestTransfer(
         var placed = 0
         for ((item, count) in loot) {
             var left = count
-            for (i in chest.indices) {
+            val chestCount = chest.size
+            var i = -1
+            while (++i < chestCount) {
                 if (left <= 0) break
                 if (chest[i].isEmpty) {
                     val move = minOf(Inventory.MAX_STACK, left)
@@ -591,7 +599,9 @@ object DynTextPlan {
         if (old == new) return Plan.None
         if (old.size != new.size) return Plan.Full
         val changed = ArrayList<Int>()
-        for (i in new.indices) {
+        val newCount = new.size
+        var i = -1
+        while (++i < newCount) {
             if (old[i] != new[i]) {
                 changed.add(i)
                 if (changed.size > MAX_PARTIAL) return Plan.Full
