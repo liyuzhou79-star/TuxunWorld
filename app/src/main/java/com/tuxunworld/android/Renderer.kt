@@ -15350,6 +15350,17 @@ void main() {
             ? vec3(0.14, 0.05, 0.09)
             : vec3(0.15, 0.07, 0.02)) * pulse;
     }
+    // Flower night glow (v6.255.0): tiles
+    // 42/43/68 were dead black at night.
+    if (cutTile == 42 || cutTile == 43 ||
+        cutTile == 68) {
+        col += (cutTile == 42
+            ? vec3(0.16, 0.12, 0.02)
+            : cutTile == 43
+            ? vec3(0.04, 0.07, 0.16)
+            : vec3(0.14, 0.05, 0.10)) *
+            clamp(1.05 - uBright, 0.0, 0.55);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15732,6 +15743,17 @@ void main() {
         col += (cutTile == 72
             ? vec3(0.14, 0.05, 0.09)
             : vec3(0.15, 0.07, 0.02)) * pulse;
+    }
+    // Flower night glow (v6.255.0): tiles
+    // 42/43/68 were dead black at night.
+    if (cutTile == 42 || cutTile == 43 ||
+        cutTile == 68) {
+        col += (cutTile == 42
+            ? vec3(0.16, 0.12, 0.02)
+            : cutTile == 43
+            ? vec3(0.04, 0.07, 0.16)
+            : vec3(0.14, 0.05, 0.10)) *
+            clamp(1.05 - uBright, 0.0, 0.55);
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
