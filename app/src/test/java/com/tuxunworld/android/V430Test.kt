@@ -449,7 +449,7 @@ class V430Test {
         val renderer = src("Renderer.kt")
         assertEquals(
             5,
-            renderer.split("cutout && c.a < 0.5").size - 1
+            renderer.split("cutout && c.a < mix(0.5, 0.18,").size - 1
         )
     }
 
