@@ -497,7 +497,11 @@ class SaveStore(private val dir: File) {
             meta.earthScale =
                 finite("earthScale", 1f).coerceIn(0.5f, 2f)
             meta.villagers = (map["villagers"] ?: "").take(98304)
-            meta.experience = map["experience"] ?: ""
+            // Cap like every sibling field (v6.189.0):
+            // a legit value is "level:points", a dozen
+            // chars; this was the one uncapped field.
+            meta.experience =
+                (map["experience"] ?: "").take(64)
             meta.dimension =
                 (map["dimension"]?.toIntOrNull() ?: 0).coerceIn(0, 1)
             meta.hasMainPos = map["hasMainPos"] == "true"
