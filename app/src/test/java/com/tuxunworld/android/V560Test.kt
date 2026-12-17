@@ -149,7 +149,7 @@ class V560Test {
         )
         val renderer = src("Renderer.kt")
         assertEquals(
-            5,
+            7,
             renderer.split("cutTile == 141").size - 1
         )
         assertTrue(src("World.kt").contains("plantFamilyTree("))
