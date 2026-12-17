@@ -4607,13 +4607,20 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     )
                 )
             }
-            for (bi in mesh.bands.indices) {
+            // Count hoist (v6.236.0): no indices range
+            // per chunk in the shadow pass, and the
+            // group count is read once per chunk.
+            val shadowBandCount = mesh.bands.size
+            val shadowGroupCount = mesh.groups.size
+            var bi = 0
+            while (bi < shadowBandCount) {
                 val band = mesh.bands[bi]
+                bi++
                 if (band.opaqueCount == 0 || band.deep) continue
                 val vao: Int
                 val indexOffset: Int
                 if (packed) {
-                    if (band.group >= mesh.groups.size) continue
+                    if (band.group >= shadowGroupCount) continue
                     vao = mesh.groups[band.group].vao
                     indexOffset = band.opaqueIndexOffset
                     if (band.minY != bandBaseYCache) {
