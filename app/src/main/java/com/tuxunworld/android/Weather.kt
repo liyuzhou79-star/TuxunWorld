@@ -1064,7 +1064,9 @@ object Animals {
 
     /** Hop launch speed for [kind], 0f when it never hops. */
     inline fun hopVy(kind: Int): Float =
-        if (kind in HOP_VY.indices) HOP_VY[kind] else 0f
+        // Fauna bounds hoist (v6.296.0): direct
+        // size checks, no indices ranges.
+        if (kind >= 0 && kind < HOP_VY.size) HOP_VY[kind] else 0f
 
     const val KIND_COUNT = 49
 
@@ -1108,7 +1110,7 @@ object Animals {
         Array(KIND_COUNT) { buildFace(it) }
 
     fun faceFor(kind: Int): Face =
-        if (kind in FACE_CACHE.indices) {
+        if (kind >= 0 && kind < FACE_CACHE.size) {
             FACE_CACHE[kind]
         } else {
             buildFace(kind)

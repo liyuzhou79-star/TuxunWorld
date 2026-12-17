@@ -112,8 +112,11 @@ object Villagers {
             }
         }
 
+    // Villager bounds hoist (v6.296.0):
+    // direct size check, no indices range.
     inline fun tradesFor(profession: Int): List<Trade> =
-        if (profession in TRADE_TABLES.indices) {
+        if (profession >= 0 &&
+            profession < TRADE_TABLES.size) {
             TRADE_TABLES[profession]
         } else {
             TRADE_TABLES[FISHER]
@@ -203,7 +206,8 @@ object Villagers {
         val base = tradesFor(profession)[tier].cost
         if (affection < AFFECTION_DISCOUNT || tier >= 2) return base
         return DISCOUNTED_COSTS[
-            if (profession in TRADE_TABLES.indices) {
+            if (profession >= 0 &&
+                profession < TRADE_TABLES.size) {
                 profession
             } else {
                 FISHER
