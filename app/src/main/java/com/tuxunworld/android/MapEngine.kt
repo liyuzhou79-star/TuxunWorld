@@ -337,7 +337,11 @@ object MapEngine {
         val fill = (0xB4 shl 24) or (hc and 0x00FFFFFF)
         val want = (highlight.ordinal + 1).toByte()
         val out = IntArray(grid.cols * grid.rows)
-        for (i in out.indices) {
+        // Map highlight scan hoist (v6.272.0):
+        // count once, no indices range.
+        val outCount = out.size
+        var i = -1
+        while (++i < outCount) {
             if (grid.biomeIds[i] == want ||
                 grid.parentIds[i] == want
             ) {
