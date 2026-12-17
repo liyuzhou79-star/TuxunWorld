@@ -15431,6 +15431,18 @@ void main() {
             : vec3(0.05, 0.12, 0.04)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Ground bloom night glow (v6.271.0):
+    // tiles 190-193 were dead at night.
+    if (cutTile >= 190 && cutTile <= 193) {
+        col += (cutTile == 190
+            ? vec3(0.04, 0.12, 0.05)
+            : cutTile == 191
+            ? vec3(0.13, 0.06, 0.08)
+            : cutTile == 192
+            ? vec3(0.08, 0.10, 0.13)
+            : vec3(0.03, 0.11, 0.10)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15893,6 +15905,18 @@ void main() {
         col += (cutTile == 149
             ? vec3(0.02, 0.08, 0.03)
             : vec3(0.05, 0.12, 0.04)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Ground bloom night glow (v6.271.0):
+    // tiles 190-193 were dead at night.
+    if (cutTile >= 190 && cutTile <= 193) {
+        col += (cutTile == 190
+            ? vec3(0.04, 0.12, 0.05)
+            : cutTile == 191
+            ? vec3(0.13, 0.06, 0.08)
+            : cutTile == 192
+            ? vec3(0.08, 0.10, 0.13)
+            : vec3(0.03, 0.11, 0.10)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
