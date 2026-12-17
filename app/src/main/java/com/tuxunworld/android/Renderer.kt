@@ -12917,8 +12917,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         val dirtyNow = dirtyScratch
         var dirtySubmitted = 0
-        for (di in dirtyNow.indices) {
+        // Dirty submit hoist (v6.246.0): count once,
+        // while step instead of indices range.
+        val dirtyCount = dirtyNow.size
+        var di = 0
+        while (di < dirtyCount) {
             val k = dirtyNow[di]
+            di++
             // Slice deadline (v1.83.0): each submit
             // copies a chunk snapshot on this thread;
             // after the first, honour the same slice
@@ -12928,8 +12933,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 System.nanoTime() >= sliceDeadlineNs
             ) {
                 synchronized(dirty) {
-                    for (ri in di until dirtyNow.size) {
+                    var ri = di - 1
+                    while (ri < dirtyCount) {
                         dirty.add(dirtyNow[ri])
+                        ri++
                     }
                 }
                 break
