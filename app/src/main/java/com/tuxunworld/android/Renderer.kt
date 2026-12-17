@@ -15372,6 +15372,17 @@ void main() {
             : vec3(0.11, 0.07, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.50);
     }
+    // Reed vine leaf night glow (v6.259.0):
+    // tiles 45/64/67 were dead at night.
+    if (cutTile == 45 || cutTile == 64 ||
+        cutTile == 67) {
+        col += (cutTile == 45
+            ? vec3(0.05, 0.11, 0.07)
+            : cutTile == 64
+            ? vec3(0.03, 0.12, 0.05)
+            : vec3(0.04, 0.13, 0.06)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15776,6 +15787,17 @@ void main() {
             ? vec3(0.15, 0.04, 0.03)
             : vec3(0.11, 0.07, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.50);
+    }
+    // Reed vine leaf night glow (v6.259.0):
+    // tiles 45/64/67 were dead at night.
+    if (cutTile == 45 || cutTile == 64 ||
+        cutTile == 67) {
+        col += (cutTile == 45
+            ? vec3(0.05, 0.11, 0.07)
+            : cutTile == 64
+            ? vec3(0.03, 0.12, 0.05)
+            : vec3(0.04, 0.13, 0.06)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
