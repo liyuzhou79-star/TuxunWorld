@@ -15200,12 +15200,14 @@ void main() {
     // Crystal sparkle (v6.229.0): tile 13 at 0.6.
     // Copper/obsidian glint (v6.243.0): 144/138.
     // Colored glass glint (v6.245.0): 107/108 at 0.3.
+    // Glass/gold glint (v6.247.0): 9 at 0.3, 18 at 0.4.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
          cutTile == 16 || cutTile == 79 ||
          cutTile == 13 || cutTile == 144 ||
          cutTile == 138 || cutTile == 107 ||
-         cutTile == 108)) {
+         cutTile == 108 || cutTile == 9 ||
+         cutTile == 18)) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
@@ -15214,8 +15216,10 @@ void main() {
                        cutTile == 13 ? 0.6 :
                        cutTile == 144 ? 0.35 :
                        cutTile == 138 ? 0.2 :
-                       (cutTile == 107 || cutTile == 108)
+                       (cutTile == 107 || cutTile == 108 ||
+                        cutTile == 9)
                            ? 0.3 :
+                       cutTile == 18 ? 0.4 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
         col += vec3(1.0, 0.97, 0.88) * glint *
@@ -15557,12 +15561,14 @@ void main() {
     // Crystal sparkle (v6.229.0): tile 13 at 0.6.
     // Copper/obsidian glint (v6.243.0): 144/138.
     // Colored glass glint (v6.245.0): 107/108 at 0.3.
+    // Glass/gold glint (v6.247.0): 9 at 0.3, 18 at 0.4.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
          cutTile == 16 || cutTile == 79 ||
          cutTile == 13 || cutTile == 144 ||
          cutTile == 138 || cutTile == 107 ||
-         cutTile == 108)) {
+         cutTile == 108 || cutTile == 9 ||
+         cutTile == 18)) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
@@ -15571,8 +15577,10 @@ void main() {
                        cutTile == 13 ? 0.6 :
                        cutTile == 144 ? 0.35 :
                        cutTile == 138 ? 0.2 :
-                       (cutTile == 107 || cutTile == 108)
+                       (cutTile == 107 || cutTile == 108 ||
+                        cutTile == 9)
                            ? 0.3 :
+                       cutTile == 18 ? 0.4 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
         col += vec3(1.0, 0.97, 0.88) * glint *
