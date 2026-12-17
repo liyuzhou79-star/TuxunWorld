@@ -15550,6 +15550,18 @@ void main() {
             : vec3(0.07, 0.08, 0.10)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Wool night glow (v6.295.0): tiles
+    // 92-95 were dead at night.
+    if (cutTile >= 92 && cutTile <= 95) {
+        col += (cutTile == 92
+            ? vec3(0.11, 0.03, 0.03)
+            : cutTile == 93
+            ? vec3(0.03, 0.05, 0.11)
+            : cutTile == 94
+            ? vec3(0.11, 0.09, 0.02)
+            : vec3(0.03, 0.10, 0.04)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16131,6 +16143,18 @@ void main() {
             : cutTile == 78
             ? vec3(0.07, 0.04, 0.10)
             : vec3(0.07, 0.08, 0.10)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Wool night glow (v6.295.0): tiles
+    // 92-95 were dead at night.
+    if (cutTile >= 92 && cutTile <= 95) {
+        col += (cutTile == 92
+            ? vec3(0.11, 0.03, 0.03)
+            : cutTile == 93
+            ? vec3(0.03, 0.05, 0.11)
+            : cutTile == 94
+            ? vec3(0.11, 0.09, 0.02)
+            : vec3(0.03, 0.10, 0.04)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
