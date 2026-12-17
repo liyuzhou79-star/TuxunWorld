@@ -11,8 +11,8 @@ android {
         applicationId = "com.tuxunworld.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 418
-        versionName = "6.267.0"
+        versionCode = 419
+        versionName = "6.268.0"
 
         // Native C++ UI (HUD + main menu). arm64 only, matching the
         // target devices; the Kotlin HUD remains as a fallback.

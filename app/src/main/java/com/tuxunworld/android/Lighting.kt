@@ -264,7 +264,11 @@ object Lighting {
         field: Field, x0: Int, z0: Int, external: FloatArray
     ) {
         // Emissive blocks inside the region.
-        for (idx in field.blocks.indices) {
+        // Light seed scan hoist (v6.268.0):
+        // count once, no indices range.
+        val blockCount = field.blocks.size
+        var idx = -1
+        while (++idx < blockCount) {
             val e = emission(field.blocks[idx].toInt())
             if (e > field.block[idx].toInt()) {
                 field.block[idx] = e.toByte()
