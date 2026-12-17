@@ -13759,7 +13759,16 @@ class World(
                     Survival.Biome.MANGROVE -> if (
                         generatorVersion >= 45 &&
                         hi >= SEA && hi <= SEA + 3 &&
-                        roll > 0.78f
+                        roll > if (
+                            generatorVersion >= 61
+                        ) {
+                            // Mangrove shore (v6.199.0,
+                            // gen v61): denser roots
+                            // and reeds.
+                            0.74f
+                        } else {
+                            0.78f
+                        }
                     ) {
                         if (roll > 0.93f && hi > SEA + 1) {
                             put(
@@ -13781,7 +13790,16 @@ class World(
                     // keep the rainforest floor bare).
                     Survival.Biome.RAINFOREST -> if (
                         generatorVersion >= 46 &&
-                        hi > SEA + 1 && roll > 0.82f
+                        hi > SEA + 1 && roll > if (
+                            generatorVersion >= 61
+                        ) {
+                            // Rainforest floor
+                            // (v6.199.0, gen v61):
+                            // denser understory.
+                            0.78f
+                        } else {
+                            0.82f
+                        }
                     ) {
                         put(
                             gx, hi + 1, gz,
