@@ -13603,7 +13603,15 @@ class World(
                     }
                     Survival.Biome.SALT_FLAT -> if (
                         generatorVersion >= 48 &&
-                        hi > SEA && roll > 0.94f
+                        hi > SEA && roll > if (
+                            generatorVersion >= 62
+                        ) {
+                            // Salt crystals (v6.202.0,
+                            // gen v62): denser.
+                            0.90f
+                        } else {
+                            0.94f
+                        }
                     ) {
                         // Salt crystals (v6.160.0,
                         // gen v48): clusters on the
@@ -13629,7 +13637,16 @@ class World(
                         }
                     } else if (
                         generatorVersion >= 48 &&
-                        hi > SEA && roll > 0.92f
+                        hi > SEA && roll > if (
+                            generatorVersion >= 62
+                        ) {
+                            // Black-sand brush
+                            // (v6.202.0, gen v62):
+                            // denser.
+                            0.88f
+                        } else {
+                            0.92f
+                        }
                     ) {
                         // Black-sand brush (v6.160.0,
                         // gen v48): dead brush between
