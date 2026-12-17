@@ -1541,6 +1541,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private val lavaQueue = ArrayDeque<Long>()
     private val lavaQueued = HashSet<Long>()
     private val flowPush = FloatArray(3)
+    // Fluid change scratch (v6.203.0): stepInto
+    // fills (x, y, z, block) quads, max 5 changes.
+    private val fluidChangeScratch = IntArray(20)
 
     private val proj = FloatArray(16)
     private val view = FloatArray(16)
@@ -11060,12 +11063,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 enqueueFlow(x, y, z)
                 continue
             }
-            val changes = Fluid.step(x, y, z) { gx, gy, gz ->
-                state.world.get(gx, gy, gz)
-            }
-            for (c in changes) {
-                val newBlock = c[3]
-                val old = state.world.get(c[0], c[1], c[2])
+            val changeCount = Fluid.stepInto(
+                x, y, z,
+                { gx, gy, gz -> state.world.get(gx, gy, gz) },
+                fluidChangeScratch
+            )
+            for (ci in 0 until changeCount) {
+                val co = ci * 4
+                val cx = fluidChangeScratch[co]
+                val cy = fluidChangeScratch[co + 1]
+                val cz = fluidChangeScratch[co + 2]
+                val newBlock = fluidChangeScratch[co + 3]
+                val old = state.world.get(cx, cy, cz)
                 if (old == newBlock) continue
                 val creating = Fluid.isFluid(newBlock) &&
                     Fluid.kindOf(old) != Fluid.kindOf(newBlock)
@@ -11074,19 +11083,19 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     budget--
                 }
                 // Through editBlock so flow syncs to LAN guests.
-                editBlock(c[0], c[1], c[2], newBlock)
-                markDirtyAt(c[0], c[2])
+                editBlock(cx, cy, cz, newBlock)
+                markDirtyAt(cx, cz)
                 onEdit?.invoke()
                 // Wake the changed cell and its neighbours
                 // so the stream keeps spreading / retreating
                 // step by step, across chunk borders too.
-                enqueueFlow(c[0], c[1], c[2])
-                enqueueFlow(c[0] + 1, c[1], c[2])
-                enqueueFlow(c[0] - 1, c[1], c[2])
-                enqueueFlow(c[0], c[1] + 1, c[2])
-                enqueueFlow(c[0], c[1] - 1, c[2])
-                enqueueFlow(c[0], c[1], c[2] + 1)
-                enqueueFlow(c[0], c[1], c[2] - 1)
+                enqueueFlow(cx, cy, cz)
+                enqueueFlow(cx + 1, cy, cz)
+                enqueueFlow(cx - 1, cy, cz)
+                enqueueFlow(cx, cy + 1, cz)
+                enqueueFlow(cx, cy - 1, cz)
+                enqueueFlow(cx, cy, cz + 1)
+                enqueueFlow(cx, cy, cz - 1)
             }
         }
         return budget
