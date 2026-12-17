@@ -266,7 +266,9 @@ class ChestTransfer(
      * something changed.
      */
     fun clickChest(index: Int): Boolean {
-        if (index !in chest.indices) return false
+        // Chest bounds hoist (v6.290.0): direct
+        // size check, no indices range.
+        if (index < 0 || index >= chest.size) return false
         val slot = chest[index]
         val held = cursor
         return when {
@@ -345,7 +347,9 @@ class ChestTransfer(
      * double-tap). The bag is a count map, so it always fits.
      */
     fun quickChestToBag(index: Int): Boolean {
-        if (index !in chest.indices) return false
+        // Chest bounds hoist (v6.290.0): direct
+        // size check, no indices range.
+        if (index < 0 || index >= chest.size) return false
         val slot = chest[index]
         if (slot.isEmpty) return false
         if (!creative()) inventory.add(slot.item, slot.count)

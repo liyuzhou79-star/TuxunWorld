@@ -27,8 +27,8 @@ class V62440Test {
         assertTrue(!mesher.contains("plan.groups.indices"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 440"))
+        assertTrue(gradle.contains("versionCode = 441"))
         assertTrue(gradle.contains(
-            "versionName = \"6.289.0\""))
+            "versionName = \"6.290.0\""))
     }
 }

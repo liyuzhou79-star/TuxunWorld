@@ -1,0 +1,32 @@
+package com.tuxunworld.android
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class V62900Test {
+    private fun repoFile(path: String): File {
+        var dir: File? = File(System.getProperty("user.dir"))
+        while (dir != null) {
+            val f = File(dir, path)
+            if (f.exists()) return f
+            dir = dir.parentFile
+        }
+        return File(path)
+    }
+
+    @Test
+    fun chestBoundsHoist() {
+        val src = repoFile(
+            "app/src/main/java/com/tuxunworld/android/ChestLogic.kt"
+        ).readText()
+        assertTrue(src.contains("Chest bounds hoist (v6.290.0)"))
+        assertTrue(src.contains("index >= chest.size"))
+        assertTrue(!src.contains("chest.indices"))
+        assertTrue(TemplateIsolation.TABLE.size >= 70)
+        val gradle = repoFile("app/build.gradle.kts").readText()
+        assertTrue(gradle.contains("versionCode = 441"))
+        assertTrue(gradle.contains(
+            "versionName = \"6.290.0\""))
+    }
+}
