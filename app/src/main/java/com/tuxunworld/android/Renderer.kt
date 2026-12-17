@@ -6490,11 +6490,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val offZ1 = rz * cornerX1
         val offZ2 = rz * cornerX2
         val offZ3 = rz * cornerX3
+        // Frame-constant step (v6.220.0): fall/drift times
+        // dt ran per drop (1600 at full rain); hoist once
+        // and walk the pool by stride instead of i * 4.
+        val fallDt = fall * dt
+        val driftXDt = driftX * dt
+        val driftZDt = driftZ * dt
         var o = 0
+        var base = 0
         for (i in 0 until count) {
-            var y = precip[i * 4 + 1] - fall * precip[i * 4 + 3] * dt
-            var x = precip[i * 4] + driftX * dt
-            var z = precip[i * 4 + 2] + driftZ * dt
+            var y = precip[base + 1] - fallDt * precip[base + 3]
+            var x = precip[base] + driftXDt
+            var z = precip[base + 2] + driftZDt
             if (y < -2f) {
                 y = 22f
                 x = (rnd.nextFloat() - 0.5f) * range
@@ -6504,9 +6511,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             if (x < -halfRange) x = halfRange
             if (z > halfRange) z = -halfRange
             if (z < -halfRange) z = halfRange
-            precip[i * 4] = x
-            precip[i * 4 + 1] = y
-            precip[i * 4 + 2] = z
+            precip[base] = x
+            precip[base + 1] = y
+            precip[base + 2] = z
+            base += 4
             val wx = state.px + x
             val wy = state.py + y
             val wz = state.pz + z
