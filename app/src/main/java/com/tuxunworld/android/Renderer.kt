@@ -15230,6 +15230,16 @@ void main() {
             ? vec3(0.34, 0.20, 0.05)
             : vec3(0.28, 0.17, 0.04)) * flicker;
     }
+    // Signal/star glow (v6.237.0): lit signal lamp
+    // tile 63 and star gate tile 50 emit 13/14 but
+    // rendered dead matte at night.
+    if (cutTile == 63 || cutTile == 50) {
+        float pulse = 0.86 + 0.14 *
+            sin(uTime * 1.8 + uv.x * 32.0 + uv.y * 24.0);
+        col += (cutTile == 63
+            ? vec3(0.30, 0.22, 0.06)
+            : vec3(0.16, 0.10, 0.30)) * pulse;
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15544,6 +15554,16 @@ void main() {
         col += (cutTile == 32
             ? vec3(0.34, 0.20, 0.05)
             : vec3(0.28, 0.17, 0.04)) * flicker;
+    }
+    // Signal/star glow (v6.237.0): lit signal lamp
+    // tile 63 and star gate tile 50 emit 13/14 but
+    // rendered dead matte at night.
+    if (cutTile == 63 || cutTile == 50) {
+        float pulse = 0.86 + 0.14 *
+            sin(uTime * 1.8 + uv.x * 32.0 + uv.y * 24.0);
+        col += (cutTile == 63
+            ? vec3(0.30, 0.22, 0.06)
+            : vec3(0.16, 0.10, 0.30)) * pulse;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water

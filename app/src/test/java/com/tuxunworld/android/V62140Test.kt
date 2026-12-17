@@ -25,8 +25,8 @@ class V62140Test {
         assertTrue(hud.contains("Jitter phase rotation"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 387"))
+        assertTrue(gradle.contains("versionCode = 388"))
         assertTrue(gradle.contains(
-            "versionName = \"6.236.0\""))
+            "versionName = \"6.237.0\""))
     }
 }
