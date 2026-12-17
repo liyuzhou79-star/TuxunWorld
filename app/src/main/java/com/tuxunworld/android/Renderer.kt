@@ -798,7 +798,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Cart the crosshair points at, or null (place/dig target). */
     private fun aimedCart(): Rail.Minecart? {
         if (carts.isEmpty()) return null
-        val dir = state.lookDir()
+        state.lookDirInto(lookDirScratch)
+        val dir = lookDirScratch
         var best: Rail.Minecart? = null
         var bestT = 4.6f
         for (cart in carts) {
@@ -1203,6 +1204,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // Particle pool (v6.179.0): dead particles recycle
     // here instead of feeding the GC on every dig;
     // obtain rewrites every field, values identical.
+    // Shared look-direction scratch (v6.188.0):
+    // every lookDir() call site uses the values
+    // immediately and none re-enters, so one
+    // reused array replaces per-call allocation.
+    private val lookDirScratch = FloatArray(3)
     private val particlePool = ArrayList<Particle>()
 
     private fun obtainParticle(
@@ -6213,7 +6219,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun tickAttack(dt: Float, hit: Hit?) {
         if (!state.digHeld || attackCooldown > 0f) return
-        val dir = state.lookDir()
+        state.lookDirInto(lookDirScratch)
+        val dir = lookDirScratch
         if (attackAnimal(dir, hit)) return
         val m = aimedMonster(dir) ?: return
         // A block much closer than the monster blocks the swing.
@@ -7314,7 +7321,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     /** Talk/trade with the aimed villager; true when one was aimed at. */
     private fun talkToVillager(hit: Hit?): Boolean {
         if (villagers.isEmpty()) return false
-        val dir = state.lookDir()
+        state.lookDirInto(lookDirScratch)
+        val dir = lookDirScratch
         var best: VillagerEnt? = null
         var bestT = 4.6f
         for (v in villagers) {
@@ -9751,7 +9759,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val count = pendingDropCount
         pendingDropItem = -1
         pendingDropCount = 0
-        val dir = state.lookDir()
+        state.lookDirInto(lookDirScratch)
+        val dir = lookDirScratch
         addDrop(
             obtainDrop(
                 state.pxD + dir[0] * 1.2,
@@ -10313,7 +10322,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         }
         // March the look ray to the first water cell (the block raycast
         // skips water, so fishing does its own short march).
-        val dir = state.lookDir()
+        state.lookDirInto(lookDirScratch)
+        val dir = lookDirScratch
         var t = 0.5f
         while (t <= 10f) {
             val x = state.px + dir[0] * t
@@ -10645,7 +10655,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 ),
                 cartZ, dimension = state.world.dimension
             )
-            val look = state.lookDir()
+            state.lookDirInto(lookDirScratch)
+            val look = lookDirScratch
             val lookLen = sqrt(look[0] * look[0] + look[2] * look[2])
             if (lookLen > 0.01f) {
                 cart.headingX = look[0] / lookLen
