@@ -32,7 +32,7 @@ class V61230Test {
             "app/src/main/java/com/tuxunworld/" +
                 "android/Renderer.kt"
         ).readText()
-        assertTrue(renderer.contains("(state.pxD - d.xD)"))
+        assertTrue(renderer.contains("(pxD - d.xD)"))
         assertTrue(renderer.contains("floor(d.xD).toInt()"))
         assertFalse(renderer.contains("val dx = state.px - d.x"))
         val gradle = repoFile("app/build.gradle.kts").readText()
