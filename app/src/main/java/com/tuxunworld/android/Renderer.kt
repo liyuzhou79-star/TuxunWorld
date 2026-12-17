@@ -15532,6 +15532,14 @@ void main() {
         col += vec3(0.10, 0.07, 0.03) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Sakura maple night glow (v6.291.0):
+    // tiles 69/71 were dead at night.
+    if (cutTile == 69 || cutTile == 71) {
+        col += (cutTile == 69
+            ? vec3(0.11, 0.05, 0.08)
+            : vec3(0.11, 0.04, 0.02)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16095,6 +16103,14 @@ void main() {
     // 126 was dead at night.
     if (cutTile == 126) {
         col += vec3(0.10, 0.07, 0.03) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Sakura maple night glow (v6.291.0):
+    // tiles 69/71 were dead at night.
+    if (cutTile == 69 || cutTile == 71) {
+        col += (cutTile == 69
+            ? vec3(0.11, 0.05, 0.08)
+            : vec3(0.11, 0.04, 0.02)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
