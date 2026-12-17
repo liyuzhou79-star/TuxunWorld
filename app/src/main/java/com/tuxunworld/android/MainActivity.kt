@@ -3158,7 +3158,11 @@ class MainActivity : Activity() {
 
         // Hotbar: always each slot's own item (no stale label).
         if (chestHotbarCells.isEmpty()) {
-            for (slot in state.hotbar.indices) {
+            // Chest hotbar scan hoist (v6.264.0):
+            // count once, no indices range.
+            val hotbarCount = state.hotbar.size
+            var slot = -1
+            while (++slot < hotbarCount) {
                 val cell = makeChestCell(52)
                 chestHotbarCells.add(cell)
                 attachView(chestHotbarRow, cell.root)
