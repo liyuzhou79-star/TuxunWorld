@@ -15469,6 +15469,14 @@ void main() {
             : vec3(0.06, 0.06, 0.06)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Copper obsidian night glow (v6.277.0):
+    // tiles 144/138 were dead at night.
+    if (cutTile == 144 || cutTile == 138) {
+        col += (cutTile == 144
+            ? vec3(0.13, 0.06, 0.02)
+            : vec3(0.05, 0.03, 0.09)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15969,6 +15977,14 @@ void main() {
             : cutTile == 154
             ? vec3(0.09, 0.07, 0.03)
             : vec3(0.06, 0.06, 0.06)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Copper obsidian night glow (v6.277.0):
+    // tiles 144/138 were dead at night.
+    if (cutTile == 144 || cutTile == 138) {
+        col += (cutTile == 144
+            ? vec3(0.13, 0.06, 0.02)
+            : vec3(0.05, 0.03, 0.09)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
