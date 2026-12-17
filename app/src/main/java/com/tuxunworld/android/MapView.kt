@@ -641,7 +641,10 @@ class MapView(context: Context, private val state: GameState) :
         if (key != highlightKey) {
             val colors = IntArray(grid.cols * grid.rows)
             val biomes = Survival.Biome.values()
-            for (i in colors.indices) {
+            // Map color scan hoist (v6.260.0): while.
+            val colorCount = colors.size
+            var i = -1
+            while (++i < colorCount) {
                 val dId = grid.biomeIds[i].toInt()
                 val pId = grid.parentIds[i].toInt()
                 val hit = if (highlightSea) {

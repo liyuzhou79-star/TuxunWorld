@@ -25,8 +25,8 @@ class V62240Test {
         assertTrue(!ren.contains("for (pi in particles.indices)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 410"))
+        assertTrue(gradle.contains("versionCode = 411"))
         assertTrue(gradle.contains(
-            "versionName = \"6.259.0\""))
+            "versionName = \"6.260.0\""))
     }
 }
