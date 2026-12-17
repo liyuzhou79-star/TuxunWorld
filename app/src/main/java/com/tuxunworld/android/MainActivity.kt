@@ -5257,12 +5257,32 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Crash log tail read (v6.201.0): writes cap at
+     * CrashLog.MAX_BYTES, but reads took the whole
+     * file; an oversized log could OOM the crash
+     * path itself. Keep the newest tail, matching
+     * appendCapped semantics.
+     */
+    private fun readCrashLogTail(): String {
+        val log = crashLogFile()
+        if (!log.exists()) return ""
+        val len = log.length()
+        if (len <= CrashLog.MAX_BYTES) return log.readText()
+        java.io.RandomAccessFile(log, "r").use { raf ->
+            raf.seek(len - CrashLog.MAX_BYTES)
+            val buf = ByteArray(CrashLog.MAX_BYTES)
+            raf.readFully(buf)
+            return String(buf, Charsets.UTF_8)
+        }
+    }
+
     /** Append one formatted crash entry; never throws. */
     private fun writeCrashEntry(thread: Thread, error: Throwable) {
         if (!DiagLog.enabled) return
         try {
             val log = crashLogFile()
-            val existing = if (log.exists()) log.readText() else ""
+            val existing = readCrashLogTail()
             log.writeText(
                 CrashLog.appendCapped(
                     existing,
@@ -5318,7 +5338,7 @@ class MainActivity : Activity() {
                     seen, current
                 )
             ) return
-            val text = CrashLog.viewText(log.readText())
+            val text = CrashLog.viewText(readCrashLogTail())
             if (copyToClipboard(text)) {
                 prefs.edit().putLong("crashLogSeenBytes", current).apply()
                 handler.postDelayed({
@@ -5343,7 +5363,7 @@ class MainActivity : Activity() {
         Breadcrumbs.add("查看崩溃日志")
         val log = crashLogFile()
         val text = try {
-            if (log.exists()) log.readText() else ""
+            readCrashLogTail()
         } catch (e: Throwable) {
             ""
         }
@@ -5444,7 +5464,7 @@ class MainActivity : Activity() {
     private fun combinedLogText(): String {
         val crash = try {
             val log = crashLogFile()
-            if (log.exists()) log.readText() else ""
+            readCrashLogTail()
         } catch (e: Throwable) {
             ""
         }
