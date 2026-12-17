@@ -11544,6 +11544,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // Reverse index loop + swap-remove (v6.136.0):
         // no iterator allocation, no O(n) shift per
         // dying particle; points are unordered.
+        // Frame hoist (v6.226.0): dt as Double and
+        // the shed fall speed once, not per particle.
+        val dtD = dt.toDouble()
+        val fallSpeed = -Plants.SHED_FALL_SPEED
         var i = particles.size - 1
         while (i >= 0) {
             val p = particles[i]
@@ -11562,16 +11566,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 // Falling leaf (v6.6.0): terminal slow
                 // fall plus sideways sway, no gravity
                 // acceleration.
-                p.vy = -Plants.SHED_FALL_SPEED
+                p.vy = fallSpeed
                 p.vx = kotlin.math.sin(
                     p.life * 3.1f + p.y
                 ) * p.sway
             } else {
                 p.vy -= p.grav * dt
             }
-            p.xD += (p.vx * dt).toDouble()
+            p.xD += p.vx * dtD
             p.y += p.vy * dt
-            p.zD += (p.vz * dt).toDouble()
+            p.zD += p.vz * dtD
         }
     }
 
