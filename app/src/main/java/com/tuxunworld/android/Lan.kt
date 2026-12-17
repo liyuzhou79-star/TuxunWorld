@@ -339,7 +339,16 @@ object LanProtocol {
         }
 
     fun decodeBytes(text: String): ByteArray? = try {
-        if (text.isEmpty()) null else Base64.getDecoder().decode(text)
+        // Pre-cap (v6.207.0): reject by encoded length
+        // before allocating the decoded array; callers
+        // already bound the result by MAX_WORLD_BYTES.
+        if (text.isEmpty() ||
+            text.length > MAX_WORLD_BYTES / 3 * 4 + 4
+        ) {
+            null
+        } else {
+            Base64.getDecoder().decode(text)
+        }
     } catch (e: Exception) {
         null
     }
