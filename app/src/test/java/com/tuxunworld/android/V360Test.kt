@@ -442,10 +442,10 @@ class V360Test {
         // before hideNativePanel clears it.
         assertTrue(main.contains("val deadKind = state.panelKind"))
         assertTrue(main.contains("when (deadKind)"))
-        // Water/waterfall shader UVs match the 8x18 atlas
+        // Water/waterfall shader UVs match the 8x25 atlas (v6.219.0)
         // (water tile 11 row 1, waterfall tile 48 row 6).
         val renderer = source("Renderer.kt")
-        assertTrue(renderer.contains("uv.y > 0.0526"))
+        assertTrue(renderer.contains("uv.y > 0.04"))
         assertTrue(renderer.contains("int(vTile + 0.5) == 11"))
         assertTrue(renderer.contains("int(vTile + 0.5) == 48"))
         val saveStart = main.indexOf("private fun saveGame(")
@@ -459,7 +459,7 @@ class V360Test {
         )
         assertTrue(main.contains("appliedSurfaceW"))
         assertTrue(main.contains("layoutScaleJob"))
-        assertTrue(renderer.contains("uv.y > 0.3158"))
+        assertTrue(renderer.contains("uv.y > 0.24"))
         assertTrue(!renderer.contains("uv.y > 0.1 && uv.y < 0.2"))
         assertTrue(!renderer.contains("uv.y > 0.6 && uv.y < 0.7"))
         assertTrue(
