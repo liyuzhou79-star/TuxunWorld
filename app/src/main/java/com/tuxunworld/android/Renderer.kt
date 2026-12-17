@@ -15130,14 +15130,17 @@ void main() {
     // Ice glint (v6.217.0): tile 22 shares the water
     // sparkle at 0.45 strength; ice was dead matte.
     // Snow sparkle (v6.221.0): tiles 16/79 at 0.28.
+    // Crystal sparkle (v6.229.0): tile 13 at 0.6.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
-         cutTile == 16 || cutTile == 79)) {
+         cutTile == 16 || cutTile == 79 ||
+         cutTile == 13)) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
                       (uQuality >= 2.0 ? 0.34 : 0.16) *
                       (cutTile == 22 ? 0.45 :
+                       cutTile == 13 ? 0.6 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
         col += vec3(1.0, 0.97, 0.88) * glint *
@@ -15409,14 +15412,17 @@ void main() {
     // Ice glint (v6.217.0): tile 22 shares the water
     // sparkle at 0.45 strength; ice was dead matte.
     // Snow sparkle (v6.221.0): tiles 16/79 at 0.28.
+    // Crystal sparkle (v6.229.0): tile 13 at 0.6.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
-         cutTile == 16 || cutTile == 79)) {
+         cutTile == 16 || cutTile == 79 ||
+         cutTile == 13)) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
                       (uQuality >= 2.0 ? 0.34 : 0.16) *
                       (cutTile == 22 ? 0.45 :
+                       cutTile == 13 ? 0.6 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
         col += vec3(1.0, 0.97, 0.88) * glint *
