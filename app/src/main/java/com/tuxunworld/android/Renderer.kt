@@ -15341,6 +15341,15 @@ void main() {
             ? vec3(0.10, 0.04, 0.16)
             : vec3(0.13, 0.10, 0.03)) * pulse;
     }
+    // Coral glow (v6.253.0): tiles 72/73 were
+    // dead matte underwater.
+    if (cutTile == 72 || cutTile == 73) {
+        float pulse = 0.84 + 0.16 *
+            sin(uTime * 1.5 + uv.x * 30.0 + uv.y * 24.0);
+        col += (cutTile == 72
+            ? vec3(0.14, 0.05, 0.09)
+            : vec3(0.15, 0.07, 0.02)) * pulse;
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15714,6 +15723,15 @@ void main() {
         col += (cutTile == 49
             ? vec3(0.10, 0.04, 0.16)
             : vec3(0.13, 0.10, 0.03)) * pulse;
+    }
+    // Coral glow (v6.253.0): tiles 72/73 were
+    // dead matte underwater.
+    if (cutTile == 72 || cutTile == 73) {
+        float pulse = 0.84 + 0.16 *
+            sin(uTime * 1.5 + uv.x * 30.0 + uv.y * 24.0);
+        col += (cutTile == 72
+            ? vec3(0.14, 0.05, 0.09)
+            : vec3(0.15, 0.07, 0.02)) * pulse;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
