@@ -13445,6 +13445,13 @@ class World(
                     }
                     Survival.Biome.SAVANNA -> if (
                         hi > SEA + 1 && roll > if (
+                            generatorVersion >= 65
+                        ) {
+                            // Savanna floor (v6.211.0,
+                            // gen v65): denser still,
+                            // same dead-brush mix.
+                            0.80f
+                        } else if (
                             generatorVersion >= 51
                         ) {
                             // Savanna floor (v6.169.0,
@@ -13474,6 +13481,13 @@ class World(
                     }
                     Survival.Biome.OAK_FOREST -> if (
                         hi > SEA + 1 && roll > if (
+                            generatorVersion >= 65
+                        ) {
+                            // Oak understory (v6.211.0,
+                            // gen v65): denser still,
+                            // same berry/mushroom mix.
+                            0.82f
+                        } else if (
                             generatorVersion >= 50
                         ) {
                             // Oak understory (v6.166.0,
