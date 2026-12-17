@@ -15247,6 +15247,18 @@ void main() {
             ? vec3(0.30, 0.22, 0.06)
             : vec3(0.16, 0.10, 0.30)) * pulse;
     }
+    // Crystal/signal glow (v6.239.0): crystal tile
+    // 13 emits 7 but was dead matte in caves; lit
+    // signal tiles 57/59/61 read no brighter than
+    // their off states in the dark.
+    if (cutTile == 13 || cutTile == 57 ||
+        cutTile == 59 || cutTile == 61) {
+        float pulse = 0.84 + 0.16 *
+            sin(uTime * 2.2 + uv.x * 38.0 + uv.y * 30.0);
+        col += (cutTile == 13
+            ? vec3(0.04, 0.14, 0.17)
+            : vec3(0.16, 0.11, 0.03)) * pulse;
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15571,6 +15583,18 @@ void main() {
         col += (cutTile == 63
             ? vec3(0.30, 0.22, 0.06)
             : vec3(0.16, 0.10, 0.30)) * pulse;
+    }
+    // Crystal/signal glow (v6.239.0): crystal tile
+    // 13 emits 7 but was dead matte in caves; lit
+    // signal tiles 57/59/61 read no brighter than
+    // their off states in the dark.
+    if (cutTile == 13 || cutTile == 57 ||
+        cutTile == 59 || cutTile == 61) {
+        float pulse = 0.84 + 0.16 *
+            sin(uTime * 2.2 + uv.x * 38.0 + uv.y * 30.0);
+        col += (cutTile == 13
+            ? vec3(0.04, 0.14, 0.17)
+            : vec3(0.16, 0.11, 0.03)) * pulse;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
