@@ -13124,7 +13124,13 @@ class World(
             v10 -> 0.82f
             else -> 0.90f
         }
-        val groveAt = if (v10) 0.86f else 0.93f
+        val groveAt = when {
+            // Cherry/maple understory (v6.187.0,
+            // gen v57): denser grove floor.
+            generatorVersion >= 57 -> 0.82f
+            v10 -> 0.86f
+            else -> 0.93f
+        }
         val shroomAt = if (v10) 0.80f else 0.90f
         // v19 ground bonus tops out at +0.09, so the
         // early-reject widens by exactly that; older
