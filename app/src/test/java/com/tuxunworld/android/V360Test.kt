@@ -475,7 +475,7 @@ class V360Test {
             File("app/build.gradle.kts"),
             File("repo/app/build.gradle.kts")
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 356"))
-        assertTrue(gradle.contains("versionName = \"6.205.0\""))
+        assertTrue(gradle.contains("versionCode = 357"))
+        assertTrue(gradle.contains("versionName = \"6.206.0\""))
     }
 }

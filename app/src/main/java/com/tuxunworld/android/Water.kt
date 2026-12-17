@@ -189,22 +189,38 @@ object Fluid {
         get: (Int, Int, Int) -> Int
     ): Int {
         val range = slopeRange(kind)
-        // Ring buffers of offsets; visited as a small set of
-        // packed (ox, oz) so the search never allocates a
-        // grid. First step is forced along (dx, dz) so each
-        // direction reports its own nearest drop.
-        val qx = IntArray(81)
-        val qz = IntArray(81)
-        val qd = IntArray(81)
+        // Packed BFS queue (v6.206.0): one IntArray of
+        // (ox+4) | (oz+4)<<4 | d<<8 entries and the
+        // 81-cell seen set as two Long bitmasks,
+        // instead of four arrays per call. First step
+        // is forced along (dx, dz) so each direction
+        // reports its own nearest drop.
+        val queue = IntArray(81)
         var head = 0
         var tail = 0
-        val seen = BooleanArray(81)
-        qx[tail] = dx; qz[tail] = dz; qd[tail] = 1; tail++
-        seen[(dx + 4) * 9 + (dz + 4)] = true
+        var seenLo = 0L
+        var seenHi = 0L
+        fun markSeen(at: Int) {
+            if (at < 64) {
+                seenLo = seenLo or (1L shl at)
+            } else {
+                seenHi = seenHi or (1L shl (at - 64))
+            }
+        }
+        fun wasSeen(at: Int): Boolean =
+            if (at < 64) {
+                seenLo and (1L shl at) != 0L
+            } else {
+                seenHi and (1L shl (at - 64)) != 0L
+            }
+        queue[tail++] =
+            (dx + 4) or ((dz + 4) shl 4) or (1 shl 8)
+        markSeen((dx + 4) * 9 + (dz + 4))
         while (head < tail) {
-            val ox = qx[head]
-            val oz = qz[head]
-            val d = qd[head]
+            val entry = queue[head]
+            val ox = (entry and 0xF) - 4
+            val oz = ((entry shr 4) and 0xF) - 4
+            val d = entry shr 8
             head++
             val cell = get(x + ox, y, z + oz)
             if (cell != Blocks.AIR) continue
@@ -220,11 +236,11 @@ object Fluid {
                 val pz = oz + nz
                 if (px * px + pz * pz > range * range) continue
                 val seenAt = (px + 4) * 9 + (pz + 4)
-                if (seen[seenAt]) continue
-                seen[seenAt] = true
-                if (tail >= qx.size) continue
-                qx[tail] = px; qz[tail] = pz
-                qd[tail] = d + 1; tail++
+                if (wasSeen(seenAt)) continue
+                markSeen(seenAt)
+                if (tail >= queue.size) continue
+                queue[tail++] = (px + 4) or
+                    ((pz + 4) shl 4) or ((d + 1) shl 8)
             }
         }
         return -1
@@ -381,8 +397,9 @@ object Fluid {
         }
         // Candidate directions with a cell this fluid may
         // enter or upgrade, and their drop distances.
-        val candDir = IntArray(4) { -1 }
-        val candDrop = IntArray(4) { -1 }
+        // Packed candidates (v6.206.0): 8 bits each,
+        // dir in low 2 bits, drop+1 above.
+        var candPacked = 0L
         var candCount = 0
         var bestDrop = Int.MAX_VALUE
         for (i in DIRS.indices) {
@@ -402,25 +419,27 @@ object Fluid {
                 else -> false
             }
             if (!enterable) continue
-            candDir[candCount] = i
             val drop = if (target == Blocks.AIR) {
                 dropDistance(kind, x, y, z, dir[0], dir[1], get)
             } else {
                 -1
             }
-            candDrop[candCount] = drop
+            candPacked = candPacked or
+                ((i or ((drop + 1) shl 2)).toLong()
+                    shl (candCount * 8))
             if (drop in 1 until bestDrop) bestDrop = drop
             candCount++
         }
         for (c in 0 until candCount) {
             // A drop in range pulls the flow: only the
             // nearest-drop directions spread this tick.
+            val cand = (candPacked shr (c * 8)).toInt()
             if (bestDrop != Int.MAX_VALUE &&
-                candDrop[c] != bestDrop
+                (cand shr 2) - 1 != bestDrop
             ) {
                 continue
             }
-            val dir = DIRS[candDir[c]]
+            val dir = DIRS[cand and 3]
             val nx = x + dir[0]
             val nz = z + dir[1]
             val target = get(nx, y, nz)
