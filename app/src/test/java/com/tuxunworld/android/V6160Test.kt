@@ -45,7 +45,7 @@ class V6160Test {
         assertTrue(world.contains("Blocks.SIGN_BLOCK"))
         assertTrue(world.contains("Blocks.AC_UNIT"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 332"))
-        assertTrue(gradle.contains("versionName = \"6.181.0\""))
+        assertTrue(gradle.contains("versionCode = 333"))
+        assertTrue(gradle.contains("versionName = \"6.182.0\""))
     }
 }

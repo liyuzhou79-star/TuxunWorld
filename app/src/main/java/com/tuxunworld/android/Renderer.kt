@@ -337,9 +337,9 @@ private class FarMesh {
 private class DropItem(
     x0: Double, var y: Float, z0: Double,
     var vx: Float, var vy: Float, var vz: Float,
-    val item: Int, var age: Float = 0f,
+    var item: Int, var age: Float = 0f,
     /** Stack size carried by this drop (v1.17.0, up to 64). */
-    val count: Int = 1
+    var count: Int = 1
 ) {
     // Double-authoritative position (v1.81.0 far
     // coordinates): Float x/z stepped in whole
@@ -904,7 +904,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     carts.removeAt(i)
                     Breadcrumbs.add("矿车轨道没了掉落")
                     addDrop(
-                        DropItem(
+                        obtainDrop(
                             cart.xD, cart.y + 0.4f, cart.zD,
                             0f, 2.2f, 0f, Items.MINECART
                         )
@@ -1229,6 +1229,40 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         return p
     }
     private val drops = ArrayList<DropItem>()
+    // Drop pool (v6.182.0): picked-up/expired drops
+    // recycle here; obtain rewrites every field
+    // including the shadow/rest caches so no stale
+    // ground leaks into the next drop.
+    private val dropPool = ArrayList<DropItem>()
+
+    private fun obtainDrop(
+        x0: Double, y: Float, z0: Double,
+        vx: Float, vy: Float, vz: Float,
+        item: Int, count: Int = 1
+    ): DropItem {
+        if (dropPool.isEmpty()) {
+            return DropItem(
+                x0, y, z0, vx, vy, vz, item, 0f, count
+            )
+        }
+        val d = dropPool.removeAt(dropPool.size - 1)
+        d.xD = x0; d.y = y; d.zD = z0
+        d.vx = vx; d.vy = vy; d.vz = vz
+        d.item = item; d.age = 0f; d.count = count
+        d.restCheckedAge = -1f
+        d.shadowCellX = Int.MIN_VALUE
+        d.shadowCellZ = Int.MIN_VALUE
+        d.shadowStartY = Int.MIN_VALUE
+        d.shadowGroundY = -1f
+        d.shadowAtAge = -1f
+        return d
+    }
+
+    private fun recycleDrop(d: DropItem) {
+        if (dropPool.size < ChunkPipeline.MAX_DROPS) {
+            dropPool.add(d)
+        }
+    }
     private val rnd = Random(42)
     private var lastNs = 0L
     private var menuAngle = 0f
@@ -2166,6 +2200,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         for ((_, mesh) in chunks) deleteMeshBuffers(mesh)
         chunks.clear()
         chunkSnapshotDirty = true
+        for (d in drops) recycleDrop(d)
         drops.clear()
         flowQueue.clear()
         flowQueued.clear()
@@ -6248,7 +6283,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 }
             }
             addDrop(
-                DropItem(m.xD, m.y + 0.6f, m.zD, 0f, 3.4f, 0f, loot)
+                obtainDrop(m.xD, m.y + 0.6f, m.zD, 0f, 3.4f, 0f, loot)
             )
             onMonsterDie?.invoke()
             gainXp(
@@ -6905,7 +6940,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         if (a.health <= 0) {
             animals.remove(a)
             addDrop(
-                DropItem(a.xD, a.y + 0.5f, a.zD, 0f, 3.4f, 0f, Animals.lootFor(a.kind))
+                obtainDrop(a.xD, a.y + 0.5f, a.zD, 0f, 3.4f, 0f, Animals.lootFor(a.kind))
             )
             onMonsterDie?.invoke()
         }
@@ -9718,7 +9753,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         pendingDropCount = 0
         val dir = state.lookDir()
         addDrop(
-            DropItem(
+            obtainDrop(
                 state.pxD + dir[0] * 1.2,
                 state.py + 1.1f,
                 state.pzD + dir[2] * 1.2,
@@ -9824,7 +9859,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun dropItemAt(item: Int, x: Int, y: Int, z: Int, count: Int = 1) {
         repeat(count) {
             addDrop(
-                DropItem(
+                obtainDrop(
                     x + 0.5, y + 0.55f, z + 0.5,
                     (rnd.nextFloat() - 0.5f) * 1.8f, 3.4f,
                     (rnd.nextFloat() - 0.5f) * 1.8f, item
@@ -9965,7 +10000,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     state.digProgress = 0f
                     Breadcrumbs.add("矿车收回")
                     addDrop(
-                        DropItem(
+                        obtainDrop(
                             cart.xD, cart.y + 0.4f, cart.zD,
                             0f, 2.6f, 0f, Items.MINECART
                         )
@@ -11053,7 +11088,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             for (i in drops.indices) {
                 if (drops[i].age > drops[oldest].age) oldest = i
             }
-            drops.removeAt(oldest)
+            recycleDrop(drops.removeAt(oldest))
         }
         drops.add(drop)
     }
@@ -11096,7 +11131,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         while (it.hasNext()) {
             val d = it.next()
             d.age += dt
-            if (d.age > 240f) { it.remove(); continue }
+            if (d.age > 240f) { it.remove(); recycleDrop(d); continue }
             // Left far behind by fast flight: despawn instead of
             // accumulating for the whole session (v1.14.0).
             // Double subtraction (v6.123.0): Float
@@ -11108,6 +11143,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val despawn = ChunkPipeline.DROP_DESPAWN_DIST
             if (farX * farX + farZ * farZ > despawn * despawn) {
                 it.remove()
+                recycleDrop(d)
                 continue
             }
             val dx = farX
@@ -11170,6 +11206,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 addPickedUp(d.item, d.count)
                 onPickup?.invoke(d.item)
                 it.remove()
+                recycleDrop(d)
             }
         }
     }
