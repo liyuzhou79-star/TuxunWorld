@@ -14642,16 +14642,14 @@ class World(
             // reading their bytes so nothing desyncs.
             val inBounds = cx in -1_250_000..1_250_000 &&
                 cz in -1_250_000..1_250_000
-            val edits = if (inBounds) {
-                synchronized(editsLock) {
-                    snapshotDirty.add(chunkKey(cx, cz))
-                    editsByChunk.getOrPut(
-                        chunkKey(cx, cz)
-                    ) { HashMap() }
-                }
-            } else {
-                null
-            }
+            // Lazy edit table (v6.183.0): the map used
+            // to be created up front for every chunk,
+            // so a corrupt payload of empty or
+            // all-invalid chunks left that many empty
+            // maps in editsByChunk for every later
+            // save snapshot/encode to carry. Create it
+            // on the first legal edit instead.
+            var edits: HashMap<Int, Int>? = null
             repeat(count) {
                 val index = readInt(bytes, p); p += 4
                 var block = bytes[p++].toInt() and 0xFF
@@ -14661,12 +14659,22 @@ class World(
                 }
                 // Out-of-range ids drop whole, never truncate
                 // into another block (v1.47.0).
-                if (edits != null &&
+                if (inBounds &&
                     index in 0 until maxPerChunk &&
                     block in 0..Blocks.MAX_ID
                 ) {
                     synchronized(editsLock) {
-                        edits[index] = block
+                        val table = edits ?: run {
+                            snapshotDirty.add(
+                                chunkKey(cx, cz)
+                            )
+                            editsByChunk.getOrPut(
+                                chunkKey(cx, cz)
+                            ) { HashMap() }.also {
+                                edits = it
+                            }
+                        }
+                        table[index] = block
                         noteLightEdit(
                             chunkKey(cx, cz), index, block
                         )
@@ -14677,9 +14685,10 @@ class World(
                 }
             }
             // If the chunk is already loaded, refresh it with the edits.
-            if (edits != null) {
+            val applied = edits
+            if (applied != null) {
                 chunks[chunkKey(cx, cz)]?.let { data ->
-                    edits.forEach { (index, block) ->
+                    applied.forEach { (index, block) ->
                         data[index] = block
                     }
                 }
