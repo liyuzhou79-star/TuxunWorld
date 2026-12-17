@@ -15125,6 +15125,13 @@ void main() {
         col += vec3(1.0, 0.97, 0.88) * glint *
                clamp(1.0 - vDist / 90.0, 0.0, 1.0);
     }
+    // Lava glow (v6.223.0): tile 54 is emissive; a
+    // slow breathing term keeps it alive at night.
+    if (cutTile == 54) {
+        col += vec3(0.32, 0.11, 0.02) *
+            (0.78 + 0.22 * sin(uTime * 2.1 +
+                uv.x * 36.0 + uv.y * 28.0));
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15380,6 +15387,13 @@ void main() {
                            ? 0.28 : 1.0);
         col += vec3(1.0, 0.97, 0.88) * glint *
                clamp(1.0 - vDist / 90.0, 0.0, 1.0);
+    }
+    // Lava glow (v6.223.0): tile 54 is emissive; a
+    // slow breathing term keeps it alive at night.
+    if (cutTile == 54) {
+        col += vec3(0.32, 0.11, 0.02) *
+            (0.78 + 0.22 * sin(uTime * 2.1 +
+                uv.x * 36.0 + uv.y * 28.0));
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
