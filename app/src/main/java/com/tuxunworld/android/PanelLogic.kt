@@ -566,13 +566,16 @@ class BagSelection {
         index: Int, item: Int,
         hotbar: List<Int>, layout: List<Int>
     ): Pair<List<Int>?, List<Int>?> {
-        if (index !in layout.indices) return null to null
+        // Panel bounds hoist (v6.294.0): direct
+        // size checks, no indices ranges.
+        if (index < 0 || index >= layout.size) return null to null
         if (selected > 0 && heldFromCell >= 0) {
             val from = heldFromCell
             info = selected
             selected = -1
             heldFromCell = -1
-            if (from == index || from !in layout.indices) {
+            if (from == index || from < 0 ||
+                from >= layout.size) {
                 return null to null
             }
             val next = layout.toMutableList()
@@ -583,7 +586,8 @@ class BagSelection {
         if (selected > 0 && heldFromSlot >= 0) {
             val nextHot = hotbar.toMutableList()
             val nextLayout = layout.toMutableList()
-            if (heldFromSlot in nextHot.indices) {
+            if (heldFromSlot >= 0 &&
+                heldFromSlot < nextHot.size) {
                 nextHot[heldFromSlot] =
                     if (item > 0 && item != selected) {
                         item
@@ -629,7 +633,8 @@ class BagSelection {
     ): List<Int>? {
         if (selected > 0 && heldFromSlot >= 0) {
             val next = hotbar.toMutableList()
-            if (heldFromSlot in next.indices) {
+            if (heldFromSlot >= 0 &&
+                heldFromSlot < next.size) {
                 next[heldFromSlot] = 0
             }
             info = selected
@@ -663,7 +668,7 @@ class BagSelection {
     fun clickHotbarCell(
         slot: Int, hotbar: List<Int>
     ): List<Int>? {
-        if (slot !in hotbar.indices) return null
+        if (slot < 0 || slot >= hotbar.size) return null
         if (selected <= 0) {
             val item = hotbar[slot]
             info = item
@@ -683,7 +688,8 @@ class BagSelection {
         }
         val next = hotbar.toMutableList()
         if (heldFromSlot >= 0 &&
-            heldFromSlot in next.indices
+            heldFromSlot >= 0 &&
+            heldFromSlot < next.size
         ) {
             next[heldFromSlot] = hotbar[slot]
         }
@@ -721,7 +727,7 @@ class BagSelection {
      * own item.
      */
     fun clickHotbar(slot: Int, hotbar: List<Int>): List<Int>? {
-        if (slot !in hotbar.indices) return null
+        if (slot < 0 || slot >= hotbar.size) return null
         val pick = selected
         if (pick <= 0) {
             info = hotbar[slot]
