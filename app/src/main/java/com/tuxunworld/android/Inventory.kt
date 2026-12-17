@@ -204,7 +204,9 @@ object BagSlots {
     fun slotCount(
         hotbar: List<Int>, slot: Int, total: Int
     ): Int {
-        if (slot !in hotbar.indices || total <= 0) return 0
+        // Hotbar bounds hoist (v6.292.0): direct
+        // size check, no indices range.
+        if (slot < 0 || slot >= hotbar.size || total <= 0) return 0
         val item = hotbar[slot]
         if (item <= 0) return 0
         var remaining = total

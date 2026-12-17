@@ -223,7 +223,9 @@ class CreativeCursor {
     /** Returns the new hotbar, or null when only
      *  the hand changed. */
     fun clickHotbar(slot: Int, hotbar: List<Int>): List<Int>? {
-        if (slot !in hotbar.indices) return null
+        // Hotbar bounds hoist (v6.292.0): direct
+        // size check, no indices range.
+        if (slot < 0 || slot >= hotbar.size) return null
         if (held <= 0) {
             held = hotbar[slot]
             if (held <= 0) return null
