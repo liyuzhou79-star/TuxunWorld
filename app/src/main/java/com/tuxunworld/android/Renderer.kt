@@ -12187,14 +12187,10 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 val x0 = gx * cell
                 val z0 = gz * cell
                 val shade = 0.96f
-                val corners = arrayOf(
-                    floatArrayOf(x0, y, z0), floatArrayOf(x0 + cell, y, z0),
-                    floatArrayOf(x0 + cell, y, z0 + cell), floatArrayOf(x0, y, z0 + cell)
-                )
-                val order = intArrayOf(0, 1, 2, 0, 2, 3)
-                for (idx in order) {
-                    val c = corners[idx]
-                    out.add(c[0]); out.add(c[1]); out.add(c[2])
+                for (idx in BILLBOARD_ORDER) {
+                    out.add(x0 + if (idx == 1 || idx == 2) cell else 0f)
+                    out.add(y)
+                    out.add(z0 + if (idx >= 2) cell else 0f)
                     out.add(shade); out.add(shade); out.add(1f)
                 }
             }
