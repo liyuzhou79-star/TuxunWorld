@@ -15151,6 +15151,13 @@ void main() {
             ? vec3(0.05, 0.20, 0.16)
             : vec3(0.06, 0.16, 0.22)) * pulse;
     }
+    // Lantern glow (v6.227.0): tile 102 lights the
+    // night but rendered dead matte.
+    if (cutTile == 102) {
+        float flicker = 0.90 + 0.06 * sin(uTime * 7.3)
+            + 0.04 * sin(uTime * 13.7 + uv.y * 20.0);
+        col += vec3(0.30, 0.19, 0.05) * flicker;
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -15422,6 +15429,13 @@ void main() {
         col += (cutTile == 139
             ? vec3(0.05, 0.20, 0.16)
             : vec3(0.06, 0.16, 0.22)) * pulse;
+    }
+    // Lantern glow (v6.227.0): tile 102 lights the
+    // night but rendered dead matte.
+    if (cutTile == 102) {
+        float flicker = 0.90 + 0.06 * sin(uTime * 7.3)
+            + 0.04 * sin(uTime * 13.7 + uv.y * 20.0);
+        col += vec3(0.30, 0.19, 0.05) * flicker;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
