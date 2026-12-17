@@ -15540,6 +15540,16 @@ void main() {
             : vec3(0.11, 0.04, 0.02)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Mushroom snow night glow (v6.293.0):
+    // tiles 77-79 were dead at night.
+    if (cutTile >= 77 && cutTile <= 79) {
+        col += (cutTile == 77
+            ? vec3(0.10, 0.03, 0.03)
+            : cutTile == 78
+            ? vec3(0.07, 0.04, 0.10)
+            : vec3(0.07, 0.08, 0.10)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16111,6 +16121,16 @@ void main() {
         col += (cutTile == 69
             ? vec3(0.11, 0.05, 0.08)
             : vec3(0.11, 0.04, 0.02)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Mushroom snow night glow (v6.293.0):
+    // tiles 77-79 were dead at night.
+    if (cutTile >= 77 && cutTile <= 79) {
+        col += (cutTile == 77
+            ? vec3(0.10, 0.03, 0.03)
+            : cutTile == 78
+            ? vec3(0.07, 0.04, 0.10)
+            : vec3(0.07, 0.08, 0.10)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
