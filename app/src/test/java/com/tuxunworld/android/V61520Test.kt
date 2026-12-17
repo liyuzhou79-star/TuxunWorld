@@ -50,7 +50,7 @@ class V61520Test {
         assertTrue(found.all {
             Items.name(it).contains("砖")
         })
-        assertEquals(6, CreativeBag.SINGLE_TABS.size)
+        assertEquals(10, CreativeBag.SINGLE_TABS.size)
         assertEquals(4, CreativeBag.BOTTOM_TABS.size)
     }
 
