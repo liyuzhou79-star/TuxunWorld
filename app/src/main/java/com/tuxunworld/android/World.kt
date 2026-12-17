@@ -9879,7 +9879,11 @@ class World(
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 data.setLocal(lx, 0, lz, Blocks.BEDROCK)
-                for (li in layers.indices) {
+                // Layer fill scan hoist (v6.288.0):
+                // count once, no indices range.
+                val layerCount = layers.size
+                var li = -1
+                while (++li < layerCount) {
                     val layer = layers[li]
                     val from = maxOf(1, layer.fromY)
                     val to = minOf(top, layer.toY)
