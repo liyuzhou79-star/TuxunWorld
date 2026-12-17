@@ -3995,8 +3995,12 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         var pendingPlanMb = 0L
         var pendingFloatMb = 0L
         var pendingBytesMb = 0L
-        for (pi in pendingMeshUploads.indices) {
+        // Pending scan hoist (v6.248.0).
+        val pendingDiagCount = pendingMeshUploads.size
+        var pi = 0
+        while (pi < pendingDiagCount) {
             val item = pendingMeshUploads[pi]
+            pi++
             pendingFloatsK += item.uploadFloats
             val planBytes = item.plan?.totalBytes?.toLong()
             if (planBytes != null) {
@@ -11186,8 +11190,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun addDrop(drop: DropItem) {
         if (drops.size >= ChunkPipeline.MAX_DROPS) {
             var oldest = 0
-            for (i in drops.indices) {
+            val dropCount = drops.size
+            var i = 0
+            while (i < dropCount) {
                 if (drops[i].age > drops[oldest].age) oldest = i
+                i++
             }
             recycleDrop(drops.removeAt(oldest))
         }
@@ -11205,13 +11212,16 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
 
     private fun addPickedUp(item: Int, count: Int) {
         if (item <= 0 || count <= 0) return
-        for (s in state.hotbar.indices) {
+        val hotbarCount = state.hotbar.size
+        var s = 0
+        while (s < hotbarCount) {
             if (s < pickupSlotCounts.size) {
                 pickupSlotCounts[s] = BagSlots.slotCount(
                     state.hotbar, s,
                     state.inventory.count(state.hotbar[s])
                 )
             }
+            s++
         }
         val slot = BagSlots.pickupSlotArray(
             state.hotbar, item, state.inventory.count(item),
@@ -12679,12 +12689,15 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             val mayDuplicate = pendingMeshKeys.contains(
                 key(result.cx, result.cz)
             )
-            for (pi in if (mayDuplicate) {
-                pendingMeshUploads.indices
+            val pendingCount = if (mayDuplicate) {
+                pendingMeshUploads.size
             } else {
-                IntRange.EMPTY
-            }) {
+                0
+            }
+            var pi = 0
+            while (pi < pendingCount) {
                 val old = pendingMeshUploads[pi]
+                pi++
                 if (old.cx == result.cx && old.cz == result.cz) {
                     if (old.upStarted && !old.uploadDone) {
                         // Partially uploaded (v1.81.0):
@@ -12702,7 +12715,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                         // Only the newest waits (v1.74.0);
                         // the superseded result never
                         // uploads (v1.81.0 count).
-                        pendingMeshUploads[pi] = result
+                        pendingMeshUploads[pi - 1] = result
                         cntDupSkip++
                     }
                     replaced = true
