@@ -1850,6 +1850,11 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     // (calls are synchronous and never retain it). The
     // band-delete list grows on demand and is reused.
     private val glIdScratch = IntArray(1)
+    // Anisotropy cap cache (v6.212.0): driver constant,
+    // queried once instead of glGetFloatv + FloatArray(1)
+    // on every frame's atlas re-assert.
+    private val anisoScratch = FloatArray(1)
+    private var anisoMaxCache = -1f
     private var glIdListScratch = IntArray(64)
     private val crackPointA = FloatArray(3)
     private val crackPointB = FloatArray(3)
@@ -14809,12 +14814,14 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // EXT enum values; guarded so a driver without
         // the extension just keeps trilinear.
         try {
-            val maxAniso = FloatArray(1)
-            GLES30.glGetFloatv(0x84FF, maxAniso, 0)
-            if (maxAniso[0] > 1f) {
+            if (anisoMaxCache < 0f) {
+                GLES30.glGetFloatv(0x84FF, anisoScratch, 0)
+                anisoMaxCache = anisoScratch[0]
+            }
+            if (anisoMaxCache > 1f) {
                 GLES30.glTexParameterf(
                     GLES30.GL_TEXTURE_2D, 0x84FE,
-                    minOf(8f, maxAniso[0])
+                    minOf(8f, anisoMaxCache)
                 )
             }
         } catch (e: Throwable) {

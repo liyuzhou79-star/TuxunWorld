@@ -128,6 +128,16 @@ class HudView(
             TouchRole.DOWN, TouchRole.CRAFT, TouchRole.BAG,
             TouchRole.FLY, TouchRole.PAUSE
         )
+        // Pixel icon tables (v6.212.0): were rebuilt as
+        // two arrayOf every onDraw frame.
+        private val HEART_ROWS = arrayOf(
+            ".##...##.", "#oo#.#rr#", "#ooorrrrr", "#orrrrrr#",
+            ".rrrrrr#.", "..rrrr#..", "...rr#...", "....#...."
+        )
+        private val DRUM_ROWS = arrayOf(
+            ".#####...", "#ooorrr#.", "#oorrrrr#", "#rrrrrr#.",
+            ".rrrr#...", "..rr#bb..", "...#b#b..", "....#bb.."
+        )
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -893,14 +903,8 @@ class HudView(
                 }
             }
         }
-        val heartRows = arrayOf(
-            ".##...##.", "#oo#.#rr#", "#ooorrrrr", "#orrrrrr#",
-            ".rrrrrr#.", "..rrrr#..", "...rr#...", "....#...."
-        )
-        val drumRows = arrayOf(
-            ".#####...", "#ooorrr#.", "#oorrrrr#", "#rrrrrr#.",
-            ".rrrr#...", "..rr#bb..", "...#b#b..", "....#bb.."
-        )
+        val heartRows = HEART_ROWS
+        val drumRows = DRUM_ROWS
         val baseX = dp(10f)
         val pitch = dp(17.5f)
         val px = dp(1.8f)
