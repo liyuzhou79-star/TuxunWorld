@@ -738,23 +738,26 @@ class HudView(
             path.close()
             canvas.drawPath(path, paint)
         } else {
-            val ang = kotlin.math.atan2(dz, dx)
-            val ex = cx + kotlin.math.cos(ang) * (half - dp(12f))
-            val ey = cy + kotlin.math.sin(ang) * (half - dp(12f))
+            // Unit vector directly (v6.214.0): atan2 then
+            // cos/sin round-tripped to dx/dist, dz/dist;
+            // the perpendicular is (-uy, ux).
+            val ux = dx / dist
+            val uy = dz / dist
+            val ex = cx + ux * (half - dp(12f))
+            val ey = cy + uy * (half - dp(12f))
             paint.color = 0xFFE63A3A.toInt()
             val path = hudPathScratch
             path.reset()
-            val tipX = cx + kotlin.math.cos(ang) * (half - dp(3f))
-            val tipY = cy + kotlin.math.sin(ang) * (half - dp(3f))
-            val perp = ang + Math.PI.toFloat() / 2f
+            val tipX = cx + ux * (half - dp(3f))
+            val tipY = cy + uy * (half - dp(3f))
             path.moveTo(tipX, tipY)
             path.lineTo(
-                ex + kotlin.math.cos(perp) * dp(7f),
-                ey + kotlin.math.sin(perp) * dp(7f)
+                ex - uy * dp(7f),
+                ey + ux * dp(7f)
             )
             path.lineTo(
-                ex - kotlin.math.cos(perp) * dp(7f),
-                ey - kotlin.math.sin(perp) * dp(7f)
+                ex + uy * dp(7f),
+                ey - ux * dp(7f)
             )
             path.close()
             canvas.drawPath(path, paint)
@@ -925,11 +928,23 @@ class HudView(
             )
         }
         val hungerPoints = Hunger.displayPoints(state.hunger)
+        // Jitter phase rotation (v6.214.0): step 1.7 rad
+        // per icon via angle addition, one sin+cos per
+        // frame instead of ten sins.
+        var jSin = 0.0
+        var jCos = 1.0
+        if (hungerPoints <= 6) {
+            val phase = nowMs / 1000.0 * 9.0
+            jSin = kotlin.math.sin(phase)
+            jCos = kotlin.math.cos(phase)
+        }
         for (i in 0 until 10) {
             val jitter = if (hungerPoints <= 6) {
-                kotlin.math.sin(nowMs / 1000.0 * 9.0 + i * 1.7)
-                    .toFloat() * dp(1.6f)
+                (jSin * dp(1.6f)).toFloat()
             } else 0f
+            val nSin = jSin * -0.12884449429552464 + jCos * 0.99166481045246857
+            jCos = jCos * -0.12884449429552464 - jSin * 0.99166481045246857
+            jSin = nSin
             pixelIcon(
                 baseX + i * pitch, dp(74f) + jitter, px,
                 drumRows, hungerPoints - i * 2,
