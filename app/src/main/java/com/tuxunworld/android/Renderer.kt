@@ -15034,7 +15034,11 @@ void main() {
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
         cutTile == 74 || cutTile == 76 ||
         cutTile == 139 || cutTile == 140 || cutTile == 141;
-    if (cutout && c.a < 0.5) discard;
+    // Mip-alpha compensation (v6.215.0): distant
+    // cutout texels average below 0.5 and the canopy
+    // holes out; ease the threshold with distance.
+    if (cutout && c.a < mix(0.5, 0.18,
+        clamp(vDist / 90.0, 0.0, 1.0))) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -15104,7 +15108,11 @@ void main() {
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
         cutTile == 74 || cutTile == 76 ||
         cutTile == 139 || cutTile == 140 || cutTile == 141;
-    if (cutout && c.a < 0.5) discard;
+    // Mip-alpha compensation (v6.215.0): distant
+    // cutout texels average below 0.5 and the canopy
+    // holes out; ease the threshold with distance.
+    if (cutout && c.a < mix(0.5, 0.18,
+        clamp(vDist / 90.0, 0.0, 1.0))) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -15249,7 +15257,11 @@ void main() {
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
         cutTile == 74 || cutTile == 76 ||
         cutTile == 139 || cutTile == 140 || cutTile == 141;
-    if (cutout && c.a < 0.5) discard;
+    // Mip-alpha compensation (v6.215.0): distant
+    // cutout texels average below 0.5 and the canopy
+    // holes out; ease the threshold with distance.
+    if (cutout && c.a < mix(0.5, 0.18,
+        clamp(vDist / 90.0, 0.0, 1.0))) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -15432,7 +15444,11 @@ void main() {
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
         cutTile == 74 || cutTile == 76 ||
         cutTile == 139 || cutTile == 140 || cutTile == 141;
-    if (cutout && c.a < 0.5) discard;
+    // Mip-alpha compensation (v6.215.0): distant
+    // cutout texels average below 0.5 and the canopy
+    // holes out; ease the threshold with distance.
+    if (cutout && c.a < mix(0.5, 0.18,
+        clamp(vDist / 90.0, 0.0, 1.0))) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -15592,7 +15608,11 @@ void main() {
         cutTile == 70 || cutTile == 72 || cutTile == 73 ||
         cutTile == 74 || cutTile == 76 ||
         cutTile == 139 || cutTile == 140 || cutTile == 141;
-    if (cutout && c.a < 0.5) discard;
+    // Mip-alpha compensation (v6.215.0): distant
+    // cutout texels average below 0.5 and the canopy
+    // holes out; ease the threshold with distance.
+    if (cutout && c.a < mix(0.5, 0.18,
+        clamp(vDist / 90.0, 0.0, 1.0))) discard;
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
