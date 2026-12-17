@@ -192,7 +192,16 @@ class SaveStore(private val dir: File) {
 
     fun readWorldBytes(id: String): ByteArray? = try {
         val f = binFile(id)
-        if (f.exists()) f.readBytes() else null
+        // Size cap (v6.195.0): meta reads were capped
+        // at 2MB but the world bin read whole into
+        // memory unbounded; a corrupt oversized file
+        // could OOM the load. 64MB is ten million
+        // edits, far past any legit save.
+        if (f.exists() && f.length() <= MAX_WORLD_FILE_BYTES) {
+            f.readBytes()
+        } else {
+            null
+        }
     } catch (e: Exception) {
         null
     }
@@ -246,7 +255,11 @@ class SaveStore(private val dir: File) {
 
     fun readDimBytes(id: String): ByteArray? = try {
         val f = dimFile(id)
-        if (f.exists()) f.readBytes() else null
+        if (f.exists() && f.length() <= MAX_WORLD_FILE_BYTES) {
+            f.readBytes()
+        } else {
+            null
+        }
     } catch (e: Exception) {
         null
     }
@@ -288,6 +301,7 @@ class SaveStore(private val dir: File) {
          * cap so written metas always fit.
          */
         const val MAX_META_BYTES = 2 * 1024 * 1024L
+        const val MAX_WORLD_FILE_BYTES = 64L * 1024 * 1024
 
         fun sanitizeName(name: String): String {
             val cleaned = name.replace(Regex("[\\r\\n=]"), " ").trim()
