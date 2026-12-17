@@ -12020,21 +12020,30 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val leafOffY2 = QUAD_Y_SIGN[2] * half
         val leafOffY3 = QUAD_Y_SIGN[3] * half
         val now = System.nanoTime() / 1_000_000_000.0
+        // Leaf step hoist (v6.222.0): vx/vz times dt,
+        // half range and bob amplitude are frame
+        // constants; walk the pool by stride.
+        val vxDt = vx * dt
+        val vzDt = vz * dt
+        val halfRange = range / 2f
+        val bobAmp = if (fog) 0.15f else 0.45f
         var o = 0
+        var base = 0
         for (i in 0 until count) {
-            var x = leafPool[i * 4] + vx * dt
-            var z = leafPool[i * 4 + 2] + vz * dt
-            if (x > range / 2f) x -= range
-            if (x < -range / 2f) x += range
-            if (z > range / 2f) z -= range
-            if (z < -range / 2f) z += range
-            leafPool[i * 4] = x
-            leafPool[i * 4 + 2] = z
+            var x = leafPool[base] + vxDt
+            var z = leafPool[base + 2] + vzDt
+            if (x > halfRange) x -= range
+            if (x < -halfRange) x += range
+            if (z > halfRange) z -= range
+            if (z < -halfRange) z += range
+            leafPool[base] = x
+            leafPool[base + 2] = z
             val bob = sin(
-                (now * 2.2 + leafPool[i * 4 + 3]).toFloat()
-            ) * (if (fog) 0.15f else 0.45f)
+                (now * 2.2 + leafPool[base + 3]).toFloat()
+            ) * bobAmp
             val wx = state.px + x
-            val wy = state.py + leafPool[i * 4 + 1] + bob
+            val wy = state.py + leafPool[base + 1] + bob
+            base += 4
             val wz = state.pz + z
             leafData[o++] = wx + leafOffX0
             leafData[o++] = wy + leafOffY0
