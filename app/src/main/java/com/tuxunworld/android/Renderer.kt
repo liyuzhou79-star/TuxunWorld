@@ -15645,6 +15645,15 @@ void main() {
             : vec3(0.10, 0.05, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Rain pistonface night glow
+    // (v6.325.0): tiles 65/66/81 dead at night.
+    if (cutTile == 65 || cutTile == 66 ||
+        cutTile == 81) {
+        col += (cutTile == 81
+            ? vec3(0.08, 0.07, 0.05)
+            : vec3(0.03, 0.09, 0.04)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     // Plate lamp piston night glow
     // (v6.323.0): tiles 60/62/80 dead at night.
     if (cutTile == 60 || cutTile == 62 ||
@@ -16382,6 +16391,15 @@ void main() {
         col += (cutTile == 107
             ? vec3(0.03, 0.09, 0.10)
             : vec3(0.10, 0.05, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Rain pistonface night glow
+    // (v6.325.0): tiles 65/66/81 dead at night.
+    if (cutTile == 65 || cutTile == 66 ||
+        cutTile == 81) {
+        col += (cutTile == 81
+            ? vec3(0.08, 0.07, 0.05)
+            : vec3(0.03, 0.09, 0.04)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
     // Plate lamp piston night glow

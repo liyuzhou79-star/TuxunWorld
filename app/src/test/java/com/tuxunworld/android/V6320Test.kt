@@ -50,7 +50,7 @@ class V6320Test {
         assertTrue(tpl.contains("fun areaKindAt"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 475"))
-        assertTrue(gradle.contains("versionName = \"6.324.0\""))
+        assertTrue(gradle.contains("versionCode = 476"))
+        assertTrue(gradle.contains("versionName = \"6.325.0\""))
     }
 }
