@@ -174,7 +174,9 @@ object Enchants {
     // `t in TYPES` boxed the Int and scanned the list on every
     // call — breath drain and hotbar diamonds ask per frame.
     @PublishedApi internal inline fun isType(type: Int): Boolean =
-        type in SWIFT..BREATH
+        // Bounds hoist VI (v6.322.0): direct
+        // comparisons, no range contains.
+        type >= SWIFT && type <= BREATH
 
     inline fun isDual(item: Int): Boolean {
         if (item < 10000) return false
@@ -186,7 +188,8 @@ object Enchants {
         val base = baseItem(item)
         return Items.isTool(base) && isType(t1) &&
             isType(t2) && t1 < t2 &&
-            l1 in 1..MAX_LEVEL && l2 in 1..MAX_LEVEL &&
+            l1 >= 1 && l1 <= MAX_LEVEL &&
+            l2 >= 1 && l2 <= MAX_LEVEL &&
             dualVariantOf(base, t1, l1, t2, l2) == item
     }
 
@@ -197,7 +200,7 @@ object Enchants {
         val type = typeOf(item)
         val level = levelOf(item)
         return Items.isTool(base) && isType(type) &&
-            level in 1..MAX_LEVEL &&
+            level >= 1 && level <= MAX_LEVEL &&
             variantOf(base, type, level) == item
     }
 
@@ -444,7 +447,8 @@ object Enchants {
         val replacedLevel: Int = replaced.second
         /** True when this fills the free second slot. */
         val addsSecond: Boolean =
-            source in 1000 until 10000 && isVariant(source) &&
+            source >= 1000 && source < 10000 &&
+                isVariant(source) &&
                 levelOfType(source, type) == 0
         /** True when this replaces an existing enchantment. */
         val overwrites: Boolean get() = replacedType != 0
