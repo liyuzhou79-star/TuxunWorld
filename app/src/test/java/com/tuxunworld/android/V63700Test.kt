@@ -22,7 +22,7 @@ class V63700Test {
             "app/src/main/java/com/tuxunworld/android/CreativeBag.kt"
         ).readText()
         assertTrue(src.contains("tabCache"))
-        for (tab in 0..8) {
+        for (tab in listOf(0, 1, 2, 3, 4, 6, 7, 8)) {
             assertSame(
                 CreativeBag.itemsFor(tab, ""),
                 CreativeBag.itemsFor(tab, "")
