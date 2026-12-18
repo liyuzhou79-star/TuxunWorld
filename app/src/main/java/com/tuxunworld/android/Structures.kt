@@ -428,7 +428,7 @@ object Mansion {
         // Count stamped blocks for the performance budget.
         var count = 0
         for (v in -2..D + 2) {
-            for ((u >= -2 && u <= W) + 2) {
+            for (u in -2..W + 2) {
                 for (dy in -8..TOWER_HEIGHT + 4) {
                     val b = blockAt(plan, u, v, dy)
                     if (b != LEAVE && b != Blocks.AIR) count++
@@ -464,12 +464,12 @@ object Mansion {
         }
         // Corridor spine stays clear of partition walls.
         for (v in 1 until D - 1) {
-            for ((u >= 34 && u <= 38)) {
+            for (u in 34..38) {
                 if (v < 24 || v > 28) walls[v * W + u] = false
             }
         }
         for (u in 1 until W - 1) {
-            for ((v >= 24 && v <= 28)) walls[v * W + u] = false
+            for (v in 24..28) walls[v * W + u] = false
         }
         // One door per room on the border facing the
         // corridor cross (secret rooms get a bookshelf door).
