@@ -1303,7 +1303,7 @@ object Watchtower {
         val ring = maxOf(kotlin.math.abs(u), kotlin.math.abs(v))
         // Door yard apron + path.
         if (dy == 0 && (ring == 5 ||
-                (v in 5..6 && u in -1..1))
+                ((v >= 5 && v <= 6) && (u >= -1 && u <= 1)))
         ) {
             return Blocks.GRAVEL
         }
@@ -1353,7 +1353,7 @@ object Watchtower {
             }
             else -> {
                 val idx = stairIndex(u, v)
-                if (idx in 0..17 && dy == 1 + idx) {
+                if ((idx >= 0 && idx <= 17) && dy == 1 + idx) {
                     Blocks.STONE_BRICK
                 } else {
                     Blocks.AIR
@@ -1487,6 +1487,7 @@ object ExpeditionSites {
      * two air cells of headroom, stone side walls with
      * log supports, plank ceiling once underground.
      */
+    // Bounds hoist (v6.346.0): direct comparisons.
     private fun stairAt(
         u: Int, v: Int, dy: Int, u0: Int, vTop: Int,
         depth: Int
@@ -1496,15 +1497,15 @@ object ExpeditionSites {
         val floor = v - vTop
         val du = u - u0
         return when {
-            du in -1..1 && dy == floor ->
+            (du >= -1 && du <= 1) && dy == floor ->
                 if ((v and 1) == 0) Blocks.PLANKS
                 else Blocks.STONE
-            du in -1..1 && dy in (floor + 1)..(floor + 2) ->
+            (du >= -1 && du <= 1) && (dy >= (floor + 1) && dy <= (floor + 2)) ->
                 Blocks.AIR
             (du == -2 || du == 2) &&
-                dy in (floor + 1)..(floor + 3) ->
+                (dy >= (floor + 1) && dy <= (floor + 3)) ->
                 if (v % 4 == 0) Blocks.LOG else Blocks.STONE
-            du in -2..2 && dy == floor + 4 && floor <= -3 ->
+            (du >= -2 && du <= 2) && dy == floor + 4 && floor <= -3 ->
                 Blocks.PLANKS
             else -> Mansion.LEAVE
         }
@@ -1514,22 +1515,22 @@ object ExpeditionSites {
         u: Int, v: Int, dy: Int, facing: Int
     ): Int {
         // Surface apron, timber frame and torches.
-        if (dy == 0 && ((v in 13..14 && u in -3..3) ||
-                (kotlin.math.abs(u) == 3 && v in 10..12))
+        if (dy == 0 && (((v >= 13 && v <= 14) && (u >= -3 && u <= 3)) ||
+                (kotlin.math.abs(u) == 3 && (v >= 10 && v <= 12)))
         ) {
             return Blocks.GRAVEL
         }
-        if ((u == -2 || u == 2) && v == 12 && dy in 1..3) {
+        if ((u == -2 || u == 2) && v == 12 && (dy >= 1 && dy <= 3)) {
             return Blocks.LOG
         }
-        if (u in -2..2 && v == 12 && dy == 4) return Blocks.LOG
+        if ((u >= -2 && u <= 2) && v == 12 && dy == 4) return Blocks.LOG
         if ((u == -3 || u == 3) && v == 13 && dy == 1) {
             return Blocks.TORCH
         }
         if (u == 3 && v == 10 && dy == 1) return Blocks.CAMPFIRE
         // Cross tunnels at dy -14 floor.
-        val inMain = u in -2..2 && v in -12..-2
-        val inBranch = u in -10..10 && v in -9..-7
+        val inMain = (u >= -2 && u <= 2) && (v >= -12 && v <= -2)
+        val inBranch = (u >= -10 && u <= 10) && (v >= -9 && v <= -7)
         if (inMain || inBranch) {
             val railShape = if ((facing and 1) == 0) {
                 if (inMain) Rail.SHAPE_NS else Rail.SHAPE_EW
@@ -1542,14 +1543,14 @@ object ExpeditionSites {
                     else Blocks.STONE
                 dy == -13 && u == 0 && v == -11 -> Blocks.CHEST
                 dy == -13 && inMain && u == 0 &&
-                    v in -10..-3 -> Rail.id(false, false, railShape)
+                    (v >= -10 && v <= -3) -> Rail.id(false, false, railShape)
                 dy == -13 && inBranch && v == -8 &&
-                    u in -9..9 && !(inMain && u == 0) ->
+                    (u >= -9 && u <= 9) && !(inMain && u == 0) ->
                     Rail.id(false, false, railShape)
                 dy == -12 && ((u == -2 && v == -6) ||
                     (u == 2 && v == -6) ||
                     (u == 2 && v == -11)) -> Blocks.TORCH
-                dy in -13..-11 -> Blocks.AIR
+                (dy >= -13 && dy <= -11) -> Blocks.AIR
                 dy == -10 ->
                     if (u == -2 || u == 2 || v == -9 ||
                         v == -7
@@ -1562,14 +1563,14 @@ object ExpeditionSites {
             }
         }
         // Ore veins in the tunnel walls.
-        if ((u == -3 || u == 3) && v in -12..-2 &&
-            dy in -13..-11
+        if ((u == -3 || u == 3) && (v >= -12 && v <= -2) &&
+            (dy >= -13 && dy <= -11)
         ) {
             val roll = ((u * 31 + v * 17 + dy * 13) % 11 + 11) % 11
             return when {
                 roll == 0 -> Blocks.GOLD
-                roll in 1..2 -> Blocks.IRON_ORE
-                roll in 3..5 -> Blocks.COAL
+                (roll >= 1 && roll <= 2) -> Blocks.IRON_ORE
+                (roll >= 3 && roll <= 5) -> Blocks.COAL
                 roll == 6 -> Blocks.CRYSTAL
                 else -> Blocks.STONE
             }
@@ -1596,17 +1597,17 @@ object ExpeditionSites {
                 else if ((u + v) % 3 == 0) Blocks.GRAVEL
                 else Blocks.SANDSTONE
             u == 0 && v == 0 && dy == 1 -> Blocks.CHEST
-            u == 0 && v == -4 && dy in 1..2 -> Blocks.STONE_BRICK
+            u == 0 && v == -4 && (dy >= 1 && dy <= 2) -> Blocks.STONE_BRICK
             u == 0 && v == -4 && dy == 3 ->
                 Blocks.SIGNAL_LAMP_ON
             u == 4 && v == 4 && dy == 1 -> Blocks.STONE_BRICK
             u == 4 && v == 4 && dy == 2 ->
                 Building.placedId(Items.LANTERN, 0)
-            pillar && dy in 1..pillarTop -> Blocks.STONE_BRICK
+            pillar && (dy >= 1 && dy <= pillarTop) -> Blocks.STONE_BRICK
             // Partial broken walls, never sealing the ruin.
-            dy in 1..2 && v == -6 && u in -5..-2 ->
+            (dy >= 1 && dy <= 2) && v == -6 && (u >= -5 && u <= -2) ->
                 Blocks.SANDSTONE
-            dy == 1 && v == 6 && u in 2..5 -> Blocks.SANDSTONE
+            dy == 1 && v == 6 && (u >= 2 && u <= 5) -> Blocks.SANDSTONE
             dy == 1 && (u + v * 3) % 7 == 0 && disc(u, v, 8) ->
                 if ((u and 1) == 0) Blocks.CORAL_PINK
                 else Blocks.CORAL_ORANGE
@@ -1618,8 +1619,8 @@ object ExpeditionSites {
     private fun crystalAt(u: Int, v: Int, dy: Int): Int {
         // Surface marker by the entrance: gravel apron,
         // a crystal cluster and a torch.
-        if (dy == 0 && ((v in 13..14 && u in -3..3) ||
-                (kotlin.math.abs(u) == 3 && v in 10..12))
+        if (dy == 0 && (((v >= 13 && v <= 14) && (u >= -3 && u <= 3)) ||
+                (kotlin.math.abs(u) == 3 && (v >= 10 && v <= 12)))
         ) {
             return Blocks.GRAVEL
         }
@@ -1632,7 +1633,7 @@ object ExpeditionSites {
         val inside = du * du + dv * dv + dd * dd <= 1.0
         // The stair shaft cuts through the chamber's
         // north side; its steps win over chamber air.
-        if (u in -2..2 && v in -6..12) {
+        if ((u >= -2 && u <= 2) && (v >= -6 && v <= 12)) {
             val stair = stairAt(u, v, dy, 0, 12, -18)
             if (stair != Mansion.LEAVE) return stair
         }
@@ -1649,7 +1650,7 @@ object ExpeditionSites {
                     Blocks.CRYSTAL
                 dy == -12 && (u * 5 - v * 3) % 8 == 0 ->
                     Blocks.STALACTITE
-                dy in -17..-12 -> Blocks.AIR
+                (dy >= -17 && dy <= -12) -> Blocks.AIR
                 else -> Blocks.STONE
             }
         }
@@ -1666,26 +1667,26 @@ object ExpeditionSites {
     }
 
     private fun riverAt(u: Int, v: Int, dy: Int): Int {
-        if (dy == 0 && ((v in 13..14 && u in 6..10) ||
-                ((u == 6 || u == 10) && v in 10..12))
+        if (dy == 0 && (((v >= 13 && v <= 14) && (u >= 6 && u <= 10)) ||
+                ((u == 6 || u == 10) && (v >= 10 && v <= 12)))
         ) {
             return Blocks.GRAVEL
         }
         if (u == 9 && v == 13 && dy == 1) return Blocks.TORCH
         if (u == 6 && v == 10 && dy == 1) return Blocks.CAMPFIRE
         // East bank platform where the stair lands.
-        if (u in 6..8 && v in -13..-5 && dy in -17..-12) {
+        if ((u >= 6 && u <= 8) && (v >= -13 && v <= -5) && (dy >= -17 && dy <= -12)) {
             return when {
                 dy == -17 -> Blocks.GRAVEL
                 dy == -16 -> Blocks.STONE
                 dy == -15 && u == 8 && v == -6 -> Blocks.CHEST
-                dy in -15..-13 -> Blocks.AIR
+                (dy >= -15 && dy <= -13) -> Blocks.AIR
                 else -> Blocks.STONE
             }
         }
         // Channel hall: v -13..13, u -8..5 (east bank
         // and stair shaft stay clear of the hall claim).
-        if (v in -13..13 && u in -8..5 && dy in -17..-12) {
+        if ((v >= -13 && v <= 13) && (u >= -8 && u <= 5) && (dy >= -17 && dy <= -12)) {
             val centre = riverCentre(v)
             val dist = kotlin.math.abs(u - centre)
             return when {
@@ -1699,9 +1700,9 @@ object ExpeditionSites {
                 dy == -16 && u == -6 && v == -8 ->
                     Blocks.CRYSTAL
                 // Plank bridge over the channel at v 0..1.
-                dy == -15 && v in 0..1 && dist <= 3 ->
+                dy == -15 && (v >= 0 && v <= 1) && dist <= 3 ->
                     Blocks.PLANKS
-                dy in -15..-13 -> Blocks.AIR
+                (dy >= -15 && dy <= -13) -> Blocks.AIR
                 dy == -12 ->
                     if ((u * 3 + v) % 9 == 0) {
                         Blocks.STALACTITE
@@ -1728,15 +1729,15 @@ object ExpeditionSites {
                 else Blocks.STONE
             dy == 0 -> Blocks.GRAVEL
             // Wooden deck on the south rim.
-            dy == 1 && v in 6..8 && u in -4..4 -> Blocks.PLANKS
+            dy == 1 && (v >= 6 && v <= 8) && (u >= -4 && u <= 4) -> Blocks.PLANKS
             dy == 1 && u == 7 && v == 5 -> Blocks.CHEST
             dy == 1 && ((u == -7 && v == -5) ||
                 (u == 7 && v == -5) || (u == 5 && v == 7)) ->
                 Building.placedId(Items.LANTERN, 0)
             dy == 1 && u == -6 && v == 6 -> Blocks.CAMPFIRE
-            dy == 1 && r2 in 50..81 && (u + v) % 4 == 0 ->
+            dy == 1 && (r2 >= 50 && r2 <= 81) && (u + v) % 4 == 0 ->
                 Blocks.FENCE
-            dy in 1..3 && r2 <= 49 -> Blocks.AIR
+            (dy >= 1 && dy <= 3) && r2 <= 49 -> Blocks.AIR
             else -> Mansion.LEAVE
         }
     }
@@ -1756,11 +1757,11 @@ object ExpeditionSites {
                 (u == 9 && v == -6)) ->
                 Building.placedId(Items.LANTERN, 0)
             // Salt piles and dead bushes on the crust.
-            dy == 1 && r2 in 20..90 && (u * 5 + v * 7) % 13 == 0 ->
+            dy == 1 && (r2 >= 20 && r2 <= 90) && (u * 5 + v * 7) % 13 == 0 ->
                 Blocks.SNOW
-            dy == 1 && r2 in 60..130 &&
+            dy == 1 && (r2 >= 60 && r2 <= 130) &&
                 (u * 3 - v * 5) % 11 == 0 -> Blocks.DEAD_BUSH
-            dy in 1..2 && r2 <= 100 -> Blocks.AIR
+            (dy >= 1 && dy <= 2) && r2 <= 100 -> Blocks.AIR
             else -> Mansion.LEAVE
         }
     }
