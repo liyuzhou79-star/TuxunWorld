@@ -1203,22 +1203,28 @@ class MainActivity : Activity() {
         val variants = state.inventory.snapshot()
             .filter { it.value > 0 && Enchants.isVariant(it.key) }
             .keys.sorted()
-        val catalog = (Blocks.PLACEABLE + Items.ALL + variants)
-            .filter { Items.inCategory(it, inventoryCategory) }
-        val filtered = UiLogic.filterItems(
-            catalog, inventoryQuery,
-            { itemName(it) }, { Items.describe(it) },
-            { Items.CATEGORY_NAMES[Items.categoryOf(it)] }
-        )
-        if (state.inventory.creative) return filtered
+        // Survival skips the search filter
+        // (v6.374.0): it was computed over the
+        // whole catalog then thrown away on
+        // the survival path.
+        val allItems = Blocks.PLACEABLE + Items.ALL + variants
+        if (state.inventory.creative) {
+            val catalog = allItems.filter {
+                Items.inCategory(it, inventoryCategory)
+            }
+            return UiLogic.filterItems(
+                catalog, inventoryQuery,
+                { itemName(it) }, { Items.describe(it) },
+                { Items.CATEGORY_NAMES[Items.categoryOf(it)] }
+            )
+        }
         // Survival custom layout (v6.137.0): only
         // what is really owned (storage remainder
         // after hotbar stacks), each item staying
         // in the cell the player put it in; empty
         // cells stay empty, new pickups fill the
         // first empty cell. No sorting, ever.
-        val owned = (Blocks.PLACEABLE + Items.ALL +
-            variants).filter { item ->
+        val owned = allItems.filter { item ->
             BagSlots.storageCount(
                 state.hotbar, item, state.inventory.count(item)
             ) > 0
