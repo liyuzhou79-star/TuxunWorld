@@ -15645,6 +15645,17 @@ void main() {
             : vec3(0.10, 0.05, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Farmland basalt night glow
+    // (v6.321.0): tiles 33/34/75 dead at night.
+    if (cutTile == 33 || cutTile == 34 ||
+        cutTile == 75) {
+        col += (cutTile == 75
+            ? vec3(0.05, 0.05, 0.07)
+            : cutTile == 34
+            ? vec3(0.06, 0.04, 0.03)
+            : vec3(0.09, 0.06, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     // Ember signal night glow
     // (v6.319.0): tiles 52/56/58 dead at night.
     if (cutTile == 52 || cutTile == 56 ||
@@ -16362,6 +16373,17 @@ void main() {
         col += (cutTile == 107
             ? vec3(0.03, 0.09, 0.10)
             : vec3(0.10, 0.05, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Farmland basalt night glow
+    // (v6.321.0): tiles 33/34/75 dead at night.
+    if (cutTile == 33 || cutTile == 34 ||
+        cutTile == 75) {
+        col += (cutTile == 75
+            ? vec3(0.05, 0.05, 0.07)
+            : cutTile == 34
+            ? vec3(0.06, 0.04, 0.03)
+            : vec3(0.09, 0.06, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
     // Ember signal night glow
