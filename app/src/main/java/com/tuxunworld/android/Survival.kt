@@ -84,6 +84,8 @@ object Survival {
         return base + Enchants.damageBonus(item)
     }
 
+    // Biome bounds hoist (v6.312.0): direct
+    // comparisons, no range contains.
     /** True during the night window when monsters may spawn. */
     inline fun isNight(timeOfDay: Float): Boolean =
         timeOfDay >= 0.55f && timeOfDay < 0.95f
@@ -216,7 +218,7 @@ object Survival {
                     nEco > 0.52f -> Biome.REEF
                 temperature > 0.58f && humidity > 0.62f &&
                     nEco2 > 0.42f -> Biome.MANGROVE
-                humidity > 0.72f && temperature in 0.36f..0.68f ->
+                humidity > 0.72f && temperature >= 0.36f && temperature <= 0.68f ->
                     Biome.WETLAND
                 temperature < 0.30f && nEco > 0.62f -> Biome.GLACIER
                 else -> Biome.PLAINS
@@ -229,7 +231,7 @@ object Survival {
             return Biome.CANYON
         }
         if (nEco > stoneEdge &&
-            temperature in 0.38f..0.74f && height > seaLevel + 3
+            temperature >= 0.38f && temperature <= 0.74f && height > seaLevel + 3
         ) {
             return Biome.STONE_FOREST
         }
@@ -261,7 +263,7 @@ object Survival {
         if (nRare > 0.92f && humidity > 0.55f) {
             return Biome.MUSHROOM_ISLE
         }
-        if (height > seaLevel + 16 && temperature in 0.32f..0.62f &&
+        if (height > seaLevel + 16 && temperature >= 0.32f && temperature <= 0.62f &&
             nEco > 0.48f
         ) {
             return Biome.MEADOW
@@ -269,17 +271,17 @@ object Survival {
         if (humidity > 0.72f && height < seaLevel + 9) {
             return Biome.WETLAND
         }
-        if (humidity > 0.58f && temperature in 0.48f..0.72f &&
+        if (humidity > 0.58f && temperature >= 0.48f && temperature <= 0.72f &&
             nEco > 0.52f
         ) {
             return Biome.BAMBOO
         }
-        if (temperature in 0.40f..0.62f && humidity in 0.42f..0.78f &&
+        if (temperature >= 0.40f && temperature <= 0.62f && humidity >= 0.42f && humidity <= 0.78f &&
             nEco < 0.40f
         ) {
             return Biome.CHERRY
         }
-        if (temperature in 0.34f..0.58f && humidity in 0.38f..0.72f &&
+        if (temperature >= 0.34f && temperature <= 0.58f && humidity >= 0.38f && humidity <= 0.72f &&
             nEco2 > 0.57f
         ) {
             return Biome.MAPLE
