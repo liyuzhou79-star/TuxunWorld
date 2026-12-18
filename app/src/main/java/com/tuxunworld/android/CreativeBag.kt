@@ -69,6 +69,13 @@ object CreativeBag {
 
     fun catalog(): List<Int> = catalogCache
 
+    /** Catalog names built once (v6.372.0):
+     *  search re-ran the long Items.name chain
+     *  for every item on every keystroke.
+     *  Same order as the catalog. */
+    private val catalogNames: List<String> =
+        catalogCache.map { Items.name(it) }
+
     /** Category tab results built once
      *  (v6.370.0): every tab switch re-filtered
      *  the whole catalog and re-ran the long
@@ -206,7 +213,9 @@ object CreativeBag {
                 if (q.isEmpty()) {
                     all
                 } else {
-                    all.filter { Items.name(it).contains(q) }
+                    all.filterIndexed { i, _ ->
+                        catalogNames[i].contains(q)
+                    }
                 }
             }
             else -> if (tab >= 0 && tab <= TAB_ALL) tabCache[tab] else all.filter { categoryOf(it) == tab }
