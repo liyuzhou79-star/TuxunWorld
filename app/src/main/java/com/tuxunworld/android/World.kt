@@ -539,11 +539,12 @@ object Blocks {
         b == TREE_SAPLING -> GRASS_TUFT.toInt()
         b == STUMP -> LOG.toInt()
         isStarGate(b) -> STAR_GATE.toInt()
+        // Bounds hoist (v6.348.0): direct comparisons.
         b == CAMPFIRE -> LOG.toInt()
         isFarmland(b) -> DIRT.toInt()
-        b in BERRY_CROP_1..BERRY_CROP_2 -> Items.BERRY_SEEDS
+        (b >= BERRY_CROP_1 && b <= BERRY_CROP_2) -> Items.BERRY_SEEDS
         b == BERRY_CROP_3 -> Items.BERRY
-        b in WHEAT_CROP_1..WHEAT_CROP_2 -> Items.WHEAT_SEEDS
+        (b >= WHEAT_CROP_1 && b <= WHEAT_CROP_2) -> Items.WHEAT_SEEDS
         b == WHEAT_CROP_3 -> Items.WHEAT
         else -> b.toInt()
     }
@@ -1874,7 +1875,7 @@ class ChunkColumn {
         }
         if (block != Blocks.AIR) {
             if (hi > columnTops[col]) columnTops[col] = hi
-        } else if (columnTops[col] in lo..hi) {
+        } else if ((columnTops[col] >= lo && columnTops[col] <= hi)) {
             rescanColumnTop(lx, lz, lo - 1)
         }
         if (changed) editStamp++
@@ -4333,7 +4334,7 @@ class World(
                 return Blocks.DIRT
             }
             if (generatorVersion >= 23 &&
-                temp in 0.35f..0.75f &&
+                (temp >= 0.35f && temp <= 0.75f) &&
                 biome == Survival.Biome.FLOWER_PLAINS &&
                 hash2(x * 131 + 5, z * 131 + 13) <
                 Nature23.flowerLoamChance(0, temp, moist)
@@ -4380,7 +4381,7 @@ class World(
                 return Blocks.DIRT
             }
             if (generatorVersion >= 24 &&
-                h in SEA..SEA + 3 &&
+                (h >= SEA && h <= SEA + 3) &&
                 farSlope <= 1 &&
                 biome == Survival.Biome.WETLAND &&
                 hash2(x * 151 + 7, z * 151 + 17) <
@@ -4479,7 +4480,7 @@ class World(
                 return Blocks.STONE
             }
             if (generatorVersion >= 27 &&
-                h in SEA..SEA + 3 &&
+                (h >= SEA && h <= SEA + 3) &&
                 farSlope <= 1 &&
                 biome == Survival.Biome.SALT_FLAT &&
                 hash2(x * 193 + 5, z * 193 + 13) <
@@ -4514,7 +4515,7 @@ class World(
                 return Blocks.GRAVEL
             }
             if (generatorVersion >= 29 &&
-                h in SEA..SEA + 3 && farSlope <= 2 &&
+                (h >= SEA && h <= SEA + 3) && farSlope <= 2 &&
                 biome == Survival.Biome.BLACK_SAND &&
                 hash2(x * 211 + 5, z * 211 + 13) <
                 Nature29.blackSandPebbleChance(
@@ -7998,8 +7999,8 @@ class World(
                     colHumidity <= 0.56f
                 val coldClimate = colTemp < 0.34f
                 val riverBed = river > 0.55f && hi < SEA
-                val riverBank = river in 0.18f..0.55f &&
-                    hi in SEA..SEA + 3 && !plateau
+                val riverBank = (river >= 0.18f && river <= 0.55f) &&
+                    (hi >= SEA && hi <= SEA + 3) && !plateau
                 // Natural deepening (v4.5.0, generator
                 // v18): moisture and climate snow cover
                 // once per column; older generators skip
@@ -8228,7 +8229,7 @@ class World(
                                 ) -> Blocks.DIRT
                             generatorVersion >= 23 &&
                                 slope <= 1 &&
-                                colTemp in 0.35f..0.75f &&
+                                (colTemp >= 0.35f && colTemp <= 0.75f) &&
                                 biome ==
                                 Survival.Biome.FLOWER_PLAINS &&
                                 hash2(
@@ -8276,7 +8277,7 @@ class World(
                                     slope, natureMoist
                                 ) -> Blocks.DIRT
                             generatorVersion >= 24 &&
-                                hi in SEA..SEA + 3 &&
+                                (hi >= SEA && hi <= SEA + 3) &&
                                 slope <= 1 &&
                                 biome ==
                                 Survival.Biome.WETLAND &&
@@ -8374,7 +8375,7 @@ class World(
                                     slope, natureMoist
                                 ) -> Blocks.STONE
                             generatorVersion >= 27 &&
-                                hi in SEA..SEA + 3 &&
+                                (hi >= SEA && hi <= SEA + 3) &&
                                 slope <= 1 &&
                                 biome ==
                                 Survival.Biome.SALT_FLAT &&
@@ -8412,7 +8413,7 @@ class World(
                                     slope, natureMoist
                                 ) -> Blocks.GRAVEL
                             generatorVersion >= 29 &&
-                                hi in SEA..SEA + 3 &&
+                                (hi >= SEA && hi <= SEA + 3) &&
                                 slope <= 2 &&
                                 biome ==
                                 Survival.Biome.BLACK_SAND &&
@@ -10234,8 +10235,8 @@ class World(
                 // the v5 roll2 flower-patch band. Other
                 // survivors skip the neighbour height reads.
                 val slope = if (
-                    roll in 0.972f..0.9885f ||
-                    roll2 in 0.958f..0.982f
+                    (roll >= 0.972f && roll <= 0.9885f) ||
+                    (roll2 >= 0.958f && roll2 <= 0.982f)
                 ) {
                     maxOf(
                         abs(sampler.height(gx + 1, gz) - hi),
@@ -10285,7 +10286,7 @@ class World(
                     // Yellow / blue flower patches (v5).
                     v5 && biome == Survival.Biome.PLAINS &&
                         hi < snowLineLocal - 4 && slope <= 2 &&
-                        roll2 in 0.958f..0.982f -> {
+                        (roll2 >= 0.958f && roll2 <= 0.982f) -> {
                         put(
                             gx, hi + 1, gz,
                             if (roll2 > 0.971f) {
@@ -10300,12 +10301,12 @@ class World(
                     }
                     // Dead bushes in the desert (v5).
                     v5 && biome == Survival.Biome.DESERT &&
-                        roll2 in 0.976f..0.992f -> {
+                        (roll2 >= 0.976f && roll2 <= 0.992f) -> {
                         put(gx, hi + 1, gz, Blocks.DEAD_BUSH)
                     }
                     // Extra jungle undergrowth (v5 density bump).
                     v5 && biome == Survival.Biome.JUNGLE &&
-                        hi < snowLineLocal - 4 && roll2 in 0.930f..0.958f -> {
+                        hi < snowLineLocal - 4 && (roll2 >= 0.930f && roll2 <= 0.958f) -> {
                         put(gx, hi + 1, gz, Blocks.LEAVES_DARK)
                     }
                     // Boulders on slopes / snow country / plains.
@@ -10351,7 +10352,7 @@ class World(
                     // Fallen log, 3 long, direction by hash.
                     (biome == Survival.Biome.PLAINS ||
                         biome == Survival.Biome.JUNGLE) &&
-                        hi < snowLineLocal - 4 && roll in 0.9885f..0.991f -> {
+                        hi < snowLineLocal - 4 && (roll >= 0.9885f && roll <= 0.991f) -> {
                         val alongX = hash2(gx * 7, gz * 7) > 0.5f
                         for (i in 0..2) {
                             put(
@@ -10364,7 +10365,7 @@ class World(
                     (biome == Survival.Biome.PLAINS ||
                         biome == Survival.Biome.JUNGLE) &&
                         hi < snowLineLocal - 4 && slope <= 2 &&
-                        roll in 0.972f..0.984f -> {
+                        (roll >= 0.972f && roll <= 0.984f) -> {
                         put(
                             gx, hi + 1, gz,
                             if (roll > 0.979f) Blocks.FLOWER
@@ -10372,7 +10373,7 @@ class World(
                         )
                     }
                     // Scattered gravel patch on gentle ground.
-                    slope <= 2 && roll in 0.984f..0.9885f &&
+                    slope <= 2 && (roll >= 0.984f && roll <= 0.9885f) &&
                         biome == Survival.Biome.PLAINS -> {
                         put(gx, hi + 1, gz, Blocks.GRAVEL)
                     }
@@ -10396,7 +10397,7 @@ class World(
                 val hi = sampler.height(x, z)
                 // Bank column just above the waterline, beside a river
                 // channel or a lake/sea shore (neighbour below SEA).
-                if (hi !in SEA..SEA + 2) continue
+                if ((hi < SEA || hi > SEA + 2)) continue
                 // Hash before biome/water reads (v1.45.0):
                 // most bank columns fail the roll, and the
                 // outcome is the same conjunction either way.
@@ -11764,8 +11765,8 @@ class World(
                     )
                     val u = local[0]
                     val v = local[1]
-                    if (u !in -2..Mansion.W + 2 ||
-                        v !in -2..Mansion.D + 6
+                    if ((u < -2 || u > Mansion.W + 2) ||
+                        (v < -2 || v > Mansion.D + 6)
                     ) {
                         continue
                     }
@@ -11774,7 +11775,7 @@ class World(
                     // porch down to local terrain (bounded).
                     if ((u in 0 until Mansion.W &&
                             v in 0 until Mansion.D) ||
-                        (u in 28..44 && v in 53..56)
+                        ((u >= 28 && u <= 44) && (v >= 53 && v <= 56))
                     ) {
                         val perimeter = u == 0 ||
                             u == Mansion.W - 1 || v == 0 ||
@@ -12444,7 +12445,7 @@ class World(
                     )
                     val u = local[0]
                     val v = local[1]
-                    if (u !in -6..6 || v !in -6..6) continue
+                    if ((u < -6 || u > 6) || (v < -6 || v > 6)) continue
                     if (Watchtower.blockAt(
                             u, v, 0, center[4]
                         ) == Mansion.LEAVE
@@ -14811,8 +14812,8 @@ class World(
             // the player clamp (+/-1e7 blocks); drop
             // chunks past +/-20M blocks whole, still
             // reading their bytes so nothing desyncs.
-            val inBounds = cx in -1_250_000..1_250_000 &&
-                cz in -1_250_000..1_250_000
+            val inBounds = (cx >= -1_250_000 && cx <= 1_250_000) &&
+                (cz >= -1_250_000 && cz <= 1_250_000)
             // Lazy edit table (v6.183.0): the map used
             // to be created up front for every chunk,
             // so a corrupt payload of empty or
@@ -14832,7 +14833,7 @@ class World(
                 // into another block (v1.47.0).
                 if (inBounds &&
                     index in 0 until maxPerChunk &&
-                    block in 0..Blocks.MAX_ID
+                    (block >= 0 && block <= Blocks.MAX_ID)
                 ) {
                     synchronized(editsLock) {
                         val table = edits ?: run {
