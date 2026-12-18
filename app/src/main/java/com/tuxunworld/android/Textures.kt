@@ -3151,8 +3151,8 @@ object Textures {
             }
             for (y in 0 until PTILE) for (x in 0 until PTILE) {
                 val hill = y > PTILE - 8 - (x * 8) / PTILE
-                if (hill && x in 4 until PTILE - 4 &&
-                    y in 4 until PTILE - 4
+                if (hill && x >= 4 && x < PTILE - 4 &&
+                    y >= 4 && y < PTILE - 4
                 ) {
                     c.set(x, y, argb(86, 148, 78))
                 }

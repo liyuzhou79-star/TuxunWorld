@@ -3590,7 +3590,7 @@ class World(
         }
         synchronized(editsLock) {
             editsByChunk[key]?.forEach { (index, block) ->
-                if (index in 0 until CHUNK * HEIGHT * CHUNK) {
+                if (index >= 0 && index < CHUNK * HEIGHT * CHUNK) {
                     data[index] = block
                 }
             }
@@ -14885,8 +14885,8 @@ class World(
             // checked, so a negative index wrapped
             // through Kotlin's signed % into negative
             // ox/oz and still placed a block off-island.
-            if (index in 0 until
-                LEGACY_SX * LEGACY_SZ * HEIGHT
+            if (index >= 0 &&
+                index < LEGACY_SX * LEGACY_SZ * HEIGHT
             ) {
                 val ox = index % LEGACY_SX
                 val oz = (index / LEGACY_SX) % LEGACY_SZ

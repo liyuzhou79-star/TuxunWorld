@@ -5718,7 +5718,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         state.air = (airLeft / Survival.AIR_SECONDS).coerceIn(0f, 1f)
 
         // Slow regeneration once quiet and well fed; costs hunger.
-        if (state.health in 1 until Survival.MAX_HEALTH &&
+        if ((state.health >= 1 && state.health < Survival.MAX_HEALTH) &&
             sinceHurt > Survival.REGEN_DELAY_SECONDS &&
             Hunger.canRegen(state.hunger, false)
         ) {
@@ -5735,7 +5735,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // spring pool heals 1 point every 2 seconds,
         // no hunger cost. Checked only while hurt.
         val inSpring = if (
-            state.health in 1 until Survival.MAX_HEALTH &&
+            (state.health >= 1 && state.health < Survival.MAX_HEALTH) &&
             state.world.generatorVersion >= 17 &&
             !state.world.isDimension &&
             WaterFlow.isWater(

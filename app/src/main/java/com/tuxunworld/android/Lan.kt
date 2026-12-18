@@ -298,7 +298,7 @@ object LanProtocol {
                     require(
                         (ex >= -20_000_000 && ex <= 20_000_000) &&
                             (ez >= -20_000_000 && ez <= 20_000_000) &&
-                            ey in 0 until World.HEIGHT
+                            (ey >= 0 && ey < World.HEIGHT)
                     ) { "edit coords" }
                     Msg.Edit(
                         parts[2].toInt().coerceIn(0, 1),

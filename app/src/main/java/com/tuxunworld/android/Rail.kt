@@ -72,16 +72,17 @@ object Rail {
 
     private inline fun unsigned(b: Int): Int = b
 
+    // Direct bounds (v6.358.0): no range object.
     inline fun isRail(b: Int): Boolean =
-        b in BASE_UNSIGNED until BASE_UNSIGNED + 3 * SHAPE_COUNT
+        b >= BASE_UNSIGNED && b < BASE_UNSIGNED + 3 * SHAPE_COUNT
 
     inline fun isPoweredRail(b: Int): Boolean =
-        b in BASE_UNSIGNED + SHAPE_COUNT until
-            BASE_UNSIGNED + 3 * SHAPE_COUNT
+        b >= BASE_UNSIGNED + SHAPE_COUNT &&
+            b < BASE_UNSIGNED + 3 * SHAPE_COUNT
 
     inline fun isPoweredOn(b: Int): Boolean =
-        b in BASE_UNSIGNED + 2 * SHAPE_COUNT until
-            BASE_UNSIGNED + 3 * SHAPE_COUNT
+        b >= BASE_UNSIGNED + 2 * SHAPE_COUNT &&
+            b < BASE_UNSIGNED + 3 * SHAPE_COUNT
 
     /** Shape 0..9 of a rail variant, 0 for anything else. */
     inline fun shapeOf(b: Int): Int =

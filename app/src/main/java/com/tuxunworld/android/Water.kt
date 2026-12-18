@@ -438,7 +438,7 @@ object Fluid {
             candPacked = candPacked or
                 ((i or ((drop + 1) shl 2)).toLong()
                     shl (candCount * 8))
-            if (drop in 1 until bestDrop) bestDrop = drop
+            if (drop >= 1 && drop < bestDrop) bestDrop = drop
             candCount++
         }
         for (c in 0 until candCount) {

@@ -8259,7 +8259,7 @@ class MainActivity : Activity() {
                         toggleMode()
                         queueNativePanel(kind)
                     }
-                    row in 2 until 2 + items.size -> {
+                    (row >= 2 && row < 2 + items.size) -> {
                         val item = items[row - 2]
                         applyBagHotbar(
                             bagSel.clickStorage(
