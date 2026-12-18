@@ -15735,6 +15735,17 @@ void main() {
             : vec3(0.08, 0.05, 0.06)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Grass dirt night glow
+    // (v6.335.0): tiles 0/1/2 dead at night.
+    if (cutTile == 0 || cutTile == 1 ||
+        cutTile == 2) {
+        col += (cutTile == 0
+            ? vec3(0.04, 0.10, 0.03)
+            : cutTile == 1
+            ? vec3(0.06, 0.08, 0.03)
+            : vec3(0.09, 0.06, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16524,6 +16535,18 @@ void main() {
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
+    // Grass dirt night glow
+    // (v6.335.0): tiles 0/1/2 dead at night.
+    if (cutTile == 0 || cutTile == 1 ||
+        cutTile == 2) {
+        col += (cutTile == 0
+            ? vec3(0.04, 0.10, 0.03)
+            : cutTile == 1
+            ? vec3(0.06, 0.08, 0.03)
+            : vec3(0.09, 0.06, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
     // reflection/caustics, height fog + sun inscatter.
     // Basic/off tiers skip the whole block; the baked
@@ -16717,6 +16740,18 @@ void main() {
             : cutTile == 14
             ? vec3(0.05, 0.05, 0.07)
             : vec3(0.08, 0.07, 0.06)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+
+    // Grass dirt night glow
+    // (v6.335.0): tiles 0/1/2 dead at night.
+    if (cutTile == 0 || cutTile == 1 ||
+        cutTile == 2) {
+        col += (cutTile == 0
+            ? vec3(0.04, 0.10, 0.03)
+            : cutTile == 1
+            ? vec3(0.06, 0.08, 0.03)
+            : vec3(0.09, 0.06, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
