@@ -7595,7 +7595,7 @@ class World(
                 // Coastal sea stacks (v6.48.0) in
                 // shallow ocean only.
                 if (code == 0 &&
-                    hi in seaLevel - 6..seaLevel - 2
+                    (hi >= seaLevel - 6 && hi <= seaLevel - 2)
                 ) {
                     val stack =
                         EarthTemplate.seaStackAt(x, z)
@@ -8036,7 +8036,7 @@ class World(
                 // (v5.4.0 audit): outside SEA+2..SEA+5
                 // riparian() is exactly 0.
                 val riparianV = if (generatorVersion >= 18 &&
-                    hi in SEA + 2..SEA + 5
+                    (hi >= SEA + 2 && hi <= SEA + 5)
                 ) {
                     Nature18.riparian(river, hi, SEA)
                 } else {
@@ -8138,7 +8138,7 @@ class World(
                             // the snow line.
                             generatorVersion >= 20 && valley &&
                                 colTemp < 0.42f &&
-                                hi in SEA + 2..SEA + 9 &&
+                                (hi >= SEA + 2 && hi <= SEA + 9) &&
                                 biome != Survival.Biome.DESERT &&
                                 biome != Survival.Biome.SAVANNA &&
                                 hash2(x * 89 + 5, z * 89 + 11) <
@@ -8835,7 +8835,7 @@ class World(
                             // gravel into the sand-green
                             // gradient.
                             generatorVersion >= 21 &&
-                                hi in SEA + 1..SEA + 2 &&
+                                (hi >= SEA + 1 && hi <= SEA + 2) &&
                                 biome !=
                                 Survival.Biome.JUNGLE &&
                                 biome !=
@@ -8858,7 +8858,7 @@ class World(
                                     hi, SEA, natureMoist
                                 ) -> Blocks.GRAVEL
                             generatorVersion >= 18 &&
-                                hi in SEA + 1..SEA + 3 &&
+                                (hi >= SEA + 1 && hi <= SEA + 3) &&
                                 biome !=
                                 Survival.Biome.JUNGLE &&
                                 biome !=
@@ -10999,7 +10999,7 @@ class World(
                             continue
                         }
                         val ph = terrainHeightRaw(px, pz)
-                        if (ph in bottom - 2..bottom + 2) {
+                        if ((ph >= bottom - 2 && ph <= bottom + 2)) {
                             put(px, bottom, pz, Blocks.GRAVEL)
                             put(px, bottom + 1, pz, Blocks.WATER)
                         }
