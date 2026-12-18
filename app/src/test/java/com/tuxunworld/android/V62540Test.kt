@@ -27,8 +27,8 @@ class V62540Test {
         assertTrue(!panel.contains("for (i in RARE_NAMES.indices)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 499"))
+        assertTrue(gradle.contains("versionCode = 500"))
         assertTrue(gradle.contains(
-            "versionName = \"6.348.0\""))
+            "versionName = \"6.349.0\""))
     }
 }

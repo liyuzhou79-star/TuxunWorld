@@ -16703,6 +16703,11 @@ void main() {
             col += vec3(0.75, 0.9, 1.0) * caustic * 0.20 *
                 clamp(1.0 - vDist / 90.0, 0.0, 1.0);
         }
+    } else if (uQuality >= 1.0 && isWater > 0.5) {
+        // Basic water reflection (v6.349.0): cheap
+        // sky sheen so basic-tier lakes are not dead.
+        col = mix(col, uSkyColor * 1.08, 0.10 *
+            clamp(1.0 - vDist / 140.0, 0.0, 1.0));
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
@@ -16960,6 +16965,11 @@ void main() {
             col += vec3(0.75, 0.9, 1.0) * caustic * 0.20 *
                 clamp(1.0 - vDist / 90.0, 0.0, 1.0);
         }
+    } else if (uQuality >= 1.0 && isWater > 0.5) {
+        // Basic water reflection (v6.349.0): cheap
+        // sky sheen so basic-tier lakes are not dead.
+        col = mix(col, uSkyColor * 1.08, 0.10 *
+            clamp(1.0 - vDist / 140.0, 0.0, 1.0));
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
