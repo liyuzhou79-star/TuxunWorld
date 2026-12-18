@@ -15645,6 +15645,15 @@ void main() {
             : vec3(0.10, 0.05, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Pistonhead rail night glow
+    // (v6.329.0): tiles 85/86/87 dead at night.
+    if (cutTile == 85 || cutTile == 86 ||
+        cutTile == 87) {
+        col += (cutTile == 85
+            ? vec3(0.08, 0.07, 0.05)
+            : vec3(0.06, 0.07, 0.09)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     // Piston rest night glow
     // (v6.327.0): tiles 82/83/84 dead at night.
     if (cutTile == 82 || cutTile == 83 ||
@@ -16400,6 +16409,15 @@ void main() {
         col += (cutTile == 107
             ? vec3(0.03, 0.09, 0.10)
             : vec3(0.10, 0.05, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Pistonhead rail night glow
+    // (v6.329.0): tiles 85/86/87 dead at night.
+    if (cutTile == 85 || cutTile == 86 ||
+        cutTile == 87) {
+        col += (cutTile == 85
+            ? vec3(0.08, 0.07, 0.05)
+            : vec3(0.06, 0.07, 0.09)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
     // Piston rest night glow
