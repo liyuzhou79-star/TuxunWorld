@@ -16708,6 +16708,12 @@ void main() {
         // sky sheen so basic-tier lakes are not dead.
         col = mix(col, uSkyColor * 1.08, 0.10 *
             clamp(1.0 - vDist / 140.0, 0.0, 1.0));
+        // Basic caustic (v6.355.0): cheap sparkle.
+        float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
+            sin(vWorld.z * 1.7 - uTime * 1.6);
+        col += vec3(0.75, 0.9, 1.0) *
+            pow(clamp(bca * 0.5 + 0.5, 0.0, 1.0), 6.0) * 0.08 *
+            clamp(1.0 - vDist / 90.0, 0.0, 1.0);
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
@@ -16980,6 +16986,12 @@ void main() {
         // sky sheen so basic-tier lakes are not dead.
         col = mix(col, uSkyColor * 1.08, 0.10 *
             clamp(1.0 - vDist / 140.0, 0.0, 1.0));
+        // Basic caustic (v6.355.0): cheap sparkle.
+        float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
+            sin(vWorld.z * 1.7 - uTime * 1.6);
+        col += vec3(0.75, 0.9, 1.0) *
+            pow(clamp(bca * 0.5 + 0.5, 0.0, 1.0), 6.0) * 0.08 *
+            clamp(1.0 - vDist / 90.0, 0.0, 1.0);
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
