@@ -16718,7 +16718,12 @@ void main() {
     } else if (uQuality >= 1.0 && isWater > 0.5) {
         // Basic water reflection (v6.349.0): cheap
         // sky sheen so basic-tier lakes are not dead.
-        col = mix(col, uSkyColor * 1.08, 0.10 *
+        // Basic fresnel (v6.359.0): grazing views
+        // reflect more sky than top-down views.
+        float bfres = pow(1.0 - clamp(
+            normalize(uCam - vWorld).y, 0.0, 1.0), 2.0);
+        col = mix(col, uSkyColor * 1.08,
+            (0.06 + 0.14 * bfres) *
             clamp(1.0 - vDist / 140.0, 0.0, 1.0));
         // Basic caustic (v6.355.0): cheap sparkle.
         float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
@@ -16996,7 +17001,12 @@ void main() {
     } else if (uQuality >= 1.0 && isWater > 0.5) {
         // Basic water reflection (v6.349.0): cheap
         // sky sheen so basic-tier lakes are not dead.
-        col = mix(col, uSkyColor * 1.08, 0.10 *
+        // Basic fresnel (v6.359.0): grazing views
+        // reflect more sky than top-down views.
+        float bfres = pow(1.0 - clamp(
+            normalize(uCam - vWorld).y, 0.0, 1.0), 2.0);
+        col = mix(col, uSkyColor * 1.08,
+            (0.06 + 0.14 * bfres) *
             clamp(1.0 - vDist / 140.0, 0.0, 1.0));
         // Basic caustic (v6.355.0): cheap sparkle.
         float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
