@@ -42,7 +42,7 @@ class V6480Test {
         assertTrue(world.contains("seaStackAt"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 458"))
-        assertTrue(gradle.contains("versionName = \"6.307.0\""))
+        assertTrue(gradle.contains("versionCode = 459"))
+        assertTrue(gradle.contains("versionName = \"6.308.0\""))
     }
 }

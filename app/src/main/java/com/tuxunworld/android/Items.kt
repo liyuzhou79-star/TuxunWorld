@@ -558,7 +558,9 @@ object Items {
                 "矿石 · 翠玉微光，深处才有"
             base == Blocks.YAO_DIAMOND_ORE ->
                 "矿石 · 极深处曜钻，微光最亮，经验最高"
-            base in 1..127 -> {
+            // Desc bounds hoist (v6.308.0): direct
+            // comparisons, no range contains.
+            base >= 1 && base <= 127 -> {
                 val h = Blocks.hardness(base)
                 when {
                     h >= 4f -> "方块 · 很硬，徒手挖要好几秒"
