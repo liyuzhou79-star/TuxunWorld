@@ -20,11 +20,15 @@ object Farming {
         block == Blocks.GRASS || block == Blocks.JUNGLE_GRASS ||
             block == Blocks.DIRT
 
+    // Crop bounds hoist (v6.306.0): direct
+    // comparisons, no range contains.
     inline fun isBerryCrop(block: Int): Boolean =
-        block in Blocks.BERRY_CROP_1..Blocks.BERRY_CROP_3
+        block >= Blocks.BERRY_CROP_1 &&
+            block <= Blocks.BERRY_CROP_3
 
     inline fun isWheatCrop(block: Int): Boolean =
-        block in Blocks.WHEAT_CROP_1..Blocks.WHEAT_CROP_3
+        block >= Blocks.WHEAT_CROP_1 &&
+            block <= Blocks.WHEAT_CROP_3
 
     /** 1 = sprout, 2 = growing, 3 = mature; 0 = not a crop. */
     inline fun stageOf(block: Int): Int = when (block) {

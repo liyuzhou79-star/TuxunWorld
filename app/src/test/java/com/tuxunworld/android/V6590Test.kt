@@ -38,7 +38,7 @@ class V6590Test {
     fun isolationAndVersion() {
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 456"))
-        assertTrue(gradle.contains("versionName = \"6.305.0\""))
+        assertTrue(gradle.contains("versionCode = 457"))
+        assertTrue(gradle.contains("versionName = \"6.306.0\""))
     }
 }
