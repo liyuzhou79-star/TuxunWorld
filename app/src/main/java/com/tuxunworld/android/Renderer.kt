@@ -11228,7 +11228,9 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             pickupSlotCounts
         )
         state.inventory.add(item, count)
-        if (slot in state.hotbar.indices &&
+        // Render bounds hoist (v6.302.0): direct
+        // size check, no indices range per pickup.
+        if (slot >= 0 && slot < state.hotbar.size &&
             state.hotbar[slot] != item
         ) {
             val next = state.hotbar.toMutableList()
