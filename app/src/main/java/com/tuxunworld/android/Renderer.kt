@@ -459,7 +459,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             // Edits for the other dimension are dropped (documented):
             // both players should travel together.
             if (edit.dimension != state.world.dimension) continue
-            if (edit.y !in 0 until World.HEIGHT) continue
+            if (edit.y < 0 || edit.y >= World.HEIGHT) continue
             // Wire face back to a plain id (v1.47.0): negative
             // values are the signed-byte face of 128..255, wide
             // ids arrive as themselves.

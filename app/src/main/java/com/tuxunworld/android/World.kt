@@ -1725,7 +1725,7 @@ class ChunkColumn {
         sectionIndex: Int, local: Int, y: Int, col: Int, block: Int
     ) {
         // Short storage (v1.47.0): never truncate an id.
-        if (block !in 0..Blocks.MAX_ID) return
+        if (block < 0 || block > Blocks.MAX_ID) return
         var existing = sections[sectionIndex]
         if (existing == null && packed[sectionIndex] != null) {
             // Packed section (v1.89.0): a same-value write
@@ -1809,7 +1809,7 @@ class ChunkColumn {
      * the world height; empty ranges do nothing.
      */
     fun fillColumn(lx: Int, lz: Int, fromY: Int, toY: Int, block: Int) {
-        if (block !in 0..Blocks.MAX_ID) return
+        if (block < 0 || block > Blocks.MAX_ID) return
         val lo = maxOf(0, fromY)
         val hi = minOf(World.HEIGHT - 1, toY)
         if (lo > hi) return
@@ -3854,7 +3854,7 @@ class World(
     }
 
     inline fun get(x: Int, y: Int, z: Int): Int {
-        if (y !in 0 until HEIGHT) return Blocks.AIR
+        if (y < 0 || y >= HEIGHT) return Blocks.AIR
         val data = columnAt(x shr 4, z shr 4)
             ?: return Blocks.AIR
         return data.getLocal(x and 15, y, z and 15)
@@ -4727,10 +4727,10 @@ class World(
 
     /** Player edit: recorded per chunk for the save file. */
     fun set(x: Int, y: Int, z: Int, b: Int) {
-        if (y !in 0 until HEIGHT) return
+        if (y < 0 || y >= HEIGHT) return
         // Short storage (v1.47.0): out-of-range ids are
         // dropped, never truncated into another block.
-        if (b !in 0..Blocks.MAX_ID) return
+        if (b < 0 || b > Blocks.MAX_ID) return
         val cx = chunkXOf(x)
         val cz = chunkZOf(z)
         val data = ensureChunk(cx, cz)
