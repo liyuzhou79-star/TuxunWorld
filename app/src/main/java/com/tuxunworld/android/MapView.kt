@@ -621,7 +621,10 @@ class MapView(context: Context, private val state: GameState) :
                     .toInt()
                 if (id == 0) {
                     sea++
-                } else if (id - 1 in biomes.indices) {
+                // Map bounds hoist (v6.298.0): direct
+                // size checks, no indices ranges.
+                } else if (id >= 1 &&
+                    id - 1 < biomes.size) {
                     val b = biomes[id - 1]
                     counts[b] = (counts[b] ?: 0) + 1
                 }
@@ -807,7 +810,7 @@ class MapView(context: Context, private val state: GameState) :
             else -> {
                 val rows = legendRows()
                 val index = row - 4
-                if (index in rows.indices) {
+                if (index >= 0 && index < rows.size) {
                     val picked = rows[index]
                     if (picked.biome == null) {
                         highlightSea = !highlightSea
