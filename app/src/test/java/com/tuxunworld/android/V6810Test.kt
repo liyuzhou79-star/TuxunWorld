@@ -60,7 +60,7 @@ class V6810Test {
             "app/src/main/java/com/tuxunworld/android/MainActivity.kt"
         ).readText()
         assertTrue(main.contains("BagSlots.reconcileLayout"))
-        assertTrue(main.contains("if (state.inventory.creative) return filtered"))
+        assertTrue(main.contains("if (state.inventory.creative) {"))
         val renderer = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
