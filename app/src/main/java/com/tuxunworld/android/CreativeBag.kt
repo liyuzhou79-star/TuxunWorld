@@ -60,9 +60,14 @@ object CreativeBag {
      *  all/search on device. */
     const val GRID_BATCH_ROWS = 8
 
-    /** Every item the creative grid can offer. */
-    fun catalog(): List<Int> =
+    /** Every item the creative grid can offer.
+     *  Built once (v6.368.0): tab switches and
+     *  search keystrokes rebuilt and deduped the
+     *  whole catalog on every call. Read-only. */
+    private val catalogCache: List<Int> =
         (Blocks.PLACEABLE + Items.ALL).distinct()
+
+    fun catalog(): List<Int> = catalogCache
 
     /**
      * The one category tab an item belongs to.
