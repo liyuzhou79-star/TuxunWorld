@@ -15757,6 +15757,17 @@ void main() {
             : vec3(0.10, 0.07, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Log leaves night glow
+    // (v6.339.0): tiles 5/6/7 dead at night.
+    if (cutTile == 5 || cutTile == 6 ||
+        cutTile == 7) {
+        col += (cutTile == 7
+            ? vec3(0.03, 0.09, 0.03)
+            : cutTile == 6
+            ? vec3(0.10, 0.08, 0.04)
+            : vec3(0.08, 0.05, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16570,6 +16581,18 @@ void main() {
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
+    // Log leaves night glow
+    // (v6.339.0): tiles 5/6/7 dead at night.
+    if (cutTile == 5 || cutTile == 6 ||
+        cutTile == 7) {
+        col += (cutTile == 7
+            ? vec3(0.03, 0.09, 0.03)
+            : cutTile == 6
+            ? vec3(0.10, 0.08, 0.04)
+            : vec3(0.08, 0.05, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
     // reflection/caustics, height fog + sun inscatter.
     // Basic/off tiers skip the whole block; the baked
@@ -16787,6 +16810,18 @@ void main() {
             : cutTile == 4
             ? vec3(0.11, 0.09, 0.04)
             : vec3(0.10, 0.07, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+
+    // Log leaves night glow
+    // (v6.339.0): tiles 5/6/7 dead at night.
+    if (cutTile == 5 || cutTile == 6 ||
+        cutTile == 7) {
+        col += (cutTile == 7
+            ? vec3(0.03, 0.09, 0.03)
+            : cutTile == 6
+            ? vec3(0.10, 0.08, 0.04)
+            : vec3(0.08, 0.05, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
