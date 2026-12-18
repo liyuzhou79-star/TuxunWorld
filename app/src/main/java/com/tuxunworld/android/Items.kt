@@ -151,6 +151,16 @@ object Items {
         COPPER_INGOT, YAO_DIAMOND, YAO_PICK
     )
 
+    // Item lookup (v6.362.0): BooleanArray table
+    // instead of linear List scan + boxing per check.
+    private val ALL_TABLE: BooleanArray =
+        BooleanArray((ALL.maxOrNull() ?: 0) + 1).also { tab ->
+            for (id in ALL) tab[id] = true
+        }
+
+    fun isItem(item: Int): Boolean =
+        item >= 0 && item < ALL_TABLE.size && ALL_TABLE[item]
+
     val NAMES = mapOf(
         STICK to "木棍",
         WOOD_PICK to "木镐",

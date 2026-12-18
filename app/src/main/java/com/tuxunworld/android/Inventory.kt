@@ -138,7 +138,7 @@ class Inventory {
          */
         fun isKnownItem(item: Int): Boolean =
             Blocks.isPlaceable(item) ||
-                item in Items.ALL ||
+                Items.isItem(item) ||
                 Enchants.isVariant(item)
 
         /** How many stacks [count] items make (0 when empty). */
