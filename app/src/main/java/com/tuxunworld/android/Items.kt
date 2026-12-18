@@ -232,7 +232,7 @@ object Items {
     inline fun name(item: Int): String = when {
         // Enchanted variant (v1.19.0): "石镐·疾掘II".
         Enchants.isVariant(item) -> Enchants.displayName(item)
-        item in Blocks.PLACEABLE -> Blocks.NAMES[item] ?: "物品"
+        Blocks.isPlaceable(item) -> Blocks.NAMES[item] ?: "物品"
         item > 100 -> NAMES[item] ?: "物品"
         else -> Blocks.NAMES[item] ?: "物品"
     }
@@ -321,7 +321,7 @@ object Items {
 
     inline fun categoryOf(item: Int): Int = when {
         Enchants.isVariant(item) -> CAT_TOOLS
-        item <= 100 || item in Blocks.PLACEABLE ||
+        item <= 100 || Blocks.isPlaceable(item) ||
             item == PISTON || item == STICKY_PISTON ||
             item == RAIL || item == POWERED_RAIL ||
             item == MINECART || Building.isBuildingItem(item) ->

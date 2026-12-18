@@ -400,6 +400,17 @@ object Blocks {
     val PLACEABLE: List<Int> =
         NAMES.keys.filter { it !in VARIANTS }.map { it.toInt() }.sorted()
 
+    // Placeable lookup (v6.360.0): BooleanArray table
+    // instead of linear List scan + boxing per check.
+    private val PLACEABLE_TABLE: BooleanArray =
+        BooleanArray((PLACEABLE.maxOrNull() ?: 0) + 1).also { tab ->
+            for (id in PLACEABLE) tab[id] = true
+        }
+
+    inline fun isPlaceable(item: Int): Boolean =
+        item >= 0 && item < PLACEABLE_TABLE.size &&
+            PLACEABLE_TABLE[item]
+
     // Bounds hoist (v6.342.0): direct comparisons.
     inline fun isStairs(b: Int): Boolean = b == STAIRS || (b >= STAIRS_E && b <= STAIRS_W) ||
         (b >= STONE_STAIRS && b <= STONE_STAIRS_W) || Building.isBuildingStairs(b)

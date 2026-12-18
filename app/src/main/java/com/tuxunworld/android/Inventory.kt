@@ -137,7 +137,7 @@ class Inventory {
          * forever.
          */
         fun isKnownItem(item: Int): Boolean =
-            item in Blocks.PLACEABLE ||
+            Blocks.isPlaceable(item) ||
                 item in Items.ALL ||
                 Enchants.isVariant(item)
 

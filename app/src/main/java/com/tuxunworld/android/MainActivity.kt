@@ -574,7 +574,7 @@ class MainActivity : Activity() {
                         Items.isFood(item) -> "没有" + itemName(item) + "了，去采浆果吧"
                         Farming.isSeed(item) ->
                             "没有" + itemName(item) + "了，挖草或合成种子吧"
-                        item > 100 && item !in Blocks.PLACEABLE &&
+                        item > 100 && !Blocks.isPlaceable(item) &&
                             item != Items.PISTON &&
                             item != Items.STICKY_PISTON &&
                             item != Items.RAIL &&

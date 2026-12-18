@@ -10743,7 +10743,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         val item = state.hotbar[state.selected.coerceIn(0, state.hotbar.size - 1)]
         // Tools/sticks/food are not placeable; placeable blocks
         // above id 100 (cherry leaves, bamboo, pistons) are.
-        if (item > 100 && item !in Blocks.PLACEABLE &&
+        if (item > 100 && !Blocks.isPlaceable(item) &&
             item != Items.PISTON && item != Items.STICKY_PISTON &&
             item != Items.RAIL && item != Items.POWERED_RAIL &&
             !Building.isBuildingItem(item)
