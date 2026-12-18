@@ -16512,6 +16512,18 @@ void main() {
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
+    // Brick bedrock gravel night glow
+    // (v6.333.0): tiles 10/14/15 dead at night.
+    if (cutTile == 10 || cutTile == 14 ||
+        cutTile == 15) {
+        col += (cutTile == 10
+            ? vec3(0.11, 0.04, 0.03)
+            : cutTile == 14
+            ? vec3(0.05, 0.05, 0.07)
+            : vec3(0.08, 0.07, 0.06)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
     // reflection/caustics, height fog + sun inscatter.
     // Basic/off tiers skip the whole block; the baked
@@ -16693,6 +16705,18 @@ void main() {
         col += (cutTile == 89
             ? vec3(0.11, 0.08, 0.02)
             : vec3(0.06, 0.07, 0.09)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+
+    // Brick bedrock gravel night glow
+    // (v6.333.0): tiles 10/14/15 dead at night.
+    if (cutTile == 10 || cutTile == 14 ||
+        cutTile == 15) {
+        col += (cutTile == 10
+            ? vec3(0.11, 0.04, 0.03)
+            : cutTile == 14
+            ? vec3(0.05, 0.05, 0.07)
+            : vec3(0.08, 0.07, 0.06)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
