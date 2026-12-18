@@ -48,7 +48,7 @@ class V6410Test {
         assertTrue(world.contains("recipe.shell == 23"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 482"))
-        assertTrue(gradle.contains("versionName = \"6.331.0\""))
+        assertTrue(gradle.contains("versionCode = 483"))
+        assertTrue(gradle.contains("versionName = \"6.332.0\""))
     }
 }

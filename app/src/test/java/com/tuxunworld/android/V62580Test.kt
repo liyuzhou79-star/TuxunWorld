@@ -32,8 +32,8 @@ class V62580Test {
         assertTrue(!inv.contains("fallback.indices"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 482"))
+        assertTrue(gradle.contains("versionCode = 483"))
         assertTrue(gradle.contains(
-            "versionName = \"6.331.0\""))
+            "versionName = \"6.332.0\""))
     }
 }

@@ -6431,8 +6431,8 @@ class World(
         fun put(x: Int, y: Int, z: Int, b: Int) {
             val lx = x - baseX
             val lz = z - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (y !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (y < 0 || y >= HEIGHT) return
             data[(y * CHUNK + lz) * CHUNK + lx] = b
         }
         for (dz in -3..3) for (dx in -3..3) {
@@ -10178,8 +10178,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 0 || py >= HEIGHT) return
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (data[i] == Blocks.AIR) data[i] = b
         }
@@ -10915,8 +10915,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 1 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 1 || py >= HEIGHT) return
             data[(py * CHUNK + lz) * CHUNK + lx] = b
         }
         val rx0 = Math.floorDiv(baseX - 16, 128)
@@ -11217,8 +11217,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 1 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 1 || py >= HEIGHT) return
             data[(py * CHUNK + lz) * CHUNK + lx] = b
         }
         val rx0 = Math.floorDiv(baseX - 32, 160)
@@ -11798,7 +11798,7 @@ class World(
                         val b = Mansion.blockAt(plan, u, v, dy)
                         if (b == Mansion.LEAVE) continue
                         val y = baseY + dy
-                        if (y !in 1 until HEIGHT) continue
+                        if (y < 1 || y >= HEIGHT) continue
                         data.setLocal(lx, y, lz, b)
                     }
                 }
@@ -12462,7 +12462,7 @@ class World(
                         )
                         if (b == Mansion.LEAVE) continue
                         val y = baseY + dy
-                        if (y !in 1 until HEIGHT) continue
+                        if (y < 1 || y >= HEIGHT) continue
                         data.setLocal(lx, y, lz, b)
                     }
                 }
@@ -12776,7 +12776,7 @@ class World(
                         )
                         if (b == Mansion.LEAVE) continue
                         val y = baseY + dy
-                        if (y !in 1 until HEIGHT) continue
+                        if (y < 1 || y >= HEIGHT) continue
                         data.setLocal(lx, y, lz, b)
                         if (dy < lowest) lowest = dy
                     }
@@ -13095,8 +13095,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 0 || py >= HEIGHT) return
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
@@ -13138,8 +13138,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean = true) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 0 || py >= HEIGHT) return
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
@@ -13931,8 +13931,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 0 || py >= HEIGHT) return
             data[(py * CHUNK + lz) * CHUNK + lx] = b
         }
         val ex = ecoEx
@@ -14045,8 +14045,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean = true) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 0 || py >= HEIGHT) return
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
@@ -14363,8 +14363,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 0 || py >= HEIGHT) return
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (data[i] == Blocks.AIR) data[i] = b
         }
@@ -14462,8 +14462,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 0 || py >= HEIGHT) return
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
@@ -14516,8 +14516,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 0 || py >= HEIGHT) return
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
@@ -14569,8 +14569,8 @@ class World(
         fun put(px: Int, py: Int, pz: Int, b: Int, onlyAir: Boolean) {
             val lx = px - baseX
             val lz = pz - baseZ
-            if (lx !in 0 until CHUNK || lz !in 0 until CHUNK) return
-            if (py !in 0 until HEIGHT) return
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK) return
+            if (py < 0 || py >= HEIGHT) return
             val i = (py * CHUNK + lz) * CHUNK + lx
             if (onlyAir && data[i] != Blocks.AIR) return
             data[i] = b
