@@ -85,11 +85,11 @@ object Fluid {
 
     inline fun isWater(b: Int): Boolean =
         b == Blocks.WATER || b == Blocks.WATERFALL ||
-            b in Blocks.FLOW_WATER_1..Blocks.FLOW_WATER_7
+            (b >= Blocks.FLOW_WATER_1 && b <= Blocks.FLOW_WATER_7)
 
     inline fun isLava(b: Int): Boolean =
         b == Blocks.LAVA ||
-            b in Blocks.FLOW_LAVA_1..Blocks.FLOW_LAVA_3
+            (b >= Blocks.FLOW_LAVA_1 && b <= Blocks.FLOW_LAVA_3)
 
     inline fun isFluid(b: Int): Boolean = isWater(b) || isLava(b)
 
@@ -100,8 +100,8 @@ object Fluid {
     }
 
     inline fun isFlowing(b: Int): Boolean =
-        b in Blocks.FLOW_WATER_1..Blocks.FLOW_WATER_7 ||
-            b in Blocks.FLOW_LAVA_1..Blocks.FLOW_LAVA_3
+        (b >= Blocks.FLOW_WATER_1 && b <= Blocks.FLOW_WATER_7) ||
+            (b >= Blocks.FLOW_LAVA_1 && b <= Blocks.FLOW_LAVA_3)
 
     inline fun isSource(b: Int): Boolean =
         b == Blocks.WATER || b == Blocks.LAVA
@@ -110,10 +110,10 @@ object Fluid {
      *  lava 1..3 flowing, 4 source. */
     inline fun level(b: Int): Int = when {
         b == Blocks.WATER || b == Blocks.WATERFALL -> 8
-        b in Blocks.FLOW_WATER_1..Blocks.FLOW_WATER_7 ->
+        (b >= Blocks.FLOW_WATER_1 && b <= Blocks.FLOW_WATER_7) ->
             b - Blocks.FLOW_WATER_1 + 1
         b == Blocks.LAVA -> 4
-        b in Blocks.FLOW_LAVA_1..Blocks.FLOW_LAVA_3 ->
+        (b >= Blocks.FLOW_LAVA_1 && b <= Blocks.FLOW_LAVA_3) ->
             b - Blocks.FLOW_LAVA_1 + 1
         else -> 0
     }
@@ -638,7 +638,7 @@ object WaterFlow {
     inline fun isWater(b: Int): Boolean = Fluid.isWater(b)
 
     inline fun isFlowing(b: Int): Boolean =
-        b in Blocks.FLOW_WATER_1..Blocks.FLOW_WATER_7
+        (b >= Blocks.FLOW_WATER_1 && b <= Blocks.FLOW_WATER_7)
 
     /** 0 = not water, 1..7 flowing, 8 source/curtain. */
     inline fun level(b: Int): Int =
