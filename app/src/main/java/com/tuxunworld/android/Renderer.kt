@@ -15579,6 +15579,21 @@ void main() {
             : vec3(0.08, 0.08, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Roof pillar beam night glow
+    // (v6.299.0): tiles 96/98-101 dead.
+    if (cutTile == 96 ||
+        (cutTile >= 98 && cutTile <= 101)) {
+        col += (cutTile == 96
+            ? vec3(0.09, 0.04, 0.03)
+            : cutTile == 98
+            ? vec3(0.08, 0.07, 0.06)
+            : cutTile == 99
+            ? vec3(0.09, 0.08, 0.06)
+            : cutTile == 100
+            ? vec3(0.09, 0.06, 0.03)
+            : vec3(0.10, 0.07, 0.04)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16189,6 +16204,21 @@ void main() {
             : cutTile == 121
             ? vec3(0.07, 0.03, 0.10)
             : vec3(0.08, 0.08, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Roof pillar beam night glow
+    // (v6.299.0): tiles 96/98-101 dead.
+    if (cutTile == 96 ||
+        (cutTile >= 98 && cutTile <= 101)) {
+        col += (cutTile == 96
+            ? vec3(0.09, 0.04, 0.03)
+            : cutTile == 98
+            ? vec3(0.08, 0.07, 0.06)
+            : cutTile == 99
+            ? vec3(0.09, 0.08, 0.06)
+            : cutTile == 100
+            ? vec3(0.09, 0.06, 0.03)
+            : vec3(0.10, 0.07, 0.04)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
