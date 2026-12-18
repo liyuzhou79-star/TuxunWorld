@@ -30,8 +30,8 @@ class V62120Test {
         assertTrue(!ren.contains("val maxAniso = FloatArray(1)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 487"))
+        assertTrue(gradle.contains("versionCode = 488"))
         assertTrue(gradle.contains(
-            "versionName = \"6.336.0\""))
+            "versionName = \"6.337.0\""))
     }
 }

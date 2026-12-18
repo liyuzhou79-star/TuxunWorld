@@ -26,8 +26,8 @@ class V63340Test {
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/Piston.kt").readText().contains("cy !in"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 487"))
+        assertTrue(gradle.contains("versionCode = 488"))
         assertTrue(gradle.contains(
-            "versionName = \"6.336.0\""))
+            "versionName = \"6.337.0\""))
     }
 }
