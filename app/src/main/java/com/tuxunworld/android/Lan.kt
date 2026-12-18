@@ -282,8 +282,8 @@ object LanProtocol {
                     // connected.
                     val block = parts[6].toInt()
                     require(
-                        block in -128..127 ||
-                            block in 256..Blocks.MAX_ID
+                        (block >= -128 && block <= 127) ||
+                            (block >= 256 && block <= Blocks.MAX_ID)
                     ) { "block range" }
                     // Coordinates bounded too (v6.153.0):
                     // an unbounded EDIT made world.set
@@ -296,8 +296,8 @@ object LanProtocol {
                     val ey = parts[4].toInt()
                     val ez = parts[5].toInt()
                     require(
-                        ex in -20_000_000..20_000_000 &&
-                            ez in -20_000_000..20_000_000 &&
+                        (ex >= -20_000_000 && ex <= 20_000_000) &&
+                            (ez >= -20_000_000 && ez <= 20_000_000) &&
                             ey in 0 until World.HEIGHT
                     ) { "edit coords" }
                     Msg.Edit(
@@ -325,7 +325,7 @@ object LanProtocol {
      * that (old peers drop the line, never disconnect).
      */
     fun wireBlock(block: Int): Int =
-        if (block in 128..255) block - 256 else block
+        if ((block >= 128 && block <= 255)) block - 256 else block
 
     /** Block id behind an EDIT wire value (see [wireBlock]). */
     fun normalizedBlock(wire: Int): Int =

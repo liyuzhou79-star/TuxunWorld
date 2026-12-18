@@ -9200,7 +9200,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                     (p.x - prev[0]) * (p.x - prev[0]) +
                         (p.z - prev[1]) * (p.z - prev[1])
                 )
-                if (moved in 0.001f..2f) phase += moved * 3.2f
+                if ((moved >= 0.001f && moved <= 2f)) phase += moved * 3.2f
             }
             remotePhase[p.id] = phase
             val prevArr = remotePrev[p.id]
@@ -11021,8 +11021,8 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // x/z span the key wraps, so a far remote edit
         // could wake flow at the wrapped cell. Legal
         // play sits inside the +/-10M player clamp.
-        if (x !in -16777216..16777215 ||
-            z !in -16777216..16777215
+        if ((x < -16777216 || x > 16777215) ||
+            (z < -16777216 || z > 16777215)
         ) {
             return
         }
@@ -11429,7 +11429,7 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
                 shadowData.size = sAt
             }
             val angle = d.age * 2.2f + d.item * 0.7f
-            if (d.item in 1..127 && !Items.isTool(d.item) &&
+            if ((d.item >= 1 && d.item <= 127) && !Items.isTool(d.item) &&
                 d.item < 100
             ) {
                 // Textured mini block.

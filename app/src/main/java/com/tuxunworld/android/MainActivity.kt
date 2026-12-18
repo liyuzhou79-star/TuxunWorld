@@ -7858,26 +7858,27 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            code in 4000..4999 -> applyNativeSlider(code - 4000, persist = false)
-            code in 5000..5999 -> {
+            // Bounds hoist (v6.350.0): direct comparisons.
+            (code >= 4000 && code <= 4999) -> applyNativeSlider(code - 4000, persist = false)
+            (code >= 5000 && code <= 5999) -> {
                 applyNativeSlider(code - 5000, persist = true)
                 SoundFx.playClick()
             }
-            code in 2000..2999 -> {
+            (code >= 2000 && code <= 2999) -> {
                 val entry = filteredSaves.getOrNull(code - 2000) ?: return
                 renameSaveDialog(entry)
             }
-            code in 3000..3999 -> {
+            (code >= 3000 && code <= 3999) -> {
                 val entry = filteredSaves.getOrNull(code - 3000) ?: return
                 deleteSaveDialog(entry)
             }
-            code in 7000..7003 -> {
+            (code >= 7000 && code <= 7003) -> {
                 inventoryCategory = code - 7000
                 bagSel.categoryChanged()
                 SoundFx.playClick()
                 queueNativePanel(kind, restoreScroll = 0f)
             }
-            code in 8000..8999 -> armBagLongPress(code - 8000)
+            (code >= 8000 && code <= 8999) -> armBagLongPress(code - 8000)
             code == 900 || code == 901 -> onNativePanelFooter(kind, code - 900)
             code >= 1000 -> {
                 if (ignoreNextPanelClick) {
@@ -8079,7 +8080,7 @@ class MainActivity : Activity() {
                 fun refresh() =
                     queueNativePanel(kind, restoreScroll = panelScroll())
                 when (settingsPage) {
-                    0 -> if (row in 0..4) {
+                    0 -> if ((row >= 0 && row <= 4)) {
                         settingsPage = row + 1
                         queueNativePanel(kind)
                     }
@@ -8555,7 +8556,7 @@ private class GuardedSeekBar(context: Context) : SeekBar(context) {
     override fun onDraw(canvas: android.graphics.Canvas) {
         super.onDraw(canvas)
         val cap = capFraction
-        if (cap in 0f..0.999f) {
+        if ((cap >= 0f && cap <= 0.999f)) {
             // Grey out the part of the track past the cap.
             val left = paddingLeft.toFloat()
             val right = (width - paddingRight).toFloat()

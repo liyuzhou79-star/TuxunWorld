@@ -1535,7 +1535,7 @@ object Textures {
             // Dry tilled rows: light ridges, dark furrows.
             c.noisy(122, 80, 46, 12, r)
             for (y in 0 until PTILE) {
-                if (y % 8 in 5..7) {
+                if ((y % 8 >= 5 && y % 8 <= 7)) {
                     for (x in 0 until PTILE) {
                         val d = r.nextInt(-10, 11)
                         c.set(x, y, argb(82 + d, 52 + d, 30 + d))
@@ -1548,7 +1548,7 @@ object Textures {
             // Wet tilled rows: dark soaked soil with a slight sheen.
             c.noisy(76, 48, 28, 9, r)
             for (y in 0 until PTILE) {
-                if (y % 8 in 5..7) {
+                if ((y % 8 >= 5 && y % 8 <= 7)) {
                     for (x in 0 until PTILE) {
                         val d = r.nextInt(-7, 8)
                         c.set(x, y, argb(48 + d, 30 + d, 18 + d))
@@ -3013,7 +3013,7 @@ object Textures {
             }
             for (bx in intArrayOf(6, 14, 22)) {
                 for (y in 5 until 26) {
-                    val w = if (y in 12..18) 2 else 1
+                    val w = if ((y >= 12 && y <= 18)) 2 else 1
                     for (x in bx - w..bx + w) {
                         c.set(x, y, argb(214, 214, 220))
                     }

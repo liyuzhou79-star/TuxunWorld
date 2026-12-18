@@ -398,7 +398,7 @@ object MapEngine {
         for (e in exp - 1..exp + 1) {
             for (m in intArrayOf(1, 2, 5)) {
                 val v = (m * 10.0.pow(e.toDouble())).toInt()
-                if (v in 1..maxBlocks.toInt() && v > best) {
+                if ((v >= 1 && v <= maxBlocks.toInt()) && v > best) {
                     best = v
                 }
             }
