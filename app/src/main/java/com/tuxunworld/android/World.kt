@@ -407,7 +407,7 @@ object Blocks {
             for (id in PLACEABLE) tab[id] = true
         }
 
-    inline fun isPlaceable(item: Int): Boolean =
+    fun isPlaceable(item: Int): Boolean =
         item >= 0 && item < PLACEABLE_TABLE.size &&
             PLACEABLE_TABLE[item]
 
