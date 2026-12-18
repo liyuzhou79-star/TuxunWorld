@@ -257,13 +257,15 @@ object Blocks {
 
     /** Non-solid ground-cover decorations (flowers, mushrooms, reeds). */
     inline fun isGroundCover(b: Int): Boolean =
-        b == FLOWER || b == GRASS_TUFT || b in MUSHROOM_RED..REED ||
+        // Bounds hoist (v6.336.0): direct comparisons.
+        b == FLOWER || b == GRASS_TUFT ||
+            (b >= MUSHROOM_RED && b <= REED) ||
             b == VINE || b == BIG_LEAF || b == RAIN_FLOWER ||
             b == BAMBOO || b == CORAL_PINK || b == CORAL_ORANGE ||
             b == STALACTITE || b == SNOW_LAYER ||
             b == GLOW_BLOOM || b == GLOW_MUSHROOM ||
             b == TREE_SAPLING ||
-            b in CLOVER_PATCH..CANYON_AGAVE
+            (b >= CLOVER_PATCH && b <= CANYON_AGAVE)
 
     val NAMES = mapOf<Int, String>(
         GRASS to "草方块", DIRT to "泥土", STONE to "石头", SAND to "沙子",

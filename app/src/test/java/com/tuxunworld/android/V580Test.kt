@@ -235,7 +235,7 @@ class V580Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 486"))
-        assertTrue(gradle.contains("versionName = \"6.335.0\""))
+        assertTrue(gradle.contains("versionCode = 487"))
+        assertTrue(gradle.contains("versionName = \"6.336.0\""))
     }
 }

@@ -117,5 +117,6 @@ object TemplateLibrary {
 
     /** Template-only model block range (v6.10.0). */
     fun isModelBlock(b: Int): Boolean =
-        b in Blocks.MODEL_FIRST..Blocks.MODEL_LAST
+        // Bounds hoist (v6.336.0): direct comparisons.
+        b >= Blocks.MODEL_FIRST && b <= Blocks.MODEL_LAST
 }

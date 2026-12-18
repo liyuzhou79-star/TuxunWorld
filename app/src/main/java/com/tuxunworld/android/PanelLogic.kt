@@ -194,7 +194,8 @@ class HoldSlideLook {
 
     /** Look delta for a finger move, or null when not holding. */
     fun move(dx: Float, dy: Float): FloatArray? {
-        if (heldRole !in HOLD_ROLES) return null
+        // Bounds hoist (v6.336.0): roles 3..6 direct.
+        if (heldRole < 3 || heldRole > 6) return null
         return floatArrayOf(dx, dy)
     }
 
