@@ -400,24 +400,25 @@ object Blocks {
     val PLACEABLE: List<Int> =
         NAMES.keys.filter { it !in VARIANTS }.map { it.toInt() }.sorted()
 
-    inline fun isStairs(b: Int): Boolean = b == STAIRS || b in STAIRS_E..STAIRS_W ||
-        b in STONE_STAIRS..STONE_STAIRS_W || Building.isBuildingStairs(b)
+    // Bounds hoist (v6.342.0): direct comparisons.
+    inline fun isStairs(b: Int): Boolean = b == STAIRS || (b >= STAIRS_E && b <= STAIRS_W) ||
+        (b >= STONE_STAIRS && b <= STONE_STAIRS_W) || Building.isBuildingStairs(b)
 
-    inline fun isDoor(b: Int): Boolean = b in DOOR_CLOSED..DOOR_OPEN ||
-        b in DOOR_CLOSED_E..DOOR_TOP_OPEN_W
+    inline fun isDoor(b: Int): Boolean = (b >= DOOR_CLOSED && b <= DOOR_OPEN) ||
+        (b >= DOOR_CLOSED_E && b <= DOOR_TOP_OPEN_W)
 
     inline fun isDoorOpen(b: Int): Boolean = b == DOOR_OPEN ||
-        b in DOOR_OPEN_E..DOOR_OPEN_W || b in DOOR_TOP_OPEN..DOOR_TOP_OPEN_W
+        (b >= DOOR_OPEN_E && b <= DOOR_OPEN_W) || (b >= DOOR_TOP_OPEN && b <= DOOR_TOP_OPEN_W)
 
-    inline fun isDoorTop(b: Int): Boolean = b in DOOR_TOP_CLOSED..DOOR_TOP_OPEN_W
+    inline fun isDoorTop(b: Int): Boolean = b >= DOOR_TOP_CLOSED && b <= DOOR_TOP_OPEN_W
 
     /** Any bed block: old one-block bed or two-block halves. */
     inline fun isBed(b: Int): Boolean =
-        b == BED || b in BED_FOOT..(BED_HEAD + 3)
+        b == BED || (b >= BED_FOOT && b <= BED_HEAD + 3)
 
-    inline fun isBedHead(b: Int): Boolean = b in BED_HEAD..(BED_HEAD + 3)
+    inline fun isBedHead(b: Int): Boolean = b >= BED_HEAD && b <= BED_HEAD + 3
 
-    inline fun isBedFoot(b: Int): Boolean = b in BED_FOOT..(BED_FOOT + 3)
+    inline fun isBedFoot(b: Int): Boolean = b >= BED_FOOT && b <= BED_FOOT + 3
 
     /** Facing 0..3 of a two-block bed half (0 for the old bed). */
     inline fun bedFacing(b: Int): Int = when {
@@ -450,7 +451,7 @@ object Blocks {
     inline fun isFarmland(b: Int): Boolean = b == FARMLAND_DRY || b == FARMLAND_WET
 
     inline fun isCrop(b: Int): Boolean =
-        b in BERRY_CROP_1..BERRY_CROP_3 || b in WHEAT_CROP_1..WHEAT_CROP_3
+        (b >= BERRY_CROP_1 && b <= BERRY_CROP_3) || (b >= WHEAT_CROP_1 && b <= WHEAT_CROP_3)
 
     /** Facing turn 0..3 encoded in a stairs/door variant id. */
     inline fun facingOf(b: Int): Int = when (b) {
@@ -511,8 +512,8 @@ object Blocks {
 
     /** Bag item a variant block drops as. */
     fun baseItem(b: Int): Int = when {
-        b == STAIRS || b in STAIRS_E..STAIRS_W -> STAIRS.toInt()
-        b in STONE_STAIRS..STONE_STAIRS_W -> STONE_STAIRS.toInt()
+        b == STAIRS || (b >= STAIRS_E && b <= STAIRS_W) -> STAIRS.toInt()
+        b >= STONE_STAIRS && b <= STONE_STAIRS_W -> STONE_STAIRS.toInt()
         isDoor(b) -> DOOR_CLOSED.toInt()
         isBed(b) -> BED.toInt()
         b == CHEST_EMPTY -> CHEST.toInt()
