@@ -2421,7 +2421,7 @@ object TerrainScale {
     }
 
     /** Slider band index 0..4 for [depthFor]'s table.
-     *  Direct when (v6.380.0): no DEPTHS.indexOf scan. */
+     *  Direct when (v6.380.0): no table scan. */
     fun depthBand(exaggerated: Boolean, level: Float): Int {
         if (!exaggerated) return 0
         val l = clampLevel(level)
