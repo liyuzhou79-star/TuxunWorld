@@ -15645,6 +15645,17 @@ void main() {
             : vec3(0.10, 0.05, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Glass ice wool night glow
+    // (v6.315.0): tiles 9/22/28 dead at night.
+    if (cutTile == 9 || cutTile == 22 ||
+        cutTile == 28) {
+        col += (cutTile == 22
+            ? vec3(0.05, 0.10, 0.16)
+            : cutTile == 9
+            ? vec3(0.06, 0.09, 0.10)
+            : vec3(0.09, 0.09, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     // Bed door chest night glow
     // (v6.313.0): tiles 23/24/29/31/46/47 dead.
     if (cutTile == 23 || cutTile == 24 ||
@@ -16331,6 +16342,17 @@ void main() {
         col += (cutTile == 107
             ? vec3(0.03, 0.09, 0.10)
             : vec3(0.10, 0.05, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Glass ice wool night glow
+    // (v6.315.0): tiles 9/22/28 dead at night.
+    if (cutTile == 9 || cutTile == 22 ||
+        cutTile == 28) {
+        col += (cutTile == 22
+            ? vec3(0.05, 0.10, 0.16)
+            : cutTile == 9
+            ? vec3(0.06, 0.09, 0.10)
+            : vec3(0.09, 0.09, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
     // Bed door chest night glow
