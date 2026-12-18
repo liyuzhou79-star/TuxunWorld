@@ -24,8 +24,8 @@ class V62370Test {
         assertTrue(ren.contains("cutTile == 63 || cutTile == 50"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 536"))
+        assertTrue(gradle.contains("versionCode = 537"))
         assertTrue(gradle.contains(
-            "versionName = \"6.385.0\""))
+            "versionName = \"6.386.0\""))
     }
 }

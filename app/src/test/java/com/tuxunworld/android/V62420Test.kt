@@ -25,8 +25,8 @@ class V62420Test {
         assertTrue(ren.contains("bestIdx = gi - 1"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 536"))
+        assertTrue(gradle.contains("versionCode = 537"))
         assertTrue(gradle.contains(
-            "versionName = \"6.385.0\""))
+            "versionName = \"6.386.0\""))
     }
 }

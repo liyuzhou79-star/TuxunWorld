@@ -575,11 +575,17 @@ object Survival {
      */
     fun biomesCompatible(a: Biome, b: Biome): Boolean {
         if (a == b) return true
-        val cold = setOf(Biome.SNOW, Biome.GLACIER)
-        val hotWet = setOf(
-            Biome.RAINFOREST, Biome.JUNGLE, Biome.MANGROVE, Biome.REEF
-        )
-        if ((a in cold && b in hotWet) || (b in cold && a in hotWet)) {
+        // Direct checks (v6.386.0): no setOf allocation
+        // per compatibility call on generation paths.
+        val aCold = a == Biome.SNOW || a == Biome.GLACIER
+        val bCold = b == Biome.SNOW || b == Biome.GLACIER
+        val aHotWet = a == Biome.RAINFOREST ||
+            a == Biome.JUNGLE || a == Biome.MANGROVE ||
+            a == Biome.REEF
+        val bHotWet = b == Biome.RAINFOREST ||
+            b == Biome.JUNGLE || b == Biome.MANGROVE ||
+            b == Biome.REEF
+        if ((aCold && bHotWet) || (bCold && aHotWet)) {
             return false
         }
         if ((a == Biome.DESERT && b == Biome.WETLAND) ||
