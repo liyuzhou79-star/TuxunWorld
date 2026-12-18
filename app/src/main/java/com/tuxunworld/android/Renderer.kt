@@ -15606,6 +15606,16 @@ void main() {
             : vec3(0.04, 0.10, 0.05)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Table chair bench night glow
+    // (v6.303.0): tiles 112-114 dead.
+    if (cutTile >= 112 && cutTile <= 114) {
+        col += (cutTile == 112
+            ? vec3(0.10, 0.07, 0.04)
+            : cutTile == 113
+            ? vec3(0.09, 0.06, 0.03)
+            : vec3(0.08, 0.06, 0.04)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16241,6 +16251,16 @@ void main() {
             : cutTile == 110
             ? vec3(0.10, 0.07, 0.03)
             : vec3(0.04, 0.10, 0.05)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Table chair bench night glow
+    // (v6.303.0): tiles 112-114 dead.
+    if (cutTile >= 112 && cutTile <= 114) {
+        col += (cutTile == 112
+            ? vec3(0.10, 0.07, 0.04)
+            : cutTile == 113
+            ? vec3(0.09, 0.06, 0.03)
+            : vec3(0.08, 0.06, 0.04)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
