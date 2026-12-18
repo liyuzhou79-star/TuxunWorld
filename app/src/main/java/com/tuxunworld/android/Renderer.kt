@@ -16730,6 +16730,11 @@ void main() {
         float sunAmt = pow(max(dot(
             normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
         col += uSunTint * sunAmt * fogAmt * 0.10;
+    } else if (uQuality >= 1.0) {
+        // Basic sun inscatter (v6.353.0): half strength.
+        float sunAmt = pow(max(dot(
+            normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
+        col += uSunTint * sunAmt * fogAmt * 0.05;
     }
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
@@ -16995,6 +17000,11 @@ void main() {
         float sunAmt = pow(max(dot(
             normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
         col += uSunTint * sunAmt * fogAmt * 0.10;
+    } else if (uQuality >= 1.0) {
+        // Basic sun inscatter (v6.353.0): half strength.
+        float sunAmt = pow(max(dot(
+            normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
+        col += uSunTint * sunAmt * fogAmt * 0.05;
     }
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
