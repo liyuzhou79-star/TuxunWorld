@@ -151,9 +151,12 @@ class ChestStore {
             val x = pos[1].toIntOrNull() ?: continue
             val y = pos[2].toIntOrNull() ?: continue
             val z = pos[3].toIntOrNull() ?: continue
-            if (dim !in 0..1 || y !in 0..4096) continue
-            if (x !in -20_000_000..20_000_000 ||
-                z !in -20_000_000..20_000_000
+            // Bounds hoist VII (v6.324.0): direct
+            // comparisons, no range contains.
+            if (dim < 0 || dim > 1 ||
+                y < 0 || y > 4096) continue
+            if (x < -20_000_000 || x > 20_000_000 ||
+                z < -20_000_000 || z > 20_000_000
             ) continue
             val slots = MutableList(SLOTS) { SlotStack.EMPTY }
             val parts = entry.substring(colon + 1).split(',')
