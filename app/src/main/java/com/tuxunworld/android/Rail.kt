@@ -87,8 +87,8 @@ object Rail {
     inline fun shapeOf(b: Int): Int =
         if (isRail(b)) (b - BASE_UNSIGNED) % SHAPE_COUNT else 0
 
-    inline fun isCurve(shape: Int): Boolean = shape in 2..5
-    inline fun isSlope(shape: Int): Boolean = shape in 6..9
+    inline fun isCurve(shape: Int): Boolean = shape >= 2 && shape <= 5
+    inline fun isSlope(shape: Int): Boolean = shape >= 6 && shape <= 9
 
     /** Ascending direction of a slope shape (6=N 7=E 8=S 9=W). */
     inline fun slopeDir(shape: Int): Int = when (shape) {

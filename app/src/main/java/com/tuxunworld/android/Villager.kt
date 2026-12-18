@@ -56,8 +56,8 @@ object Villagers {
      * home at dusk, stay by the house through the night.
      */
     inline fun phaseAt(timeOfDay: Float): Phase = when {
-        timeOfDay in 0.02f..0.44f -> Phase.WANDER
-        timeOfDay in 0.44f..0.56f -> Phase.HEAD_HOME
+        timeOfDay >= 0.02f && timeOfDay <= 0.44f -> Phase.WANDER
+        timeOfDay >= 0.44f && timeOfDay <= 0.56f -> Phase.HEAD_HOME
         timeOfDay >= 0.56f || timeOfDay < 0.02f -> Phase.AT_HOME
         else -> Phase.WANDER
     }

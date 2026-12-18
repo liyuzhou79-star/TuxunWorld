@@ -25,8 +25,8 @@ class V62600Test {
         assertTrue(!map.contains("colors.indices"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 478"))
+        assertTrue(gradle.contains("versionCode = 479"))
         assertTrue(gradle.contains(
-            "versionName = \"6.327.0\""))
+            "versionName = \"6.328.0\""))
     }
 }
