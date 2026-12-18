@@ -15645,6 +15645,17 @@ void main() {
             : vec3(0.10, 0.05, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Iron deadbush falls night glow
+    // (v6.317.0): tiles 39/44/48 dead at night.
+    if (cutTile == 39 || cutTile == 44 ||
+        cutTile == 48) {
+        col += (cutTile == 48
+            ? vec3(0.04, 0.09, 0.13)
+            : cutTile == 39
+            ? vec3(0.10, 0.08, 0.06)
+            : vec3(0.08, 0.06, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     // Glass ice wool night glow
     // (v6.315.0): tiles 9/22/28 dead at night.
     if (cutTile == 9 || cutTile == 22 ||
@@ -16342,6 +16353,17 @@ void main() {
         col += (cutTile == 107
             ? vec3(0.03, 0.09, 0.10)
             : vec3(0.10, 0.05, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Iron deadbush falls night glow
+    // (v6.317.0): tiles 39/44/48 dead at night.
+    if (cutTile == 39 || cutTile == 44 ||
+        cutTile == 48) {
+        col += (cutTile == 48
+            ? vec3(0.04, 0.09, 0.13)
+            : cutTile == 39
+            ? vec3(0.10, 0.08, 0.06)
+            : vec3(0.08, 0.06, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
     // Glass ice wool night glow
