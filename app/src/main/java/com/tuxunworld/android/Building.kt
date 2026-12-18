@@ -225,47 +225,47 @@ object Building {
             196 -> WOOL_YELLOW
             197 -> WOOL_GREEN
             198 -> ROOF_TILE
-            in 199..202 -> ROOF_STAIRS
+            199, 200, 201, 202 -> ROOF_STAIRS
             203, 204 -> WINDOW
             205 -> PILLAR
             206, 207 -> BEAM
             208 -> LANTERN
             209 -> CARPET_RED
             210 -> CARPET_BLUE
-            in 211..214 -> FENCE_GATE
+            211, 212, 213, 214 -> FENCE_GATE
             215 -> CHIMNEY_BRICK
             216 -> GLASS_CYAN
             217 -> GLASS_PINK
-            in 218..221 -> BOOKSHELF
+            218, 219, 220, 221 -> BOOKSHELF
             222, 223 -> FRAME
             224 -> FLOWER_POT
-            in 225..228 -> BRICK_STAIRS
+            225, 226, 227, 228 -> BRICK_STAIRS
             229 -> TABLE
-            in 230..233 -> CHAIR
+            230, 231, 232, 233 -> CHAIR
             234, 235 -> BENCH
-            in 236..239 -> CABINET
+            236, 237, 238, 239 -> CABINET
             240 -> MOSSY_WALL
             241 -> BRICK_WALL
-            in 242..245 -> LOG_STAIRS
+            242, 243, 244, 245 -> LOG_STAIRS
             246 -> CARPET_YELLOW
             247 -> CARPET_GREEN
             248 -> CARPET_PURPLE
             249 -> CARPET_WHITE
             250 -> MOSSY_STONE_BRICK
             256 -> BLUE_PATTERN_BRICK
-            in 257..260 -> MAPLE_STAIRS
-            in 261..264 -> DISPLAY_CABINET
-            in 265..268 -> BLUESTONE_STAIRS
-            in 269..272 -> CHERRY_STAIRS
-            in 273..276 -> STONE_BRICK_STAIRS
-            in 277..280 -> BAMBOO_STAIRS
-            in 281..284 -> MOSSY_STAIRS
-            in 285..288 -> BLUE_PATTERN_STAIRS
-            in 289..292 -> SANDSTONE_STAIRS
-            in 293..296 -> BASALT_STAIRS
-            in 297..300 -> AWNING
-            in 301..304 -> BALUSTRADE
-            in 305..308 -> ARCH_DECK
+            257, 258, 259, 260 -> MAPLE_STAIRS
+            261, 262, 263, 264 -> DISPLAY_CABINET
+            265, 266, 267, 268 -> BLUESTONE_STAIRS
+            269, 270, 271, 272 -> CHERRY_STAIRS
+            273, 274, 275, 276 -> STONE_BRICK_STAIRS
+            277, 278, 279, 280 -> BAMBOO_STAIRS
+            281, 282, 283, 284 -> MOSSY_STAIRS
+            285, 286, 287, 288 -> BLUE_PATTERN_STAIRS
+            289, 290, 291, 292 -> SANDSTONE_STAIRS
+            293, 294, 295, 296 -> BASALT_STAIRS
+            297, 298, 299, 300 -> AWNING
+            301, 302, 303, 304 -> BALUSTRADE
+            305, 306, 307, 308 -> ARCH_DECK
             else -> -1
         }
     }
@@ -280,7 +280,8 @@ object Building {
     inline fun isCarpet(b: Int): Boolean =
         when (kindOf(b)) {
             CARPET_RED, CARPET_BLUE,
-            in CARPET_YELLOW..CARPET_WHITE -> true
+            CARPET_YELLOW, CARPET_GREEN,
+            CARPET_PURPLE, CARPET_WHITE -> true
             else -> false
         }
     inline fun isFenceGate(b: Int): Boolean = kindOf(b) == FENCE_GATE
@@ -361,7 +362,8 @@ object Building {
         when (kindOf(b)) {
             CARPET_RED, CARPET_BLUE, FENCE_GATE, FRAME,
             FLOWER_POT, TABLE, CHAIR, BENCH,
-            in CARPET_YELLOW..CARPET_WHITE -> true
+            CARPET_YELLOW, CARPET_GREEN,
+            CARPET_PURPLE, CARPET_WHITE -> true
             else -> false
         }
 
@@ -383,7 +385,8 @@ object Building {
     /** Full opaque cubes: these eat the greedy face merge. */
     inline fun isFullCube(b: Int): Boolean =
         when (kindOf(b)) {
-            in WOOL_RED..WOOL_GREEN, ROOF_TILE,
+            WOOL_RED, WOOL_BLUE, WOOL_YELLOW,
+            WOOL_GREEN, ROOF_TILE,
             CHIMNEY_BRICK, BOOKSHELF, CABINET,
             MOSSY_STONE_BRICK, BLUE_PATTERN_BRICK,
             DISPLAY_CABINET -> true
@@ -515,7 +518,8 @@ object Building {
     inline fun iconBlock(item: Int): Int = placedId(item, 0)
 
     inline fun isBuildingItem(item: Int): Boolean =
-        item in Items.WOOL_RED..Items.ARCH_DECK
+        // Bounds hoist (v6.338.0): direct comparisons.
+        item >= Items.WOOL_RED && item <= Items.ARCH_DECK
 
     /** Bag item a variant drops as. */
     inline fun itemOf(b: Int): Int = when (kindOf(b)) {
