@@ -15779,6 +15779,17 @@ void main() {
             : vec3(0.06, 0.07, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Water jungle night glow
+    // (v6.343.0): tiles 11/25/26 dead at night.
+    if (cutTile == 11 || cutTile == 25 ||
+        cutTile == 26) {
+        col += (cutTile == 11
+            ? vec3(0.02, 0.05, 0.11)
+            : cutTile == 25
+            ? vec3(0.04, 0.10, 0.03)
+            : vec3(0.07, 0.08, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16616,6 +16627,18 @@ void main() {
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
+    // Water jungle night glow
+    // (v6.343.0): tiles 11/25/26 dead at night.
+    if (cutTile == 11 || cutTile == 25 ||
+        cutTile == 26) {
+        col += (cutTile == 11
+            ? vec3(0.02, 0.05, 0.11)
+            : cutTile == 25
+            ? vec3(0.04, 0.10, 0.03)
+            : vec3(0.07, 0.08, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
     // reflection/caustics, height fog + sun inscatter.
     // Basic/off tiers skip the whole block; the baked
@@ -16857,6 +16880,18 @@ void main() {
             : cutTile == 21
             ? vec3(0.11, 0.09, 0.05)
             : vec3(0.06, 0.07, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+
+    // Water jungle night glow
+    // (v6.343.0): tiles 11/25/26 dead at night.
+    if (cutTile == 11 || cutTile == 25 ||
+        cutTile == 26) {
+        col += (cutTile == 11
+            ? vec3(0.02, 0.05, 0.11)
+            : cutTile == 25
+            ? vec3(0.04, 0.10, 0.03)
+            : vec3(0.07, 0.08, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
