@@ -15645,6 +15645,18 @@ void main() {
             : vec3(0.10, 0.05, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Bed door chest night glow
+    // (v6.313.0): tiles 23/24/29/31/46/47 dead.
+    if (cutTile == 23 || cutTile == 24 ||
+        cutTile == 29 || cutTile == 31 ||
+        cutTile == 46 || cutTile == 47) {
+        col += (cutTile == 29
+            ? vec3(0.09, 0.06, 0.03)
+            : cutTile == 31
+            ? vec3(0.10, 0.07, 0.03)
+            : vec3(0.08, 0.05, 0.06)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16319,6 +16331,18 @@ void main() {
         col += (cutTile == 107
             ? vec3(0.03, 0.09, 0.10)
             : vec3(0.10, 0.05, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Bed door chest night glow
+    // (v6.313.0): tiles 23/24/29/31/46/47 dead.
+    if (cutTile == 23 || cutTile == 24 ||
+        cutTile == 29 || cutTile == 31 ||
+        cutTile == 46 || cutTile == 47) {
+        col += (cutTile == 29
+            ? vec3(0.09, 0.06, 0.03)
+            : cutTile == 31
+            ? vec3(0.10, 0.07, 0.03)
+            : vec3(0.08, 0.05, 0.06)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
