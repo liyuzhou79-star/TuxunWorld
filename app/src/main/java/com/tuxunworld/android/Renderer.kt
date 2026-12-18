@@ -15626,6 +15626,17 @@ void main() {
             : vec3(0.10, 0.05, 0.04)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Gate chimney stair night glow
+    // (v6.307.0): tiles 105/106/118 dead.
+    if (cutTile == 105 || cutTile == 106 ||
+        cutTile == 118) {
+        col += (cutTile == 105
+            ? vec3(0.09, 0.06, 0.03)
+            : cutTile == 106
+            ? vec3(0.10, 0.05, 0.04)
+            : vec3(0.10, 0.07, 0.04)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
@@ -16281,6 +16292,17 @@ void main() {
             : cutTile == 116
             ? vec3(0.04, 0.09, 0.04)
             : vec3(0.10, 0.05, 0.04)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Gate chimney stair night glow
+    // (v6.307.0): tiles 105/106/118 dead.
+    if (cutTile == 105 || cutTile == 106 ||
+        cutTile == 118) {
+        col += (cutTile == 105
+            ? vec3(0.09, 0.06, 0.03)
+            : cutTile == 106
+            ? vec3(0.10, 0.05, 0.04)
+            : vec3(0.10, 0.07, 0.04)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
 
