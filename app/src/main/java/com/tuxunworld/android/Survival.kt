@@ -84,6 +84,8 @@ object Survival {
         return base + Enchants.damageBonus(item)
     }
 
+    // Bounds hoist III (v6.316.0): direct
+    // comparisons, no range contains.
     // Biome bounds hoist II (v6.314.0): direct
     // comparisons, no range contains.
     // Biome bounds hoist (v6.312.0): direct
@@ -893,7 +895,7 @@ object Ecology32 {
         Survival.Biome.SALT_FLAT ->
             temp >= 0.52f && hum <= 0.50f && elev <= 0.60f
         Survival.Biome.GOBI ->
-            hum <= 0.36f && temp in 0.38f..0.86f
+            hum <= 0.36f && temp >= 0.38f && temp <= 0.86f
         Survival.Biome.SAVANNA ->
             temp >= 0.56f && hum <= 0.64f
         Survival.Biome.OASIS ->
@@ -922,15 +924,15 @@ object Ecology32 {
         Survival.Biome.STONE_FOREST -> elev >= 0.56f
         Survival.Biome.MEADOW -> elev >= 0.60f
         Survival.Biome.CHERRY ->
-            temp in 0.34f..0.68f && hum >= 0.40f
+            temp >= 0.34f && temp <= 0.68f && hum >= 0.40f
         Survival.Biome.MAPLE ->
-            temp in 0.30f..0.62f && hum >= 0.36f
+            temp >= 0.30f && temp <= 0.62f && hum >= 0.36f
         Survival.Biome.FLOWER_PLAINS ->
-            temp in 0.36f..0.70f && hum >= 0.38f
+            temp >= 0.36f && temp <= 0.70f && hum >= 0.38f
         Survival.Biome.OAK_FOREST ->
-            temp in 0.30f..0.72f && hum >= 0.34f
+            temp >= 0.30f && temp <= 0.72f && hum >= 0.34f
         Survival.Biome.GRASSLAND ->
-            temp in 0.36f..0.76f && hum <= 0.58f
+            temp >= 0.36f && temp <= 0.76f && hum <= 0.58f
         else -> true
     }
 
@@ -2141,9 +2143,9 @@ object CombatAi {
         retreatTimer > 0f -> Mode.RETREAT
         healthFraction <= RETREAT_HEALTH_FRACTION &&
             dist < ORBIT_MAX -> Mode.RETREAT
-        dist in DASH_MIN..DASH_MAX &&
+        dist >= DASH_MIN && dist <= DASH_MAX &&
             dashCooldown <= 0f -> Mode.DASH
-        dist in ORBIT_MIN..ORBIT_MAX -> Mode.ORBIT
+        dist >= ORBIT_MIN && dist <= ORBIT_MAX -> Mode.ORBIT
         else -> Mode.CHASE
     }
 
