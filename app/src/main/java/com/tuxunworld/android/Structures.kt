@@ -428,7 +428,7 @@ object Mansion {
         // Count stamped blocks for the performance budget.
         var count = 0
         for (v in -2..D + 2) {
-            for (u in -2..W + 2) {
+            for ((u >= -2 && u <= W) + 2) {
                 for (dy in -8..TOWER_HEIGHT + 4) {
                     val b = blockAt(plan, u, v, dy)
                     if (b != LEAVE && b != Blocks.AIR) count++
@@ -464,12 +464,12 @@ object Mansion {
         }
         // Corridor spine stays clear of partition walls.
         for (v in 1 until D - 1) {
-            for (u in 34..38) {
+            for ((u >= 34 && u <= 38)) {
                 if (v < 24 || v > 28) walls[v * W + u] = false
             }
         }
         for (u in 1 until W - 1) {
-            for (v in 24..28) walls[v * W + u] = false
+            for ((v >= 24 && v <= 28)) walls[v * W + u] = false
         }
         // One door per room on the border facing the
         // corridor cross (secret rooms get a bookshelf door).
@@ -496,7 +496,7 @@ object Mansion {
             plan.lights.add(intArrayOf(36, v, slab + 6))
         }
         for (u in 4 until W - 2 step 12) {
-            if (u in 32..40) continue
+            if ((u >= 32 && u <= 40)) continue
             plan.lights.add(intArrayOf(u, 26, slab + 6))
         }
     }
@@ -750,20 +750,21 @@ object Mansion {
     }
 
     /** True for the two stacked stair rooms (NW and SE). */
+    // Bounds hoist (v6.340.0): direct comparisons.
     private inline fun inStairRun(u: Int, v: Int): Int {
         // Returns step index 0..7 or -1. NW stair climbs
         // east along v 2..3; SE stair climbs west along
         // v 49..50. Both stack identically on every floor.
-        if (v in 2..3 && u in 2..9) return u - 2
-        if (v in 49..50 && u in 63..70) return 70 - u
+        if ((v >= 2 && v <= 3) && (u >= 2 && u <= 9)) return u - 2
+        if ((v >= 49 && v <= 50) && (u >= 63 && u <= 70)) return 70 - u
         return -1
     }
 
     private inline fun inStairOpening(u: Int, v: Int): Boolean =
-        (v in 2..3 && u in 2..13) || (v in 49..50 && u in 59..70)
+        ((v >= 2 && v <= 3) && (u >= 2 && u <= 13)) || ((v >= 49 && v <= 50) && (u >= 59 && u <= 70))
 
     private inline fun isTower(u: Int, v: Int): Boolean =
-        u in 57..71 && v in 1..15
+        (u >= 57 && u <= 71) && (v >= 1 && v <= 15)
 
     /**
      * Block at local (u, v, dy), or [LEAVE] outside the
@@ -772,12 +773,12 @@ object Mansion {
      */
     fun blockAt(plan: Plan, u: Int, v: Int, dy: Int): Int {
         // Porch (south, v 53..56) and balcony (v 53..55).
-        if (v in 53..56 && u in 28..44) {
+        if ((v >= 53 && v <= 56) && (u >= 28 && u <= 44)) {
             return porchBalcony(u, v, dy)
         }
         // Roof eaves overhang.
         if (dy == ROOF_DY && (v == -1 || v == D) &&
-            u in -1..W
+            (u >= -1 && u <= W)
         ) {
             return Building.placedId(Items.ROOF_TILE, 0)
         }
@@ -799,13 +800,13 @@ object Mansion {
                     return Blocks.AIR
                 }
                 if (floor == 3 && isTower(u, v) &&
-                    u == 58 && v in 6..13
+                    u == 58 && (v >= 6 && v <= 13)
                 ) {
                     return Blocks.AIR
                 }
                 return when (floor) {
                     0 -> Blocks.STONE_BRICK
-                    1 -> if (u in 34..38 || v in 24..28) {
+                    1 -> if ((u >= 34 && u <= 38) || (v >= 24 && v <= 28)) {
                         Blocks.STONE_BRICK
                     } else {
                         Blocks.PLANKS
@@ -813,7 +814,7 @@ object Mansion {
                     else -> Blocks.PLANKS
                 }
             }
-            if (dy in slab + 1..slab + 7) {
+            if ((dy >= slab + 1 && dy <= slab + 7)) {
                 return floorBlock(plan, floor, u, v, dy - slab)
             }
         }
@@ -842,7 +843,7 @@ object Mansion {
         }
         // Tower stair from the third floor.
         if (floor == 3 && isTower(u, v)) {
-            if (u == 58 && v in 6..13) {
+            if (u == 58 && (v >= 6 && v <= 13)) {
                 val s = 13 - v
                 if (rel == s + 1) return Blocks.stairsId(false, 2)
                 if (rel < s + 1) return Blocks.PLANKS
@@ -850,7 +851,7 @@ object Mansion {
             }
         }
         // Entrance: three-wide, four-high south doorway.
-        if (floor == 1 && v == D - 1 && u in 35..37 && rel <= 4) {
+        if (floor == 1 && v == D - 1 && (u >= 35 && u <= 37) && rel <= 4) {
             return if (u == 36 && rel <= 2) {
                 Blocks.doorId(false, rel == 2, 0)
             } else {
