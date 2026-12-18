@@ -155,10 +155,12 @@ object Signal {
         //    first, then the push carries the settled states, and
         //    a pushed block is never overwritten at its old cell.
         var changes = 0
-        val ordered = component.entries.sortedBy {
-            if (Piston.isPiston(it.value)) 1 else 0
-        }
-        for ((cell, b) in ordered) {
+        // Two-pass settle (v6.384.0): non-pistons first,
+        // pistons last, same order as the old stable sort
+        // without building a sorted list.
+        for (pass in 0..1) {
+        for ((cell, b) in component.entries) {
+            if (Piston.isPiston(b) != (pass == 1)) continue
             val want: Int = when {
                 Rail.isPoweredRail(b) -> {
                     val powered = ALL_DIRS.any { d ->
@@ -203,6 +205,7 @@ object Signal {
                 apply(cell.x, cell.y, cell.z, want)
                 changes++
             }
+        }
         }
         return changes
     }
