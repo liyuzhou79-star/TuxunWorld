@@ -25,8 +25,8 @@ class V63460Test {
         assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/Structures.kt").readText().contains("(r2 >= 50 && r2 <= 81)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 516"))
+        assertTrue(gradle.contains("versionCode = 517"))
         assertTrue(gradle.contains(
-            "versionName = \"6.365.0\""))
+            "versionName = \"6.366.0\""))
     }
 }

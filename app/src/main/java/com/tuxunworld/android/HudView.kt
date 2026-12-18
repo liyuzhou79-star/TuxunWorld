@@ -20,13 +20,28 @@ enum class TouchRole {
 /** Pure pointer-role bookkeeping (unit tested): fingers never steal roles. */
 class PointerTracker {
     @PublishedApi internal val roles = HashMap<Int, TouchRole>()
+    // Role counts (v6.366.0): hasRole was values.contains
+    // per HUD button per frame; counts make it O(1).
+    @PublishedApi internal val roleCounts =
+        IntArray(TouchRole.entries.size)
     fun assign(pointerId: Int, role: TouchRole) {
-        roles[pointerId] = role
+        val old = roles.put(pointerId, role)
+        if (old == role) return
+        if (old != null) roleCounts[old.ordinal]--
+        roleCounts[role.ordinal]++
     }
     inline fun roleOf(pointerId: Int): TouchRole? = roles[pointerId]
-    fun release(pointerId: Int): TouchRole? = roles.remove(pointerId)
-    fun clear() = roles.clear()
-    inline fun hasRole(role: TouchRole): Boolean = roles.values.contains(role)
+    fun release(pointerId: Int): TouchRole? {
+        val old = roles.remove(pointerId)
+        if (old != null) roleCounts[old.ordinal]--
+        return old
+    }
+    fun clear() {
+        roles.clear()
+        roleCounts.fill(0)
+    }
+    inline fun hasRole(role: TouchRole): Boolean =
+        roleCounts[role.ordinal] > 0
 
     companion object {
         /** Joystick pushed fully forward = sprint. */
