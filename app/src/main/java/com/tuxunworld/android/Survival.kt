@@ -84,6 +84,8 @@ object Survival {
         return base + Enchants.damageBonus(item)
     }
 
+    // Biome bounds hoist II (v6.314.0): direct
+    // comparisons, no range contains.
     // Biome bounds hoist (v6.312.0): direct
     // comparisons, no range contains.
     /** True during the night window when monsters may spawn. */
@@ -343,7 +345,7 @@ object Survival {
                     nEco > 0.44f -> Biome.REEF
                 temperature > 0.55f && humidity > 0.58f &&
                     nEco2 > 0.34f -> Biome.MANGROVE
-                humidity > 0.66f && temperature in 0.34f..0.70f ->
+                humidity > 0.66f && temperature >= 0.34f && temperature <= 0.70f ->
                     Biome.WETLAND
                 temperature < 0.32f && nEco > 0.54f -> Biome.GLACIER
                 else -> Biome.PLAINS
@@ -355,7 +357,7 @@ object Survival {
             return Biome.CANYON
         }
         if (nEco > stoneEdge &&
-            temperature in 0.36f..0.76f && height > seaLevel + 3
+            temperature >= 0.36f && temperature <= 0.76f && height > seaLevel + 3
         ) {
             return Biome.STONE_FOREST
         }
@@ -387,7 +389,7 @@ object Survival {
         if (nRare > 0.875f && humidity > 0.50f) {
             return Biome.MUSHROOM_ISLE
         }
-        if (height > seaLevel + 16 && temperature in 0.30f..0.64f &&
+        if (height > seaLevel + 16 && temperature >= 0.30f && temperature <= 0.64f &&
             nEco > 0.46f
         ) {
             return Biome.MEADOW
@@ -395,17 +397,17 @@ object Survival {
         if (humidity > 0.66f && height < seaLevel + 10) {
             return Biome.WETLAND
         }
-        if (humidity > 0.52f && temperature in 0.45f..0.74f &&
+        if (humidity > 0.52f && temperature >= 0.45f && temperature <= 0.74f &&
             nEco > 0.42f
         ) {
             return Biome.BAMBOO
         }
-        if (temperature in 0.37f..0.66f && humidity in 0.36f..0.84f &&
+        if (temperature >= 0.37f && temperature <= 0.66f && humidity >= 0.36f && humidity <= 0.84f &&
             nEco < 0.48f
         ) {
             return Biome.CHERRY
         }
-        if (temperature in 0.31f..0.62f && humidity in 0.32f..0.78f &&
+        if (temperature >= 0.31f && temperature <= 0.62f && humidity >= 0.32f && humidity <= 0.78f &&
             nEco2 > 0.48f
         ) {
             return Biome.MAPLE
@@ -474,14 +476,14 @@ object Survival {
         // stretches. Old generators keep the old gate.
         if (v38BlackSand) {
             if (height <= seaLevel + 9 && nEco2 > 0.52f &&
-                temperature in 0.20f..0.92f &&
+                temperature >= 0.20f && temperature <= 0.92f &&
                 humidity > 0.20f
             ) {
                 return Biome.BLACK_SAND
             }
         } else if (height <= seaLevel + 2 &&
             nEco2 > 0.93f &&
-            temperature in 0.30f..0.85f && humidity > 0.34f
+            temperature >= 0.30f && temperature <= 0.85f && humidity > 0.34f
         ) {
             return Biome.BLACK_SAND
         }
