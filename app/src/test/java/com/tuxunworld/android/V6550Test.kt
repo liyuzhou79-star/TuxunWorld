@@ -26,7 +26,7 @@ class V6550Test {
         assertTrue(world.contains("Plaza fountain"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 469"))
-        assertTrue(gradle.contains("versionName = \"6.318.0\""))
+        assertTrue(gradle.contains("versionCode = 470"))
+        assertTrue(gradle.contains("versionName = \"6.319.0\""))
     }
 }

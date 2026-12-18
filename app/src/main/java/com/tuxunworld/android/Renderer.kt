@@ -15645,6 +15645,15 @@ void main() {
             : vec3(0.10, 0.05, 0.08)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
+    // Ember signal night glow
+    // (v6.319.0): tiles 52/56/58 dead at night.
+    if (cutTile == 52 || cutTile == 56 ||
+        cutTile == 58) {
+        col += (cutTile == 52
+            ? vec3(0.13, 0.06, 0.02)
+            : vec3(0.10, 0.03, 0.03)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
     // Iron deadbush falls night glow
     // (v6.317.0): tiles 39/44/48 dead at night.
     if (cutTile == 39 || cutTile == 44 ||
@@ -16353,6 +16362,15 @@ void main() {
         col += (cutTile == 107
             ? vec3(0.03, 0.09, 0.10)
             : vec3(0.10, 0.05, 0.08)) *
+            clamp(1.05 - uBright, 0.0, 0.45);
+    }
+    // Ember signal night glow
+    // (v6.319.0): tiles 52/56/58 dead at night.
+    if (cutTile == 52 || cutTile == 56 ||
+        cutTile == 58) {
+        col += (cutTile == 52
+            ? vec3(0.13, 0.06, 0.02)
+            : vec3(0.10, 0.03, 0.03)) *
             clamp(1.05 - uBright, 0.0, 0.45);
     }
     // Iron deadbush falls night glow
