@@ -82,7 +82,7 @@ class V6270Test {
         assertTrue(tpl.contains("col.landmark"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 450"))
-        assertTrue(gradle.contains("versionName = \"6.299.0\""))
+        assertTrue(gradle.contains("versionCode = 451"))
+        assertTrue(gradle.contains("versionName = \"6.300.0\""))
     }
 }

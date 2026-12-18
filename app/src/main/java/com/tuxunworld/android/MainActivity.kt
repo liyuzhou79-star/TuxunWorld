@@ -1294,7 +1294,10 @@ class MainActivity : Activity() {
     /** Swap the picked bag item into a hotbar slot (v1.24.0). */
     private fun swapBagIntoHotbar(slot: Int) {
         val item = bagSel.selected
-        if (item <= 0 || slot !in state.hotbar.indices) return
+        // Main bounds hoist (v6.300.0): direct
+        // size checks, no indices ranges.
+        if (item <= 0 || slot < 0 ||
+            slot >= state.hotbar.size) return
         val next = bagSel.clickHotbar(slot, state.hotbar) ?: return
         state.hotbar = next
         state.selected = slot
@@ -1847,7 +1850,8 @@ class MainActivity : Activity() {
                             // source cell (v6.137.0).
                             val layout =
                                 state.bagLayout.toMutableList()
-                            if (fromCell in layout.indices) {
+                            if (fromCell >= 0 &&
+                                fromCell < layout.size) {
                                 layout[fromCell] =
                                     if (target > 0 &&
                                         target != pick
@@ -8266,7 +8270,8 @@ class MainActivity : Activity() {
                     }
                     row > 2 + items.size -> {
                         val slot = row - (3 + items.size)
-                        if (slot in state.hotbar.indices) {
+                        if (slot >= 0 &&
+                            slot < state.hotbar.size) {
                             val wasHeld =
                                 bagSel.selected > 0
                             applyBagHotbar(
