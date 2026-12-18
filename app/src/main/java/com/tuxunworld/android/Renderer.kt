@@ -15217,6 +15217,7 @@ void main() {
     // Colored glass glint (v6.245.0): 107/108 at 0.3.
     // Glass/gold glint (v6.247.0): 9 at 0.3, 18 at 0.4.
     // Iron/coal glint (v6.249.0): 39 at 0.3, 12 at 0.15.
+    // Ore glint (v6.345.0): tiles 145-148 at 0.35.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
          cutTile == 16 || cutTile == 79 ||
@@ -15224,7 +15225,8 @@ void main() {
          cutTile == 138 || cutTile == 107 ||
          cutTile == 108 || cutTile == 9 ||
          cutTile == 18 || cutTile == 39 ||
-         cutTile == 12)) {
+         cutTile == 12 ||
+         (cutTile >= 145 && cutTile <= 148))) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
@@ -15239,6 +15241,8 @@ void main() {
                        cutTile == 18 ? 0.4 :
                        cutTile == 39 ? 0.3 :
                        cutTile == 12 ? 0.15 :
+                       (cutTile >= 145 && cutTile <= 148)
+                           ? 0.35 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
         col += vec3(1.0, 0.97, 0.88) * glint *
@@ -16038,6 +16042,7 @@ void main() {
     // Colored glass glint (v6.245.0): 107/108 at 0.3.
     // Glass/gold glint (v6.247.0): 9 at 0.3, 18 at 0.4.
     // Iron/coal glint (v6.249.0): 39 at 0.3, 12 at 0.15.
+    // Ore glint (v6.345.0): tiles 145-148 at 0.35.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
          cutTile == 16 || cutTile == 79 ||
@@ -16045,7 +16050,8 @@ void main() {
          cutTile == 138 || cutTile == 107 ||
          cutTile == 108 || cutTile == 9 ||
          cutTile == 18 || cutTile == 39 ||
-         cutTile == 12)) {
+         cutTile == 12 ||
+         (cutTile >= 145 && cutTile <= 148))) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
@@ -16060,6 +16066,8 @@ void main() {
                        cutTile == 18 ? 0.4 :
                        cutTile == 39 ? 0.3 :
                        cutTile == 12 ? 0.15 :
+                       (cutTile >= 145 && cutTile <= 148)
+                           ? 0.35 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
         col += vec3(1.0, 0.97, 0.88) * glint *
