@@ -352,8 +352,8 @@ object ExploredMap {
             if (comma <= 0) continue
             val cx = part.substring(0, comma).toIntOrNull() ?: continue
             val cz = part.substring(comma + 1).toIntOrNull() ?: continue
-            if (cx !in -1000000..1000000 ||
-                cz !in -1000000..1000000
+            if (cx < -1000000 || cx > 1000000 ||
+                cz < -1000000 || cz > 1000000
             ) {
                 continue
             }

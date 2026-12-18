@@ -185,7 +185,10 @@ object SoundFx {
         // Building variants by kind (v6.61.0):
         // soft cloth, glass, and wood furniture
         // no longer sound like stone.
-        else -> when (if (block in 0..Blocks.MAX_ID) Building.kindOf(block) else -1) {
+        // Range bounds hoist (v6.304.0): direct
+        // comparisons, no range contains.
+        else -> when (if (block >= 0 &&
+            block <= Blocks.MAX_ID) Building.kindOf(block) else -1) {
             Building.WOOL_RED, Building.WOOL_BLUE,
             Building.WOOL_YELLOW, Building.WOOL_GREEN,
             Building.CARPET_RED, Building.CARPET_BLUE,
