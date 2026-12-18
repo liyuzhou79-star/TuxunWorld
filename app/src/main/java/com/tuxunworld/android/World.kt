@@ -2420,17 +2420,30 @@ object TerrainScale {
         }
     }
 
-    /** Slider band index 0..4 for [depthFor]'s table. */
-    fun depthBand(exaggerated: Boolean, level: Float): Int =
-        DEPTHS.indexOf(depthFor(exaggerated, level))
+    /** Slider band index 0..4 for [depthFor]'s table.
+     *  Direct when (v6.380.0): no DEPTHS.indexOf scan. */
+    fun depthBand(exaggerated: Boolean, level: Float): Int {
+        if (!exaggerated) return 0
+        val l = clampLevel(level)
+        return when {
+            l <= 0.3f -> 0
+            l <= 1f -> 1
+            l <= 3f -> 2
+            l <= 6f -> 3
+            else -> 4
+        }
+    }
 
-    /** Clamp a stored depth to a legal value (v1.75.0). */
+    /** Clamp a stored depth to a legal value (v1.75.0).
+     *  Direct when (v6.380.0): midpoint bands, ties keep
+     *  the smaller depth like the old minByOrNull. */
     fun clampDepth(depth: Int): Int = when {
         depth <= LEGACY_DEPTH -> LEGACY_DEPTH
-        depth in DEPTHS -> depth
-        else -> DEPTHS.minByOrNull {
-            kotlin.math.abs(it - depth)
-        } ?: DEPTHS[0]
+        depth <= 144 -> 128
+        depth <= 184 -> 160
+        depth <= 232 -> 208
+        depth <= 284 -> 256
+        else -> 312
     }
 }
 
