@@ -69,6 +69,20 @@ object CreativeBag {
 
     fun catalog(): List<Int> = catalogCache
 
+    /** Category tab results built once
+     *  (v6.370.0): every tab switch re-filtered
+     *  the whole catalog and re-ran the long
+     *  categoryOf chain per item. Read-only;
+     *  contents and order unchanged. */
+    private val tabCache: Array<List<Int>> =
+        Array(TAB_ALL + 1) { tab ->
+            if (tab == TAB_ALL || tab == TAB_SEARCH) {
+                catalogCache
+            } else {
+                catalogCache.filter { categoryOf(it) == tab }
+            }
+        }
+
     /**
      * The one category tab an item belongs to.
      * Every catalog item lands in exactly one of
@@ -195,7 +209,7 @@ object CreativeBag {
                     all.filter { Items.name(it).contains(q) }
                 }
             }
-            else -> all.filter { categoryOf(it) == tab }
+            else -> if (tab >= 0 && tab <= TAB_ALL) tabCache[tab] else all.filter { categoryOf(it) == tab }
         }
     }
 
