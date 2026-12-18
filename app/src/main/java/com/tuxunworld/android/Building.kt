@@ -198,7 +198,10 @@ object Building {
         (BASE_UNSIGNED..250).map { id(it) } + (256..308).map { id(it) }
 
     inline fun isAny(b: Int): Boolean =
-        b in BASE_UNSIGNED..250 || b in 256..308
+        // Bounds hoist V (v6.320.0): direct comparisons,
+        // no range contains on collision/meshing paths.
+        (b >= BASE_UNSIGNED && b <= 250) ||
+            (b >= 256 && b <= 308)
 
     /**
      * Kind table for every id (v1.41.0, widened v1.47.0): kindOf was a
@@ -267,7 +270,8 @@ object Building {
         }
     }
 
-    inline fun isWool(b: Int): Boolean = kindOf(b) in WOOL_RED..WOOL_GREEN
+    inline fun isWool(b: Int): Boolean =
+        kindOf(b).let { it >= WOOL_RED && it <= WOOL_GREEN }
     inline fun isRoofStairs(b: Int): Boolean = kindOf(b) == ROOF_STAIRS
     inline fun isWindow(b: Int): Boolean = kindOf(b) == WINDOW
     inline fun isPillar(b: Int): Boolean = kindOf(b) == PILLAR
@@ -281,10 +285,10 @@ object Building {
         }
     inline fun isFenceGate(b: Int): Boolean = kindOf(b) == FENCE_GATE
     inline fun isGateOpen(b: Int): Boolean =
-        b in 213..214
+        b >= 213 && b <= 214
     inline fun isChimneyBrick(b: Int): Boolean = kindOf(b) == CHIMNEY_BRICK
     inline fun isColoredGlass(b: Int): Boolean =
-        kindOf(b) in GLASS_CYAN..GLASS_PINK
+        kindOf(b).let { it >= GLASS_CYAN && it <= GLASS_PINK }
     inline fun isBookshelf(b: Int): Boolean = kindOf(b) == BOOKSHELF
     inline fun isFrame(b: Int): Boolean = kindOf(b) == FRAME
     inline fun isFlowerPot(b: Int): Boolean = kindOf(b) == FLOWER_POT
@@ -295,7 +299,7 @@ object Building {
     inline fun isCabinet(b: Int): Boolean = kindOf(b) == CABINET
     /** Wall variants (v1.42.0): fence-like profile, 1.5 tall. */
     inline fun isWall(b: Int): Boolean =
-        kindOf(b) in MOSSY_WALL..BRICK_WALL
+        kindOf(b).let { it >= MOSSY_WALL && it <= BRICK_WALL }
     inline fun isLogStairs(b: Int): Boolean = kindOf(b) == LOG_STAIRS
     inline fun isMossyStoneBrick(b: Int): Boolean =
         kindOf(b) == MOSSY_STONE_BRICK
@@ -341,7 +345,7 @@ object Building {
     /** Same gate with open state flipped (axis kept). */
     inline fun toggledGate(b: Int): Int {
         val unsigned = b
-        return if (unsigned in 211..214) {
+        return if (unsigned >= 211 && unsigned <= 214) {
             if (unsigned < 213) unsigned + 2 else unsigned - 2
         } else {
             b
