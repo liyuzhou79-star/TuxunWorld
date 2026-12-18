@@ -61,7 +61,7 @@ object Piston {
 
     @PublishedApi internal inline fun groupOf(b: Int): Int {
         val unsigned = b
-        if (unsigned !in BASE_UNSIGNED until BASE_UNSIGNED + GROUP_COUNT * 6) {
+        if (unsigned < BASE_UNSIGNED || unsigned >= BASE_UNSIGNED + GROUP_COUNT * 6) {
             return -1
         }
         return (unsigned - BASE_UNSIGNED) / 6
@@ -172,7 +172,7 @@ object Piston {
             val cx = x + d[0] * i
             val cy = y + d[1] * i
             val cz = z + d[2] * i
-            if (cy !in 0 until World.HEIGHT) return null
+            if (cy < 0 || cy >= World.HEIGHT) return null
             val b = get(cx, cy, cz)
             if (isReplaceable(b)) return chain
             if (!isPushable(b)) return null
@@ -197,7 +197,7 @@ object Piston {
         }
         val d = dirOf(base)
         val cy = y + d[1] * 2
-        if (cy !in 0 until World.HEIGHT) return null
+        if (cy < 0 || cy >= World.HEIGHT) return null
         val b = get(x + d[0] * 2, cy, z + d[2] * 2)
         return if (isPushable(b)) b else null
     }

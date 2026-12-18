@@ -465,7 +465,7 @@ object Mansion {
         // Corridor spine stays clear of partition walls.
         for (v in 1 until D - 1) {
             for (u in 34..38) {
-                if (v !in 24..28) walls[v * W + u] = false
+                if (v < 24 || v > 28) walls[v * W + u] = false
             }
         }
         for (u in 1 until W - 1) {
@@ -508,7 +508,7 @@ object Mansion {
         val high = plan.furnitureHigh[floor]
         val slab = FLOOR_SLAB[floor]
         fun put(u: Int, v: Int, b: Int, upper: Boolean = false) {
-            if (u !in 1 until W - 1 || v !in 1 until D - 1) return
+            if (u < 1 || u >= W - 1 || v < 1 || v >= D - 1) return
             val i = v * W + u
             if (plan.walls[floor][i]) return
             if (upper) high[i] = b else low[i] = b
@@ -781,7 +781,7 @@ object Mansion {
         ) {
             return Building.placedId(Items.ROOF_TILE, 0)
         }
-        if (u !in 0 until W || v !in 0 until D) return LEAVE
+        if (u < 0 || u >= W || v < 0 || v >= D) return LEAVE
         if (dy < -8) return LEAVE
         if (dy == -8) return Blocks.STONE_BRICK
         if (dy > TOWER_HEIGHT + 4) return LEAVE
@@ -902,7 +902,7 @@ object Mansion {
         }
         if (rel == 6 &&
             ((u == 36 && v % 12 == 4) ||
-                (v == 26 && u % 12 == 4 && u !in 32..40))
+                (v == 26 && u % 12 == 4 && (u < 32 || u > 40)))
         ) {
             return Building.placedId(Items.LANTERN, 0)
         }
@@ -1187,8 +1187,8 @@ object MansionState {
             // entries left empty or out of bounds
             // drop. Legal saves are bit-identical.
             if (rawMask < 0) continue
-            if (cx !in -20_000_000..20_000_000 ||
-                cz !in -20_000_000..20_000_000
+            if ((cx < -20_000_000 || cx > 20_000_000) ||
+                (cz < -20_000_000 || cz > 20_000_000)
             ) continue
             val mask = rawMask and 0x30FFF
             if (mask == 0) continue
@@ -1490,7 +1490,7 @@ object ExpeditionSites {
         depth: Int
     ): Int {
         val steps = -depth
-        if (v !in (vTop - steps)..vTop) return Mansion.LEAVE
+        if (v < vTop - steps || v > vTop) return Mansion.LEAVE
         val floor = v - vTop
         val du = u - u0
         return when {
@@ -1764,7 +1764,7 @@ object ExpeditionSites {
     }
 
     private fun terraceAt(u: Int, v: Int, dy: Int): Int {
-        if (u !in -12..12 || v !in -12..12) {
+        if (u < -12 || u > 12 || v < -12 || v > 12) {
             return Mansion.LEAVE
         }
         // Six steps rising toward -v, each 4 rows deep;

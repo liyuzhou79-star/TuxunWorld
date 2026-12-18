@@ -432,13 +432,13 @@ class VillagerBook {
             // evict a real villager. Legitimate centres
             // sit inside the world bound (same as chest
             // decode) and indices in 0 until PER_VILLAGE.
-            if (cx !in -20_000_000..20_000_000 ||
-                cz !in -20_000_000..20_000_000 ||
-                index !in 0 until Villagers.PER_VILLAGE
+            if ((cx < -20_000_000 || cx > 20_000_000) ||
+                (cz < -20_000_000 || cz > 20_000_000) ||
+                (index < 0 || index >= Villagers.PER_VILLAGE)
             ) continue
             val affection = parts[3].toIntOrNull() ?: continue
             val stockParts = parts[4].split("-")
-            if (stockParts.size !in 3..Villagers.TIERS) continue
+            if (stockParts.size < 3 || stockParts.size > Villagers.TIERS) continue
             val stock = IntArray(Villagers.TIERS) {
                 Villagers.STOCK_PER_TIER
             }
