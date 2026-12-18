@@ -614,7 +614,8 @@ class MapView(context: Context, private val state: GameState) :
             .toInt().coerceIn(0, grid.rows - 1)
         val counts = HashMap<Survival.Biome, Int>()
         var sea = 0
-        val biomes = Survival.Biome.values()
+        // Entries, no array clone (v6.388.0).
+        val biomes = Survival.Biome.entries
         for (r in r0..r1) {
             for (c in c0..c1) {
                 val id = grid.biomeIds[r * grid.cols + c]
@@ -643,7 +644,8 @@ class MapView(context: Context, private val state: GameState) :
             ":" + (biome?.ordinal ?: -1) + ":" + highlightSea
         if (key != highlightKey) {
             val colors = IntArray(grid.cols * grid.rows)
-            val biomes = Survival.Biome.values()
+            // Entries, no array clone (v6.388.0).
+            val biomes = Survival.Biome.entries
             // Map color scan hoist (v6.260.0): while.
             val colorCount = colors.size
             var i = -1

@@ -365,7 +365,8 @@ object MapEngine {
     ): Pair<Map<Survival.Biome, Int>, Int> {
         val counts = HashMap<Survival.Biome, Int>()
         var sea = 0
-        val values = Survival.Biome.values()
+        // Entries, no array clone (v6.388.0).
+        val values = Survival.Biome.entries
         for (r in 0 until grid.rows) {
             val wz = grid.worldZ(r)
             if (wz < viewZ0 || wz > viewZ1) continue

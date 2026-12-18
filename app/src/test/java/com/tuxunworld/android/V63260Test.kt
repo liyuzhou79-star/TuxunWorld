@@ -24,8 +24,8 @@ class V63260Test {
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/Water.kt").readText().contains("in Blocks.FLOW"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 538"))
+        assertTrue(gradle.contains("versionCode = 539"))
         assertTrue(gradle.contains(
-            "versionName = \"6.387.0\""))
+            "versionName = \"6.388.0\""))
     }
 }
