@@ -202,11 +202,13 @@ object BagStacks {
      */
     fun fromCounts(counts: Map<Int, Int>): List<SlotStack> {
         val out = ArrayList<SlotStack>()
+        // Sort-key precompute (v6.378.0): categoryOf once per
+        // entry, not once per comparison.
         val items = counts.entries
             .filter { it.value > 0 }
-            .sortedWith(
-                compareBy({ Items.categoryOf(it.key) }, { it.key })
-            )
+            .map { Triple(Items.categoryOf(it.key), it.key, it.value) }
+            .sortedWith(compareBy({ it.first }, { it.second }))
+            .map { it.second to it.third }
         for ((item, total) in items) {
             var left = total
             while (left > 0) {
