@@ -54,7 +54,7 @@ class V6290Test {
         assertTrue(world.contains("南浦大桥"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 468"))
-        assertTrue(gradle.contains("versionName = \"6.317.0\""))
+        assertTrue(gradle.contains("versionCode = 469"))
+        assertTrue(gradle.contains("versionName = \"6.318.0\""))
     }
 }

@@ -31,7 +31,7 @@ object Survival {
      * full, never revives the dead, no hunger cost.
      */
     inline fun springHealedHealth(health: Int): Int =
-        if (health in 1 until MAX_HEALTH) health + 1 else health
+        if (health >= 1 && health < MAX_HEALTH) health + 1 else health
 
     const val MONSTER_MAX_HEALTH = 12
     const val MONSTER_DAMAGE = 3
@@ -84,6 +84,8 @@ object Survival {
         return base + Enchants.damageBonus(item)
     }
 
+    // Bounds hoist IV (v6.318.0): direct
+    // comparisons, no range contains.
     // Bounds hoist III (v6.316.0): direct
     // comparisons, no range contains.
     // Biome bounds hoist II (v6.314.0): direct
@@ -1840,7 +1842,7 @@ object Minimap {
     inline fun cellZ(worldZ: Int, playerBlockZ: Int): Int =
         cellForOffset(worldZ - playerBlockZ)
 
-    inline fun inside(cell: Int): Boolean = cell in 0 until SIZE
+    inline fun inside(cell: Int): Boolean = cell >= 0 && cell < SIZE
 
     /**
      * Marker cell for a target (spawn / bed), clamped to the map edge so

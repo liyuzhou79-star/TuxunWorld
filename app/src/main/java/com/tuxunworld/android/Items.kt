@@ -1223,7 +1223,7 @@ class ToolDurability {
             val item = kv[0].toIntOrNull() ?: continue
             val value = kv[1].toIntOrNull() ?: continue
             val max = Items.maxDurability(item)
-            if (max > 0 && value in 1 until max) left[item] = value
+            if (max > 0 && value >= 1 && value < max) left[item] = value
         }
         return true
     }

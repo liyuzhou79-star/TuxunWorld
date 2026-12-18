@@ -306,7 +306,7 @@ object Textures {
 
     /** dir: 0=+x 1=-x 2=+y 3=-y 4=+z 5=-z */
     inline fun tileFor(block: Int, dir: Int): Int =
-        if (dir in 0..5) {
+        if (dir >= 0 && dir <= 5) {
             TILE_TABLE[block * 6 + dir]
         } else {
             computeTileFor(block, dir)
@@ -610,7 +610,7 @@ object Textures {
         val ox = (tile % COLS) * PTILE
         val oy = (tile / COLS) * PTILE
         fun set(x: Int, y: Int, c: Int) {
-            if (x in 0 until PTILE && y in 0 until PTILE) {
+            if (x >= 0 && x < PTILE && y >= 0 && y < PTILE) {
                 px[(oy + y) * COLS * PTILE + ox + x] = c
             }
         }

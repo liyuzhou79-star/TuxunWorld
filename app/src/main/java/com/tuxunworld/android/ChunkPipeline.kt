@@ -1687,7 +1687,7 @@ object DetailScale {
         heightAbove: Float,
         fps: Float
     ): Boolean = autoSimplify &&
-        (heightAbove > MID_HEIGHT || fps in 1f..<45f)
+        (heightAbove > MID_HEIGHT || fps >= 1f && fps < 45f)
 
     /** Far heightfield quad edge for a detail mode. */
     inline fun farStep(simplified: Boolean): Int = if (simplified) 4 else 2
