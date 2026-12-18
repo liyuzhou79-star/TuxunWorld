@@ -5807,7 +5807,7 @@ class MainActivity : Activity() {
         )
         state.hudLayout = HudLayout.decodeLayout(prefs.getString("hudLayout", null))
         state.fpsCap = prefs.getInt("fpsCap", 144)
-        if (state.fpsCap !in Perf.FPS_CAPS) state.fpsCap = 144
+        if (!Perf.isFpsCap(state.fpsCap)) state.fpsCap = 144
         state.renderScaleIndex = prefs.getInt("renderScaleIndex", 1)
             .coerceIn(0, Perf.RENDER_SCALES.size - 1)
         if (::hudView.isInitialized) {

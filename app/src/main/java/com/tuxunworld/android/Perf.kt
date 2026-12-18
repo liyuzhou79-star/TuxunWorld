@@ -125,10 +125,19 @@ object Perf {
 
     inline fun fpsCapLabel(cap: Int): String = if (cap <= 0) "不限" else cap.toString()
 
+    // Direct cap check (v6.364.0): fixed five tiers,
+    // no list scan or boxing.
+    inline fun isFpsCap(cap: Int): Boolean =
+        cap == 60 || cap == 90 || cap == 120 ||
+            cap == 144 || cap == 0
+
     /** Next cap when the settings row is tapped. */
-    inline fun nextFpsCap(cap: Int): Int {
-        val idx = FPS_CAPS.indexOf(cap)
-        return FPS_CAPS[(idx + 1).mod(FPS_CAPS.size)]
+    inline fun nextFpsCap(cap: Int): Int = when (cap) {
+        60 -> 90
+        90 -> 120
+        120 -> 144
+        144 -> 0
+        else -> 60
     }
 
     /** Render-resolution scale choices: performance / balanced / sharp. */
