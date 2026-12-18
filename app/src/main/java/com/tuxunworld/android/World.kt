@@ -4090,7 +4090,7 @@ class World(
         // when the real chunk arrives.
         if (generatorVersion >= 18) {
             val temp = colTemp
-            val river = if (h in SEA + 2..SEA + 5) {
+            val river = if ((h >= SEA + 2 && h <= SEA + 5)) {
                 riverMask(x, z)
             } else {
                 0f
@@ -4118,7 +4118,7 @@ class World(
             // every v18 cell, keeping v18 exact).
             val farDropSouth = if (
                 generatorVersion >= 19 && grassy && h > SEA + 3 ||
-                generatorVersion >= 20 && h in SEA + 2..SEA + 5
+                generatorVersion >= 20 && (h >= SEA + 2 && h <= SEA + 5)
             ) {
                 h - (terrainHeight(x, z + 1) - yOffset)
             } else {
@@ -4149,7 +4149,7 @@ class World(
             // (v5.4.0 audit): outside SEA+2..SEA+5
             // riparian() is exactly 0, so far cells
             // there skip the smoothsteps entirely.
-            val riparianV = if (h in SEA + 2..SEA + 5) {
+            val riparianV = if ((h >= SEA + 2 && h <= SEA + 5)) {
                 Nature18.riparian(river, h, SEA)
             } else {
                 0f
@@ -4269,7 +4269,7 @@ class World(
                 return Blocks.DIRT
             }
             if (generatorVersion >= 21 &&
-                h in SEA + 1..SEA + 2 &&
+                (h >= SEA + 1 && h <= SEA + 2) &&
                 !when (biome) {
                     Survival.Biome.JUNGLE,
                     Survival.Biome.RAINFOREST,
@@ -4667,7 +4667,7 @@ class World(
             ) {
                 return Blocks.DIRT
             }
-            if (h in SEA + 1..SEA + 3 &&
+            if ((h >= SEA + 1 && h <= SEA + 3) &&
                 !when (biome) {
                     Survival.Biome.JUNGLE,
                     Survival.Biome.RAINFOREST,

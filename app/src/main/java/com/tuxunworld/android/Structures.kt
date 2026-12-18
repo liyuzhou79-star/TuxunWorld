@@ -449,14 +449,14 @@ object Mansion {
         for (room in rooms) {
             for (u in room.u0..room.u1) {
                 for (v in intArrayOf(room.v0, room.v1)) {
-                    if (u in 1 until W - 1 && v in 1 until D - 1) {
+                    if ((u >= 1 && u < W - 1) && (v >= 1 && v < D - 1)) {
                         walls[v * W + u] = true
                     }
                 }
             }
             for (v in room.v0..room.v1) {
                 for (u in intArrayOf(room.u0, room.u1)) {
-                    if (u in 1 until W - 1 && v in 1 until D - 1) {
+                    if ((u >= 1 && u < W - 1) && (v >= 1 && v < D - 1)) {
                         walls[v * W + u] = true
                     }
                 }
@@ -1030,11 +1030,11 @@ object Mansion {
             }
             return Blocks.AIR
         }
-        if (dy in 39 until TOWER_HEIGHT) {
+        if ((dy >= 39 && dy < TOWER_HEIGHT)) {
             // Pyramid spire shrinking to the finial.
             val inset = dy - 39
-            val inSpire = u in 57 + inset..71 - inset &&
-                v in 1 + inset..15 - inset
+            val inSpire = (u >= 57 + inset && u <= 71 - inset) &&
+                (v >= 1 + inset && v <= 15 - inset)
             val edge = u == 57 + inset || u == 71 - inset ||
                 v == 1 + inset || v == 15 - inset
             return if (inSpire && edge) {
