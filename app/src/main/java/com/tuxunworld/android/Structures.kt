@@ -932,6 +932,7 @@ object Mansion {
         val corner = (u == 0 || u == W - 1) &&
             (v == 0 || v == D - 1)
         if (corner) return Blocks.LOG
+        // Bounds hoist (v6.344.0): direct comparisons.
         // Windows: three high on above-ground floors,
         // a slit in the basement.
         val along = if (v == 0 || v == D - 1) u else v
@@ -939,9 +940,9 @@ object Mansion {
             if (rel == 6 && along % 8 == 4) return Blocks.GLASS
             return Blocks.STONE_BRICK
         }
-        if (rel in 3..5 && along % 6 == 3) {
+        if ((rel >= 3 && rel <= 5) && along % 6 == 3) {
             return if (floor == 1 && v == D - 1 &&
-                u in 30..42
+                (u >= 30 && u <= 42)
             ) {
                 Blocks.GLASS
             } else {
@@ -966,7 +967,7 @@ object Mansion {
         // Chimneys.
         if ((u == 18 || u == 54) && v == 26) {
             return when {
-                dy in 30..36 ->
+                (dy >= 30 && dy <= 36) ->
                     Building.placedId(Items.CHIMNEY_BRICK, 0)
                 dy == 37 -> Blocks.STONE_SLAB
                 else -> Blocks.AIR
@@ -990,7 +991,7 @@ object Mansion {
     private fun towerBlock(u: Int, v: Int, dy: Int): Int {
         val wall = u == 57 || u == 71 || v == 1 || v == 15
         // Stair up the east wall to the top platform.
-        if (u == 70 && v in 6..13 && dy in ROOF_DY..32) {
+        if (u == 70 && (v >= 6 && v <= 13) && (dy >= ROOF_DY && dy <= 32)) {
             val s = v - 6
             val stepDy = ROOF_DY + 1 + s
             return when {
@@ -1001,7 +1002,7 @@ object Mansion {
         }
         if (dy == 33) {
             // Top platform (stair arrives through the gap).
-            return if (u == 70 && v in 12..13) {
+            return if (u == 70 && (v >= 12 && v <= 13)) {
                 Blocks.AIR
             } else {
                 Blocks.PLANKS
@@ -1017,7 +1018,7 @@ object Mansion {
             }
             return Blocks.AIR
         }
-        if (dy in 35..38) {
+        if ((dy >= 35 && dy <= 38)) {
             // Corner pillars carry the spire roof.
             val pillar = (u == 57 || u == 71) &&
                 (v == 1 || v == 15)
@@ -1049,7 +1050,7 @@ object Mansion {
         // Tower shaft walls with windows.
         if (wall) {
             val along = if (v == 1 || v == 15) u else v
-            if (dy in 27..29 && along % 4 == 2) {
+            if ((dy >= 27 && dy <= 29) && along % 4 == 2) {
                 return Building.placedId(
                     Items.WINDOW,
                     if (v == 1 || v == 15) 0 else 1
@@ -1066,7 +1067,7 @@ object Mansion {
         if (dy == ROOF_DY) {
             // Tower floor at roof level, gap for the stair
             // arriving from the third floor.
-            return if (u == 58 && v in 6..7) {
+            return if (u == 58 && (v >= 6 && v <= 7)) {
                 Blocks.AIR
             } else {
                 Blocks.PLANKS
@@ -1077,10 +1078,10 @@ object Mansion {
 
     private fun porchBalcony(u: Int, v: Int, dy: Int): Int {
         // Balcony slab + railing on the third floor.
-        if (dy == 16 && v in 53..55 && u in 28..44) {
+        if (dy == 16 && (v >= 53 && v <= 55) && (u >= 28 && u <= 44)) {
             return Blocks.PLANKS
         }
-        if (dy == 17 && v in 53..55 && u in 28..44) {
+        if (dy == 17 && (v >= 53 && v <= 55) && (u >= 28 && u <= 44)) {
             val edge = v == 55 || u == 28 || u == 44
             return if (edge) {
                 Building.placedId(Items.BALUSTRADE, 0)
@@ -1088,28 +1089,28 @@ object Mansion {
                 Blocks.AIR
             }
         }
-        if (dy in 18..23 && v in 53..55 && u in 28..44) {
+        if ((dy >= 18 && dy <= 23) && (v >= 53 && v <= 55) && (u >= 28 && u <= 44)) {
             return Blocks.AIR
         }
         // Porch: steps, canopy, columns, lanterns.
-        if (u in 32..40 && v in 53..56) {
+        if ((u >= 32 && u <= 40) && (v >= 53 && v <= 56)) {
             return when {
                 dy == 5 && v <= 55 ->
                     Blocks.SLAB
                 (u == 32 || u == 40) && v == 55 &&
-                    dy in 1..4 -> Blocks.LOG
+                    (dy >= 1 && dy <= 4) -> Blocks.LOG
                 (u == 33 || u == 39) && v == 53 &&
                     dy == 3 ->
                     Building.placedId(Items.LANTERN, 0)
                 dy == 0 && v == 53 -> Blocks.STONE_BRICK
-                dy == -1 && v in 53..54 -> Blocks.STONE_BRICK
-                dy == -2 && v in 53..55 -> Blocks.STONE_BRICK
-                dy in 1..4 -> Blocks.AIR
+                dy == -1 && (v >= 53 && v <= 54) -> Blocks.STONE_BRICK
+                dy == -2 && (v >= 53 && v <= 55) -> Blocks.STONE_BRICK
+                (dy >= 1 && dy <= 4) -> Blocks.AIR
                 else -> LEAVE
             }
         }
         // Balcony support pillars.
-        if ((u == 28 || u == 44) && v == 55 && dy in 0..15) {
+        if ((u == 28 || u == 44) && v == 55 && (dy >= 0 && dy <= 15)) {
             return Blocks.LOG
         }
         return LEAVE
