@@ -6585,8 +6585,8 @@ class World(
             // fields; margin columns fall through.
             val lx = x - baseX
             val lz = z - baseZ
-            if (lx in 0 until CHUNK &&
-                lz in 0 until CHUNK
+            if ((lx >= 0 && lx < CHUNK) &&
+                (lz >= 0 && lz < CHUNK)
             ) {
                 val cached =
                     scratch.biomeGrid[lz * CHUNK + lx]
@@ -7803,8 +7803,8 @@ class World(
         fun gridBiome(x: Int, z: Int): Survival.Biome {
             val lx = x - baseX
             val lz = z - baseZ
-            if (lx in 0 until CHUNK &&
-                lz in 0 until CHUNK
+            if ((lx >= 0 && lx < CHUNK) &&
+                (lz >= 0 && lz < CHUNK)
             ) {
                 val cached =
                     scratch.biomeGrid[lz * CHUNK + lx]
@@ -10580,8 +10580,8 @@ class World(
     private fun inChunkColumn(
         x: Int, z: Int, baseX: Int, baseZ: Int
     ): Boolean =
-        x in baseX until baseX + CHUNK &&
-            z in baseZ until baseZ + CHUNK
+        (x >= baseX && x < baseX + CHUNK) &&
+            (z >= baseZ && z < baseZ + CHUNK)
 
     private fun stampHouseV2(
         put: (Int, Int, Int, Int) -> Unit,
@@ -11087,8 +11087,8 @@ class World(
         // when that footprint touches this chunk. The
         // height is also computed once, not twice.
         val stallBase = if (
-            stallX in baseX - 1 until baseX + CHUNK + 1 &&
-            stallZ in baseZ - 1 until baseZ + CHUNK + 1
+            (stallX >= baseX - 1 && stallX < baseX + CHUNK + 1) &&
+            (stallZ >= baseZ - 1 && stallZ < baseZ + CHUNK + 1)
         ) {
             ground(stallX, stallZ)
         } else {
@@ -11126,8 +11126,8 @@ class World(
         val wellX = cx - 5
         val wellZ = cz - 5
         val wellBase = if (
-            wellX in baseX - 1 until baseX + CHUNK + 1 &&
-            wellZ in baseZ - 1 until baseZ + CHUNK + 1
+            (wellX >= baseX - 1 && wellX < baseX + CHUNK + 1) &&
+            (wellZ >= baseZ - 1 && wellZ < baseZ + CHUNK + 1)
         ) {
             ground(wellX, wellZ)
         } else {
@@ -11773,8 +11773,8 @@ class World(
                     val ground = terrainHeightRaw(x, z)
                     // Foundation: fill under the basement /
                     // porch down to local terrain (bounded).
-                    if ((u in 0 until Mansion.W &&
-                            v in 0 until Mansion.D) ||
+                    if (((u >= 0 && u < Mansion.W) &&
+                            (v >= 0 && v < Mansion.D)) ||
                         ((u >= 28 && u <= 44) && (v >= 53 && v <= 56))
                     ) {
                         val perimeter = u == 0 ||
@@ -12194,8 +12194,8 @@ class World(
                         }
                         val px = lx + ox
                         val pz = lz + oz
-                        if (px in 0 until CHUNK &&
-                            pz in 0 until CHUNK &&
+                        if ((px >= 0 && px < CHUNK) &&
+                            (pz >= 0 && pz < CHUNK) &&
                             top + dy < HEIGHT
                         ) {
                             data.setLocal(
@@ -12339,9 +12339,9 @@ class World(
             fun put(x: Int, y: Int, z: Int, b: Int) {
                 val lx = x - baseX
                 val lz = z - baseZ
-                if (lx in 0 until CHUNK &&
-                    lz in 0 until CHUNK &&
-                    y in 1 until HEIGHT
+                if ((lx >= 0 && lx < CHUNK) &&
+                    (lz >= 0 && lz < CHUNK) &&
+                    (y >= 1 && y < HEIGHT)
                 ) {
                     data.setLocal(lx, y, lz, b)
                 }
@@ -13017,8 +13017,8 @@ class World(
                     )
                     val lx = mansion[0] + off[0]
                     val lz = mansion[2] + off[1]
-                    if (lx in baseX - 16 until baseX + CHUNK + 16 &&
-                        lz in baseZ - 16 until baseZ + CHUNK + 16
+                    if ((lx >= baseX - 16 && lx < baseX + CHUNK + 16) &&
+                        (lz >= baseZ - 16 && lz < baseZ + CHUNK + 16)
                     ) {
                         lights.add(
                             floatArrayOf(
@@ -13044,8 +13044,8 @@ class World(
                     )
                     val lx = tower[0] + off[0]
                     val lz = tower[2] + off[1]
-                    if (lx in baseX - 16 until baseX + CHUNK + 16 &&
-                        lz in baseZ - 16 until baseZ + CHUNK + 16
+                    if ((lx >= baseX - 16 && lx < baseX + CHUNK + 16) &&
+                        (lz >= baseZ - 16 && lz < baseZ + CHUNK + 16)
                     ) {
                         lights.add(
                             floatArrayOf(
@@ -13072,8 +13072,8 @@ class World(
                     )
                     val lx = site[0] + off[0]
                     val lz = site[2] + off[1]
-                    if (lx in baseX - 16 until baseX + CHUNK + 16 &&
-                        lz in baseZ - 16 until baseZ + CHUNK + 16
+                    if ((lx >= baseX - 16 && lx < baseX + CHUNK + 16) &&
+                        (lz >= baseZ - 16 && lz < baseZ + CHUNK + 16)
                     ) {
                         lights.add(
                             floatArrayOf(
@@ -14832,7 +14832,7 @@ class World(
                 // Out-of-range ids drop whole, never truncate
                 // into another block (v1.47.0).
                 if (inBounds &&
-                    index in 0 until maxPerChunk &&
+                    (index >= 0 && index < maxPerChunk) &&
                     (block >= 0 && block <= Blocks.MAX_ID)
                 ) {
                     synchronized(editsLock) {
@@ -14891,7 +14891,7 @@ class World(
                 val ox = index % LEGACY_SX
                 val oz = (index / LEGACY_SX) % LEGACY_SZ
                 val oy = index / (LEGACY_SX * LEGACY_SZ)
-                if (oy in 0 until HEIGHT) {
+                if ((oy >= 0 && oy < HEIGHT)) {
                     set(
                         ox - LEGACY_SX / 2, oy,
                         oz - LEGACY_SZ / 2, block
