@@ -325,23 +325,29 @@ object BagSlots {
     fun reconcileLayout(
         layout: List<Int>, owned: List<Int>
     ): List<Int> {
-        val ownedSet = owned.filter { it > 0 }.toSet()
+        // Layout reconcile tables (v6.382.0): BooleanArray
+        // lookups + one forward empty-slot scan, no sets.
+        var maxId = 0
+        for (item in owned) if (item > maxId) maxId = item
+        for (item in layout) if (item > maxId) maxId = item
+        val ownedTab = BooleanArray(maxId + 1)
+        for (item in owned) if (item > 0) ownedTab[item] = true
+        val placedTab = BooleanArray(maxId + 1)
         val out = MutableList(STORAGE_SLOTS) { 0 }
-        val placed = HashSet<Int>()
         for (i in 0 until minOf(layout.size, STORAGE_SLOTS)) {
             val item = layout[i]
-            if (item > 0 && item in ownedSet &&
-                placed.add(item)
-            ) {
+            if (item > 0 && ownedTab[item] && !placedTab[item]) {
                 out[i] = item
+                placedTab[item] = true
             }
         }
+        var empty = 0
         for (item in owned) {
-            if (item <= 0 || item in placed) continue
-            val empty = out.indexOf(0)
-            if (empty < 0) break
+            if (item <= 0 || placedTab[item]) continue
+            while (empty < STORAGE_SLOTS && out[empty] != 0) empty++
+            if (empty >= STORAGE_SLOTS) break
             out[empty] = item
-            placed.add(item)
+            placedTab[item] = true
         }
         return out
     }
