@@ -90,7 +90,9 @@ object Survival {
 
     /** True when daylight is strong enough for monsters to burn away. */
     inline fun isDaytime(timeOfDay: Float): Boolean =
-        timeOfDay in 0.02f..0.48f
+        // Day pebble bounds hoist (v6.310.0): direct
+        // comparisons, no range contains.
+        timeOfDay >= 0.02f && timeOfDay <= 0.48f
 
     /** Sleeping is allowed in the monster night window. */
     inline fun canSleep(timeOfDay: Float): Boolean = isNight(timeOfDay)
@@ -1625,7 +1627,7 @@ object Nature21 {
         height: Int, seaLevel: Int, moisture: Float
     ): Float {
         val above = height - seaLevel
-        if (above !in 1..2) return 0f
+        if (above < 1 || above > 2) return 0f
         val dry = 1f - moisture.coerceIn(0f, 1f)
         val base = if (above == 1) 0.22f else 0.14f
         return (base * (0.35f + 0.65f * dry))
