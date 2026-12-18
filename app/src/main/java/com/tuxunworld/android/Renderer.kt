@@ -15227,6 +15227,7 @@ void main() {
     // Polished stair glint (v6.371.0): 127/129/132/133 at 0.18.
     // Frame/cabinet glint (v6.373.0): 110 at 0.25, 115 at 0.15.
     // Furniture glint (v6.375.0): tiles 112-114 at 0.12.
+    // Beam/bookshelf glint (v6.377.0): 100/101 at 0.12, 109 at 0.15.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
          cutTile == 16 || cutTile == 79 ||
@@ -15247,7 +15248,9 @@ void main() {
          cutTile == 127 || cutTile == 129 ||
          cutTile == 132 || cutTile == 133 ||
          cutTile == 110 || cutTile == 115 ||
-         (cutTile >= 112 && cutTile <= 114))) {
+         (cutTile >= 112 && cutTile <= 114) ||
+         cutTile == 100 || cutTile == 101 ||
+         cutTile == 109)) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
@@ -15281,8 +15284,10 @@ void main() {
                        cutTile == 96 ? 0.18 :
                        cutTile == 110 ? 0.25 :
                        cutTile == 115 ? 0.15 :
-                       (cutTile >= 112 && cutTile <= 114)
+                       ((cutTile >= 112 && cutTile <= 114) ||
+                        cutTile == 100 || cutTile == 101)
                            ? 0.12 :
+                       cutTile == 109 ? 0.15 :
                        cutTile == 102 ? 0.25 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
@@ -16097,6 +16102,7 @@ void main() {
     // Polished stair glint (v6.371.0): 127/129/132/133 at 0.18.
     // Frame/cabinet glint (v6.373.0): 110 at 0.25, 115 at 0.15.
     // Furniture glint (v6.375.0): tiles 112-114 at 0.12.
+    // Beam/bookshelf glint (v6.377.0): 100/101 at 0.12, 109 at 0.15.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
          cutTile == 16 || cutTile == 79 ||
@@ -16117,7 +16123,9 @@ void main() {
          cutTile == 127 || cutTile == 129 ||
          cutTile == 132 || cutTile == 133 ||
          cutTile == 110 || cutTile == 115 ||
-         (cutTile >= 112 && cutTile <= 114))) {
+         (cutTile >= 112 && cutTile <= 114) ||
+         cutTile == 100 || cutTile == 101 ||
+         cutTile == 109)) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
@@ -16151,8 +16159,10 @@ void main() {
                        cutTile == 96 ? 0.18 :
                        cutTile == 110 ? 0.25 :
                        cutTile == 115 ? 0.15 :
-                       (cutTile >= 112 && cutTile <= 114)
+                       ((cutTile >= 112 && cutTile <= 114) ||
+                        cutTile == 100 || cutTile == 101)
                            ? 0.12 :
+                       cutTile == 109 ? 0.15 :
                        cutTile == 102 ? 0.25 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
