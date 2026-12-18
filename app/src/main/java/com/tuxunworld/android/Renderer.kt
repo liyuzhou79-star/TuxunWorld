@@ -16719,6 +16719,11 @@ void main() {
         float hf = (1.0 - exp(-vDist * 0.0016)) *
             exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.30;
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
+    } else if (uQuality >= 1.0) {
+        // Basic height fog (v6.351.0): half strength.
+        float hf = (1.0 - exp(-vDist * 0.0016)) *
+            exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.15;
+        fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     }
     col = mix(col, uFogColor, fogAmt);
     if (uQuality >= 2.0) {
@@ -16978,6 +16983,11 @@ void main() {
     if (uQuality >= 2.0) {
         float hf = (1.0 - exp(-vDist * 0.0016)) *
             exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.30;
+        fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
+    } else if (uQuality >= 1.0) {
+        // Basic height fog (v6.351.0): half strength.
+        float hf = (1.0 - exp(-vDist * 0.0016)) *
+            exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.15;
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     }
     col = mix(col, uFogColor, fogAmt);
