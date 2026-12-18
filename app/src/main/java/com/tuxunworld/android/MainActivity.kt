@@ -2894,11 +2894,15 @@ class MainActivity : Activity() {
             val variants = state.inventory.snapshot()
                 .filter { it.value > 0 && Enchants.isVariant(it.key) }
                 .keys.sorted()
+            // Category key computed once per item
+            // (v6.376.0): the comparator re-ran
+            // categoryOf on every comparison.
             return (Blocks.PLACEABLE + Items.ALL + variants)
+                .map { Items.categoryOf(it) to it }
                 .sortedWith(
-                    compareBy({ Items.categoryOf(it) }, { it })
+                    compareBy({ it.first }, { it.second })
                 )
-                .map { SlotStack(it, Inventory.MAX_STACK) }
+                .map { SlotStack(it.second, Inventory.MAX_STACK) }
         }
         return BagStacks.fromCounts(state.inventory.snapshot())
     }
