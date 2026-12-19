@@ -699,6 +699,7 @@ object Rail {
         if (text.isNullOrBlank()) return emptyList()
         val out = ArrayList<Minecart>()
         var id = firstId
+        // Scalar parse (v6.430.0): no drop/map lists.
         // Scalar segments (v6.440.0): indexOf scan, no
         // split lists; format and bounds unchanged.
         var segStart = 0
