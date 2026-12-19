@@ -28,8 +28,8 @@ class V64500Test {
         assertTrue(en.contains("Scalar colon (v6.450.0)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 607"))
+        assertTrue(gradle.contains("versionCode = 608"))
         assertTrue(gradle.contains(
-            "versionName = \"6.456.0\""))
+            "versionName = \"6.457.0\""))
     }
 }

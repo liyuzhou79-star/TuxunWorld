@@ -15930,6 +15930,7 @@ void main() {
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
+    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
@@ -15993,6 +15994,7 @@ void main() {
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
+    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     // Fallback dither (v6.363.0): same fog banding
     // break as the main fragment.
@@ -17003,6 +17005,7 @@ void main() {
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
+    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
     if (uQuality >= 2.0) {
         // Height fog hugs the ground plane; sun inscatter
@@ -17320,6 +17323,7 @@ void main() {
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
+    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
     if (uQuality >= 2.0) {
         float hfDist = 1.0 - exp(-vDist * 0.0016);
@@ -17430,6 +17434,7 @@ void main() {
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
+    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     col = mix(col, uFogColor,
         clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     // Fallback dither (v6.363.0): same fog banding

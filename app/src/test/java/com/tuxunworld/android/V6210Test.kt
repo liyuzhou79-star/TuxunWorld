@@ -106,7 +106,7 @@ class V6210Test {
         assertTrue(main.contains("下载步道包"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 607"))
-        assertTrue(gradle.contains("versionName = \"6.456.0\""))
+        assertTrue(gradle.contains("versionCode = 608"))
+        assertTrue(gradle.contains("versionName = \"6.457.0\""))
     }
 }
