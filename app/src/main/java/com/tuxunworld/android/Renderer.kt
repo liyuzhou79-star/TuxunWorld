@@ -15176,7 +15176,7 @@ void main() {
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
         uv = clamp(uv, vec2(0.378, 0.043), vec2(0.497, 0.077));
-        alphaMul = 0.62;
+        alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0)); // Water alpha (v6.421.0)
     }
     // Waterfall curtain tile 48 (col 0, row 6 of 8x25): scroll,
     // translucent sheet instead of a solid slab.
@@ -16105,7 +16105,7 @@ void main() {
         uv.x += sin(uTime * 1.7 + vDist * 0.35) * 0.006;
         uv.y += cos(uTime * 1.3 + vDist * 0.27) * 0.006;
         uv = clamp(uv, vec2(0.378, 0.043), vec2(0.497, 0.077));
-        alphaMul = 0.62;
+        alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0)); // Water alpha (v6.421.0)
     }
     if (int(vTile + 0.5) == 48) {
         uv.y = 0.24 + fract((uv.y - 0.24) * 25.0 + uTime * 0.35) * 0.04;
@@ -17043,7 +17043,7 @@ void main() {
     float isWater = 0.0;
     if (int(vTile + 0.5) == 11) {
         isWater = 1.0;
-        alphaMul = 0.62;
+        alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0)); // Water alpha (v6.421.0)
     }
     if (int(vTile + 0.5) == 48) {
         alphaMul = 0.55;
@@ -17321,7 +17321,7 @@ void main() {
     vec2 uv = origin +
         (uTileInset + f * (1.0 - 2.0 * uTileInset)) * tileSize;
     float alphaMul = 1.0;
-    if (int(vTile + 0.5) == 11) alphaMul = 0.62;
+    if (int(vTile + 0.5) == 11) alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0)); // Water alpha (v6.421.0)
     if (int(vTile + 0.5) == 48) alphaMul = 0.55;
     vec4 c = texture(uTex, uv);
     // Alpha-cutout plant tiles (v4.3.0): transparent
