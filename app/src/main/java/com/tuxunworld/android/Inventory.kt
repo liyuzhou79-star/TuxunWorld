@@ -284,7 +284,7 @@ object BagSlots {
      */
     fun pickupSlot(
         hotbar: List<Int>, item: Int, totalBefore: Int,
-        slotCounts: List<Int> = hotbar.map { if (it > 0) 1 else 0 }
+        slotCounts: List<Int>? = null
     ): Int {
         if (item <= 0) return -1
         val hotbarCount = hotbar.size
@@ -301,9 +301,10 @@ object BagSlots {
         // item count is 0 (old prefill) is a free slot.
         slot = -1
         while (++slot < hotbarCount) {
-            if (hotbar[slot] <= 0 ||
-                slotCounts.getOrElse(slot) { 0 } <= 0
-            ) {
+            // No mapped counts (v6.428.0): direct 0/1.
+            val count = slotCounts?.getOrElse(slot) { 0 }
+                ?: if (hotbar[slot] > 0) 1 else 0
+            if (hotbar[slot] <= 0 || count <= 0) {
                 return slot
             }
         }

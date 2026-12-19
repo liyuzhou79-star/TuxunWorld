@@ -36,7 +36,7 @@ class V61230Test {
         assertTrue(renderer.contains("floor(d.xD).toInt()"))
         assertFalse(renderer.contains("val dx = state.px - d.x"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 578"))
-        assertTrue(gradle.contains("versionName = \"6.427.0\""))
+        assertTrue(gradle.contains("versionCode = 579"))
+        assertTrue(gradle.contains("versionName = \"6.428.0\""))
     }
 }
