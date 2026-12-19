@@ -452,12 +452,26 @@ class VillagerBook {
     fun decode(text: String?) {
         states.clear()
         if (text.isNullOrBlank()) return
-        for (entry in text.split(";")) {
-            val parts = entry.split(":")
-            if (parts.size != 5) continue
-            val cx = parts[0].toIntOrNull() ?: continue
-            val cz = parts[1].toIntOrNull() ?: continue
-            val index = parts[2].toIntOrNull() ?: continue
+        // Scalar decode (v6.438.0): char split +
+        // colon indices, no field sub-list.
+        for (entry in text.split(';')) {
+            val s1 = entry.indexOf(':')
+            val s2 = if (s1 < 0) -1 else
+                entry.indexOf(':', s1 + 1)
+            val s3 = if (s2 < 0) -1 else
+                entry.indexOf(':', s2 + 1)
+            val s4 = if (s3 < 0) -1 else
+                entry.indexOf(':', s3 + 1)
+            if (s1 <= 0 || s2 <= s1 || s3 <= s2 ||
+                s4 <= s3 ||
+                entry.indexOf(':', s4 + 1) >= 0
+            ) continue
+            val cx = entry.substring(0, s1)
+                .toIntOrNull() ?: continue
+            val cz = entry.substring(s1 + 1, s2)
+                .toIntOrNull() ?: continue
+            val index = entry.substring(s2 + 1, s3)
+                .toIntOrNull() ?: continue
             // Bounds (v6.165.0): a corrupt entry with a
             // far-away centre or an index no village
             // spawns used to take a MAX_STATES slot and
@@ -468,8 +482,11 @@ class VillagerBook {
                 (cz < -20_000_000 || cz > 20_000_000) ||
                 (index < 0 || index >= Villagers.PER_VILLAGE)
             ) continue
-            val affection = parts[3].toIntOrNull() ?: continue
-            val stockParts = parts[4].split("-")
+            val affection = entry
+                .substring(s3 + 1, s4)
+                .toIntOrNull() ?: continue
+            val stockParts = entry
+                .substring(s4 + 1).split('-')
             if (stockParts.size < 3 || stockParts.size > Villagers.TIERS) continue
             val stock = IntArray(Villagers.TIERS) {
                 Villagers.STOCK_PER_TIER
