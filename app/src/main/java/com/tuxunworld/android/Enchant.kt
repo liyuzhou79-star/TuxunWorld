@@ -512,15 +512,21 @@ object Enchants {
         if (inventory.count(option.source) <= 0) {
             return "背包里没有这件工具"
         }
-        val parts = ArrayList<String>()
+        // Manual build (v6.414.0): no parts list.
         val levelShort = costLevels(option.targetLevel) - experience.level
-        if (levelShort > 0) parts.add("还差 " + levelShort + " 级")
         val crystalShort = costCrystal(option.targetLevel) -
             inventory.count(Blocks.CRYSTAL.toInt())
-        if (crystalShort > 0) {
-            parts.add("还差 " + crystalShort + " 水晶矿石")
+        if (levelShort <= 0 && crystalShort <= 0) return null
+        val sb = StringBuilder()
+        if (levelShort > 0) {
+            sb.append("还差 ").append(levelShort).append(" 级")
         }
-        return if (parts.isEmpty()) null else parts.joinToString("、")
+        if (crystalShort > 0) {
+            if (sb.isNotEmpty()) sb.append('、')
+            sb.append("还差 ").append(crystalShort)
+                .append(" 水晶矿石")
+        }
+        return sb.toString()
     }
 
     /**

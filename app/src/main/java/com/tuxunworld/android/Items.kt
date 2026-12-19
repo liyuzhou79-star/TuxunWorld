@@ -453,10 +453,18 @@ object Items {
         // Enchanted tools list each enchantment's effect (v1.34.0).
         val enchants = Enchants.enchantsOf(item)
         if (enchants.isEmpty()) return plain
-        return plain + " · " + enchants.joinToString("；") {
-            Enchants.typeName(it.first) + Enchants.roman(it.second) +
-                "：" + Enchants.effectText(it.first, it.second)
+        // Manual build (v6.414.0): bag info refreshes
+        // this per enchanted row.
+        val sb = StringBuilder(plain).append(" · ")
+        var first = true
+        for ((type, level) in enchants) {
+            if (!first) sb.append('；')
+            first = false
+            sb.append(Enchants.typeName(type))
+                .append(Enchants.roman(level)).append('：')
+                .append(Enchants.effectText(type, level))
         }
+        return sb.toString()
     }
 
     private fun describePlain(base: Int): String {
