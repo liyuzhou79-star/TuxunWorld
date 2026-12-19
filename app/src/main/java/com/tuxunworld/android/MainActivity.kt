@@ -3302,11 +3302,19 @@ class MainActivity : Activity() {
                 transfer.seedLoot(reward)
             }
             SoundFx.playClick()
-            showPickupToast(
-                "宝箱里有：" + reward.joinToString("、") {
-                    "${Items.name(it.first)}×${it.second}"
-                } + "，点格子拿走"
-            )
+            // Manual build (v6.424.0): no joinToString
+            // lambda on the treasure toast, same text.
+            val rewardSb = StringBuilder("宝箱里有：")
+            var rewardFirst = true
+            for ((itemId, count) in reward) {
+                if (!rewardFirst) rewardSb.append('、')
+                rewardFirst = false
+                rewardSb.append(Items.name(itemId))
+                rewardSb.append('×')
+                rewardSb.append(count)
+            }
+            rewardSb.append("，点格子拿走")
+            showPickupToast(rewardSb.toString())
         } else {
             SoundFx.playClick()
         }
