@@ -40,7 +40,7 @@ class V6390Test {
         assertTrue(world.contains("embankLampAt"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 565"))
-        assertTrue(gradle.contains("versionName = \"6.414.0\""))
+        assertTrue(gradle.contains("versionCode = 566"))
+        assertTrue(gradle.contains("versionName = \"6.415.0\""))
     }
 }
