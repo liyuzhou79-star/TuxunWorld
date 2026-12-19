@@ -74,7 +74,7 @@ class V660Test {
         val textures = src("Textures.kt")
         assertTrue(textures.contains("Leaf clusters (v6.6.0)"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 579"))
-        assertTrue(gradle.contains("versionName = \"6.428.0\""))
+        assertTrue(gradle.contains("versionCode = 580"))
+        assertTrue(gradle.contains("versionName = \"6.429.0\""))
     }
 }

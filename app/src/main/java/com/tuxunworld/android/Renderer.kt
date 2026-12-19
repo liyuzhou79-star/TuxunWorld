@@ -16980,12 +16980,14 @@ void main() {
         // Height fog hugs the ground plane; sun inscatter
         // warms the haze toward the sun (fine tier).
         float hf = (1.0 - exp(-vDist * 0.0016)) *
-            exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.30;
+            exp(-max(vWorld.y - uCam.y, 0.0) * 0.030 -
+                max(uCam.y - vWorld.y, 0.0) * 0.012) * 0.30; // Valley fog (v6.429.0)
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     } else if (uQuality >= 1.0) {
         // Basic height fog (v6.351.0): half strength.
         float hf = (1.0 - exp(-vDist * 0.0016)) *
-            exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.15;
+            exp(-max(vWorld.y - uCam.y, 0.0) * 0.030 -
+                max(uCam.y - vWorld.y, 0.0) * 0.012) * 0.15; // Valley fog (v6.429.0)
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     }
     col = mix(col, uFogColor, fogAmt);
@@ -17265,12 +17267,14 @@ void main() {
     float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
     if (uQuality >= 2.0) {
         float hf = (1.0 - exp(-vDist * 0.0016)) *
-            exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.30;
+            exp(-max(vWorld.y - uCam.y, 0.0) * 0.030 -
+                max(uCam.y - vWorld.y, 0.0) * 0.012) * 0.30; // Valley fog (v6.429.0)
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     } else if (uQuality >= 1.0) {
         // Basic height fog (v6.351.0): half strength.
         float hf = (1.0 - exp(-vDist * 0.0016)) *
-            exp(-abs(vWorld.y - uCam.y) * 0.02) * 0.15;
+            exp(-max(vWorld.y - uCam.y, 0.0) * 0.030 -
+                max(uCam.y - vWorld.y, 0.0) * 0.012) * 0.15; // Valley fog (v6.429.0)
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     }
     col = mix(col, uFogColor, fogAmt);
