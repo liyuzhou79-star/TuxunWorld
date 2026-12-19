@@ -25,8 +25,8 @@ class V63580Test {
         assertTrue(ren.contains("(state.health >= 1 && state.health < Survival.MAX_HEALTH)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 560"))
+        assertTrue(gradle.contains("versionCode = 561"))
         assertTrue(gradle.contains(
-            "versionName = \"6.409.0\""))
+            "versionName = \"6.410.0\""))
     }
 }

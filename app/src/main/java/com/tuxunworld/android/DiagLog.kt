@@ -93,12 +93,23 @@ object DiagLog {
     }
 
     @Synchronized
-    fun snapshot(): String =
+    fun snapshot(): String {
         if (lines.isEmpty()) {
-            "暂无渲染诊断日志。进入世界后每秒记录一条。"
-        } else {
-            lines.joinToString("\n")
+            return "暂无渲染诊断日志。进入世界后每秒记录一条。"
         }
+        // Presized manual build (v6.410.0): capture
+        // mode copies up to 1200 long lines every 5s;
+        // a default-capacity builder recopied the
+        // growing text on every growth step.
+        val sb = StringBuilder(lines.size * 160)
+        var first = true
+        for (line in lines) {
+            if (!first) sb.append('\n')
+            first = false
+            sb.append(line)
+        }
+        return sb.toString()
+    }
 
     @Synchronized
     fun lineCount(): Int = lines.size

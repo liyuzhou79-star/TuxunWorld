@@ -25,8 +25,8 @@ class V63520Test {
         assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/World.kt").readText().contains("(h >= SEA + 1 && h <= SEA + 3)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 560"))
+        assertTrue(gradle.contains("versionCode = 561"))
         assertTrue(gradle.contains(
-            "versionName = \"6.409.0\""))
+            "versionName = \"6.410.0\""))
     }
 }
