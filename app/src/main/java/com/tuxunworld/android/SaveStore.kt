@@ -302,9 +302,11 @@ class SaveStore(private val dir: File) {
          */
         const val MAX_META_BYTES = 2 * 1024 * 1024L
         const val MAX_WORLD_FILE_BYTES = 64L * 1024 * 1024
+        // Regex hoist (v6.426.0): compiled once.
+        private val NAME_BAD_CHARS = Regex("[\\r\\n=]")
 
         fun sanitizeName(name: String): String {
-            val cleaned = name.replace(Regex("[\\r\\n=]"), " ").trim()
+            val cleaned = name.replace(NAME_BAD_CHARS, " ").trim()
             return if (cleaned.isEmpty()) "未命名世界" else cleaned.take(40)
         }
 

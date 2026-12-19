@@ -32,6 +32,9 @@ object LanProtocol {
     const val MAX_LINE_CHARS = 24 * 1024 * 1024
     /** Connections that have not said HELLO yet (thread cap). */
     const val MAX_PENDING = 8
+    // Regex hoist (v6.426.0): compiled once.
+    private val NAME_BAD_CHARS = Regex("[\\r\\n ]")
+    private val CHAT_BAD_CHARS = Regex("[\\r\\n]")
 
     sealed class Msg {
         data class Hello(val name: String) : Msg()
@@ -92,12 +95,12 @@ object LanProtocol {
     }
 
     fun sanitizeName(name: String): String {
-        val cleaned = name.replace(Regex("[\\r\\n ]"), "").trim()
+        val cleaned = name.replace(NAME_BAD_CHARS, "").trim()
         return cleaned.ifEmpty { "玩家" }.take(12)
     }
 
     fun sanitizeChat(text: String): String =
-        text.replace(Regex("[\\r\\n]"), " ").trim().take(60)
+        text.replace(CHAT_BAD_CHARS, " ").trim().take(60)
 
     /** Friendly 4-digit room code derived from the host IP. */
     fun roomCode(ip: String): Int {
