@@ -200,7 +200,8 @@ object BagStacks {
      * (the "整理" order). Creative mode shows one stack per
      * known item handled by the caller; here counts rule.
      */
-    // Packed sort key (v6.394.0): category in the high
+    // Sort-key precompute (v6.378.0), packed (v6.394.0):
+    // category in the high
     // word, sign-flipped item id in the low word, so a
     // plain LongArray sort gives category-then-id order
     // with no Triple/Pair/comparator allocations.
