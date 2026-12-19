@@ -25,7 +25,7 @@ class V62580Test {
         ).readText()
         assertTrue(vil.contains("Stock scan hoist (v6.258.0)"))
         assertTrue(vil.contains("while (++i < stockCount)"))
-        assertTrue(vil.contains("while (++i < stockPartCount)"))
+        assertTrue(vil.contains("Scalar villager decode (v6.456.0)"))
         assertTrue(!vil.contains("stock.indices"))
         assertTrue(!vil.contains("stockParts.indices"))
         assertTrue(inv.contains("while (++i < fallbackCount)"))
