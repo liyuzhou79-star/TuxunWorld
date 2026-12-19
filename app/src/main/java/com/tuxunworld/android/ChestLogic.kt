@@ -191,11 +191,16 @@ class ChestStore {
                         .toIntOrNull()
                     val z = text.substring(c3 + 1, colon)
                         .toIntOrNull()
+                    // Bounds hoist VII (v6.324.0): direct
+                    // comparisons, no range contains.
                     if (dim != null && x != null &&
                         y != null && z != null &&
-                        dim in 0..1 && y in 0..4096 &&
-                        x in -20_000_000..20_000_000 &&
-                        z in -20_000_000..20_000_000
+                        !(dim < 0 || dim > 1) &&
+                        y >= 0 && y <= 4096 &&
+                        x >= -20_000_000 &&
+                        x <= 20_000_000 &&
+                        z >= -20_000_000 &&
+                        z <= 20_000_000
                     ) {
                         val slots = MutableList(SLOTS) {
                             SlotStack.EMPTY
