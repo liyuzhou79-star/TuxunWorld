@@ -165,7 +165,11 @@ class MapView(context: Context, private val state: GameState) :
         emptyList()
     @Volatile private var towerMarkers: List<IntArray> =
         emptyList()
-    @Volatile private var markerKey = ""
+    // Scalar keys (v6.432.0): no per-frame key strings.
+    @Volatile private var markerKeySet = false
+    @Volatile private var markerKeyX = 0
+    @Volatile private var markerKeyZ = 0
+    @Volatile private var markerKeySpan = 0
     @Volatile private var markerScanning = false
     private val markerExecutor =
         Executors.newSingleThreadExecutor { r ->
@@ -192,9 +196,16 @@ class MapView(context: Context, private val state: GameState) :
     private var showTowers = true
     private var legendRowsCache: List<MapLegend.Row> =
         emptyList()
-    private var legendRowsKey = ""
+    private var legendKeySet = false
+    private var legendKeyGrid = 0
+    private var legendKeyX = 0
+    private var legendKeyZ = 0
+    private var legendKeyScale = 0
     private var highlightBitmap: Bitmap? = null
-    private var highlightKey = ""
+    private var highlightKeySet = false
+    private var highlightKeyGrid = 0
+    private var highlightKeyBiome = -1
+    private var highlightKeySea = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingRender: Runnable? = null
 
@@ -597,11 +608,14 @@ class MapView(context: Context, private val state: GameState) :
     private fun legendRows(): List<MapLegend.Row> {
         val grid = cacheGrid ?: return emptyList()
         val span = width / scale
-        val key = System.identityHashCode(grid).toString() +
-            ":" + (centerX / (span / 20 + 1)).toInt() +
-            ":" + (centerZ / (span / 20 + 1)).toInt() +
-            ":" + (scale * 1000).toInt()
-        if (key == legendRowsKey) return legendRowsCache
+        val keyGrid = System.identityHashCode(grid)
+        val keyX = (centerX / (span / 20 + 1)).toInt()
+        val keyZ = (centerZ / (span / 20 + 1)).toInt()
+        val keyScale = (scale * 1000).toInt()
+        if (legendKeySet && keyGrid == legendKeyGrid &&
+            keyX == legendKeyX && keyZ == legendKeyZ &&
+            keyScale == legendKeyScale
+        ) return legendRowsCache
         val halfW = width / 2f / scale
         val halfH = height / 2f / scale
         val c0 = (((centerX - halfW) - grid.x0) / grid.cell)
@@ -632,7 +646,11 @@ class MapView(context: Context, private val state: GameState) :
             }
         }
         legendRowsCache = MapLegend.rows(counts, sea)
-        legendRowsKey = key
+        legendKeySet = true
+        legendKeyGrid = keyGrid
+        legendKeyX = keyX
+        legendKeyZ = keyZ
+        legendKeyScale = keyScale
         return legendRowsCache
     }
 
@@ -640,9 +658,12 @@ class MapView(context: Context, private val state: GameState) :
         val grid = cacheGrid ?: return
         val biome = highlightBiome
         if (biome == null && !highlightSea) return
-        val key = System.identityHashCode(grid).toString() +
-            ":" + (biome?.ordinal ?: -1) + ":" + highlightSea
-        if (key != highlightKey) {
+        val keyGrid = System.identityHashCode(grid)
+        val keyBiome = biome?.ordinal ?: -1
+        if (!highlightKeySet || keyGrid != highlightKeyGrid ||
+            keyBiome != highlightKeyBiome ||
+            highlightSea != highlightKeySea
+        ) {
             val colors = IntArray(grid.cols * grid.rows)
             // Entries, no array clone (v6.388.0).
             val biomes = Survival.Biome.entries
@@ -668,7 +689,10 @@ class MapView(context: Context, private val state: GameState) :
                 colors, grid.cols, grid.rows,
                 Bitmap.Config.ARGB_8888
             )
-            highlightKey = key
+            highlightKeySet = true
+            highlightKeyGrid = keyGrid
+            highlightKeyBiome = keyBiome
+            highlightKeySea = highlightSea
         }
         val bmp = highlightBitmap ?: return
         val dst = dstScratch
@@ -688,10 +712,18 @@ class MapView(context: Context, private val state: GameState) :
     private fun scanBuildingMarkers() {
         val span = width / scale
         if (!MapMarkers.buildingsVisible(span)) return
-        val key = (centerX / 200).toInt().toString() + ":" +
-            (centerZ / 200).toInt() + ":" + (span / 200).toInt()
-        if (key == markerKey || markerScanning) return
-        markerKey = key
+        val keyX = (centerX / 200).toInt()
+        val keyZ = (centerZ / 200).toInt()
+        val keySpan = (span / 200).toInt()
+        if ((markerKeySet && keyX == markerKeyX &&
+                keyZ == markerKeyZ &&
+                keySpan == markerKeySpan) ||
+            markerScanning
+        ) return
+        markerKeySet = true
+        markerKeyX = keyX
+        markerKeyZ = keyZ
+        markerKeySpan = keySpan
         markerScanning = true
         val w = state.world
         val cx = centerX
