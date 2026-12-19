@@ -454,64 +454,98 @@ class VillagerBook {
         if (text.isNullOrBlank()) return
         // Scalar decode (v6.438.0): char split +
         // colon indices, no field sub-list.
-        for (entry in text.split(';')) {
-            val s1 = entry.indexOf(':')
-            val s2 = if (s1 < 0) -1 else
-                entry.indexOf(':', s1 + 1)
-            val s3 = if (s2 < 0) -1 else
-                entry.indexOf(':', s2 + 1)
-            val s4 = if (s3 < 0) -1 else
-                entry.indexOf(':', s3 + 1)
-            if (s1 <= 0 || s2 <= s1 || s3 <= s2 ||
-                s4 <= s3 ||
-                entry.indexOf(':', s4 + 1) >= 0
-            ) continue
-            val cx = entry.substring(0, s1)
-                .toIntOrNull() ?: continue
-            val cz = entry.substring(s1 + 1, s2)
-                .toIntOrNull() ?: continue
-            val index = entry.substring(s2 + 1, s3)
-                .toIntOrNull() ?: continue
-            // Bounds (v6.165.0): a corrupt entry with a
-            // far-away centre or an index no village
-            // spawns used to take a MAX_STATES slot and
-            // evict a real villager. Legitimate centres
-            // sit inside the world bound (same as chest
-            // decode) and indices in 0 until PER_VILLAGE.
-            if ((cx < -20_000_000 || cx > 20_000_000) ||
-                (cz < -20_000_000 || cz > 20_000_000) ||
-                (index < 0 || index >= Villagers.PER_VILLAGE)
-            ) continue
-            val affection = entry
-                .substring(s3 + 1, s4)
-                .toIntOrNull() ?: continue
-            val stockParts = entry
-                .substring(s4 + 1).split('-')
-            if (stockParts.size < 3 || stockParts.size > Villagers.TIERS) continue
-            val stock = IntArray(Villagers.TIERS) {
-                Villagers.STOCK_PER_TIER
+        // Scalar villager decode (v6.456.0):
+        // semicolon/dash indices, no split lists.
+        var start = 0
+        while (start <= text.length) {
+            val semi = text.indexOf(';', start)
+            val end = if (semi < 0) text.length else semi
+            fun colon(from: Int): Int {
+                val c = text.indexOf(':', from)
+                return if (c < 0 || c >= end) -1 else c
             }
-            var ok = true
-            val stockPartCount = stockParts.size
-            var i = -1
-            while (++i < stockPartCount) {
-                val v = stockParts[i].toIntOrNull()
-                if (v == null) { ok = false; break }
-                stock[i] = v.coerceIn(0, Villagers.STOCK_PER_TIER)
+            val s1 = colon(start)
+            val s2 = if (s1 < 0) -1 else colon(s1 + 1)
+            val s3 = if (s2 < 0) -1 else colon(s2 + 1)
+            val s4 = if (s3 < 0) -1 else colon(s3 + 1)
+            if (s1 > start && s2 > s1 && s3 > s2 &&
+                s4 > s3 && colon(s4 + 1) < 0
+            ) {
+                val cx = text.substring(start, s1)
+                    .toIntOrNull()
+                val cz = text.substring(s1 + 1, s2)
+                    .toIntOrNull()
+                val index = text.substring(s2 + 1, s3)
+                    .toIntOrNull()
+                // Bounds (v6.165.0): a corrupt entry
+                // with a far-away centre or an index
+                // no village spawns used to take a
+                // MAX_STATES slot and evict a real
+                // villager.
+                if (cx != null && cz != null &&
+                    index != null &&
+                    cx >= -20_000_000 &&
+                    cx <= 20_000_000 &&
+                    cz >= -20_000_000 &&
+                    cz <= 20_000_000 &&
+                    index >= 0 &&
+                    index < Villagers.PER_VILLAGE
+                ) {
+                    val affection = text
+                        .substring(s3 + 1, s4)
+                        .toIntOrNull()
+                    val stock = IntArray(Villagers.TIERS) {
+                        Villagers.STOCK_PER_TIER
+                    }
+                    var ok = affection != null
+                    var count = 0
+                    var seg = s4 + 1
+                    while (seg <= end) {
+                        val dash = text.indexOf('-', seg)
+                        val segEnd = if (dash < 0 ||
+                            dash > end
+                        ) end else dash
+                        if (count < Villagers.TIERS) {
+                            val v = text
+                                .substring(seg, segEnd)
+                                .toIntOrNull()
+                            if (v == null) {
+                                ok = false
+                            } else {
+                                stock[count] = v.coerceIn(
+                                    0,
+                                    Villagers.STOCK_PER_TIER
+                                )
+                            }
+                        }
+                        count++
+                        if (segEnd >= end) break
+                        seg = segEnd + 1
+                    }
+                    if (ok && count >= 3 &&
+                        count <= Villagers.TIERS
+                    ) {
+                        // Duplicate keys move to the
+                        // tail (v6.122.0).
+                        val k = key(cx, cz, index)
+                        states.remove(k)
+                        states[k] =
+                            Villagers.VillagerState(
+                                affection!!.coerceIn(
+                                    0,
+                                    Villagers.MAX_AFFECTION
+                                ), stock
+                            )
+                        while (states.size > MAX_STATES) {
+                            states.remove(
+                                states.keys.first()
+                            )
+                        }
+                    }
+                }
             }
-            if (!ok) continue
-            // Duplicate keys move to the tail
-            // (v6.122.0): order is recency, a plain
-            // put kept the old slot and the cap
-            // then evicted a just-seen villager.
-            val k = key(cx, cz, index)
-            states.remove(k)
-            states[k] = Villagers.VillagerState(
-                affection.coerceIn(0, Villagers.MAX_AFFECTION), stock
-            )
-            while (states.size > MAX_STATES) {
-                states.remove(states.keys.first())
-            }
+            if (semi < 0) break
+            start = semi + 1
         }
     }
 
