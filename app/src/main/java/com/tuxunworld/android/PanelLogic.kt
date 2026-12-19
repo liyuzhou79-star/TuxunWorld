@@ -378,8 +378,8 @@ object ExploredMap {
                 val cz = text.substring(comma + 1, end)
                     .toIntOrNull()
                 if (cx != null && cz != null &&
-                    cx >= -1000000 && cx <= 1000000 &&
-                    cz >= -1000000 && cz <= 1000000
+                    !(cx < -1000000 || cx > 1000000 ||
+                        cz < -1000000 || cz > 1000000)
                 ) {
                     val k = key(cx, cz)
                     out.remove(k)
