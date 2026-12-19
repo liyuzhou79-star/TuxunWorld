@@ -57,7 +57,14 @@ object CrashLog {
         val crumbs = if (breadcrumbs.isEmpty()) {
             "（无）"
         } else {
-            breadcrumbs.joinToString(" > ")
+            // Manual build (v6.418.0): no joinToString
+            // lambda on the crash path, same text.
+            val sb = StringBuilder()
+            for ((i, crumb) in breadcrumbs.withIndex()) {
+                if (i > 0) sb.append(" > ")
+                sb.append(crumb)
+            }
+            sb.toString()
         }
         return "\n=== " + dateText + " thread=" + threadName + " ===\n" +
             "版本：" + versionName + "\n" +
