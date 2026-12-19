@@ -15935,7 +15935,7 @@ void main() {
     // fog-gradient banding on the 8-bit framebuffer.
     col += (fract(sin(dot(gl_FragCoord.xy,
         vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
-        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0) * clamp(vDist / 120.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 120.0, 0.0, 1.0))) / 255.0; // Fog dither scale (v6.427.0) knee (v6.449.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
@@ -15998,7 +15998,7 @@ void main() {
     // break as the main fragment.
     col += (fract(sin(dot(gl_FragCoord.xy,
         vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
-        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0) * clamp(vDist / 120.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 120.0, 0.0, 1.0))) / 255.0; // Fog dither scale (v6.427.0) knee (v6.449.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a);
 }
@@ -17036,7 +17036,7 @@ void main() {
     // fog-gradient banding on the 8-bit framebuffer.
     col += (fract(sin(dot(gl_FragCoord.xy,
         vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
-        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0) * clamp(vDist / 120.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 120.0, 0.0, 1.0))) / 255.0; // Fog dither scale (v6.427.0) knee (v6.449.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
@@ -17346,7 +17346,7 @@ void main() {
     // fog-gradient banding on the 8-bit framebuffer.
     col += (fract(sin(dot(gl_FragCoord.xy,
         vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
-        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0) * clamp(vDist / 120.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 120.0, 0.0, 1.0))) / 255.0; // Fog dither scale (v6.427.0) knee (v6.449.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
@@ -17426,7 +17426,7 @@ void main() {
     // break as the main fragment.
     col += (fract(sin(dot(gl_FragCoord.xy,
         vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
-        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0) * clamp(vDist / 120.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 120.0, 0.0, 1.0))) / 255.0; // Fog dither scale (v6.427.0) knee (v6.449.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
