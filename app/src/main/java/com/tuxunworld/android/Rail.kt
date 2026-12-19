@@ -673,12 +673,26 @@ object Rail {
     }
 
     /** Save encoding "dim,x,y,z,vx,vz;..." (capped, 3 decimals). */
-    fun encodeCarts(carts: List<Minecart>): String =
-        carts.take(MAX_CARTS).joinToString(";") { c ->
-            "%d,%.3f,%.3f,%.3f,%.3f,%.3f".format(
-                java.util.Locale.US, c.dimension, c.xD, c.y, c.zD, c.vx, c.vz
+    fun encodeCarts(carts: List<Minecart>): String {
+        // Manual build (v6.406.0): no take copy or
+        // join lambda, same bytes.
+        val n = minOf(carts.size, MAX_CARTS)
+        if (n == 0) return ""
+        val sb = StringBuilder()
+        var i = 0
+        while (i < n) {
+            if (i > 0) sb.append(';')
+            val c = carts[i]
+            sb.append(
+                "%d,%.3f,%.3f,%.3f,%.3f,%.3f".format(
+                    java.util.Locale.US, c.dimension,
+                    c.xD, c.y, c.zD, c.vx, c.vz
+                )
             )
+            i++
         }
+        return sb.toString()
+    }
 
     /** Decode saved carts; bad entries are dropped, never crash. */
     fun decodeCarts(text: String?, firstId: Int = 1): List<Minecart> {
