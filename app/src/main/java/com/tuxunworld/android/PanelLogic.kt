@@ -109,6 +109,7 @@ object HudLayout {
         if (text.isNullOrBlank()) return out
         // Scalar layout decode (v6.452.0): comma
         // indices, no split sub-list on every load.
+        // Panel scan hoist (v6.254.0): while steps.
         val outCount = out.size
         var start = 0
         var i = -1
