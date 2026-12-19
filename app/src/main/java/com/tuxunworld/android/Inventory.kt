@@ -180,7 +180,19 @@ class Inventory {
         }
 
         /** Hotbar save encoding helpers (list of item ids). */
-        inline fun encodeHotbar(hotbar: List<Int>): String = hotbar.joinToString(",")
+        fun encodeHotbar(hotbar: List<Int>): String {
+            // Manual build (v6.402.0): no joinToString
+            // lambda on the save path, same bytes.
+            if (hotbar.isEmpty()) return ""
+            val sb = StringBuilder()
+            var i = 0
+            while (i < hotbar.size) {
+                if (i > 0) sb.append(',')
+                sb.append(hotbar[i])
+                i++
+            }
+            return sb.toString()
+        }
 
         /**
          * Hotbar migration (v6.82.0): old 12-slot saves
@@ -378,9 +390,20 @@ object BagSlots {
         return out
     }
 
-    fun encodeLayout(layout: List<Int>): String =
-        layout.take(STORAGE_SLOTS)
-            .joinToString(",")
+    fun encodeLayout(layout: List<Int>): String {
+        // Manual build (v6.402.0): no take copy or
+        // joinToString lambda, same bytes.
+        val n = minOf(layout.size, STORAGE_SLOTS)
+        if (n == 0) return ""
+        val sb = StringBuilder()
+        var i = 0
+        while (i < n) {
+            if (i > 0) sb.append(',')
+            sb.append(layout[i])
+            i++
+        }
+        return sb.toString()
+    }
 
     /** Tolerant per-cell decode; bad cells go empty. */
     fun decodeLayout(text: String?): List<Int> {

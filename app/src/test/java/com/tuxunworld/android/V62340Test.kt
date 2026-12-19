@@ -24,8 +24,8 @@ class V62340Test {
         assertTrue(!ren.contains("structureLights.indices"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 552"))
+        assertTrue(gradle.contains("versionCode = 553"))
         assertTrue(gradle.contains(
-            "versionName = \"6.401.0\""))
+            "versionName = \"6.402.0\""))
     }
 }
