@@ -1259,13 +1259,30 @@ class ToolDurability {
     fun decode(text: String?): Boolean {
         left.clear()
         if (text.isNullOrBlank()) return false
-        for (part in text.split(",")) {
-            val kv = part.split(":")
-            if (kv.size != 2) continue
-            val item = kv[0].toIntOrNull() ?: continue
-            val value = kv[1].toIntOrNull() ?: continue
-            val max = Items.maxDurability(item)
-            if (max > 0 && value >= 1 && value < max) left[item] = value
+        // Scalar segments (v6.442.0): indexOf scan, no
+        // split lists; format and bounds unchanged.
+        var segStart = 0
+        while (true) {
+            val comma = text.indexOf(',', segStart)
+            val segEnd = if (comma < 0) text.length else comma
+            val colon = text.indexOf(':', segStart)
+            val colon2 = if (colon in segStart until segEnd) {
+                text.indexOf(':', colon + 1)
+            } else -1
+            if (colon in segStart until segEnd &&
+                colon2 !in segStart until segEnd
+            ) {
+                val item = text.substring(segStart, colon).toIntOrNull()
+                val value = text.substring(colon + 1, segEnd).toIntOrNull()
+                if (item != null && value != null) {
+                    val max = Items.maxDurability(item)
+                    if (max > 0 && value >= 1 && value < max) {
+                        left[item] = value
+                    }
+                }
+            }
+            if (comma < 0) break
+            segStart = comma + 1
         }
         return true
     }
