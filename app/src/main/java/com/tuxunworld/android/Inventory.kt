@@ -74,6 +74,19 @@ class Inventory {
 
     fun snapshot(): Map<Int, Int> = HashMap(counts)
 
+    /** Owned enchanted variants, ascending (v6.392.0):
+     *  walks counts directly, no snapshot copy. */
+    fun ownedVariants(): List<Int> {
+        val out = ArrayList<Int>()
+        for ((item, count) in counts) {
+            if (count > 0 && Enchants.isVariant(item)) {
+                out.add(item)
+            }
+        }
+        out.sort()
+        return out
+    }
+
     /** Visit every stored entry without copying the map. */
     fun forEachCount(action: (Int, Int) -> Unit) {
         for ((item, count) in counts) action(item, count)

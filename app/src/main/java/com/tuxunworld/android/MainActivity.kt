@@ -1200,9 +1200,7 @@ class MainActivity : Activity() {
      * enchanted variants as their own stacks (v1.19.0).
      */
     private fun bagItems(): List<Int> {
-        val variants = state.inventory.snapshot()
-            .filter { it.value > 0 && Enchants.isVariant(it.key) }
-            .keys.sorted()
+        val variants = state.inventory.ownedVariants()
         // Survival skips the search filter
         // (v6.374.0): it was computed over the
         // whole catalog then thrown away on
@@ -2891,9 +2889,7 @@ class MainActivity : Activity() {
 
     private fun chestBagStacks(): List<SlotStack> {
         if (state.inventory.creative) {
-            val variants = state.inventory.snapshot()
-                .filter { it.value > 0 && Enchants.isVariant(it.key) }
-                .keys.sorted()
+            val variants = state.inventory.ownedVariants()
             // Category key computed once per item
             // (v6.376.0): the comparator re-ran
             // categoryOf on every comparison.
