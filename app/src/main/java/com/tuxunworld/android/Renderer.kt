@@ -16171,6 +16171,7 @@ void main() {
             float h2 = fract(sin(dot(cell,
                 vec3(26.651, 14.237, 53.913))) * 28001.8384);
             float fade = clamp(1.0 - vDist / 120.0, 0.0, 1.0);
+            fade = fade * fade * (3.0 - 2.0 * fade); // Natural tint knee (v6.451.0)
             float tint = mix(1.0, 0.955 + 0.09 * h1, fade);
             float warm = (h2 - 0.5) * 0.035 * fade;
             col *= tint;
@@ -17133,6 +17134,7 @@ void main() {
             float h2 = fract(sin(dot(cell,
                 vec3(26.651, 14.237, 53.913))) * 28001.8384);
             float fade = clamp(1.0 - vDist / 120.0, 0.0, 1.0);
+            fade = fade * fade * (3.0 - 2.0 * fade); // Natural tint knee (v6.451.0)
             float tint = mix(1.0, 0.955 + 0.09 * h1, fade);
             float warm = (h2 - 0.5) * 0.035 * fade;
             col *= tint;
