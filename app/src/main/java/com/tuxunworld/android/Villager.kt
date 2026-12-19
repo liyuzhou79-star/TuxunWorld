@@ -75,10 +75,21 @@ object Villagers {
         val giveItem: Int get() = cost.keys.first()
         val giveCount: Int get() = cost.values.first()
 
-        fun describe(costOverride: Map<Int, Int> = cost): String =
-            costOverride.entries.joinToString("+") {
-                "${Items.name(it.key)}×${it.value}"
-            } + " 换 ${Items.name(getItem)}×$getCount"
+        fun describe(costOverride: Map<Int, Int> = cost): String {
+            // Manual build (v6.412.0): trade lists
+            // refresh this per row.
+            val sb = StringBuilder()
+            var first = true
+            for ((id, count) in costOverride) {
+                if (!first) sb.append('+')
+                first = false
+                sb.append(Items.name(id)).append('×')
+                    .append(count)
+            }
+            sb.append(" 换 ").append(Items.name(getItem))
+                .append('×').append(getCount)
+            return sb.toString()
+        }
     }
 
     /**

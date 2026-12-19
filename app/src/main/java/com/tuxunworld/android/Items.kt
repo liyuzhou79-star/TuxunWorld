@@ -589,8 +589,19 @@ class Recipe(
     val resultCount: Int,
     val cost: Map<Int, Int>
 ) {
-    fun costText(): String =
-        cost.entries.joinToString(" + ") { "${Items.name(it.key)}×${it.value}" }
+    fun costText(): String {
+        // Manual build (v6.412.0): recipe lists
+        // refresh this per row.
+        val sb = StringBuilder()
+        var first = true
+        for ((id, count) in cost) {
+            if (!first) sb.append(" + ")
+            first = false
+            sb.append(Items.name(id)).append('×')
+                .append(count)
+        }
+        return sb.toString()
+    }
 }
 
 object Crafting {

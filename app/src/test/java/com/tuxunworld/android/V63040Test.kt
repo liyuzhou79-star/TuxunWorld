@@ -30,8 +30,8 @@ class V63040Test {
         assertTrue(!panel.contains("!in -1000000..1000000"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 562"))
+        assertTrue(gradle.contains("versionCode = 563"))
         assertTrue(gradle.contains(
-            "versionName = \"6.411.0\""))
+            "versionName = \"6.412.0\""))
     }
 }

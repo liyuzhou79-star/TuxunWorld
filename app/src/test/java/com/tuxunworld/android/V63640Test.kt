@@ -27,8 +27,8 @@ class V63640Test {
         assertTrue(Perf.nextFpsCap(999) == 60)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 562"))
+        assertTrue(gradle.contains("versionCode = 563"))
         assertTrue(gradle.contains(
-            "versionName = \"6.411.0\""))
+            "versionName = \"6.412.0\""))
     }
 }
