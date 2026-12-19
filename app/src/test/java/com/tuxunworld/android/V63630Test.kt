@@ -23,8 +23,8 @@ class V63630Test {
         assertTrue(ren.split("Fallback dither (v6.363.0)").size == 3)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 555"))
+        assertTrue(gradle.contains("versionCode = 556"))
         assertTrue(gradle.contains(
-            "versionName = \"6.404.0\""))
+            "versionName = \"6.405.0\""))
     }
 }
