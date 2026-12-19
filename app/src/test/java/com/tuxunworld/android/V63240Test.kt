@@ -30,8 +30,8 @@ class V63240Test {
         assertTrue(ren.contains("Carpet night glow (v6.297.0)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 573"))
+        assertTrue(gradle.contains("versionCode = 574"))
         assertTrue(gradle.contains(
-            "versionName = \"6.422.0\""))
+            "versionName = \"6.423.0\""))
     }
 }
