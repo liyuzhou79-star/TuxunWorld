@@ -2889,16 +2889,12 @@ class MainActivity : Activity() {
 
     private fun chestBagStacks(): List<SlotStack> {
         if (state.inventory.creative) {
-            val variants = state.inventory.ownedVariants()
             // Category key computed once per item
-            // (v6.376.0): the comparator re-ran
-            // categoryOf on every comparison.
-            return (Blocks.PLACEABLE + Items.ALL + variants)
-                .map { Items.categoryOf(it) to it }
-                .sortedWith(
-                    compareBy({ it.first }, { it.second })
-                )
-                .map { SlotStack(it.second, Inventory.MAX_STACK) }
+            // (v6.376.0), packed (v6.396.0): no list
+            // concat, Pairs or comparator.
+            return BagStacks.creativeStacks(
+                state.inventory.ownedVariants()
+            )
         }
         return BagStacks.fromInventory(state.inventory)
     }

@@ -259,6 +259,30 @@ object BagStacks {
         return expand(keys, n) { inv.count(it) }
     }
 
+    /** Creative chest catalog (v6.396.0): packed keys
+     *  straight into a LongArray, no concatenated lists,
+     *  Pairs or comparator. Duplicates kept as before. */
+    fun creativeStacks(variants: List<Int>): List<SlotStack> {
+        val keys = LongArray(
+            Blocks.PLACEABLE.size + Items.ALL.size +
+                variants.size
+        )
+        var n = 0
+        for (item in Blocks.PLACEABLE) keys[n++] = packKey(item)
+        for (item in Items.ALL) keys[n++] = packKey(item)
+        for (item in variants) keys[n++] = packKey(item)
+        keys.sort()
+        val out = ArrayList<SlotStack>(n)
+        var i = 0
+        while (i < n) {
+            val item = (keys[i] and 0xFFFFFFFFL).toInt() xor
+                Int.MIN_VALUE
+            out.add(SlotStack(item, Inventory.MAX_STACK))
+            i++
+        }
+        return out
+    }
+
     /** Merge same items and order by category then id; empties
      *  sink to the end. Returns a new list of the same size. */
     fun sorted(slots: List<SlotStack>): List<SlotStack> {

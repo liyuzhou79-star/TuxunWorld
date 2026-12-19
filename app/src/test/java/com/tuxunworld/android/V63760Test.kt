@@ -21,11 +21,11 @@ class V63760Test {
             "app/src/main/java/com/tuxunworld/android/MainActivity.kt"
         ).readText()
         assertTrue(src.contains("Category key computed once"))
-        assertTrue(src.contains("Items.categoryOf(it) to it"))
+        assertTrue(src.contains("BagStacks.creativeStacks"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 546"))
+        assertTrue(gradle.contains("versionCode = 547"))
         assertTrue(gradle.contains(
-            "versionName = \"6.395.0\""))
+            "versionName = \"6.396.0\""))
     }
 }
