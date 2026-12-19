@@ -24,8 +24,8 @@ class V64060Test {
         assertTrue(Rail.encodeCarts(emptyList()).isEmpty())
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 594"))
+        assertTrue(gradle.contains("versionCode = 595"))
         assertTrue(gradle.contains(
-            "versionName = \"6.443.0\""))
+            "versionName = \"6.444.0\""))
     }
 }

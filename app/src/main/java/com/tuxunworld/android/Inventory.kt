@@ -123,25 +123,37 @@ class Inventory {
         // skipped; only an all-bad text returns false
         // and leaves the current bag untouched.
         val parsed = HashMap<Int, Int>()
-        // Scalar decode (v6.434.0): char split +
-        // colon index, no per-entry sub-list.
-        for (part in text.split(',')) {
+        // Scalar segments (v6.444.0): indexOf scan,
+        // no split list; format/bounds unchanged.
+        var segStart = 0
+        while (true) {
             if (parsed.size >= MAX_ENTRIES) break
-            val kvColon = part.indexOf(':')
-            if (kvColon <= 0 ||
-                part.indexOf(':', kvColon + 1) >= 0
-            ) continue
-            val item = part.substring(0, kvColon)
-                .toIntOrNull() ?: continue
-            val amount = part.substring(kvColon + 1)
-                .toIntOrNull() ?: continue
-            if (item <= 0 || amount <= 0 ||
-                !isKnownItem(item)
-            ) continue
+            val comma = text.indexOf(',', segStart)
+            val segEnd = if (comma < 0) text.length else comma
+            val kvColon = text.indexOf(':', segStart)
+            val colon2 = if (kvColon in segStart until segEnd) {
+                text.indexOf(':', kvColon + 1)
+            } else -1
+            val item = if (kvColon > segStart &&
+                kvColon < segEnd &&
+                colon2 !in segStart until segEnd
+            ) text.substring(segStart, kvColon)
+                .toIntOrNull() else null
+            val amount = if (item != null) {
+                text.substring(kvColon + 1, segEnd)
+                    .toIntOrNull()
+            } else null
+            if (item != null && amount != null &&
+                item > 0 && amount > 0 &&
+                isKnownItem(item)
+            ) {
             val total = (parsed[item] ?: 0).toLong() +
                 amount.coerceAtMost(MAX_COUNT)
             parsed[item] = minOf(MAX_COUNT.toLong(), total)
                 .toInt()
+            }
+            if (comma < 0) break
+            segStart = comma + 1
         }
         if (parsed.isEmpty()) return false
         counts.clear()
