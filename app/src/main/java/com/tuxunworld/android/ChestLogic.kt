@@ -125,10 +125,21 @@ class ChestStore {
         // Newest MAX_CHESTS non-empty (v6.101.0): the
         // old head-first write dropped every chest
         // past the first 512 from the save.
-        val kept = snapshot.filter { (_, slots) ->
-            slots.any { !it.isEmpty }
-        }.takeLast(MAX_CHESTS)
-        for ((key, slots) in kept) {
+        // Manual walk (v6.408.0): count non-empty,
+        // then skip the oldest excess in place.
+        var nonEmpty = 0
+        for ((_, slots) in snapshot) {
+            var any = false
+            for (slot in slots) if (!slot.isEmpty) { any = true; break }
+            if (any) nonEmpty++
+        }
+        var skip = nonEmpty - MAX_CHESTS
+        if (skip < 0) skip = 0
+        for ((key, slots) in snapshot) {
+            var any = false
+            for (slot in slots) if (!slot.isEmpty) { any = true; break }
+            if (!any) continue
+            if (skip > 0) { skip--; continue }
             if (written > 0) sb.append(';')
             sb.append(key.dim).append(',').append(key.x).append(',')
                 .append(key.y).append(',').append(key.z).append(':')
