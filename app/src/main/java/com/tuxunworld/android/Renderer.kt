@@ -15242,6 +15242,7 @@ void main() {
     // Desert door glint (v6.401.0): tiles 20/21/25/26/29/31 at 0.12.
     // Ember glint (v6.403.0): at 0.15.
     // Ground base glint (v6.405.0): at 0.06.
+    // Plank brick glint (v6.407.0): at 0.10.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
          cutTile == 16 || cutTile == 79 ||
@@ -15282,7 +15283,8 @@ void main() {
          (cutTile >= 190 && cutTile <= 193) ||
          (cutTile == 20 || cutTile == 21 || cutTile == 25 || cutTile == 26 || cutTile == 29 || cutTile == 31 ||
          (cutTile == 48 || cutTile == 52 || cutTile == 53 || cutTile == 55 || cutTile == 139 || cutTile == 140) ||
-         (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15)))) {
+         (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15) ||
+         (cutTile == 8 || cutTile == 10 || cutTile == 14 || cutTile == 17 || cutTile == 30 || cutTile == 32)))) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
@@ -15340,6 +15342,7 @@ void main() {
                        (cutTile == 20 || cutTile == 21 || cutTile == 25 || cutTile == 26 || cutTile == 29 || cutTile == 31) ? 0.12 :
                        (cutTile == 48 || cutTile == 52 || cutTile == 53 || cutTile == 55 || cutTile == 139 || cutTile == 140) ? 0.15 :
                        (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15) ? 0.06 :
+                       (cutTile == 8 || cutTile == 10 || cutTile == 14 || cutTile == 17 || cutTile == 30 || cutTile == 32) ? 0.10 :
                        cutTile == 106 ? 0.15 :
                        cutTile == 102 ? 0.25 :
                        (cutTile == 16 || cutTile == 79)
@@ -16170,6 +16173,7 @@ void main() {
     // Desert door glint (v6.401.0): tiles 20/21/25/26/29/31 at 0.12.
     // Ember glint (v6.403.0): at 0.15.
     // Ground base glint (v6.405.0): at 0.06.
+    // Plank brick glint (v6.407.0): at 0.10.
     if (uQuality >= 1.0 &&
         (alphaMul < 1.0 || cutTile == 22 ||
          cutTile == 16 || cutTile == 79 ||
@@ -16210,7 +16214,8 @@ void main() {
          (cutTile >= 190 && cutTile <= 193) ||
          (cutTile == 20 || cutTile == 21 || cutTile == 25 || cutTile == 26 || cutTile == 29 || cutTile == 31 ||
          (cutTile == 48 || cutTile == 52 || cutTile == 53 || cutTile == 55 || cutTile == 139 || cutTile == 140) ||
-         (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15)))) {
+         (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15) ||
+         (cutTile == 8 || cutTile == 10 || cutTile == 14 || cutTile == 17 || cutTile == 30 || cutTile == 32)))) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glint = smoothstep(0.86, 1.0, sparkle) *
@@ -16268,6 +16273,7 @@ void main() {
                        (cutTile == 20 || cutTile == 21 || cutTile == 25 || cutTile == 26 || cutTile == 29 || cutTile == 31) ? 0.12 :
                        (cutTile == 48 || cutTile == 52 || cutTile == 53 || cutTile == 55 || cutTile == 139 || cutTile == 140) ? 0.15 :
                        (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15) ? 0.06 :
+                       (cutTile == 8 || cutTile == 10 || cutTile == 14 || cutTile == 17 || cutTile == 30 || cutTile == 32) ? 0.10 :
                        cutTile == 106 ? 0.15 :
                        cutTile == 102 ? 0.25 :
                        (cutTile == 16 || cutTile == 79)
