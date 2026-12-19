@@ -64,10 +64,16 @@ class Experience {
     fun decode(text: String?) {
         reset()
         if (text.isNullOrBlank()) return
-        val parts = text.split(":")
-        if (parts.size != 2) return
-        val lv = parts[0].toIntOrNull() ?: return
-        val pt = parts[1].toIntOrNull() ?: return
+        // Scalar colon (v6.450.0): indexOf scan, no
+        // split list; format/bounds unchanged.
+        val colon = text.indexOf(':')
+        if (colon < 0 ||
+            text.indexOf(':', colon + 1) >= 0
+        ) return
+        val lv = text.substring(0, colon)
+            .toIntOrNull() ?: return
+        val pt = text.substring(colon + 1)
+            .toIntOrNull() ?: return
         if (lv < 0 || pt < 0) return
         level = lv.coerceAtMost(100000)
         points = pt.coerceAtMost(need() - 1)

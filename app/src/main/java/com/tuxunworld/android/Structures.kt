@@ -1171,42 +1171,50 @@ object MansionState {
     fun decode(text: String): LinkedHashMap<Long, Int> {
         val out = LinkedHashMap<Long, Int>()
         if (text.isEmpty()) return out
-        for (part in text.split(';')) {
-            val colon = part.indexOf(':')
-            if (colon <= 0) continue
-            val coords = part.substring(0, colon).split(',')
-            if (coords.size != 2) continue
-            val cx = coords[0].toIntOrNull() ?: continue
-            val cz = coords[1].toIntOrNull() ?: continue
-            val rawMask = part.substring(colon + 1)
-                .toIntOrNull() ?: continue
-            // Mask/coordinate bounds (v6.162.0): a
-            // corrupt mask of -1 marked every mansion
-            // guard (bits 0..11) and tower guard
-            // (bits 16/17) killed forever, and
-            // out-of-world coordinates ate slots of
-            // the 64-entry cap. Keep only legal bits;
-            // entries left empty or out of bounds
-            // drop. Legal saves are bit-identical.
-            if (rawMask < 0) continue
-            if ((cx < -20_000_000 || cx > 20_000_000) ||
-                (cz < -20_000_000 || cz > 20_000_000)
-            ) continue
-            val mask = rawMask and 0x30FFF
-            if (mask == 0) continue
-            // Duplicate keys move to the tail
-            // (v6.121.0): order is recency, a plain
-            // put kept the old slot.
-            val k = key(cx, cz)
-            out.remove(k)
-            out[k] = mask
-            if (out.size > MAX_ENTRIES) {
-                out.remove(out.keys.first())
+        // Scalar segments (v6.450.0): indexOf scan,
+        // no split lists; format/bounds unchanged.
+        var segStart = 0
+        while (true) {
+            val semi = text.indexOf(';', segStart)
+            val segEnd = if (semi < 0) text.length else semi
+            val colon = text.indexOf(':', segStart)
+            val comma = text.indexOf(',', segStart)
+            val comma2 = if (comma < 0 || comma >= colon) -1
+                else text.indexOf(',', comma + 1)
+            if (colon > segStart && colon < segEnd &&
+                comma > segStart && comma < colon &&
+                comma2 !in segStart until colon
+            ) {
+                val cx = text.substring(segStart, comma)
+                    .toIntOrNull()
+                val cz = text.substring(comma + 1, colon)
+                    .toIntOrNull()
+                val rawMask = text.substring(colon + 1, segEnd)
+                    .toIntOrNull()
+                // Mask/coordinate bounds (v6.162.0).
+                if (cx != null && cz != null &&
+                    rawMask != null && rawMask >= 0 &&
+                    cx >= -20_000_000 && cx <= 20_000_000 &&
+                    cz >= -20_000_000 && cz <= 20_000_000
+                ) {
+                    val mask = rawMask and 0x30FFF
+                    if (mask != 0) {
+                        // Duplicate keys move to the tail
+                        // (v6.121.0).
+                        val k = key(cx, cz)
+                        out.remove(k)
+                        out[k] = mask
+                        if (out.size > MAX_ENTRIES) {
+                            out.remove(out.keys.first())
+                        }
+                    }
+                }
             }
+            if (semi < 0) break
+            segStart = semi + 1
         }
         return out
     }
-
     /**
      * Record/refresh one entry as most-recent
      * (v6.121.0): revisiting a manor or killing
