@@ -11,9 +11,27 @@ package com.tuxunworld.android
 object UiLogic {
 
     /** Split a query into lowercase terms (space separated). */
-    fun terms(query: String): List<String> =
-        query.lowercase().split(Regex("\\s+"))
-            .filter { it.isNotEmpty() }
+    fun terms(query: String): List<String> {
+        // Manual scan (v6.416.0): no Regex build per call.
+        val lower = query.lowercase()
+        val out = ArrayList<String>()
+        var start = -1
+        for (i in lower.indices) {
+            val c = lower[i]
+            val ws = c == ' ' || c == '\t' || c == '\n' ||
+                c == '\u000B' || c == '\u000C' || c == '\r'
+            if (ws) {
+                if (start >= 0) {
+                    out.add(lower.substring(start, i))
+                    start = -1
+                }
+            } else if (start < 0) {
+                start = i
+            }
+        }
+        if (start >= 0) out.add(lower.substring(start))
+        return out
+    }
 
     /**
      * True when every query term appears in the haystack
@@ -23,8 +41,13 @@ object UiLogic {
     fun matches(query: String, vararg fields: String): Boolean {
         val ts = terms(query)
         if (ts.isEmpty()) return true
-        val hay = fields.joinToString(" ").lowercase()
-        return ts.all { hay.contains(it) }
+        // Per-field check (v6.416.0): terms carry no
+        // whitespace, so a joined haystack could never
+        // match across a field boundary either.
+        val lowered = Array(fields.size) { fields[it].lowercase() }
+        return ts.all { term ->
+            lowered.any { it.contains(term) }
+        }
     }
 
     /** Filter item ids by a search query over name/desc/cat. */
@@ -35,10 +58,26 @@ object UiLogic {
         describe: (Int) -> String,
         category: (Int) -> String
     ): List<Int> {
-        if (terms(query).isEmpty()) return items
-        return items.filter {
-            matches(query, name(it), describe(it), category(it))
+        // Terms once (v6.416.0): was re-split and
+        // re-joined for every catalog item.
+        val ts = terms(query)
+        if (ts.isEmpty()) return items
+        val out = ArrayList<Int>()
+        for (item in items) {
+            val n = name(item).lowercase()
+            val d = describe(item).lowercase()
+            val c = category(item).lowercase()
+            var ok = true
+            for (term in ts) {
+                if (!n.contains(term) && !d.contains(term) &&
+                    !c.contains(term)) {
+                    ok = false
+                    break
+                }
+            }
+            if (ok) out.add(item)
         }
+        return out
     }
 
     /**

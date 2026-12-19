@@ -24,8 +24,8 @@ class V63280Test {
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/Villager.kt").readText().contains("timeOfDay in"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 566"))
+        assertTrue(gradle.contains("versionCode = 567"))
         assertTrue(gradle.contains(
-            "versionName = \"6.415.0\""))
+            "versionName = \"6.416.0\""))
     }
 }
