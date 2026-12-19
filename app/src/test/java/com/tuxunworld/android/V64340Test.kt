@@ -20,7 +20,7 @@ class V64340Test {
         val ren = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
-        assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/Inventory.kt").readText().contains("Scalar decode (v6.434.0)"))
+        assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/Inventory.kt").readText().contains("Scalar segments (v6.444.0)"))
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/Inventory.kt").readText().contains("split(\",\")"))
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/Inventory.kt").readText().contains("split(\":\")"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
