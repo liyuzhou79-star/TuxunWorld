@@ -16992,13 +16992,17 @@ void main() {
     }
     col = mix(col, uFogColor, fogAmt);
     if (uQuality >= 2.0) {
-        float sunAmt = pow(max(dot(
-            normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
+        float sunDot = max(dot(
+            normalize(vWorld - uCam), uSunDir), 0.0);
+        float sunAmt = pow(sunDot, 6.0) +
+            0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
         col += uSunTint * sunAmt * fogAmt * 0.10;
     } else if (uQuality >= 1.0) {
         // Basic sun inscatter (v6.353.0): half strength.
-        float sunAmt = pow(max(dot(
-            normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
+        float sunDot = max(dot(
+            normalize(vWorld - uCam), uSunDir), 0.0);
+        float sunAmt = pow(sunDot, 6.0) +
+            0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
         col += uSunTint * sunAmt * fogAmt * 0.05;
     }
     // Dither (v6.213.0): sub-LSB screen hash breaks
@@ -17279,13 +17283,17 @@ void main() {
     }
     col = mix(col, uFogColor, fogAmt);
     if (uQuality >= 2.0) {
-        float sunAmt = pow(max(dot(
-            normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
+        float sunDot = max(dot(
+            normalize(vWorld - uCam), uSunDir), 0.0);
+        float sunAmt = pow(sunDot, 6.0) +
+            0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
         col += uSunTint * sunAmt * fogAmt * 0.10;
     } else if (uQuality >= 1.0) {
         // Basic sun inscatter (v6.353.0): half strength.
-        float sunAmt = pow(max(dot(
-            normalize(vWorld - uCam), uSunDir), 0.0), 6.0);
+        float sunDot = max(dot(
+            normalize(vWorld - uCam), uSunDir), 0.0);
+        float sunAmt = pow(sunDot, 6.0) +
+            0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
         col += uSunTint * sunAmt * fogAmt * 0.05;
     }
     // Dither (v6.213.0): sub-LSB screen hash breaks

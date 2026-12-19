@@ -26,8 +26,8 @@ class V63880Test {
         assertTrue(Survival.Biome.entries[0] == Survival.Biome.values()[0])
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 581"))
+        assertTrue(gradle.contains("versionCode = 582"))
         assertTrue(gradle.contains(
-            "versionName = \"6.430.0\""))
+            "versionName = \"6.431.0\""))
     }
 }
