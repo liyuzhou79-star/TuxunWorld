@@ -91,8 +91,18 @@ object HudLayout {
 
     inline fun defaultLayout(): FloatArray = FloatArray(LAYOUT_COUNT * 2)
 
-    inline fun encodeLayout(layout: FloatArray): String =
-        layout.joinToString(",") { it.toInt().toString() }
+    fun encodeLayout(layout: FloatArray): String {
+        // Manual build (v6.404.0): direct append, same bytes.
+        if (layout.isEmpty()) return ""
+        val sb = StringBuilder()
+        var i = 0
+        while (i < layout.size) {
+            if (i > 0) sb.append(',')
+            sb.append(layout[i].toInt())
+            i++
+        }
+        return sb.toString()
+    }
 
     fun decodeLayout(text: String?): FloatArray {
         val out = defaultLayout()
