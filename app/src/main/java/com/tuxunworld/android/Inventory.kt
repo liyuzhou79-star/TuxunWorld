@@ -225,14 +225,25 @@ class Inventory {
             // arrangement; same rule as the bag decode
             // (v6.105.0). Bad/negative slots go empty,
             // good slots keep their place.
-            val parts = text.split(',')
+            // Scalar slots (v6.446.0): indexOf scan,
+            // no split list; format/bounds unchanged.
             val out = ArrayList<Int>(fallback.size)
-            // Fallback scan hoist (v6.258.0): while.
             val fallbackCount = fallback.size
+            var segStart = 0
             var i = -1
             while (++i < fallbackCount) {
-                val id = parts.getOrNull(i)
-                    ?.toIntOrNull() ?: 0
+                val id = if (segStart > text.length) 0 else {
+                    val comma = text.indexOf(',', segStart)
+                    val segEnd = if (comma < 0) {
+                        text.length
+                    } else comma
+                    val v = text.substring(segStart, segEnd)
+                        .toIntOrNull() ?: 0
+                    segStart = if (comma < 0) {
+                        text.length + 1
+                    } else comma + 1
+                    v
+                }
                 out.add(
                     if (id <= 0 || !isKnownItem(id)) 0 else id
                 )
@@ -425,15 +436,33 @@ object BagSlots {
 
     /** Tolerant per-cell decode; bad cells go empty. */
     fun decodeLayout(text: String?): List<Int> {
-        val parts = text?.split(',') ?: emptyList()
-        return List(STORAGE_SLOTS) { i ->
-            val id = parts.getOrNull(i)?.toIntOrNull() ?: 0
-            if (id <= 0 || !Inventory.isKnownItem(id)) {
-                0
-            } else {
-                id
+        // Scalar cells (v6.446.0): indexOf scan, no
+        // split list; format/bounds unchanged.
+        val out = ArrayList<Int>(STORAGE_SLOTS)
+        var segStart = 0
+        var i = 0
+        while (i < STORAGE_SLOTS) {
+            val id = if (text == null ||
+                segStart > text.length
+            ) 0 else {
+                val comma = text.indexOf(',', segStart)
+                val segEnd = if (comma < 0) {
+                    text.length
+                } else comma
+                val v = text.substring(segStart, segEnd)
+                    .toIntOrNull() ?: 0
+                segStart = if (comma < 0) {
+                    text.length + 1
+                } else comma + 1
+                v
             }
+            out.add(
+                if (id <= 0 || !Inventory.isKnownItem(id)) 0
+                else id
+            )
+            i++
         }
+        return out
     }
 
     /** Pad a survival display list to whole 9-cell rows. */
