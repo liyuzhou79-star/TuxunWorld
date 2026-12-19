@@ -107,11 +107,14 @@ object HudLayout {
     fun decodeLayout(text: String?): FloatArray {
         val out = defaultLayout()
         if (text.isNullOrBlank()) return out
-        val parts = text.split(",")
-        // Panel scan hoist (v6.254.0): while steps.
+        // Scalar layout decode (v6.452.0): comma
+        // indices, no split sub-list on every load.
         val outCount = out.size
+        var start = 0
         var i = -1
         while (++i < outCount) {
+            val comma = text.indexOf(',', start)
+            val end = if (comma < 0) text.length else comma
             // Finite + clamped (v6.128.0): a corrupt
             // or hand-edited preference holding NaN /
             // Infinity / 1e30 used to be accepted
@@ -121,12 +124,15 @@ object HudLayout {
             // only ever produces on-screen offsets, so
             // +/-1000dp keeps every legal layout and
             // bad entries fall back to the default 0.
-            val v = parts.getOrNull(i)?.toFloatOrNull()
+            val v = text.substring(start, end)
+                .toFloatOrNull()
             out[i] = if (v != null && v.isFinite()) {
                 v.coerceIn(-1000f, 1000f)
             } else {
                 0f
             }
+            if (comma < 0) break
+            start = comma + 1
         }
         return out
     }

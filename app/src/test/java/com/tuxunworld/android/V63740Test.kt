@@ -25,8 +25,8 @@ class V63740Test {
         assertTrue(src.contains("val owned = allItems.filter"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 602"))
+        assertTrue(gradle.contains("versionCode = 603"))
         assertTrue(gradle.contains(
-            "versionName = \"6.451.0\""))
+            "versionName = \"6.452.0\""))
     }
 }
