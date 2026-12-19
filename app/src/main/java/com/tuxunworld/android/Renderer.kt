@@ -15912,6 +15912,9 @@ void main() {
             clamp(1.05 - uBright, 0.0, 0.45);
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+    // Fog soft knee (v6.419.0): smoothstep shaping
+    // keeps mid-distance clearer, ring still caps far.
+    fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
@@ -15971,6 +15974,9 @@ void main() {
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+    // Fog soft knee (v6.419.0): smoothstep shaping
+    // keeps mid-distance clearer, ring still caps far.
+    fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
@@ -16951,6 +16957,9 @@ void main() {
             clamp(1.0 - vDist / 90.0, 0.0, 1.0);
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+    // Fog soft knee (v6.419.0): smoothstep shaping
+    // keeps mid-distance clearer, ring still caps far.
+    fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
     float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
@@ -17234,6 +17243,9 @@ void main() {
             clamp(1.0 - vDist / 90.0, 0.0, 1.0);
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+    // Fog soft knee (v6.419.0): smoothstep shaping
+    // keeps mid-distance clearer, ring still caps far.
+    fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
     float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
@@ -17330,6 +17342,9 @@ void main() {
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+    // Fog soft knee (v6.419.0): smoothstep shaping
+    // keeps mid-distance clearer, ring still caps far.
+    fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     float fadeFog = 1.0 - uChunkFade;
     col = mix(col, uFogColor,
