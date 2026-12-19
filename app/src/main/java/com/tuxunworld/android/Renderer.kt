@@ -15930,7 +15930,8 @@ void main() {
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
     col += (fract(sin(dot(gl_FragCoord.xy,
-        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
@@ -15992,7 +15993,8 @@ void main() {
     // Fallback dither (v6.363.0): same fog banding
     // break as the main fragment.
     col += (fract(sin(dot(gl_FragCoord.xy,
-        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a);
 }
@@ -17000,7 +17002,8 @@ void main() {
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
     col += (fract(sin(dot(gl_FragCoord.xy,
-        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
@@ -17284,7 +17287,8 @@ void main() {
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
     col += (fract(sin(dot(gl_FragCoord.xy,
-        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
@@ -17363,7 +17367,8 @@ void main() {
     // Fallback dither (v6.363.0): same fog banding
     // break as the main fragment.
     col += (fract(sin(dot(gl_FragCoord.xy,
-        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
+        (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0)) / 255.0; // Fog dither scale (v6.427.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
 }
