@@ -365,22 +365,32 @@ object ExploredMap {
         // evict oldest (keep newest, like encode).
         val out = LinkedHashSet<Long>()
         if (text.isNullOrEmpty()) return out
-        for (part in text.split(';')) {
-            val comma = part.indexOf(',')
-            if (comma <= 0) continue
-            val cx = part.substring(0, comma).toIntOrNull() ?: continue
-            val cz = part.substring(comma + 1).toIntOrNull() ?: continue
-            if (cx < -1000000 || cx > 1000000 ||
-                cz < -1000000 || cz > 1000000
-            ) {
-                continue
+        // Scalar explored decode (v6.454.0):
+        // semicolon/comma indices, no split list.
+        var start = 0
+        while (start <= text.length) {
+            val semi = text.indexOf(';', start)
+            val end = if (semi < 0) text.length else semi
+            val comma = text.indexOf(',', start)
+            if (comma > start && comma < end) {
+                val cx = text.substring(start, comma)
+                    .toIntOrNull()
+                val cz = text.substring(comma + 1, end)
+                    .toIntOrNull()
+                if (cx != null && cz != null &&
+                    cx >= -1000000 && cx <= 1000000 &&
+                    cz >= -1000000 && cz <= 1000000
+                ) {
+                    val k = key(cx, cz)
+                    out.remove(k)
+                    out.add(k)
+                    if (out.size > MAX_ENTRIES) {
+                        out.remove(out.first())
+                    }
+                }
             }
-            val k = key(cx, cz)
-            out.remove(k)
-            out.add(k)
-            if (out.size > MAX_ENTRIES) {
-                out.remove(out.first())
-            }
+            if (semi < 0) break
+            start = semi + 1
         }
         return out
     }
