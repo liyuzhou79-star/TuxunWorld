@@ -16941,7 +16941,9 @@ void main() {
             vec3 viewDir = normalize(uCam - vWorld);
             float fres = pow(
                 1.0 - clamp(viewDir.y, 0.0, 1.0), 2.0);
-            float refl = (0.16 + 0.38 * fres) *
+            float fresKnee = fres * fres *
+                (3.0 - 2.0 * fres); // Fresnel knee (v6.433.0)
+            float refl = (0.16 + 0.38 * fresKnee) *
                 clamp(1.0 - vDist / 160.0, 0.0, 1.0);
             col = mix(col, uSkyColor * 1.15, refl);
             float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
@@ -16960,7 +16962,8 @@ void main() {
         float bfres = pow(1.0 - clamp(
             normalize(uCam - vWorld).y, 0.0, 1.0), 2.0);
         col = mix(col, uSkyColor * 1.08,
-            (0.06 + 0.14 * bfres) *
+            (0.06 + 0.14 * bfres * bfres *
+                (3.0 - 2.0 * bfres)) * // Fresnel knee (v6.433.0)
             clamp(1.0 - vDist / 140.0, 0.0, 1.0));
         // Basic caustic (v6.355.0): cheap sparkle.
         float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
@@ -17234,7 +17237,9 @@ void main() {
             vec3 viewDir = normalize(uCam - vWorld);
             float fres = pow(
                 1.0 - clamp(viewDir.y, 0.0, 1.0), 2.0);
-            float refl = (0.16 + 0.38 * fres) *
+            float fresKnee = fres * fres *
+                (3.0 - 2.0 * fres); // Fresnel knee (v6.433.0)
+            float refl = (0.16 + 0.38 * fresKnee) *
                 clamp(1.0 - vDist / 160.0, 0.0, 1.0);
             col = mix(col, uSkyColor * 1.15, refl);
             float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
@@ -17253,7 +17258,8 @@ void main() {
         float bfres = pow(1.0 - clamp(
             normalize(uCam - vWorld).y, 0.0, 1.0), 2.0);
         col = mix(col, uSkyColor * 1.08,
-            (0.06 + 0.14 * bfres) *
+            (0.06 + 0.14 * bfres * bfres *
+                (3.0 - 2.0 * bfres)) * // Fresnel knee (v6.433.0)
             clamp(1.0 - vDist / 140.0, 0.0, 1.0));
         // Basic caustic (v6.355.0): cheap sparkle.
         float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
