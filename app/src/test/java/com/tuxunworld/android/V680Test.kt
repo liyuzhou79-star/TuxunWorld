@@ -101,7 +101,7 @@ class V680Test {
         assertTrue(heightAsset.length() > 1_000_000)
         assertTrue(biomeAsset.length() > 100_000)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 580"))
-        assertTrue(gradle.contains("versionName = \"6.429.0\""))
+        assertTrue(gradle.contains("versionCode = 581"))
+        assertTrue(gradle.contains("versionName = \"6.430.0\""))
     }
 }

@@ -709,14 +709,22 @@ object Rail {
             // near origin and keep millimetre precision
             // at +/-10M instead of snapping to whole
             // blocks through Float.
-            val nums = f.drop(1).map { it.toDoubleOrNull() }
-            if (nums.any { it == null || !it.isFinite() }) continue
-            val x = nums[0]!!.coerceIn(-2e7, 2e7)
-            val y = nums[1]!!.toFloat().coerceIn(0f, 4096f)
-            val z = nums[2]!!.coerceIn(-2e7, 2e7)
-            val vx = nums[3]!!.toFloat()
+            // Scalar parse (v6.430.0): no drop/map lists.
+            val x0 = f[1].toDoubleOrNull() ?: continue
+            val y0 = f[2].toDoubleOrNull() ?: continue
+            val z0 = f[3].toDoubleOrNull() ?: continue
+            val vx0 = f[4].toDoubleOrNull() ?: continue
+            val vz0 = f[5].toDoubleOrNull() ?: continue
+            if (!x0.isFinite() || !y0.isFinite() ||
+                !z0.isFinite() || !vx0.isFinite() ||
+                !vz0.isFinite()
+            ) continue
+            val x = x0.coerceIn(-2e7, 2e7)
+            val y = y0.toFloat().coerceIn(0f, 4096f)
+            val z = z0.coerceIn(-2e7, 2e7)
+            val vx = vx0.toFloat()
                 .coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
-            val vz = nums[4]!!.toFloat()
+            val vz = vz0.toFloat()
                 .coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
             val cart = Minecart(
                 id++, x.toFloat(), y, z.toFloat(), vx, vz,
