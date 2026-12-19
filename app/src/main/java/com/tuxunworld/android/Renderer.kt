@@ -10619,11 +10619,18 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             spawnParticles(hit.x, hit.y, hit.z, hit.block, 16)
             onPlace?.invoke(hit.block)
             gainXp(Experience.XP_HARVEST)
-            onToast?.invoke(
-                "收获：" + yield.entries.joinToString("、") {
-                    "${Items.name(it.key)}×${it.value}"
-                }
-            )
+            // Manual build (v6.420.0): no joinToString
+            // lambda on the harvest toast, same text.
+            val harvestSb = StringBuilder("收获：")
+            var harvestFirst = true
+            for ((itemId, count) in yield) {
+                if (!harvestFirst) harvestSb.append('、')
+                harvestFirst = false
+                harvestSb.append(Items.name(itemId))
+                harvestSb.append('×')
+                harvestSb.append(count)
+            }
+            onToast?.invoke(harvestSb.toString())
             onEdit?.invoke()
             return
         }
