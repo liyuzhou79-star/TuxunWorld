@@ -1183,7 +1183,7 @@ object MansionState {
                 else text.indexOf(',', comma + 1)
             if (colon > segStart && colon < segEnd &&
                 comma > segStart && comma < colon &&
-                comma2 !in segStart until colon
+                !(comma2 >= segStart && comma2 < colon)
             ) {
                 val cx = text.substring(segStart, comma)
                     .toIntOrNull()
