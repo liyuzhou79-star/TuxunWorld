@@ -699,40 +699,53 @@ object Rail {
         if (text.isNullOrBlank()) return emptyList()
         val out = ArrayList<Minecart>()
         var id = firstId
-        for (part in text.split(";")) {
+        // Scalar segments (v6.440.0): indexOf scan, no
+        // split lists; format and bounds unchanged.
+        var segStart = 0
+        while (true) {
             if (out.size >= MAX_CARTS) break
-            val f = part.split(",")
-            if (f.size != 6) continue
-            val dim = f[0].toIntOrNull() ?: continue
-            // Double read (v1.82.0): the text format is
-            // unchanged, so old saves parse identically
-            // near origin and keep millimetre precision
-            // at +/-10M instead of snapping to whole
-            // blocks through Float.
-            // Scalar parse (v6.430.0): no drop/map lists.
-            val x0 = f[1].toDoubleOrNull() ?: continue
-            val y0 = f[2].toDoubleOrNull() ?: continue
-            val z0 = f[3].toDoubleOrNull() ?: continue
-            val vx0 = f[4].toDoubleOrNull() ?: continue
-            val vz0 = f[5].toDoubleOrNull() ?: continue
-            if (!x0.isFinite() || !y0.isFinite() ||
-                !z0.isFinite() || !vx0.isFinite() ||
-                !vz0.isFinite()
-            ) continue
-            val x = x0.coerceIn(-2e7, 2e7)
-            val y = y0.toFloat().coerceIn(0f, 4096f)
-            val z = z0.coerceIn(-2e7, 2e7)
-            val vx = vx0.toFloat()
-                .coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
-            val vz = vz0.toFloat()
-                .coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
-            val cart = Minecart(
-                id++, x.toFloat(), y, z.toFloat(), vx, vz,
-                dim.coerceIn(0, 1)
-            )
-            cart.xD = x
-            cart.zD = z
-            out.add(cart)
+            val semi = text.indexOf(';', segStart)
+            val segEnd = if (semi < 0) text.length else semi
+            val nextStart = if (semi < 0) -1 else semi + 1
+            val c1 = text.indexOf(',', segStart)
+            val c2 = if (c1 in segStart until segEnd) text.indexOf(',', c1 + 1) else -1
+            val c3 = if (c2 in segStart until segEnd) text.indexOf(',', c2 + 1) else -1
+            val c4 = if (c3 in segStart until segEnd) text.indexOf(',', c3 + 1) else -1
+            val c5 = if (c4 in segStart until segEnd) text.indexOf(',', c4 + 1) else -1
+            val c6 = if (c5 in segStart until segEnd) text.indexOf(',', c5 + 1) else -1
+            if (c1 in segStart until segEnd && c2 in segStart until segEnd &&
+                c3 in segStart until segEnd && c4 in segStart until segEnd &&
+                c5 in segStart until segEnd && c6 !in segStart until segEnd
+            ) {
+                val dim = text.substring(segStart, c1).toIntOrNull()
+                val x0 = text.substring(c1 + 1, c2).toDoubleOrNull()
+                val y0 = text.substring(c2 + 1, c3).toDoubleOrNull()
+                val z0 = text.substring(c3 + 1, c4).toDoubleOrNull()
+                val vx0 = text.substring(c4 + 1, c5).toDoubleOrNull()
+                val vz0 = text.substring(c5 + 1, segEnd).toDoubleOrNull()
+                if (dim != null && x0 != null && y0 != null && z0 != null &&
+                    vx0 != null && vz0 != null && x0.isFinite() &&
+                    y0.isFinite() && z0.isFinite() && vx0.isFinite() &&
+                    vz0.isFinite()
+                ) {
+                    val x = x0.coerceIn(-2e7, 2e7)
+                    val y = y0.toFloat().coerceIn(0f, 4096f)
+                    val z = z0.coerceIn(-2e7, 2e7)
+                    val vx = vx0.toFloat()
+                        .coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
+                    val vz = vz0.toFloat()
+                        .coerceIn(-HARD_MAX_SPEED, HARD_MAX_SPEED)
+                    val cart = Minecart(
+                        id++, x.toFloat(), y, z.toFloat(), vx, vz,
+                        dim.coerceIn(0, 1)
+                    )
+                    cart.xD = x
+                    cart.zD = z
+                    out.add(cart)
+                }
+            }
+            if (nextStart < 0) break
+            segStart = nextStart
         }
         return out
     }
