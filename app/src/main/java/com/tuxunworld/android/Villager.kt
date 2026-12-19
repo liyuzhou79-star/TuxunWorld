@@ -410,11 +410,32 @@ class VillagerBook {
         for (state in states.values) state.restock()
     }
 
-    fun encode(): String = states.entries
-        .toList().takeLast(MAX_STATES)
-        .joinToString(";") { (k, v) ->
-            k + ":" + v.affection + ":" + v.stock.joinToString("-")
+    fun encode(): String {
+        // Manual build (v6.398.0): no entry list,
+        // takeLast copy or joinToString lambdas on
+        // the save path. Newest MAX_STATES, same
+        // order and bytes as before.
+        if (states.isEmpty()) return ""
+        var skip = states.size - MAX_STATES
+        if (skip < 0) skip = 0
+        val sb = StringBuilder()
+        for ((k, v) in states) {
+            if (skip > 0) {
+                skip--
+                continue
+            }
+            if (sb.isNotEmpty()) sb.append(';')
+            sb.append(k).append(':').append(v.affection)
+                .append(':')
+            var i = 0
+            while (i < v.stock.size) {
+                if (i > 0) sb.append('-')
+                sb.append(v.stock[i])
+                i++
+            }
         }
+        return sb.toString()
+    }
 
     /** Tolerant decode: garbage entries are skipped, never crash. */
     fun decode(text: String?) {
