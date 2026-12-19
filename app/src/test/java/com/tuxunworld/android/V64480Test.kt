@@ -1,0 +1,31 @@
+package com.tuxunworld.android
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class V64480Test {
+    private fun repoFile(path: String): File {
+        var dir: File? = File(System.getProperty("user.dir"))
+        while (dir != null) {
+            val f = File(dir, path)
+            if (f.exists()) return f
+            dir = dir.parentFile
+        }
+        return File(path)
+    }
+
+    @Test
+    fun chestDecodeScalar() {
+        val src = repoFile(
+            "app/src/main/java/com/tuxunworld/android/ChestLogic.kt"
+        ).readText()
+        assertTrue(src.contains("Scalar segments (v6.448.0)"))
+        assertTrue(!src.contains(".split("))
+        assertTrue(TemplateIsolation.TABLE.size >= 70)
+        val gradle = repoFile("app/build.gradle.kts").readText()
+        assertTrue(gradle.contains("versionCode = 599"))
+        assertTrue(gradle.contains(
+            "versionName = \"6.448.0\""))
+    }
+}

@@ -26,8 +26,8 @@ class V63960Test {
         assertTrue(BagStacks.creativeStacks(emptyList()).all { it.count == Inventory.MAX_STACK })
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 598"))
+        assertTrue(gradle.contains("versionCode = 599"))
         assertTrue(gradle.contains(
-            "versionName = \"6.447.0\""))
+            "versionName = \"6.448.0\""))
     }
 }

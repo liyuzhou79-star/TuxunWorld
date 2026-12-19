@@ -20,12 +20,12 @@ class V64360Test {
         val ren = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
-        assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/ChestLogic.kt").readText().contains("Scalar decode (v6.436.0)"))
+        assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/ChestLogic.kt").readText().contains("Scalar segments (v6.448.0)"))
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/ChestLogic.kt").readText().contains("substring(0, colon).split"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 598"))
+        assertTrue(gradle.contains("versionCode = 599"))
         assertTrue(gradle.contains(
-            "versionName = \"6.447.0\""))
+            "versionName = \"6.448.0\""))
     }
 }

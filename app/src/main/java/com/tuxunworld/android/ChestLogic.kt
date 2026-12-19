@@ -164,71 +164,105 @@ class ChestStore {
     fun decode(text: String?) {
         chests.clear()
         if (text.isNullOrBlank()) return
-        for (entry in text.split(';')) {
-            // Keep the newest MAX_CHESTS (v6.116.0):
-            // encode writes recent-first tail, so a
-            // head-first break here dropped the newest
-            // chests whenever the text held over 512.
-            val colon = entry.indexOf(':')
-            if (colon <= 0) continue
-            // Scalar decode (v6.436.0): comma indices
-            // in place, no coord sub-string/list.
-            val c1 = entry.indexOf(',')
-            val c2 = if (c1 < 0) -1 else
-                entry.indexOf(',', c1 + 1)
-            val c3 = if (c2 < 0) -1 else
-                entry.indexOf(',', c2 + 1)
-            if (c1 <= 0 || c2 <= c1 || c3 <= c2 ||
-                c3 >= colon ||
-                entry.indexOf(',', c3 + 1).let {
-                    it in 0 until colon
+        // Scalar segments (v6.448.0): indexOf scan,
+        // no split lists; format/bounds unchanged.
+        // Keep the newest MAX_CHESTS (v6.116.0).
+        var segStart = 0
+        while (true) {
+            val semi = text.indexOf(';', segStart)
+            val segEnd = if (semi < 0) text.length else semi
+            val colon = text.indexOf(':', segStart)
+            if (colon > segStart && colon < segEnd) {
+                val c1 = text.indexOf(',', segStart)
+                val c2 = if (c1 < 0 || c1 >= colon) -1 else
+                    text.indexOf(',', c1 + 1)
+                val c3 = if (c2 < 0 || c2 >= colon) -1 else
+                    text.indexOf(',', c2 + 1)
+                val c4 = if (c3 < 0 || c3 >= colon) -1 else
+                    text.indexOf(',', c3 + 1)
+                if (c1 > segStart && c2 > c1 && c3 > c2 &&
+                    c3 < colon && c4 !in segStart until colon
+                ) {
+                    val dim = text.substring(segStart, c1)
+                        .toIntOrNull()
+                    val x = text.substring(c1 + 1, c2)
+                        .toIntOrNull()
+                    val y = text.substring(c2 + 1, c3)
+                        .toIntOrNull()
+                    val z = text.substring(c3 + 1, colon)
+                        .toIntOrNull()
+                    if (dim != null && x != null &&
+                        y != null && z != null &&
+                        dim in 0..1 && y in 0..4096 &&
+                        x in -20_000_000..20_000_000 &&
+                        z in -20_000_000..20_000_000
+                    ) {
+                        val slots = MutableList(SLOTS) {
+                            SlotStack.EMPTY
+                        }
+                        var partStart = colon + 1
+                        var i = 0
+                        while (i < SLOTS &&
+                            partStart <= segEnd
+                        ) {
+                            val comma = text.indexOf(
+                                ',', partStart)
+                            val partEnd = if (comma < 0 ||
+                                comma > segEnd
+                            ) segEnd else comma
+                            if (partEnd > partStart &&
+                                !(partEnd == partStart + 1 &&
+                                    text[partStart] == '0')
+                            ) {
+                                val dot = text.indexOf(
+                                    '.', partStart)
+                                if (dot > partStart &&
+                                    dot < partEnd
+                                ) {
+                                    val item = text.substring(
+                                        partStart, dot)
+                                        .toIntOrNull()
+                                    val count = text.substring(
+                                        dot + 1, partEnd)
+                                        .toIntOrNull()
+                                    // Known items only
+                                    // (v6.171.0).
+                                    if (item != null &&
+                                        count != null &&
+                                        item > 0 && count > 0 &&
+                                        Inventory.isKnownItem(item)
+                                    ) {
+                                        slots[i] = SlotStack(
+                                            item,
+                                            minOf(count,
+                                                Inventory.MAX_STACK)
+                                        )
+                                    }
+                                }
+                            }
+                            if (comma < 0 || comma >= segEnd) {
+                                partStart = segEnd + 1
+                            } else {
+                                partStart = comma + 1
+                            }
+                            i++
+                        }
+                        if (slots.any { !it.isEmpty }) {
+                            val key = ChestKey(dim, x, y, z)
+                            chests.remove(key)
+                            chests[key] = slots
+                            while (chests.size > MAX_CHESTS) {
+                                chests.remove(
+                                    chests.keys.first())
+                            }
+                        }
+                    }
                 }
-            ) continue
-            val dim = entry.substring(0, c1)
-                .toIntOrNull() ?: continue
-            val x = entry.substring(c1 + 1, c2)
-                .toIntOrNull() ?: continue
-            val y = entry.substring(c2 + 1, c3)
-                .toIntOrNull() ?: continue
-            val z = entry.substring(c3 + 1, colon)
-                .toIntOrNull() ?: continue
-            // Bounds hoist VII (v6.324.0): direct
-            // comparisons, no range contains.
-            if (dim < 0 || dim > 1 ||
-                y < 0 || y > 4096) continue
-            if (x < -20_000_000 || x > 20_000_000 ||
-                z < -20_000_000 || z > 20_000_000
-            ) continue
-            val slots = MutableList(SLOTS) { SlotStack.EMPTY }
-            val parts = entry.substring(colon + 1).split(',')
-            for ((i, part) in parts.withIndex()) {
-                if (i >= SLOTS) break
-                if (part == "0" || part.isEmpty()) continue
-                val dot = part.indexOf('.')
-                if (dot <= 0) continue
-                val item = part.substring(0, dot).toIntOrNull() ?: continue
-                val count = part.substring(dot + 1).toIntOrNull() ?: continue
-                // Known items only (v6.171.0): a fake
-                // id in a chest slot moved into the bag
-                // on take-out, past the bag decode guard.
-                if (item <= 0 || count <= 0 ||
-                    !Inventory.isKnownItem(item)
-                ) continue
-                slots[i] = SlotStack(
-                    item, minOf(count, Inventory.MAX_STACK)
-                )
             }
-            if (slots.any { !it.isEmpty }) {
-                val key = ChestKey(dim, x, y, z)
-                chests.remove(key)
-                chests[key] = slots
-                while (chests.size > MAX_CHESTS) {
-                    chests.remove(chests.keys.first())
-                }
-            }
+            if (semi < 0) break
+            segStart = semi + 1
         }
     }
-
     // SLOTS / MAX_CHESTS live in the companion above
     // alongside encodeSnapshot (v1.89.0).
 }
