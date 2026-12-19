@@ -88,9 +88,24 @@ class ChestStore {
      * case 512 chests x 27 slots of formatting).
      * Later chest edits never leak into the snapshot.
      */
-    fun snapshot(): List<Pair<ChestKey, List<SlotStack>>> =
-        chests.entries.toList().takeLast(MAX_RESIDENT)
-            .map { (key, slots) -> key to ArrayList(slots) }
+    fun snapshot(): List<Pair<ChestKey, List<SlotStack>>> {
+        // Manual walk (v6.400.0): no entry list,
+        // takeLast copy or map lambda; newest
+        // MAX_RESIDENT in the same order.
+        var skip = chests.size - MAX_RESIDENT
+        if (skip < 0) skip = 0
+        val out = ArrayList<Pair<ChestKey, List<SlotStack>>>(
+            minOf(chests.size, MAX_RESIDENT)
+        )
+        for ((key, slots) in chests) {
+            if (skip > 0) {
+                skip--
+                continue
+            }
+            out.add(key to ArrayList(slots))
+        }
+        return out
+    }
 
     fun encode(): String = encodeSnapshot(snapshot())
 
