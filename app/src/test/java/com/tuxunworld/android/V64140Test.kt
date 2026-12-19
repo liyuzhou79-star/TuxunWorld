@@ -29,8 +29,8 @@ class V64140Test {
         assertTrue(!ench.contains("parts." + "joinToString"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 567"))
+        assertTrue(gradle.contains("versionCode = 568"))
         assertTrue(gradle.contains(
-            "versionName = \"6.416.0\""))
+            "versionName = \"6.417.0\""))
     }
 }
