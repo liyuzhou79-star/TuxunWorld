@@ -2900,7 +2900,7 @@ class MainActivity : Activity() {
                 )
                 .map { SlotStack(it.second, Inventory.MAX_STACK) }
         }
-        return BagStacks.fromCounts(state.inventory.snapshot())
+        return BagStacks.fromInventory(state.inventory)
     }
 
     /** True when this tap is the second half of a double-tap. */

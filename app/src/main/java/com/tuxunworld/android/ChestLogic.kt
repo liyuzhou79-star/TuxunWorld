@@ -200,24 +200,62 @@ object BagStacks {
      * (the "整理" order). Creative mode shows one stack per
      * known item handled by the caller; here counts rule.
      */
-    fun fromCounts(counts: Map<Int, Int>): List<SlotStack> {
+    // Packed sort key (v6.394.0): category in the high
+    // word, sign-flipped item id in the low word, so a
+    // plain LongArray sort gives category-then-id order
+    // with no Triple/Pair/comparator allocations.
+    private fun packKey(item: Int): Long =
+        (Items.categoryOf(item).toLong() shl 32) or
+            ((item xor Int.MIN_VALUE).toLong() and
+                0xFFFFFFFFL)
+
+    private fun expand(
+        keys: LongArray,
+        n: Int,
+        countOf: (Int) -> Int
+    ): List<SlotStack> {
+        keys.sort(0, n)
         val out = ArrayList<SlotStack>()
-        // Sort-key precompute (v6.378.0): categoryOf once per
-        // entry, not once per comparison.
-        val items = counts.entries
-            .filter { it.value > 0 }
-            .map { Triple(Items.categoryOf(it.key), it.key, it.value) }
-            .sortedWith(compareBy({ it.first }, { it.second }))
-            .map { it.second to it.third }
-        for ((item, total) in items) {
-            var left = total
+        var i = 0
+        while (i < n) {
+            val item = (keys[i] and 0xFFFFFFFFL).toInt() xor
+                Int.MIN_VALUE
+            var left = countOf(item)
             while (left > 0) {
                 val take = minOf(Inventory.MAX_STACK, left)
                 out.add(SlotStack(item, take))
                 left -= take
             }
+            i++
         }
         return out
+    }
+
+    fun fromCounts(counts: Map<Int, Int>): List<SlotStack> {
+        val keys = LongArray(counts.size)
+        var n = 0
+        for ((item, total) in counts) {
+            if (total > 0) keys[n++] = packKey(item)
+        }
+        return expand(keys, n) { counts[it] ?: 0 }
+    }
+
+    /** Same stacks straight from the bag (v6.394.0):
+     *  no snapshot HashMap copy on the chest path. */
+    fun fromInventory(inv: Inventory): List<SlotStack> {
+        var cap = 16
+        var keys = LongArray(cap)
+        var n = 0
+        inv.forEachCount { item, total ->
+            if (total > 0) {
+                if (n == cap) {
+                    cap *= 2
+                    keys = keys.copyOf(cap)
+                }
+                keys[n++] = packKey(item)
+            }
+        }
+        return expand(keys, n) { inv.count(it) }
     }
 
     /** Merge same items and order by category then id; empties
