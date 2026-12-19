@@ -205,60 +205,83 @@ object LanProtocol {
         if (line.length > MAX_LINE_CHARS) return null
         val trimmed = line.trim()
         if (!trimmed.startsWith("TW1 ")) return null
-        val parts = trimmed.split(" ")
-        if (parts.size < 2) return null
+        // Scalar lan decode (v6.458.0): space
+        // indices in growable range arrays, no
+        // split sub-list per received line.
+        var starts = IntArray(32)
+        var ends = IntArray(32)
+        var partCount = 0
+        var tokStart = 0
+        while (tokStart <= trimmed.length) {
+            val sp = trimmed.indexOf(' ', tokStart)
+            val tokEnd = if (sp < 0) trimmed.length else sp
+            if (partCount == starts.size) {
+                starts = starts.copyOf(partCount * 2)
+                ends = ends.copyOf(partCount * 2)
+            }
+            starts[partCount] = tokStart
+            ends[partCount] = tokEnd
+            partCount++
+            if (sp < 0) break
+            tokStart = sp + 1
+        }
+        fun part(i: Int): String =
+            trimmed.substring(starts[i], ends[i])
+        fun partOrNull(i: Int): String? =
+            if (i < partCount) part(i) else null
+        if (partCount < 2) return null
         return try {
-            when (parts[1]) {
-                "HELLO" -> Msg.Hello(sanitizeName(parts.getOrNull(2) ?: ""))
-                "WELCOME" -> Msg.Welcome(parts[2].toInt())
+            when (part(1)) {
+                "HELLO" -> Msg.Hello(sanitizeName(partOrNull(2) ?: ""))
+                "WELCOME" -> Msg.Welcome(part(2).toInt())
                 "JOIN" -> Msg.Join(
-                    parts[2].toInt(), sanitizeName(parts.getOrNull(3) ?: "")
+                    part(2).toInt(), sanitizeName(partOrNull(3) ?: "")
                 )
-                "LEAVE" -> Msg.Leave(parts[2].toInt())
+                "LEAVE" -> Msg.Leave(part(2).toInt())
                 "WORLD" -> Msg.WorldMsg(
-                    seed = parts[2].toLong(),
-                    generatorVersion = parts[3].toInt().coerceIn(1, 65),
-                    exaggerated = parts[4] == "1",
-                    dimension = parts[5].toInt().coerceIn(0, 1),
-                    px = clampedCoord(parts[6], false),
-                    py = clampedCoord(parts[7], true),
-                    pz = clampedCoord(parts[8], false),
-                    editsB64 = parts[9].takeIf { it != "-" } ?: "",
-                    dimEditsB64 = parts.getOrNull(10)
+                    seed = part(2).toLong(),
+                    generatorVersion = part(3).toInt().coerceIn(1, 65),
+                    exaggerated = part(4) == "1",
+                    dimension = part(5).toInt().coerceIn(0, 1),
+                    px = clampedCoord(part(6), false),
+                    py = clampedCoord(part(7), true),
+                    pz = clampedCoord(part(8), false),
+                    editsB64 = part(9).takeIf { it != "-" } ?: "",
+                    dimEditsB64 = partOrNull(10)
                         ?.takeIf { it != "-" } ?: "",
                     exaggeratedLevel = TerrainScale.clampLevel(
-                        parts.getOrNull(11)?.toFloatOrNull()
+                        partOrNull(11)?.toFloatOrNull()
                             ?: TerrainScale.DEFAULT_LEVEL
                     ),
                     undergroundDepth = TerrainScale.clampDepth(
-                        parts.getOrNull(12)?.toIntOrNull()
+                        partOrNull(12)?.toIntOrNull()
                             ?: TerrainScale.LEGACY_DEPTH
                     ),
-                    pxD = finiteDoubleOrNaN(parts.getOrNull(13)),
-                    pzD = finiteDoubleOrNaN(parts.getOrNull(14)),
+                    pxD = finiteDoubleOrNaN(partOrNull(13)),
+                    pzD = finiteDoubleOrNaN(partOrNull(14)),
                     abstractProb = Perf.finiteClamp(
-                        parts.getOrNull(15)
+                        partOrNull(15)
                             ?.toFloatOrNull() ?: 0f,
                         0f, 0f, 1f
                     ),
                     abstractArea = Perf.finiteClamp(
-                        parts.getOrNull(16)
+                        partOrNull(16)
                             ?.toFloatOrNull() ?: 1f,
                         1f, 0.25f, 4f
                     ),
-                    abstractLayers = (parts.getOrNull(17)
+                    abstractLayers = (partOrNull(17)
                         ?.toIntOrNull() ?: 3).coerceIn(1, 8),
-                    abstractLayerHeight = (parts.getOrNull(18)
+                    abstractLayerHeight = (partOrNull(18)
                         ?.toIntOrNull() ?: 18).coerceIn(4, 64),
                     earthTemplate = EarthTemplate.migrate(
-                        parts.getOrNull(19)?.toIntOrNull() ?: 0
+                        partOrNull(19)?.toIntOrNull() ?: 0
                     )
                 )
                 "POS" -> Msg.Pos(
-                    parts[2].toInt(), parts[3].toInt().coerceIn(0, 1),
-                    clampedCoord(parts[4], false),
-                    clampedCoord(parts[5], true),
-                    clampedCoord(parts[6], false),
+                    part(2).toInt(), part(3).toInt().coerceIn(0, 1),
+                    clampedCoord(part(4), false),
+                    clampedCoord(part(5), true),
+                    clampedCoord(part(6), false),
                     // Peer yaw normalised (v6.180.0):
                     // coordinates were clamped but yaw
                     // only checked finite, so 1e30 fed
@@ -267,10 +290,10 @@ object LanProtocol {
                     // heading, wrapped to -pi..pi like
                     // the save decode (v6.174.0).
                     GlWorldState.sanitizeYaw(
-                        finiteFloat(parts[7])
+                        finiteFloat(part(7))
                     ),
-                    finiteDoubleOrNaN(parts.getOrNull(8)),
-                    finiteDoubleOrNaN(parts.getOrNull(9))
+                    finiteDoubleOrNaN(partOrNull(8)),
+                    finiteDoubleOrNaN(partOrNull(9))
                 )
                 "EDIT" -> {
                     // Wire value (v1.47.0): ids up to 255 keep
@@ -283,7 +306,7 @@ object LanProtocol {
                     // an arbitrary block (v1.22.0); an old peer
                     // likewise drops wide edits and stays
                     // connected.
-                    val block = parts[6].toInt()
+                    val block = part(6).toInt()
                     require(
                         (block >= -128 && block <= 127) ||
                             (block >= 256 && block <= Blocks.MAX_ID)
@@ -295,16 +318,16 @@ object LanProtocol {
                     // save; a peer could flood thousands.
                     // Out-of-span drops the line whole,
                     // same as the block range above.
-                    val ex = parts[3].toInt()
-                    val ey = parts[4].toInt()
-                    val ez = parts[5].toInt()
+                    val ex = part(3).toInt()
+                    val ey = part(4).toInt()
+                    val ez = part(5).toInt()
                     require(
                         (ex >= -20_000_000 && ex <= 20_000_000) &&
                             (ez >= -20_000_000 && ez <= 20_000_000) &&
                             (ey >= 0 && ey < World.HEIGHT)
                     ) { "edit coords" }
                     Msg.Edit(
-                        parts[2].toInt().coerceIn(0, 1),
+                        part(2).toInt().coerceIn(0, 1),
                         ex, ey, ez, block
                     )
                 }
@@ -312,13 +335,13 @@ object LanProtocol {
                     // Manual build (v6.422.0): no drop-copy
                     // or joinToString on the chat path.
                     val sb = StringBuilder()
-                    for (i in 3 until parts.size) {
+                    for (i in 3 until partCount) {
                         if (i > 3) sb.append(' ')
-                        sb.append(parts[i])
+                        sb.append(part(i))
                     }
-                    Msg.Chat(parts[2].toInt(), sanitizeChat(sb.toString()))
+                    Msg.Chat(part(2).toInt(), sanitizeChat(sb.toString()))
                 }
-                "BYE" -> Msg.Bye(parts[2].toInt())
+                "BYE" -> Msg.Bye(part(2).toInt())
                 "PING" -> Msg.Ping
                 "PONG" -> Msg.Pong
                 else -> null
