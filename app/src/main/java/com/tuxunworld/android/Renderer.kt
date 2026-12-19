@@ -15371,8 +15371,12 @@ void main() {
                        cutTile == 102 ? 0.25 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
+        float glintFade = clamp(1.0 - vDist / 90.0,
+            0.0, 1.0);
+        glintFade = glintFade * glintFade *
+            (3.0 - 2.0 * glintFade); // Glint knee (v6.437.0)
         col += vec3(1.0, 0.97, 0.88) * glint *
-               clamp(1.0 - vDist / 90.0, 0.0, 1.0);
+            glintFade;
     }
     // Lava glow (v6.223.0): tile 54 is emissive; a
     // slow breathing term keeps it alive at night.
@@ -16327,8 +16331,12 @@ void main() {
                        cutTile == 102 ? 0.25 :
                        (cutTile == 16 || cutTile == 79)
                            ? 0.28 : 1.0);
+        float glintFade = clamp(1.0 - vDist / 90.0,
+            0.0, 1.0);
+        glintFade = glintFade * glintFade *
+            (3.0 - 2.0 * glintFade); // Glint knee (v6.437.0)
         col += vec3(1.0, 0.97, 0.88) * glint *
-               clamp(1.0 - vDist / 90.0, 0.0, 1.0);
+            glintFade;
     }
     // Lava glow (v6.223.0): tile 54 is emissive; a
     // slow breathing term keeps it alive at night.

@@ -25,8 +25,8 @@ class V63420Test {
         assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/World.kt").readText().contains("(b >= BERRY_CROP_1 && b <= BERRY_CROP_3)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 587"))
+        assertTrue(gradle.contains("versionCode = 588"))
         assertTrue(gradle.contains(
-            "versionName = \"6.436.0\""))
+            "versionName = \"6.437.0\""))
     }
 }
