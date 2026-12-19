@@ -16964,8 +16964,9 @@ void main() {
             float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
                 sin(vWorld.z * 1.7 - uTime * 1.6) +
                 sin((vWorld.x + vWorld.z) * 1.3 + uTime * 1.2);
-            float caustic = pow(clamp(ca * 0.34 + 0.5, 0.0, 1.0),
-                6.0);
+            float caBase = clamp(ca * 0.34 + 0.5, 0.0, 1.0);
+            caBase = caBase * caBase * (3.0 - 2.0 * caBase); // Caustic base knee (v6.459.0)
+            float caustic = pow(caBase, 6.0);
             float caFade = clamp(1.0 - vDist / 90.0,
                 0.0, 1.0);
             caFade = caFade * caFade *
@@ -16995,8 +16996,10 @@ void main() {
             0.0, 1.0);
         bcaFade = bcaFade * bcaFade *
             (3.0 - 2.0 * bcaFade); // Caustic knee (v6.435.0)
+        float bcaBase = clamp(bca * 0.5 + 0.5, 0.0, 1.0);
+        bcaBase = bcaBase * bcaBase * (3.0 - 2.0 * bcaBase); // Caustic base knee (v6.459.0)
         col += vec3(0.75, 0.9, 1.0) *
-            pow(clamp(bca * 0.5 + 0.5, 0.0, 1.0), 6.0) *
+            pow(bcaBase, 6.0) *
             0.08 * bcaFade;
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
@@ -17282,8 +17285,9 @@ void main() {
             float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
                 sin(vWorld.z * 1.7 - uTime * 1.6) +
                 sin((vWorld.x + vWorld.z) * 1.3 + uTime * 1.2);
-            float caustic = pow(clamp(ca * 0.34 + 0.5, 0.0, 1.0),
-                6.0);
+            float caBase = clamp(ca * 0.34 + 0.5, 0.0, 1.0);
+            caBase = caBase * caBase * (3.0 - 2.0 * caBase); // Caustic base knee (v6.459.0)
+            float caustic = pow(caBase, 6.0);
             float caFade = clamp(1.0 - vDist / 90.0,
                 0.0, 1.0);
             caFade = caFade * caFade *
@@ -17313,8 +17317,10 @@ void main() {
             0.0, 1.0);
         bcaFade = bcaFade * bcaFade *
             (3.0 - 2.0 * bcaFade); // Caustic knee (v6.435.0)
+        float bcaBase = clamp(bca * 0.5 + 0.5, 0.0, 1.0);
+        bcaBase = bcaBase * bcaBase * (3.0 - 2.0 * bcaBase); // Caustic base knee (v6.459.0)
         col += vec3(0.75, 0.9, 1.0) *
-            pow(clamp(bca * 0.5 + 0.5, 0.0, 1.0), 6.0) *
+            pow(bcaBase, 6.0) *
             0.08 * bcaFade;
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
