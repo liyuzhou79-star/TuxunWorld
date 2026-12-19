@@ -15202,7 +15202,7 @@ void main() {
     // cutout texels average below 0.5 and the canopy
     // holes out; ease the threshold with distance.
     if (cutout && c.a < mix(0.5, 0.18,
-        clamp(vDist / 90.0, 0.0, 1.0))) discard;
+        clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0)))) discard; // Cutout knee (v6.447.0)
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -15978,7 +15978,7 @@ void main() {
     // cutout texels average below 0.5 and the canopy
     // holes out; ease the threshold with distance.
     if (cutout && c.a < mix(0.5, 0.18,
-        clamp(vDist / 90.0, 0.0, 1.0))) discard;
+        clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0)))) discard; // Cutout knee (v6.447.0)
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -16137,7 +16137,7 @@ void main() {
     // cutout texels average below 0.5 and the canopy
     // holes out; ease the threshold with distance.
     if (cutout && c.a < mix(0.5, 0.18,
-        clamp(vDist / 90.0, 0.0, 1.0))) discard;
+        clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0)))) discard; // Cutout knee (v6.447.0)
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -17104,7 +17104,7 @@ void main() {
     // cutout texels average below 0.5 and the canopy
     // holes out; ease the threshold with distance.
     if (cutout && c.a < mix(0.5, 0.18,
-        clamp(vDist / 90.0, 0.0, 1.0))) discard;
+        clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0)))) discard; // Cutout knee (v6.447.0)
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
@@ -17405,7 +17405,7 @@ void main() {
     // cutout texels average below 0.5 and the canopy
     // holes out; ease the threshold with distance.
     if (cutout && c.a < mix(0.5, 0.18,
-        clamp(vDist / 90.0, 0.0, 1.0))) discard;
+        clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0)))) discard; // Cutout knee (v6.447.0)
     if (uOpaqueFallback > 0.5 &&
         (c.a < 0.05 || isnan(c.r) || isnan(c.g) ||
          isnan(c.b) || isnan(c.a))) {
