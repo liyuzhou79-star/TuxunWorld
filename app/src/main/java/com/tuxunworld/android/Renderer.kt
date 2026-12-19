@@ -16951,8 +16951,12 @@ void main() {
                 1.0 - clamp(viewDir.y, 0.0, 1.0), 2.0);
             float fresKnee = fres * fres *
                 (3.0 - 2.0 * fres); // Fresnel knee (v6.433.0)
+            float reflFade = clamp(1.0 - vDist / 160.0,
+                0.0, 1.0);
+            reflFade = reflFade * reflFade *
+                (3.0 - 2.0 * reflFade); // Refl fade knee (v6.439.0)
             float refl = (0.16 + 0.38 * fresKnee) *
-                clamp(1.0 - vDist / 160.0, 0.0, 1.0);
+                reflFade;
             col = mix(col, uSkyColor * 1.15, refl);
             float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
                 sin(vWorld.z * 1.7 - uTime * 1.6) +
@@ -16973,10 +16977,14 @@ void main() {
         // reflect more sky than top-down views.
         float bfres = pow(1.0 - clamp(
             normalize(uCam - vWorld).y, 0.0, 1.0), 2.0);
+        float breflFade = clamp(1.0 - vDist / 140.0,
+            0.0, 1.0);
+        breflFade = breflFade * breflFade *
+            (3.0 - 2.0 * breflFade); // Refl fade knee (v6.439.0)
         col = mix(col, uSkyColor * 1.08,
             (0.06 + 0.14 * bfres * bfres *
                 (3.0 - 2.0 * bfres)) * // Fresnel knee (v6.433.0)
-            clamp(1.0 - vDist / 140.0, 0.0, 1.0));
+            breflFade);
         // Basic caustic (v6.355.0): cheap sparkle.
         float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
             sin(vWorld.z * 1.7 - uTime * 1.6);
@@ -17255,8 +17263,12 @@ void main() {
                 1.0 - clamp(viewDir.y, 0.0, 1.0), 2.0);
             float fresKnee = fres * fres *
                 (3.0 - 2.0 * fres); // Fresnel knee (v6.433.0)
+            float reflFade = clamp(1.0 - vDist / 160.0,
+                0.0, 1.0);
+            reflFade = reflFade * reflFade *
+                (3.0 - 2.0 * reflFade); // Refl fade knee (v6.439.0)
             float refl = (0.16 + 0.38 * fresKnee) *
-                clamp(1.0 - vDist / 160.0, 0.0, 1.0);
+                reflFade;
             col = mix(col, uSkyColor * 1.15, refl);
             float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
                 sin(vWorld.z * 1.7 - uTime * 1.6) +
@@ -17277,10 +17289,14 @@ void main() {
         // reflect more sky than top-down views.
         float bfres = pow(1.0 - clamp(
             normalize(uCam - vWorld).y, 0.0, 1.0), 2.0);
+        float breflFade = clamp(1.0 - vDist / 140.0,
+            0.0, 1.0);
+        breflFade = breflFade * breflFade *
+            (3.0 - 2.0 * breflFade); // Refl fade knee (v6.439.0)
         col = mix(col, uSkyColor * 1.08,
             (0.06 + 0.14 * bfres * bfres *
                 (3.0 - 2.0 * bfres)) * // Fresnel knee (v6.433.0)
-            clamp(1.0 - vDist / 140.0, 0.0, 1.0));
+            breflFade);
         // Basic caustic (v6.355.0): cheap sparkle.
         float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
             sin(vWorld.z * 1.7 - uTime * 1.6);

@@ -27,7 +27,7 @@ class V61250Test {
         assertFalse(renderer.contains("val cx = a.x - state.px"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 589"))
-        assertTrue(gradle.contains("versionName = \"6.438.0\""))
+        assertTrue(gradle.contains("versionCode = 590"))
+        assertTrue(gradle.contains("versionName = \"6.439.0\""))
     }
 }
