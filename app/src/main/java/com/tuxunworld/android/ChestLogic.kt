@@ -171,12 +171,27 @@ class ChestStore {
             // chests whenever the text held over 512.
             val colon = entry.indexOf(':')
             if (colon <= 0) continue
-            val pos = entry.substring(0, colon).split(',')
-            if (pos.size != 4) continue
-            val dim = pos[0].toIntOrNull() ?: continue
-            val x = pos[1].toIntOrNull() ?: continue
-            val y = pos[2].toIntOrNull() ?: continue
-            val z = pos[3].toIntOrNull() ?: continue
+            // Scalar decode (v6.436.0): comma indices
+            // in place, no coord sub-string/list.
+            val c1 = entry.indexOf(',')
+            val c2 = if (c1 < 0) -1 else
+                entry.indexOf(',', c1 + 1)
+            val c3 = if (c2 < 0) -1 else
+                entry.indexOf(',', c2 + 1)
+            if (c1 <= 0 || c2 <= c1 || c3 <= c2 ||
+                c3 >= colon ||
+                entry.indexOf(',', c3 + 1).let {
+                    it in 0 until colon
+                }
+            ) continue
+            val dim = entry.substring(0, c1)
+                .toIntOrNull() ?: continue
+            val x = entry.substring(c1 + 1, c2)
+                .toIntOrNull() ?: continue
+            val y = entry.substring(c2 + 1, c3)
+                .toIntOrNull() ?: continue
+            val z = entry.substring(c3 + 1, colon)
+                .toIntOrNull() ?: continue
             // Bounds hoist VII (v6.324.0): direct
             // comparisons, no range contains.
             if (dim < 0 || dim > 1 ||
