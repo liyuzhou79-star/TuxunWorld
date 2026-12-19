@@ -123,13 +123,18 @@ class Inventory {
         // skipped; only an all-bad text returns false
         // and leaves the current bag untouched.
         val parsed = HashMap<Int, Int>()
-        val parts = text.split(",")
-        for (part in parts) {
+        // Scalar decode (v6.434.0): char split +
+        // colon index, no per-entry sub-list.
+        for (part in text.split(',')) {
             if (parsed.size >= MAX_ENTRIES) break
-            val kv = part.split(":")
-            if (kv.size != 2) continue
-            val item = kv[0].toIntOrNull() ?: continue
-            val amount = kv[1].toIntOrNull() ?: continue
+            val kvColon = part.indexOf(':')
+            if (kvColon <= 0 ||
+                part.indexOf(':', kvColon + 1) >= 0
+            ) continue
+            val item = part.substring(0, kvColon)
+                .toIntOrNull() ?: continue
+            val amount = part.substring(kvColon + 1)
+                .toIntOrNull() ?: continue
             if (item <= 0 || amount <= 0 ||
                 !isKnownItem(item)
             ) continue
@@ -208,7 +213,7 @@ class Inventory {
             // arrangement; same rule as the bag decode
             // (v6.105.0). Bad/negative slots go empty,
             // good slots keep their place.
-            val parts = text.split(",")
+            val parts = text.split(',')
             val out = ArrayList<Int>(fallback.size)
             // Fallback scan hoist (v6.258.0): while.
             val fallbackCount = fallback.size
@@ -408,7 +413,7 @@ object BagSlots {
 
     /** Tolerant per-cell decode; bad cells go empty. */
     fun decodeLayout(text: String?): List<Int> {
-        val parts = text?.split(",") ?: emptyList()
+        val parts = text?.split(',') ?: emptyList()
         return List(STORAGE_SLOTS) { i ->
             val id = parts.getOrNull(i)?.toIntOrNull() ?: 0
             if (id <= 0 || !Inventory.isKnownItem(id)) {
