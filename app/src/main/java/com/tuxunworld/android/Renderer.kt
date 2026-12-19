@@ -17028,14 +17028,14 @@ void main() {
             normalize(vWorld - uCam), uSunDir), 0.0);
         float sunAmt = pow(sunDot, 6.0) +
             0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
-        col += uSunTint * sunAmt * fogAmt * 0.10;
+        col += uSunTint * sunAmt * fogAmt * fogAmt * (3.0 - 2.0 * fogAmt) * 0.10; // Sun fog knee (v6.455.0)
     } else if (uQuality >= 1.0) {
         // Basic sun inscatter (v6.353.0): half strength.
         float sunDot = max(dot(
             normalize(vWorld - uCam), uSunDir), 0.0);
         float sunAmt = pow(sunDot, 6.0) +
             0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
-        col += uSunTint * sunAmt * fogAmt * 0.05;
+        col += uSunTint * sunAmt * fogAmt * fogAmt * (3.0 - 2.0 * fogAmt) * 0.05; // Sun fog knee (v6.455.0)
     }
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
@@ -17343,14 +17343,14 @@ void main() {
             normalize(vWorld - uCam), uSunDir), 0.0);
         float sunAmt = pow(sunDot, 6.0) +
             0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
-        col += uSunTint * sunAmt * fogAmt * 0.10;
+        col += uSunTint * sunAmt * fogAmt * fogAmt * (3.0 - 2.0 * fogAmt) * 0.10; // Sun fog knee (v6.455.0)
     } else if (uQuality >= 1.0) {
         // Basic sun inscatter (v6.353.0): half strength.
         float sunDot = max(dot(
             normalize(vWorld - uCam), uSunDir), 0.0);
         float sunAmt = pow(sunDot, 6.0) +
             0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
-        col += uSunTint * sunAmt * fogAmt * 0.05;
+        col += uSunTint * sunAmt * fogAmt * fogAmt * (3.0 - 2.0 * fogAmt) * 0.05; // Sun fog knee (v6.455.0)
     }
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
