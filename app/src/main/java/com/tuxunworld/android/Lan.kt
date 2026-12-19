@@ -305,10 +305,16 @@ object LanProtocol {
                         ex, ey, ez, block
                     )
                 }
-                "CHAT" -> Msg.Chat(
-                    parts[2].toInt(),
-                    sanitizeChat(parts.drop(3).joinToString(" "))
-                )
+                "CHAT" -> {
+                    // Manual build (v6.422.0): no drop-copy
+                    // or joinToString on the chat path.
+                    val sb = StringBuilder()
+                    for (i in 3 until parts.size) {
+                        if (i > 3) sb.append(' ')
+                        sb.append(parts[i])
+                    }
+                    Msg.Chat(parts[2].toInt(), sanitizeChat(sb.toString()))
+                }
                 "BYE" -> Msg.Bye(parts[2].toInt())
                 "PING" -> Msg.Ping
                 "PONG" -> Msg.Pong
