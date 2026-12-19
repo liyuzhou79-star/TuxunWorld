@@ -1221,8 +1221,21 @@ class ToolDurability {
     }
 
     /** Save encoding "item:left,..."; empty = everything full. */
-    fun encode(): String =
-        left.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+    fun encode(): String {
+        // IntArray key sort (v6.390.0): no entry list,
+        // no comparator lambda on the save path.
+        if (left.isEmpty()) return ""
+        val keys = IntArray(left.size)
+        var i = 0
+        for (k in left.keys) keys[i++] = k
+        keys.sort()
+        val sb = StringBuilder()
+        for (k in keys) {
+            if (sb.isNotEmpty()) sb.append(',')
+            sb.append(k).append(':').append(left[k])
+        }
+        return sb.toString()
+    }
 
     fun decode(text: String?): Boolean {
         left.clear()

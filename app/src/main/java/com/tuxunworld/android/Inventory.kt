@@ -80,8 +80,21 @@ class Inventory {
     }
 
     /** Compact save encoding: "item:count,item:count". Empty string = empty bag. */
-    fun encode(): String =
-        counts.entries.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.value}" }
+    fun encode(): String {
+        // IntArray key sort (v6.390.0): no entry list,
+        // no comparator lambda on the save path.
+        if (counts.isEmpty()) return ""
+        val keys = IntArray(counts.size)
+        var i = 0
+        for (k in counts.keys) keys[i++] = k
+        keys.sort()
+        val sb = StringBuilder()
+        for (k in keys) {
+            if (sb.isNotEmpty()) sb.append(',')
+            sb.append(k).append(':').append(counts[k])
+        }
+        return sb.toString()
+    }
 
     /**
      * Load from [encode] output. Null/blank/garbage input leaves the bag
