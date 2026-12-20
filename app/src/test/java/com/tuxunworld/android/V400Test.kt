@@ -347,7 +347,7 @@ class V400Test {
             )
         )
         val gradle = candidates.first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 642"))
-        assertTrue(gradle.contains("versionName = \"6.491.0\""))
+        assertTrue(gradle.contains("versionCode = 643"))
+        assertTrue(gradle.contains("versionName = \"6.492.0\""))
     }
 }

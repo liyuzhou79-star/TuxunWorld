@@ -23,8 +23,8 @@ class V64270Test {
         assertTrue(ren.split("Fog dither scale (v6.427.0)").size == 6)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 642"))
+        assertTrue(gradle.contains("versionCode = 643"))
         assertTrue(gradle.contains(
-            "versionName = \"6.491.0\""))
+            "versionName = \"6.492.0\""))
     }
 }

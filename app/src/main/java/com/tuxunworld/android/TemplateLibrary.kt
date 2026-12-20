@@ -67,10 +67,16 @@ object TemplateLibrary {
         )
     )
 
-    /** Filter chips: all + continents only (v6.118.0). */
-    fun filters(): List<String> =
+    // Filter cache (v6.492.0): chips built
+    // once; every library open re-mapped
+    // and de-duplicated the catalog.
+    // Read-only, contents unchanged.
+    private val filterCache: List<String> =
         listOf("全部") +
             CATALOG.map { it.continent }.distinct()
+
+    /** Filter chips: all + continents only (v6.118.0). */
+    fun filters(): List<String> = filterCache
 
     fun filter(chip: String): List<Entry> =
         if (chip == "全部") CATALOG
