@@ -20,12 +20,13 @@ package com.tuxunworld.android
  * stretches are uniform references, only surface /
  * seabed / strata interface sections are dense.
  *
- * Scope honesty: this phase is storage +
- * generation only. The playable Earth terrain
- * still uses the sqrt-compressed heights (old
- * Earth saves keep their terrain); band snapshot /
- * mesh / lighting / vertical streaming land next
- * phase and switch generation over to this column.
+ * Scope honesty: storage + generation (v6.507.0),
+ * then snapshot / serialisation / exposed-face
+ * extraction foundation (v6.510.0, EarthBandMesh.kt).
+ * The playable Earth terrain still uses the
+ * sqrt-compressed heights (old Earth saves keep
+ * their terrain); lighting / vertical streaming /
+ * render switch land next phases.
  */
 class BandedChunkColumn {
     /** One 128-high band: eight 16-high sections. */
@@ -347,6 +348,69 @@ class BandedChunkColumn {
             }
             if (!any) bands[bi] = null
         }
+    }
+
+    /** One section of an immutable snapshot. */
+    class SnapshotSection(
+        val sectionBaseY: Int,
+        val uniformBlock: Int,
+        val cells: ShortArray?
+    )
+
+    /**
+     * Immutable snapshot (v6.510.0): dense sections
+     * deep-copied, uniform sections by block id, so
+     * later edits to this column never leak into a
+     * snapshot being meshed/serialised off-thread.
+     */
+    class Snapshot(
+        val sections: List<SnapshotSection>,
+        val columnTops: IntArray,
+        val editStamp: Int
+    ) {
+        private val byBase: Map<Int, SnapshotSection> =
+            sections.associateBy { it.sectionBaseY }
+
+        fun getLocal(lx: Int, y: Int, lz: Int): Int {
+            if (y < Earth1to1.MIN_Y ||
+                y > Earth1to1.MAX_Y
+            ) return Blocks.AIR
+            val base = Math.floorDiv(y, 16) shl 4
+            val s = byBase[base] ?: return Blocks.AIR
+            val cells = s.cells
+                ?: return s.uniformBlock
+            return cells[
+                ((y and 15) shl 8) or (lz shl 4) or lx
+            ].toInt()
+        }
+
+        fun columnTopY(lx: Int, lz: Int): Int =
+            columnTops[lz * 16 + lx]
+    }
+
+    fun snapshot(): Snapshot {
+        val out = ArrayList<SnapshotSection>()
+        for (bi in bands.indices) {
+            val band = bands[bi] ?: continue
+            val bandBase = bandBaseY(bi + MIN_BAND)
+            for (ss in band.sections.indices) {
+                val s = band.sections[ss] ?: continue
+                val base = bandBase + ss * 16
+                when (s) {
+                    is Section.Uniform -> out.add(
+                        SnapshotSection(base, s.block, null)
+                    )
+                    is Section.Dense -> out.add(
+                        SnapshotSection(
+                            base, -1, s.cells.copyOf()
+                        )
+                    )
+                }
+            }
+        }
+        return Snapshot(
+            out, columnTops.copyOf(), editStamp
+        )
     }
 
     companion object {
