@@ -468,11 +468,40 @@ class SaveStore(private val dir: File) {
         }
 
         fun decodeMeta(text: String): SaveMeta {
+            // Range scan (v6.478.0): walk lines in
+            // place and substring only the trimmed
+            // key/value ranges, no per-line string
+            // or trim copies; entries, overwrite
+            // order and clamping are unchanged.
             val map = HashMap<String, String>()
-            for (line in text.lineSequence()) {
-                val idx = line.indexOf('=')
-                if (idx > 0) map[line.substring(0, idx).trim()] =
-                    line.substring(idx + 1).trim()
+            var start = 0
+            while (start <= text.length) {
+                var end = start
+                while (end < text.length &&
+                    text[end] != '\n' && text[end] != '\r'
+                ) end++
+                val idx = text.indexOf('=', start)
+                if (idx > start && idx < end) {
+                    var ks = start
+                    var ke = idx
+                    while (ks < ke &&
+                        text[ks].isWhitespace()) ks++
+                    while (ke > ks &&
+                        text[ke - 1].isWhitespace()) ke--
+                    var vs = idx + 1
+                    var ve = end
+                    while (vs < ve &&
+                        text[vs].isWhitespace()) vs++
+                    while (ve > vs &&
+                        text[ve - 1].isWhitespace()) ve--
+                    map[text.substring(ks, ke)] =
+                        text.substring(vs, ve)
+                }
+                if (end >= text.length) break
+                start = if (end + 1 < text.length &&
+                    text[end] == '\r' &&
+                    text[end + 1] == '\n'
+                ) end + 2 else end + 1
             }
             val meta = SaveMeta()
             meta.name = sanitizeName(map["name"] ?: "世界")

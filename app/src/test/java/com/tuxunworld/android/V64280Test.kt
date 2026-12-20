@@ -24,8 +24,8 @@ class V64280Test {
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/Inventory.kt").readText().contains("hotbar.map { if (it > 0) 1 else 0 }"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 628"))
+        assertTrue(gradle.contains("versionCode = 629"))
         assertTrue(gradle.contains(
-            "versionName = \"6.477.0\""))
+            "versionName = \"6.478.0\""))
     }
 }
