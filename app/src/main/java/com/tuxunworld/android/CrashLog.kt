@@ -19,20 +19,58 @@ object CrashLog {
      * starts mid-stack-trace.
      */
     fun appendCapped(existing: String, entry: String): String {
-        val combined = existing + entry
-        if (combined.length <= MAX_BYTES) return combined
-        var cut = combined.length - MAX_BYTES
-        val boundary = combined.indexOf("\n=== ", cut)
-        if (boundary >= 0 && boundary - cut < 8192) cut = boundary + 1
-        return combined.substring(cut)
+        // Tail build (v6.486.0): only the kept
+        // tail is allocated, no full combined
+        // copy before truncation; the entry
+        // boundary search reads across the seam.
+        val total = existing.length + entry.length
+        if (total <= MAX_BYTES) return existing + entry
+        var cut = total - MAX_BYTES
+        fun charAt(i: Int): Char =
+            if (i < existing.length) existing[i]
+            else entry[i - existing.length]
+        var boundary = -1
+        var i = cut
+        val limit = minOf(total - 5, cut + 8191)
+        while (i <= limit) {
+            if (charAt(i) == '\n' &&
+                charAt(i + 1) == '=' &&
+                charAt(i + 2) == '=' &&
+                charAt(i + 3) == '=' &&
+                charAt(i + 4) == ' '
+            ) {
+                boundary = i
+                break
+            }
+            i++
+        }
+        if (boundary >= 0) cut = boundary + 1
+        val sb = StringBuilder(total - cut)
+        if (cut < existing.length) {
+            sb.append(existing, cut, existing.length)
+        }
+        sb.append(
+            entry,
+            maxOf(0, cut - existing.length),
+            entry.length
+        )
+        return sb.toString()
     }
 
     /** Tail of [text] for display, with a marker when truncated. */
     fun viewText(text: String): String {
         if (text.isBlank()) return "暂无崩溃日志。"
         if (text.length <= MAX_VIEW_CHARS) return text
-        return "（日志较长，只显示最后部分）\n" +
-            text.substring(text.length - MAX_VIEW_CHARS)
+        // Tail build (v6.486.0): one presized
+        // builder, no tail substring copy.
+        val sb = StringBuilder(MAX_VIEW_CHARS + 32)
+        sb.append("（日志较长，只显示最后部分）\n")
+        sb.append(
+            text,
+            text.length - MAX_VIEW_CHARS,
+            text.length
+        )
+        return sb.toString()
     }
 
 

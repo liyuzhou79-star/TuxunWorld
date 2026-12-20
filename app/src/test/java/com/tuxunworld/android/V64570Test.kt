@@ -24,8 +24,8 @@ class V64570Test {
             "Chunk fade knee (v6.457.0)").size == 6)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 636"))
+        assertTrue(gradle.contains("versionCode = 637"))
         assertTrue(gradle.contains(
-            "versionName = \"6.485.0\""))
+            "versionName = \"6.486.0\""))
     }
 }
