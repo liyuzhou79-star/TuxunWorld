@@ -16977,6 +16977,8 @@ void main() {
                     }
                 }
                 shadow /= 9.0;
+                shadow = shadow * shadow *
+                    (3.0 - 2.0 * shadow); // Shadow PCF knee (v6.483.0)
                 float edge = smoothstep(0.0, 0.06, sc.x) *
                     smoothstep(1.0, 0.94, sc.x) *
                     smoothstep(0.0, 0.06, sc.y) *
@@ -17313,6 +17315,8 @@ void main() {
                     }
                 }
                 shadow /= 9.0;
+                shadow = shadow * shadow *
+                    (3.0 - 2.0 * shadow); // Shadow PCF knee (v6.483.0)
                 float edge = smoothstep(0.0, 0.06, sc.x) *
                     smoothstep(1.0, 0.94, sc.x) *
                     smoothstep(0.0, 0.06, sc.y) *
