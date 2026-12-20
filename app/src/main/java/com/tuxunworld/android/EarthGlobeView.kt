@@ -67,8 +67,8 @@ class EarthGlobeView(
         while (py < cy + r) {
             var px = (cx - r).toInt()
             while (px < cx + r) {
-                val dx = (px - cx) / r
-                val dy = (cy - py) / r
+                val dx = ((px - cx) / r).toDouble()
+                val dy = ((cy - py) / r).toDouble()
                 val d2 = dx * dx + dy * dy
                 if (d2 <= 1.0) {
                     val dz = sqrt(1.0 - d2)

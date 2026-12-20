@@ -6977,11 +6977,18 @@ class MainActivity : Activity() {
             card.isClickable = true
             card.setOnClickListener {
                 SoundFx.playClick()
-                card.animate().scaleX(0.98f).scaleY(0.98f)
-                    .setDuration(90).withEndAction {
-                        card.scaleX = 1f; card.scaleY = 1f
-                        showTemplateDetail(entry)
-                    }.start()
+                // Synchronous open: animation end-actions can
+                // be dropped when the overlay is rebuilt,
+                // which read as "tap does nothing" (earth
+                // entry, 2026-12-21). Never gate navigation
+                // on an animation callback.
+                try {
+                    showTemplateDetail(entry)
+                } catch (e: Throwable) {
+                    showPickupToast(
+                        "打开失败：" + (e.message ?: "未知错误")
+                    )
+                }
             }
             templateCards.addView(
                 card, LinearLayout.LayoutParams(-1, -2).apply {
