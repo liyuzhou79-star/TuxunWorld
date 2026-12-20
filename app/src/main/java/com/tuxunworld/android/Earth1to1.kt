@@ -377,7 +377,42 @@ object Earth1to1 {
         val v = (kotlin.math.sqrt(a) * k).toInt()
         return if (elevM >= 0) v else -v
     }
-    fun coarseHeightAt(x: Int, z: Int, sea: Int): Int =
-        (sea + heightOffset(elevAtLocal(x, z)))
+    /** Deterministic value noise -1..1 (local relief). */
+    fun reliefNoise(x: Int, z: Int, scale: Int): Float {
+        fun hash(ix: Int, iz: Int): Float {
+            var h = ix * 374761393 + iz * 668265263
+            h = (h xor (h shr 13)) * 1274126177
+            return ((h xor (h shr 16)) and 0xFFFF) /
+                32767.5f - 1f
+        }
+        val fx = x.toFloat() / scale
+        val fz = z.toFloat() / scale
+        val ix = kotlin.math.floor(fx).toInt()
+        val iz = kotlin.math.floor(fz).toInt()
+        val tx = fx - ix; val tz = fz - iz
+        val sx = tx * tx * (3 - 2 * tx)
+        val sz = tz * tz * (3 - 2 * tz)
+        val a = hash(ix, iz); val b = hash(ix + 1, iz)
+        val c = hash(ix, iz + 1); val d = hash(ix + 1, iz + 1)
+        return a + (b - a) * sx + (c - a) * sz +
+            (a - b - c + d) * sx * sz
+    }
+
+    fun coarseHeightAt(x: Int, z: Int, sea: Int): Int {
+        val elev = elevAtLocal(x, z)
+        // Low elevations keep a linear term so nearby
+        // hills are not sqrt-flattened (v6.505.0), plus
+        // deterministic local relief: L0 cells are
+        // ~18 km, without this spawn was dead flat.
+        val linear = (elev * 0.03f).toInt()
+            .coerceIn(-40, 60)
+        val relief = if (elev > 2f) {
+            (reliefNoise(x, z, 90) * 5f +
+                reliefNoise(x, z, 23) * 2f).toInt()
+        } else if (elev < -2f) {
+            (reliefNoise(x, z, 120) * 3f).toInt()
+        } else 0
+        return (sea + heightOffset(elev) + linear + relief)
             .coerceIn(2, 900)
+    }
 }

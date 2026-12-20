@@ -139,6 +139,7 @@ object MapEngine {
         w: World, x: Int, z: Int, cell: Int,
         patternScratch: IntArray
     ): Cell {
+        if (w.isEarth1to1) return earthSample(w, x, z, cell)
         if (w.isEarth) return templateSample(w, x, z, cell)
         if (w.generatorVersion >= 14 && !w.isDimension) {
             val pc = w.patternCenterInto(
@@ -317,6 +318,84 @@ object MapEngine {
         return Cell(color, null, null)
     }
 
+    /**
+     * Earth 1:1 cell (v6.505.0): real elevation colour
+     * + hillshade + depth-graded sea. Coarse cells
+     * supersample-average elevation and land fraction
+     * (LOD anti-aliasing) so coastlines and ranges
+     * survive zooming out to the whole planet instead
+     * of point-sample speckle. No main-world pattern,
+     * legend identity or biome blocks (isolation).
+     */
+    fun earthSample(w: World, x: Int, z: Int, cell: Int): Cell {
+        val n = when {
+            cell >= 4096 -> 4
+            cell >= 256 -> 3
+            cell >= 32 -> 2
+            else -> 1
+        }
+        var elevSum = 0f
+        var land = 0
+        var i = 0
+        while (i < n) {
+            var j = 0
+            while (j < n) {
+                val ox = if (n == 1) 0 else
+                    (i * 2 - n + 1) * cell / (2 * n)
+                val oz = if (n == 1) 0 else
+                    (j * 2 - n + 1) * cell / (2 * n)
+                val e = Earth1to1.elevAtLocal(x + ox, z + oz)
+                elevSum += e
+                if (e > 0f) land++
+                j++
+            }
+            i++
+        }
+        val total = (n * n).toFloat()
+        val elev = elevSum / total
+        val landFrac = land / total
+        val step = maxOf(2, cell)
+        val eE = Earth1to1.elevAtLocal(x + step, z)
+        val eS = Earth1to1.elevAtLocal(x, z + step)
+        val shadeF = (1f + ((eE - elev) + (eS - elev)) /
+            step * 0.35f).coerceIn(0.62f, 1.38f)
+        if (landFrac < 0.5f && elev <= 0f) {
+            val depth = (-elev).coerceIn(0f, 6000f) / 6000f
+            val r = (0x3E + (0x0A - 0x3E) * depth).toInt()
+            val g = (0x8E + (0x2A - 0x8E) * depth).toInt()
+            val b = (0xC8 + (0x55 - 0xC8) * depth).toInt()
+            val seaCol = (0xFF shl 24) or (r shl 16) or
+                (g shl 8) or b
+            return Cell(vivid(shade(seaCol, shadeF)), null, null)
+        }
+        val lat = kotlin.math.abs(Earth1to1.latAtLocal(z))
+        val base = when {
+            elev > Earth1to1.snowLineM(
+                Earth1to1.latAtLocal(z)) -> 0xFFF2F4F6.toInt()
+            elev > 2500f -> 0xFF8A7A68.toInt()
+            elev > 1200f -> 0xFF7D8A5A.toInt()
+            lat in 15.0..35.0 && elev < 800f ->
+                0xFFD6B26A.toInt()
+            lat < 12.0 -> 0xFF1E5C2E.toInt()
+            lat > 60.0 -> 0xFF9AA88A.toInt()
+            else -> 0xFF4E8A3E.toInt()
+        }
+        // Mixed coast cell: blend toward sea by land
+        // fraction so shorelines stay smooth at LOD.
+        val mixed = if (landFrac in 0.01f..0.99f) {
+            val seaCol = 0xFF2A6EA8.toInt()
+            fun mix(a: Int, b: Int): Int =
+                (a * landFrac + b * (1 - landFrac)).toInt()
+            (0xFF shl 24) or
+                (mix((base shr 16) and 0xFF,
+                    (seaCol shr 16) and 0xFF) shl 16) or
+                (mix((base shr 8) and 0xFF,
+                    (seaCol shr 8) and 0xFF) shl 8) or
+                mix(base and 0xFF, seaCol and 0xFF)
+        } else base
+        return Cell(vivid(shade(mixed, shadeF)), null, null)
+    }
+
     /** Colour only (minimap): same pipeline as big map. */
     fun colorAt(
         w: World, x: Int, z: Int, cell: Int,
@@ -432,10 +511,10 @@ object MapEngine {
         margin: Float, maxCells: Int
     ): Int {
         var cell = 1
-        while (cell * scale < 2f && cell < 512) cell *= 2
+        while (cell * scale < 2f && cell < 65536) cell *= 2
         while ((widthPx / scale * margin / cell) *
             (heightPx / scale * margin / cell) > maxCells &&
-            cell < 1024
+            cell < 131072
         ) {
             cell *= 2
         }

@@ -30,8 +30,8 @@ class V64400Test {
         assertTrue(carts[0].dimension == 0 && carts[1].dimension == 1)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 655"))
+        assertTrue(gradle.contains("versionCode = 656"))
         assertTrue(gradle.contains(
-            "versionName = \"6.504.0\""))
+            "versionName = \"6.505.0\""))
     }
 }

@@ -6005,7 +6005,7 @@ class World(
      */
     fun terrainHeight(x: Int, z: Int): Int {
         if (generatorVersion >= 14 && !isDimension &&
-            !isEarth
+            !isEarth && !isEarth1to1
         ) {
             patternBaseAt(x, z)?.let { return it + yOffset }
         }

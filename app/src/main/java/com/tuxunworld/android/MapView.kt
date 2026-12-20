@@ -224,7 +224,11 @@ class MapView(context: Context, private val state: GameState) :
                 // Anchor at the pinch focus (v1.73.0): the
                 // world point under the fingers stays put.
                 val old = scale
-                val next = clampScale(old * d.scaleFactor)
+                val next = (old * d.scaleFactor).coerceIn(
+                        if (state.world.isEarth1to1 && width > 0) {
+                            width / EARTH_MAX_SPAN_BLOCKS
+                        } else MIN_SCALE, MAX_SCALE
+                    )
                 if (next != old && width > 0 && height > 0) {
                     val c = MapZoom.anchoredCenter(
                         centerX, centerZ, old, next,
@@ -254,14 +258,22 @@ class MapView(context: Context, private val state: GameState) :
         // 200k blocks across, whatever the screen
         // width; MIN_SCALE is the floor for narrow
         // screens.
+        val maxSpan = if (state.world.isEarth1to1) {
+            EARTH_MAX_SPAN_BLOCKS
+        } else {
+            MAX_SPAN_BLOCKS
+        }
         val minForWidth = if (width > 0) {
-            width / MAX_SPAN_BLOCKS
+            width / maxSpan
         } else {
             MIN_SCALE
         }
-        scale = value.coerceIn(
-            maxOf(MIN_SCALE, minForWidth), MAX_SCALE
-        )
+        val floor = if (state.world.isEarth1to1) {
+            minForWidth
+        } else {
+            maxOf(MIN_SCALE, minForWidth)
+        }
+        scale = value.coerceIn(floor, MAX_SCALE)
         invalidate()
         if (!scaling) scheduleRender()
     }
@@ -302,7 +314,7 @@ class MapView(context: Context, private val state: GameState) :
                     event.getPointerId(0) == activePointerId &&
                     System.currentTimeMillis() - scaleEndedMs > 60
                 ) {
-                    if (!state.world.isEarth && legendOpen &&
+                    if (!state.world.isEarth && !state.world.isEarth1to1 && legendOpen &&
                         legendPanelRect().contains(downX, downY)
                     ) {
                         legendScroll -= event.y - lastY
@@ -459,7 +471,7 @@ class MapView(context: Context, private val state: GameState) :
         // Only the viewed chunk rectangle is queried
         // (v6.109.0); template maps never dim, so they
         // skip the copy entirely.
-        val explored = if (w.isEarth) {
+        val explored = if (w.isEarth || w.isEarth1to1) {
             emptySet()
         } else {
             synchronized(state.exploredChunks) {
@@ -500,7 +512,7 @@ class MapView(context: Context, private val state: GameState) :
                         // Template maps show the whole
                         // place at once (v6.11.0): no
                         // unexplored dimming.
-                        if (!w.isEarth && key !in explored) {
+                        if (!w.isEarth && !w.isEarth1to1 && key !in explored) {
                             color = MapEngine.unexplored(color)
                         }
                         val i = r * cols + c
@@ -556,6 +568,7 @@ class MapView(context: Context, private val state: GameState) :
                 screenY((cacheZ0 + bmp.height * cacheCell).toDouble())
             )
             srcScratch.set(0, 0, bmp.width, bmp.height)
+            bitmapPaint.isFilterBitmap = w.isEarth1to1
             canvas.drawBitmap(
                 bmp, srcScratch, dst, bitmapPaint
             )
@@ -570,10 +583,11 @@ class MapView(context: Context, private val state: GameState) :
         // (v6.11.0 rule kept). Main world: legend +
         // distribution restored (v6.85.0), default
         // closed behind the legend button.
-        if (!w.isEarth) {
+        if (!w.isEarth && !w.isEarth1to1) {
             drawHighlight(canvas)
             drawBuildingDots(canvas)
         }
+        if (w.isEarth1to1) drawEarthLabels(canvas)
         val homeX = if (state.hasRespawn) state.respawnX else w.spawnX()
         val homeZ = if (state.hasRespawn) state.respawnZ else w.spawnZ()
         drawMarker(canvas, homeX, homeZ, 0xFF7AE08A.toInt(), "")
@@ -581,9 +595,51 @@ class MapView(context: Context, private val state: GameState) :
             drawPin(canvas, state.mapMarkerX, state.mapMarkerZ)
         }
         drawPlayerArrow(canvas)
-        if (!w.isEarth) {
+        if (!w.isEarth && !w.isEarth1to1) {
             drawScaleAndCenter(canvas)
             drawLegend(canvas)
+        } else if (w.isEarth1to1) {
+            drawScaleAndCenter(canvas)
+        }
+    }
+
+    /**
+     * Earth place labels (v6.505.0): tier by span so
+     * cities are findable from global to local view;
+     * de-collided, capped, vector text.
+     */
+    private fun drawEarthLabels(canvas: Canvas) {
+        val span = width / scale
+        val tier = when {
+            span > 8_000_000f -> Earth1to1.PlaceTier.GLOBAL
+            span > 2_000_000f ->
+                Earth1to1.PlaceTier.CONTINENT
+            span > 400_000f -> Earth1to1.PlaceTier.REGION
+            span > 60_000f -> Earth1to1.PlaceTier.TOWN
+            else -> Earth1to1.PlaceTier.LOCAL
+        }
+        val cLon = Earth1to1.lonAtLocal(centerX.toInt())
+        val cLat = Earth1to1.latAtLocal(centerZ.toInt())
+        val spanDeg = span / Earth1to1.M_PER_DEG_LON
+        val labels = Earth1to1.pickLabels(
+            Earth1to1.places, tier, cLon, cLat,
+            spanDeg.coerceAtLeast(0.01)
+        )
+        textPaint.textSize = 30f * density()
+        for (place in labels) {
+            val wx = (Earth1to1.wrapLon(place.lon -
+                Earth1to1.SPAWN_LON) *
+                Earth1to1.M_PER_DEG_LON)
+            val wz = ((Earth1to1.SPAWN_LAT - place.lat) *
+                Earth1to1.M_PER_DEG_LAT)
+            val sx = screenX(wx)
+            val sy = screenY(wz)
+            if (sx < -80f || sx > width + 80f ||
+                sy < -40f || sy > height + 40f) continue
+            paint.color = 0xFFFFD54F.toInt()
+            canvas.drawCircle(sx, sy, 4f * density(), paint)
+            canvas.drawText(place.name, sx + 8f, sy + 8f,
+                textPaint)
         }
     }
 
@@ -1014,6 +1070,8 @@ class MapView(context: Context, private val state: GameState) :
     companion object {
         const val MIN_SCALE = 0.0054f
         const val MAX_SPAN_BLOCKS = 200000f
+        /** Whole planet across (v6.505.0). */
+        const val EARTH_MAX_SPAN_BLOCKS = 45000000f
         const val MAX_SCALE = 3.2f
         const val RENDER_DEBOUNCE_MS = 90L
         const val CACHE_MARGIN = 1.8f
@@ -1033,7 +1091,7 @@ class MapView(context: Context, private val state: GameState) :
          */
         inline fun cellBlocks(scale: Float): Int {
             var cell = 1
-            while (cell * scale < 4f && cell < 512) cell *= 2
+            while (cell * scale < 4f && cell < 131072) cell *= 2
             return cell
         }
 

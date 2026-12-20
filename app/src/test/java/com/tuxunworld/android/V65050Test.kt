@@ -52,4 +52,31 @@ class V65050Test {
         assertTrue(gradle.contains("versionCode = 656"))
         assertTrue(gradle.contains("versionName = \"6.505.0\""))
     }
+
+    @Test
+    fun earthMapIsolationAndRelief() {
+        val map = repoFile(
+            "app/src/main/java/com/tuxunworld/android/MapView.kt"
+        ).readText()
+        assertTrue(map.contains("EARTH_MAX_SPAN_BLOCKS = 45000000f"))
+        assertTrue(map.contains("drawEarthLabels"))
+        val engine = repoFile(
+            "app/src/main/java/com/tuxunworld/android/MapEngine.kt"
+        ).readText()
+        assertTrue(engine.contains("fun earthSample"))
+        val world = repoFile(
+            "app/src/main/java/com/tuxunworld/android/World.kt"
+        ).readText()
+        assertTrue(world.contains("!isEarth && !isEarth1to1"))
+        // Local relief: heights vary near spawn.
+        Earth1to1.injectL0ForTest(
+            ShortArray(Earth1to1.L0_W * Earth1to1.L0_H) { 120 }
+        )
+        val hs = (0 until 40).map {
+            Earth1to1.coarseHeightAt(it * 37, it * 53, 64)
+        }
+        assertTrue(hs.max() - hs.min() >= 3)
+        Earth1to1.clearL0ForTest()
+    }
 }
+// v6.505.0 earth map/terrain guards are in V65050Test.earthPlacesPack

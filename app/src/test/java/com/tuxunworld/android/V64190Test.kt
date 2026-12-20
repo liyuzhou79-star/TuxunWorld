@@ -24,8 +24,8 @@ class V64190Test {
         assertTrue(ren.split("Fog density knee (v6.491.0)").size == 6)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 655"))
+        assertTrue(gradle.contains("versionCode = 656"))
         assertTrue(gradle.contains(
-            "versionName = \"6.504.0\""))
+            "versionName = \"6.505.0\""))
     }
 }
