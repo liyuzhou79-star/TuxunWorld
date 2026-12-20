@@ -171,8 +171,8 @@ class V340Test {
             File("repo/app/build.gradle.kts"),
             File("build.gradle.kts")
         ).first { it.exists() }.readText()
-        assertTrue(gradle.contains("versionCode = 625"))
-        assertTrue(gradle.contains("versionName = \"6.474.0\""))
+        assertTrue(gradle.contains("versionCode = 626"))
+        assertTrue(gradle.contains("versionName = \"6.475.0\""))
         val manifest = listOf(
             File("app/src/main/AndroidManifest.xml"),
             File("repo/app/src/main/AndroidManifest.xml"),
