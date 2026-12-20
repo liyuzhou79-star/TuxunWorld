@@ -25,8 +25,8 @@ class V63560Test {
         assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/World.kt").readText().contains("(x >= baseX && x < baseX + CHUNK)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 611"))
+        assertTrue(gradle.contains("versionCode = 612"))
         assertTrue(gradle.contains(
-            "versionName = \"6.460.0\""))
+            "versionName = \"6.461.0\""))
     }
 }

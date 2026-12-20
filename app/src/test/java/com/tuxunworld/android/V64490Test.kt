@@ -23,8 +23,8 @@ class V64490Test {
         assertTrue(ren.split("knee (v6.449.0)").size == 6)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 611"))
+        assertTrue(gradle.contains("versionCode = 612"))
         assertTrue(gradle.contains(
-            "versionName = \"6.460.0\""))
+            "versionName = \"6.461.0\""))
     }
 }

@@ -15216,6 +15216,12 @@ void main() {
         discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
+    float nightT60 = clamp((1.05 - uBright) / 0.6, 0.0, 1.0);
+    float nightKnee60 = 0.6 * nightT60 * nightT60 * (3.0 - 2.0 * nightT60); // Night knee (v6.461.0)
+    float nightT55 = clamp((1.05 - uBright) / 0.55, 0.0, 1.0);
+    float nightKnee55 = 0.55 * nightT55 * nightT55 * (3.0 - 2.0 * nightT55);
+    float nightT50 = clamp((1.05 - uBright) / 0.50, 0.0, 1.0);
+    float nightKnee50 = 0.50 * nightT50 * nightT50 * (3.0 - 2.0 * nightT50);
     // Water sun glint (v1.24.0 lighting): moving sparkle on the
     // water tile only, stronger on the fine tier, off on tier 0.
     // Ice glint (v6.217.0): tile 22 shares the water
@@ -15461,7 +15467,7 @@ void main() {
     // tile 90 read no brighter than unpowered.
     if (cutTile == 97) {
         col += vec3(0.30, 0.20, 0.06) *
-            clamp(1.05 - uBright, 0.0, 0.6);
+            nightKnee60;
     }
     if (cutTile == 90) {
         col += vec3(0.14, 0.09, 0.02) *
@@ -15495,7 +15501,7 @@ void main() {
             : cutTile == 43
             ? vec3(0.04, 0.07, 0.16)
             : vec3(0.14, 0.05, 0.10)) *
-            clamp(1.05 - uBright, 0.0, 0.55);
+            nightKnee55;
     }
     // Berry mushroom night glow (v6.257.0):
     // tiles 27/40/41 were dead at night.
@@ -15506,7 +15512,7 @@ void main() {
             : cutTile == 40
             ? vec3(0.15, 0.04, 0.03)
             : vec3(0.11, 0.07, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.50);
+            nightKnee50;
     }
     // Reed vine leaf night glow (v6.259.0):
     // tiles 45/64/67 were dead at night.
@@ -16153,6 +16159,12 @@ void main() {
         discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
+    float nightT60 = clamp((1.05 - uBright) / 0.6, 0.0, 1.0);
+    float nightKnee60 = 0.6 * nightT60 * nightT60 * (3.0 - 2.0 * nightT60); // Night knee (v6.461.0)
+    float nightT55 = clamp((1.05 - uBright) / 0.55, 0.0, 1.0);
+    float nightKnee55 = 0.55 * nightT55 * nightT55 * (3.0 - 2.0 * nightT55);
+    float nightT50 = clamp((1.05 - uBright) / 0.50, 0.0, 1.0);
+    float nightKnee50 = 0.50 * nightT50 * nightT50 * (3.0 - 2.0 * nightT50);
     // Per-cell variation (v4.1.0): natural tiles get a
     // subtle per-block tint from a cell hash (period 64,
     // a divisor of the 512 origin step, so rebasing the
@@ -16424,7 +16436,7 @@ void main() {
     // tile 90 read no brighter than unpowered.
     if (cutTile == 97) {
         col += vec3(0.30, 0.20, 0.06) *
-            clamp(1.05 - uBright, 0.0, 0.6);
+            nightKnee60;
     }
     if (cutTile == 90) {
         col += vec3(0.14, 0.09, 0.02) *
@@ -16458,7 +16470,7 @@ void main() {
             : cutTile == 43
             ? vec3(0.04, 0.07, 0.16)
             : vec3(0.14, 0.05, 0.10)) *
-            clamp(1.05 - uBright, 0.0, 0.55);
+            nightKnee55;
     }
     // Berry mushroom night glow (v6.257.0):
     // tiles 27/40/41 were dead at night.
@@ -16469,7 +16481,7 @@ void main() {
             : cutTile == 40
             ? vec3(0.15, 0.04, 0.03)
             : vec3(0.11, 0.07, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.50);
+            nightKnee50;
     }
     // Reed vine leaf night glow (v6.259.0):
     // tiles 45/64/67 were dead at night.
