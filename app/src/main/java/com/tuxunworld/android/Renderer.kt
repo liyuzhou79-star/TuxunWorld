@@ -15406,8 +15406,10 @@ void main() {
     // Lantern glow (v6.227.0): tile 102 lights the
     // night but rendered dead matte.
     if (cutTile == 102) {
-        float flicker = 0.90 + 0.06 * sin(uTime * 7.3)
-            + 0.04 * sin(uTime * 13.7 + uv.y * 20.0);
+        float flickSinA = sin(uTime * 7.3);
+        float flickSinB = sin(uTime * 13.7 + uv.y * 20.0);
+        float flicker = 0.90 + 0.06 * flickSinA * flickSinA * flickSinA
+            + 0.04 * flickSinB * flickSinB * flickSinB; // Flicker knee (v6.469.0)
         col += vec3(0.30, 0.19, 0.05) * flicker;
     }
     // Ore glow (v6.231.0): tiles 145-148 emit faint
@@ -15437,8 +15439,10 @@ void main() {
     // torch tile 30 are the brightest emitters but
     // rendered dead matte at night.
     if (cutTile == 30 || cutTile == 32) {
-        float flicker = 0.88 + 0.07 * sin(uTime * 8.1)
-            + 0.05 * sin(uTime * 15.3 + uv.y * 24.0);
+        float flickSinA = sin(uTime * 8.1);
+        float flickSinB = sin(uTime * 15.3 + uv.y * 24.0);
+        float flicker = 0.88 + 0.07 * flickSinA * flickSinA * flickSinA
+            + 0.05 * flickSinB * flickSinB * flickSinB; // Flicker knee (v6.469.0)
         col += (cutTile == 32
             ? vec3(0.34, 0.20, 0.05)
             : vec3(0.28, 0.17, 0.04)) * flicker;
@@ -16378,8 +16382,10 @@ void main() {
     // Lantern glow (v6.227.0): tile 102 lights the
     // night but rendered dead matte.
     if (cutTile == 102) {
-        float flicker = 0.90 + 0.06 * sin(uTime * 7.3)
-            + 0.04 * sin(uTime * 13.7 + uv.y * 20.0);
+        float flickSinA = sin(uTime * 7.3);
+        float flickSinB = sin(uTime * 13.7 + uv.y * 20.0);
+        float flicker = 0.90 + 0.06 * flickSinA * flickSinA * flickSinA
+            + 0.04 * flickSinB * flickSinB * flickSinB; // Flicker knee (v6.469.0)
         col += vec3(0.30, 0.19, 0.05) * flicker;
     }
     // Ore glow (v6.231.0): tiles 145-148 emit faint
@@ -16409,8 +16415,10 @@ void main() {
     // torch tile 30 are the brightest emitters but
     // rendered dead matte at night.
     if (cutTile == 30 || cutTile == 32) {
-        float flicker = 0.88 + 0.07 * sin(uTime * 8.1)
-            + 0.05 * sin(uTime * 15.3 + uv.y * 24.0);
+        float flickSinA = sin(uTime * 8.1);
+        float flickSinB = sin(uTime * 15.3 + uv.y * 24.0);
+        float flicker = 0.88 + 0.07 * flickSinA * flickSinA * flickSinA
+            + 0.05 * flickSinB * flickSinB * flickSinB; // Flicker knee (v6.469.0)
         col += (cutTile == 32
             ? vec3(0.34, 0.20, 0.05)
             : vec3(0.28, 0.17, 0.04)) * flicker;
