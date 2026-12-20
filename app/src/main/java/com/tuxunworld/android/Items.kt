@@ -1261,6 +1261,7 @@ class ToolDurability {
         if (text.isNullOrBlank()) return false
         // Scalar segments (v6.442.0): indexOf scan, no
         // split lists; format and bounds unchanged.
+        // Int range parse (v6.462.0): no substring.
         var segStart = 0
         while (true) {
             val comma = text.indexOf(',', segStart)
@@ -1272,8 +1273,10 @@ class ToolDurability {
             if (colon in segStart until segEnd &&
                 colon2 !in segStart until segEnd
             ) {
-                val item = text.substring(segStart, colon).toIntOrNull()
-                val value = text.substring(colon + 1, segEnd).toIntOrNull()
+                val item = Inventory.parseIntRange(
+                    text, segStart, colon)
+                val value = Inventory.parseIntRange(
+                    text, colon + 1, segEnd)
                 if (item != null && value != null) {
                     val max = Items.maxDurability(item)
                     if (max > 0 && value >= 1 && value < max) {
