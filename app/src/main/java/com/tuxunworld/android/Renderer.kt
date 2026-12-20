@@ -15174,7 +15174,7 @@ void main() {
     float alphaMul = 1.0;
     if (uv.x > 0.375 && uv.x < 0.5 && uv.y > 0.04 && uv.y < 0.08) {
         float rippleAmp = 0.006 *
-            (0.30 + 0.70 * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(1.0 - vDist / 140.0, 0.0, 1.0))); // Ripple fade (v6.425.0) knee (v6.445.0)
+            (0.30 + 0.70 * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * (clamp(1.0 - vDist / 140.0, 0.0, 1.0) * (clamp(1.0 - vDist / 140.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Ripple fade (v6.425.0) knee (v6.445.0) quintic (v6.499.0)
         float rippleSin = sin(uTime * 1.7 + vDist * 0.35);
         float rippleCos = cos(uTime * 1.3 + vDist * 0.27);
         uv.x += rippleSin * rippleSin * rippleSin * rippleAmp; // Ripple knee (v6.475.0)
@@ -16139,7 +16139,7 @@ void main() {
     if (int(vTile + 0.5) == 11) {
         isWater = 1.0;
         float rippleAmp = 0.006 *
-            (0.30 + 0.70 * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(1.0 - vDist / 140.0, 0.0, 1.0))); // Ripple fade (v6.425.0) knee (v6.445.0)
+            (0.30 + 0.70 * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * clamp(1.0 - vDist / 140.0, 0.0, 1.0) * (clamp(1.0 - vDist / 140.0, 0.0, 1.0) * (clamp(1.0 - vDist / 140.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Ripple fade (v6.425.0) knee (v6.445.0) quintic (v6.499.0)
         float rippleSin = sin(uTime * 1.7 + vDist * 0.35);
         float rippleCos = cos(uTime * 1.3 + vDist * 0.27);
         uv.x += rippleSin * rippleSin * rippleSin * rippleAmp; // Ripple knee (v6.475.0)
