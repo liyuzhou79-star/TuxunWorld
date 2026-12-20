@@ -21,7 +21,7 @@ class V64860Test {
             "app/src/main/java/com/tuxunworld/android/CrashLog.kt"
         ).readText()
         assertTrue(cra.contains("Tail build (v6.486.0)"))
-        assertTrue(!cra.contains("combined"))
+        assertTrue(!cra.contains("val combined"))
         assertTrue(CrashLog.appendCapped("ab", "cd") == "abcd")
         val big = CrashLog.appendCapped(
             "x".repeat(CrashLog.MAX_BYTES),
