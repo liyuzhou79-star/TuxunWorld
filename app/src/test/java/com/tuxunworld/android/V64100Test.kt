@@ -27,8 +27,8 @@ class V64100Test {
         assertTrue(DiagLog.snapshot().contains("暂无渲染诊断日志"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 658"))
+        assertTrue(gradle.contains("versionCode = 659"))
         assertTrue(gradle.contains(
-            "versionName = \"6.507.0\""))
+            "versionName = \"6.508.0\""))
     }
 }

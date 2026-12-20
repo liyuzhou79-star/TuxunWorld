@@ -411,3 +411,8 @@ https://github.com/tilezen/joerd/blob/master/docs/data-sources.md）
   脚本 tools/bake_earth_meizhou.py。烘焙数据包属 ODbL 衍生数据库，
   按 ODbL 相同方式共享，与 GPLv3 代码分开标注；建筑高度有标签用
   标签、无标签按层数或类型估算，估算口径写在包内说明行。
+
+- 地球 1:1 国境线 assets/earth/earth_borders（v6.508.0）：国界数据来自
+  Natural Earth 50m（https://www.naturalearthdata.com/，公有领域），
+  经 world-atlas 拓扑提取共享国界弧、简化约 1 公里离线烘焙，
+  脚本 tools/bake_earth_borders.py。

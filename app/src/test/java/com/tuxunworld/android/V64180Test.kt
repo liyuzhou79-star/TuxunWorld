@@ -26,8 +26,8 @@ class V64180Test {
         assertTrue(CrashLog.formatEntry("d", "v", "dev", "sys", "main", emptyList(), "stack").contains("最近操作：（无）"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 658"))
+        assertTrue(gradle.contains("versionCode = 659"))
         assertTrue(gradle.contains(
-            "versionName = \"6.507.0\""))
+            "versionName = \"6.508.0\""))
     }
 }

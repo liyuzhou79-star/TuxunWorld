@@ -58,7 +58,14 @@ class EarthGlobeView(
         paint.color = 0xFF123E66.toInt()
         canvas.drawCircle(cx, cy, r * 1.015f, paint)
         // surface: sample grid, orthographic projection
-        val step = 4
+        // Sampling step follows globe size
+        // (v6.508.0): big screens sample finer
+        // instead of stretching 4px cells.
+        val step = when {
+            r > 700f -> 2
+            r > 380f -> 3
+            else -> 4
+        }
         val lon0 = centerLon * PI / 180.0
         val lat0 = centerLat * PI / 180.0
         val sinLat0 = sin(lat0)

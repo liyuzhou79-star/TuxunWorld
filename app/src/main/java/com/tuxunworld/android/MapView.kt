@@ -206,6 +206,27 @@ class MapView(context: Context, private val state: GameState) :
     private var highlightKeyGrid = 0
     private var highlightKeyBiome = -1
     private var highlightKeySea = false
+    // Earth tile pyramid (v6.508.0): rendered tiles
+    // LRU + in-flight set; only Earth 1:1 uses them.
+    private val earthTileCache =
+        EarthTiles.TileCache<Bitmap>()
+    private val earthTilesInFlight =
+        java.util.Collections.synchronizedSet(
+            HashSet<Long>()
+        )
+    private val borderPaint = Paint().apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+        isAntiAlias = true
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val borderPath = Path()
+    private val labelStrokePaint = Paint().apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+        isAntiAlias = true
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingRender: Runnable? = null
 
@@ -438,6 +459,13 @@ class MapView(context: Context, private val state: GameState) :
 
     private fun startRender() {
         if (width == 0 || height == 0) return
+        // Earth 1:1 renders tiles in onDraw/request
+        // (v6.508.0); the single-bitmap sampler below
+        // stays for main world / template maps only.
+        if (state.world.isEarth1to1) {
+            invalidate()
+            return
+        }
         val cell = MapEngine.cellFor(
             scale, width, height, CACHE_MARGIN, 50000
         )
@@ -556,8 +584,15 @@ class MapView(context: Context, private val state: GameState) :
         paint.color = 0xFF0D1B26.toInt()
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         if (width == 0 || height == 0) return
-        val bmp = cacheBitmap
-        if (bmp == null) {
+        if (w.isEarth1to1) {
+            drawEarthTiles(canvas)
+            drawEarthBorders(canvas)
+            drawEarthCityOverlay(canvas)
+        }
+        val bmp = if (w.isEarth1to1) null else cacheBitmap
+        if (w.isEarth1to1) {
+            // tiles drawn above; no bitmap cache
+        } else if (bmp == null) {
             scheduleRender()
         } else {
             val dst = dstScratch
@@ -625,7 +660,16 @@ class MapView(context: Context, private val state: GameState) :
             Earth1to1.places, tier, cLon, cLat,
             spanDeg.coerceAtLeast(0.01)
         )
-        textPaint.textSize = 30f * density()
+        val labelPx = (when (tier) {
+            Earth1to1.PlaceTier.GLOBAL -> 17f
+            Earth1to1.PlaceTier.CONTINENT -> 16f
+            Earth1to1.PlaceTier.REGION -> 15f
+            Earth1to1.PlaceTier.TOWN -> 14f
+            Earth1to1.PlaceTier.LOCAL -> 13f
+        }) * density()
+        textPaint.textSize = labelPx
+        labelStrokePaint.textSize = labelPx
+        labelStrokePaint.strokeWidth = 3f * density()
         for (place in labels) {
             val wx = (Earth1to1.wrapLon(place.lon -
                 Earth1to1.SPAWN_LON) *
@@ -638,6 +682,10 @@ class MapView(context: Context, private val state: GameState) :
                 sy < -40f || sy > height + 40f) continue
             paint.color = 0xFFFFD54F.toInt()
             canvas.drawCircle(sx, sy, 4f * density(), paint)
+            // Vector label with black outline so it
+            // stays readable over relief (v6.508.0).
+            canvas.drawText(place.name, sx + 8f, sy + 8f,
+                labelStrokePaint)
             canvas.drawText(place.name, sx + 8f, sy + 8f,
                 textPaint)
         }
@@ -660,6 +708,251 @@ class MapView(context: Context, private val state: GameState) :
                     py - 14f * density(), textPaint
                 )
             }
+        }
+    }
+
+    /**
+     * Earth tile pyramid draw (v6.508.0): pick the
+     * native level for the scale, draw cached tiles,
+     * queue missing ones on the render pool, and show
+     * the parent tile quadrant as placeholder until
+     * the native tile lands (never a long-lived blur:
+     * placeholder only while its render is in flight).
+     */
+    private fun drawEarthTiles(canvas: Canvas) {
+        val level = EarthTiles.levelForScale(scale)
+        val span = EarthTiles.tileSpanM(level)
+        val range = EarthTiles.visibleRange(
+            level, centerX, centerZ, scale, width, height
+        )
+        bitmapPaint.isFilterBitmap = true
+        var tz = range[1]
+        while (tz <= range[3]) {
+            var tx = range[0]
+            while (tx <= range[2]) {
+                val dst = dstScratch
+                dst.set(
+                    screenX(tx * span),
+                    screenY(tz * span),
+                    screenX((tx + 1) * span),
+                    screenY((tz + 1) * span)
+                )
+                val k = EarthTiles.key(
+                    level, EarthTiles.wrapTx(level, tx), tz
+                )
+                val bmp = earthTileCache.get(k)
+                if (bmp != null) {
+                    srcScratch.set(
+                        0, 0, bmp.width, bmp.height
+                    )
+                    canvas.drawBitmap(
+                        bmp, srcScratch, dst, bitmapPaint
+                    )
+                } else {
+                    drawParentPlaceholder(
+                        canvas, level, tx, tz, dst
+                    )
+                    requestEarthTile(level, tx, tz, k)
+                }
+                tx++
+            }
+            tz++
+        }
+    }
+
+    private fun drawParentPlaceholder(
+        canvas: Canvas, level: Int, tx: Int, tz: Int,
+        dst: RectF
+    ) {
+        if (level == 0) return
+        val ptx = Math.floorDiv(tx, 2)
+        val ptz = Math.floorDiv(tz, 2)
+        val pk = EarthTiles.key(
+            level - 1,
+            EarthTiles.wrapTx(level - 1, ptx), ptz
+        )
+        val parent = earthTileCache.get(pk)
+        if (parent == null) {
+            // Zooming out: children already rendered
+            // cover this tile at higher resolution.
+            var cy = 0
+            while (cy < 2) {
+                var cx = 0
+                while (cx < 2) {
+                    val ck = EarthTiles.key(
+                        level + 1,
+                        EarthTiles.wrapTx(
+                            level + 1, tx * 2 + cx
+                        ),
+                        tz * 2 + cy
+                    )
+                    val child = earthTileCache.get(ck)
+                    if (child != null &&
+                        level < EarthTiles.MAX_LEVEL
+                    ) {
+                        val q = RectF(
+                            dst.left + cx * dst.width() / 2,
+                            dst.top + cy * dst.height() / 2,
+                            dst.left +
+                                (cx + 1) * dst.width() / 2,
+                            dst.top +
+                                (cy + 1) * dst.height() / 2
+                        )
+                        srcScratch.set(
+                            0, 0, child.width, child.height
+                        )
+                        canvas.drawBitmap(
+                            child, srcScratch, q,
+                            bitmapPaint
+                        )
+                    }
+                    cx++
+                }
+                cy++
+            }
+            return
+        }
+        val half = EarthTiles.TILE_PX / 2
+        val qx = (tx - ptx * 2) * half
+        val qy = (tz - ptz * 2) * half
+        srcScratch.set(qx, qy, qx + half, qy + half)
+        canvas.drawBitmap(
+            parent, srcScratch, dst, bitmapPaint
+        )
+    }
+
+    private fun requestEarthTile(
+        level: Int, tx: Int, tz: Int, k: Long
+    ) {
+        if (!earthTilesInFlight.add(k)) return
+        renderExecutor.execute {
+            try {
+                val colors = IntArray(
+                    EarthTiles.TILE_PX * EarthTiles.TILE_PX
+                )
+                EarthTiles.renderTile(level, tx, tz, colors)
+                val bmp = Bitmap.createBitmap(
+                    colors, EarthTiles.TILE_PX,
+                    EarthTiles.TILE_PX,
+                    Bitmap.Config.ARGB_8888
+                )
+                earthTileCache.put(k, bmp)
+                mainHandler.post { invalidate() }
+            } finally {
+                earthTilesInFlight.remove(k)
+            }
+        }
+    }
+
+    /**
+     * Country borders (v6.508.0): black vector lines,
+     * width follows zoom level, off-view polylines
+     * skipped by bounding box. Data: Natural Earth
+     * 50m shared arcs baked into earth_borders.
+     */
+    private fun drawEarthBorders(canvas: Canvas) {
+        val lines = EarthTiles.borders
+        if (lines.isEmpty()) return
+        val level = EarthTiles.levelForScale(scale)
+        borderPaint.strokeWidth =
+            EarthTiles.borderWidthDp(level) * density()
+        val halfW = width / 2.0 / scale
+        val halfH = height / 2.0 / scale
+        val lonC = Earth1to1.lonAtLocal(centerX.toInt())
+        val latC = Earth1to1.latAtLocal(centerZ.toInt())
+        val dLon = halfW / Earth1to1.M_PER_DEG_LON
+        val dLat = halfH / Earth1to1.M_PER_DEG_LAT
+        for (line in lines) {
+            if (!line.intersects(
+                    lonC - dLon, latC - dLat,
+                    lonC + dLon, latC + dLat
+                )
+            ) continue
+            borderPath.reset()
+            var i = 0
+            while (i < line.pts.size) {
+                val wx = Earth1to1.localXOfLon(
+                    line.pts[i].toDouble()
+                )
+                // localXOfLon wraps to spawn ring; shift
+                // by whole laps so the line sits in the
+                // lap the view is looking at.
+                val laps = Math.round(
+                    (centerX - wx) /
+                        Earth1to1.WIDTH_M.toDouble()
+                )
+                val sx = screenX(
+                    wx + laps * Earth1to1.WIDTH_M
+                )
+                val sy = screenY(
+                    Earth1to1.localZOfLat(
+                        line.pts[i + 1].toDouble()
+                    )
+                )
+                if (i == 0) {
+                    borderPath.moveTo(sx, sy)
+                } else {
+                    borderPath.lineTo(sx, sy)
+                }
+                i += 2
+            }
+            canvas.drawPath(borderPath, borderPaint)
+        }
+    }
+
+    /**
+     * Street-level city overlay (v6.508.0): when the
+     * downloaded city pack is present and zoomed in,
+     * roads draw as black vector lines at true width
+     * and buildings as grey footprints, so street
+     * zoom shows the real street pattern. Bounded by
+     * the pack spatial index query for the view rect.
+     */
+    private fun drawEarthCityOverlay(canvas: Canvas) {
+        val data = EarthCity.data ?: return
+        val span = width / scale
+        if (span > 30000f) return
+        val halfW = (width / 2f / scale).toInt() + 64
+        val halfH = (height / 2f / scale).toInt() + 64
+        val x0 = centerX.toInt() - halfW
+        val x1 = centerX.toInt() + halfW
+        val z0 = centerZ.toInt() - halfH
+        val z1 = centerZ.toInt() + halfH
+        paint.style = Paint.Style.FILL
+        paint.color = 0xFF9AA0A6.toInt()
+        for (b in data.buildingsNear(x0, z0, x1, z1)) {
+            borderPath.reset()
+            var i = 0
+            while (i < b.pts.size) {
+                val sx = screenX(b.pts[i].toDouble())
+                val sy = screenY(b.pts[i + 1].toDouble())
+                if (i == 0) {
+                    borderPath.moveTo(sx, sy)
+                } else {
+                    borderPath.lineTo(sx, sy)
+                }
+                i += 2
+            }
+            borderPath.close()
+            canvas.drawPath(borderPath, paint)
+        }
+        borderPaint.color = Color.BLACK
+        for (r in data.roadsNear(x0, z0, x1, z1)) {
+            borderPaint.strokeWidth =
+                maxOf(1f, r.widthM * scale)
+            borderPath.reset()
+            var i = 0
+            while (i < r.pts.size) {
+                val sx = screenX(r.pts[i].toDouble())
+                val sy = screenY(r.pts[i + 1].toDouble())
+                if (i == 0) {
+                    borderPath.moveTo(sx, sy)
+                } else {
+                    borderPath.lineTo(sx, sy)
+                }
+                i += 2
+            }
+            canvas.drawPath(borderPath, borderPaint)
         }
     }
 

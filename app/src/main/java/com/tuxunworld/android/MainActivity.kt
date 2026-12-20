@@ -4729,6 +4729,22 @@ class MainActivity : Activity() {
                 // reload too.
                 loadEarthPlacesPack()
                 loadEarthCityPack()
+                // Country borders + fine tile pack
+                // cache (v6.508.0): borders ship in
+                // assets; fine tiles register from the
+                // download cache when present (none
+                // hosted yet, absent = L0 sampling).
+                if (EarthTiles.borders.isEmpty()) {
+                    try {
+                        assets.open("earth/earth_borders")
+                            .use {
+                                EarthTiles.loadBorders(it)
+                            }
+                    } catch (e: Throwable) {
+                        // No borders beats no entry.
+                    }
+                }
+                loadEarthTilePackCache()
             }
             EarthTemplate.ICELAND -> {
                 if (EarthTemplate.loaded) return
@@ -4878,6 +4894,46 @@ class MainActivity : Activity() {
     )
 
     /** Load downloaded Meizhou city pack (v6.506.0). */
+    /**
+     * Register downloaded fine-elevation tiles from
+     * filesDir/earth-tiles (v6.508.0 flow): each file
+     * t<level>_<tx>_<tz> parses through the pack
+     * format check; malformed files are skipped.
+     * No fine pack is hosted yet -- this is the cache
+     * half of the download flow, ready for regional
+     * packs. Bounded scan so a stuffed folder cannot
+     * stall entry.
+     */
+    private fun loadEarthTilePackCache() {
+        if (EarthTiles.TilePack.count() > 0) return
+        val dir = File(filesDir, "earth-tiles")
+        val files = dir.listFiles() ?: return
+        var loaded = 0
+        for (f in files) {
+            if (loaded >= 512) break
+            val parts = f.name.removePrefix("t")
+                .split("_")
+            if (parts.size != 3) continue
+            val level = parts[0].toIntOrNull() ?: continue
+            val tx = parts[1].toIntOrNull() ?: continue
+            val tz = parts[2].toIntOrNull() ?: continue
+            if (level !in 0..EarthTiles.MAX_LEVEL) {
+                continue
+            }
+            try {
+                val tile = f.inputStream().use {
+                    EarthTiles.TilePack.parse(it)
+                } ?: continue
+                EarthTiles.TilePack.register(
+                    level, tx, tz, tile
+                )
+                loaded++
+            } catch (e: Throwable) {
+                // Skip corrupt tile, keep entering.
+            }
+        }
+    }
+
     private fun loadEarthCityPack() {
         if (EarthCity.data != null) return
         val f = earthCityPackFile()
