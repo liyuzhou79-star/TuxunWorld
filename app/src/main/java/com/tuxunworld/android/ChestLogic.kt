@@ -166,6 +166,7 @@ class ChestStore {
         if (text.isNullOrBlank()) return
         // Scalar segments (v6.448.0): indexOf scan,
         // no split lists; format/bounds unchanged.
+        // Int range parse (v6.464.0): no substring.
         // Keep the newest MAX_CHESTS (v6.116.0).
         var segStart = 0
         while (true) {
@@ -183,14 +184,14 @@ class ChestStore {
                 if (c1 > segStart && c2 > c1 && c3 > c2 &&
                     c3 < colon && c4 !in segStart until colon
                 ) {
-                    val dim = text.substring(segStart, c1)
-                        .toIntOrNull()
-                    val x = text.substring(c1 + 1, c2)
-                        .toIntOrNull()
-                    val y = text.substring(c2 + 1, c3)
-                        .toIntOrNull()
-                    val z = text.substring(c3 + 1, colon)
-                        .toIntOrNull()
+                    val dim = Inventory.parseIntRange(
+                        text, segStart, c1)
+                    val x = Inventory.parseIntRange(
+                        text, c1 + 1, c2)
+                    val y = Inventory.parseIntRange(
+                        text, c2 + 1, c3)
+                    val z = Inventory.parseIntRange(
+                        text, c3 + 1, colon)
                     // Bounds hoist VII (v6.324.0): direct
                     // comparisons, no range contains.
                     if (dim != null && x != null &&
@@ -224,12 +225,12 @@ class ChestStore {
                                 if (dot > partStart &&
                                     dot < partEnd
                                 ) {
-                                    val item = text.substring(
-                                        partStart, dot)
-                                        .toIntOrNull()
-                                    val count = text.substring(
-                                        dot + 1, partEnd)
-                                        .toIntOrNull()
+                                    val item =
+                                        Inventory.parseIntRange(
+                                            text, partStart, dot)
+                                    val count =
+                                        Inventory.parseIntRange(
+                                            text, dot + 1, partEnd)
                                     // Known items only
                                     // (v6.171.0).
                                     if (item != null &&
