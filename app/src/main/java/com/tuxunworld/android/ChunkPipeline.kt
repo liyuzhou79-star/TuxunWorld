@@ -1128,9 +1128,29 @@ object ChunkPipeline {
      * that must work.
      */
     inline fun cellKey(x: Int, y: Int, z: Int): Long =
-        ((x.toLong() and 0x1FFFFFFL) shl 34) or
-            ((z.toLong() and 0x1FFFFFFL) shl 9) or
-            (y.toLong() and 0x1FFL)
+        if (y in 0..511 &&
+            x in -16777216..16777215 &&
+            z in -16777216..16777215
+        ) {
+            ((x.toLong() and 0x1FFFFFFL) shl 34) or
+                ((z.toLong() and 0x1FFFFFFL) shl 9) or
+                (y.toLong() and 0x1FFL)
+        } else {
+            // Earth 1:1 range (v6.501.0): x/z to
+            // +-20.04M and y -11000..9000 cannot pack
+            // exactly in 64 bits (26+26+15=67). Keys
+            // are only compared for equality/dedup,
+            // never decoded, so out-of-range cells use
+            // a strong 63-bit mix tagged with the sign
+            // bit (exact keys never set it). Fixes the
+            // silent y>511 wrap the audit found.
+            var h = x.toLong() * -7046029254386353131L
+            h = h xor (y.toLong() * -4417276706812531889L)
+            h = h xor (z.toLong() * 1609587929392839161L)
+            h = h xor (h ushr 29)
+            h *= -8796714831421723037L
+            h xor (h ushr 32) or Long.MIN_VALUE
+        }
 
     const val EXPLORED_CAP = 24000
     inline fun exploredTrimCount(size: Int): Int =
