@@ -277,7 +277,7 @@ class Inventory {
                     text[i] in '0'..'9'
                 ) {
                     if (digits >= 15) return text
-                        .substring(start, end)
+                        .subSequence(start, end).toString()
                         .toDoubleOrNull()
                     mantissa = mantissa * 10 +
                         (text[i] - '0')
@@ -308,7 +308,7 @@ class Inventory {
                 ) {
                     exp = exp * 10 + (text[i] - '0')
                     if (exp > 300) return text
-                        .substring(start, end)
+                        .subSequence(start, end).toString()
                         .toDoubleOrNull()
                     expDigits = true
                     i++
