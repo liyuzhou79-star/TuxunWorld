@@ -82,19 +82,47 @@ object TemplateLibrary {
         if (chip == "全部") CATALOG
         else CATALOG.filter { it.continent == chip }
 
+    // Range scan (v6.496.0): query bounds
+    // scanned in place, fields matched with
+    // regionMatches; no trim copy on
+    // every search keystroke.
+    private fun containsRange(
+        field: String, query: String,
+        start: Int, end: Int
+    ): Boolean {
+        val len = end - start
+        if (len <= 0) return true
+        val last = field.length - len
+        var i = 0
+        while (i <= last) {
+            if (field.regionMatches(
+                    i, query, start, len)
+            ) return true
+            i++
+        }
+        return false
+    }
+
     /**
      * Search (v6.16.0): name/city/region/tags substring,
      * stacked on the filter chip. Blank = chip only.
      */
     fun search(query: String, chip: String): List<Entry> {
         val base = filter(chip)
-        val q = query.trim()
-        if (q.isEmpty()) return base
+        var start = 0
+        var end = query.length
+        while (start < end &&
+            query[start].isWhitespace()) start++
+        while (end > start &&
+            query[end - 1].isWhitespace()) end--
+        if (start >= end) return base
         return base.filter {
-            it.name.contains(q) || it.city.contains(q) ||
-                it.region.contains(q) ||
-                it.continent.contains(q) ||
-                it.tags.contains(q) || it.kind.contains(q)
+            containsRange(it.name, query, start, end) ||
+                containsRange(it.city, query, start, end) ||
+                containsRange(it.region, query, start, end) ||
+                containsRange(it.continent, query, start, end) ||
+                containsRange(it.tags, query, start, end) ||
+                containsRange(it.kind, query, start, end)
         }
     }
 
