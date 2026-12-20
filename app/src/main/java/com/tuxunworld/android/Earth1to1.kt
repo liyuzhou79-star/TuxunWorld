@@ -436,10 +436,16 @@ object Earth1to1 {
     // ---- Coarse playable earth (v6.504.0) ----
     // Local coordinates: origin at spawn (Meizhou) so
     // rendering stays near origin; lon wraps globally.
-    // Horizontal 1 block = 1 m. Vertical is COMPRESSED
-    // in this coarse phase (sqrt mapping) until the
-    // banded true-1:1 vertical lands -- labelled as
-    // such in-game, never claimed as true vertical.
+    // Horizontal 1 block = 1 m. Playable vertical is
+    // still COMPRESSED (sqrt mapping below) in
+    // v6.507.0: the sparse band storage + true-height
+    // generation landed (EarthBand.kt, Everest 8849 /
+    // trench -10935 reachable in storage), but band
+    // snapshot/mesh/streaming switch the playable
+    // terrain over next phase. Labelled as such
+    // in-game, never claimed as true vertical yet.
+    // The sqrt functions stay byte-identical so old
+    // Earth saves keep their terrain and edits.
     fun lonAtLocal(x: Int): Double =
         wrapLon(SPAWN_LON + x / M_PER_DEG_LON)
     fun latAtLocal(z: Int): Double =
@@ -506,5 +512,41 @@ object Earth1to1 {
         } else 0
         return (baseHeightAt(x, z, sea) + relief)
             .coerceIn(2, 900)
+    }
+
+    // ---- True 1:1 vertical (v6.507.0 phase 1) ----
+    // One block = one metre vertically, sea = 0.
+    // Feeds band generation now and playable terrain
+    // when band rendering lands; the sqrt mapping
+    // above remains the playable/save height until
+    // then, so nothing already built moves.
+
+    /** True height offset: elevation metres as-is. */
+    fun trueHeightOffset(elevM: Float): Int =
+        kotlin.math.round(elevM).toInt()
+            .coerceIn(MIN_Y, MAX_Y)
+
+    /** True smooth base height (roads/buildings). */
+    fun trueBaseHeightAt(x: Int, z: Int): Int =
+        trueHeightOffset(elevAtLocal(x, z))
+
+    /**
+     * True surface height with the same local relief
+     * as the coarse terrain (L0 cells are ~18 km;
+     * relief is shaped noise, never claimed as
+     * measured). Everest data reads 8849, trench
+     * data -10935, both inside [MIN_Y, MAX_Y].
+     */
+    fun trueHeightAt(x: Int, z: Int): Int {
+        val elev = elevAtLocal(x, z)
+        val relief = if (elev > 2f) {
+            (reliefNoise(x, z, 90) * 9f +
+                reliefNoise(x, z, 23) * 3.5f +
+                reliefNoise(x, z, 7) * 1f).toInt()
+        } else if (elev < -2f) {
+            (reliefNoise(x, z, 120) * 3f).toInt()
+        } else 0
+        return (trueHeightOffset(elev) + relief)
+            .coerceIn(MIN_Y, MAX_Y)
     }
 }

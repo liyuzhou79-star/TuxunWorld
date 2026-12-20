@@ -7713,6 +7713,47 @@ class World(
      * road/building columns. No pack = coarse Earth
      * unchanged. Candidates come from the pack spatial
      * index, clipped to this chunk. */
+    /**
+     * True-1:1 band column for this Earth chunk
+     * (v6.507.0 vertical phase 1): sparse band
+     * storage at real metre heights (Everest 8849 /
+     * trench -10935 reachable), generated section
+     * by section with uniform stone/water. Not yet
+     * the playable terrain -- snapshot/mesh/streaming
+     * switch over next phase; until then the sqrt
+     * coarse chunk below remains what players walk
+     * on and old Earth saves are untouched.
+     */
+    fun earthBandColumn(cx: Int, cz: Int): BandedChunkColumn {
+        val baseX = cx * CHUNK
+        val baseZ = cz * CHUNK
+        return generateEarthBandColumn(
+            heightAt = { lx, lz ->
+                Earth1to1.trueHeightAt(
+                    baseX + lx, baseZ + lz
+                )
+            },
+            surfaceAt = { lx, lz, hi ->
+                val x = baseX + lx
+                val z = baseZ + lz
+                when (
+                    Earth1to1.surfaceKind(
+                        Earth1to1.lonAtLocal(x),
+                        Earth1to1.latAtLocal(z),
+                        Earth1to1.elevAtLocal(x, z)
+                    )
+                ) {
+                    Earth1to1.SURF_SNOW -> Blocks.SNOW
+                    Earth1to1.SURF_STONE -> Blocks.STONE
+                    Earth1to1.SURF_DESERT,
+                    Earth1to1.SURF_SAND,
+                    Earth1to1.SURF_SEA -> Blocks.SAND
+                    else -> Blocks.GRASS
+                }
+            }
+        )
+    }
+
     private fun generateEarth1to1Chunk(
         cx: Int, cz: Int
     ): ChunkColumn {
