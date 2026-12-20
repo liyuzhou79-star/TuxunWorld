@@ -7191,7 +7191,12 @@ class MainActivity : Activity() {
             .setTitle(entry.name)
             .setView(scroll)
             .setPositiveButton("创建并进入") { _, _ ->
-                if (entry.id == EarthTemplate.SHANGHAI &&
+                if (entry.id == Earth1to1.TEMPLATE_ID) {
+                    showPickupToast(
+                        "地球1:1建设中：全球地形数据已进包，" +
+                            "垂直扩展完成后开放创建"
+                    )
+                } else if (entry.id == EarthTemplate.SHANGHAI &&
                     !shanghaiPackFile().isFile
                 ) {
                     showPickupToast(

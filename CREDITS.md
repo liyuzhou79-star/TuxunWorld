@@ -388,6 +388,14 @@ Tellus（LGPL-3.0）比例尺与标点传送交互、CityBuilder（MIT）
 按 ODbL 相同方式共享，与 GPLv3 代码分开标注；高度推断与
 立面样式为本项目原创规则，开源对照台账同北京条目。
 
+地球 1:1 模板（v6.500.0 起建设）：L0 全球粗格
+assets/earth/earth_l0_elev.gz 与预览图 earth_preview.png
+由 Mapzen/Tilezen Terrarium 地形瓦片 z5（SRTM/GMTED/ETOPO
+公开高程合成，含海底，开放数据，署名见
+https://github.com/tilezen/joerd/blob/master/docs/data-sources.md）
+离线重采样为 2160x1080 等距圆柱格，2026-12-20 构建。
+后续数据源台账见 EARTH-1TO1-DESIGN.md。
+
 ## 界面槽位
 
 经典槽位为原创重绘（浅灰面板、深灰格面、深上左白下右），无第三方素材。

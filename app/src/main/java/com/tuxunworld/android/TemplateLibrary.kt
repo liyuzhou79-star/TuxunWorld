@@ -64,6 +64,17 @@ object TemplateLibrary {
             22848, 20866,
             "数据 © OpenStreetMap contributors · ODbL 1.0",
             "城市模板 · 超平坦草地 · 按需下载"
+        ),
+        Entry(
+            Earth1to1.TEMPLATE_ID, "地球 · 1:1", "全球",
+            "全世界", "地球",
+            "整个地球 · 真实地形海底 · 气候生态 · " +
+                "城市小镇村庄地名 · 3D地图",
+            "earth/earth_preview.png", 1f,
+            Earth1to1.WIDTH_M, Earth1to1.HEIGHT_M,
+            "数据：Terrarium 高程合成（SRTM/GMTED/ETOPO）" +
+                "· Natural Earth（公有领域）",
+            "自然模板 · 1:1建设中"
         )
     )
 

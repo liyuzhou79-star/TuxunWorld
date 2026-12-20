@@ -1,0 +1,298 @@
+package com.tuxunworld.android
+
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
+
+/**
+ * Whole-Earth 1:1 template core (v6.500.0, phase 0/1
+ * foundation). Scale is true 1:1 -- one block is one
+ * metre horizontally AND vertically (Everest 8849,
+ * Mariana trench -10935) -- while data detail is
+ * bounded by the public sources (land elevation 30 m,
+ * cover 10 m, seabed ~450 m); finer detail is filled
+ * by terrain-shaped noise, never claimed as measured.
+ * See EARTH-1TO1-DESIGN.md.
+ *
+ * Coordinates: equirectangular unfolding. x grows east
+ * from the prime meridian and wraps at the antimeridian
+ * (Fiji -> Hawaii with no wall), z grows south from
+ * the equator (north is -z, same as every template),
+ * y is metres above sea level. High latitudes stretch
+ * east-west (60N about 2x); |lat| > 85 belongs to the
+ * polar disc sub-worlds (phase 5), not this map.
+ *
+ * Nature only: no buildings, roads or farms are
+ * generated. Place names are the one human layer kept
+ * (user order): labels only, the ground under a city
+ * name is natural terrain.
+ */
+object Earth1to1 {
+    /** Template id in the library catalog. */
+    const val TEMPLATE_ID = 6
+
+    /** Metres per degree of longitude at the equator. */
+    const val M_PER_DEG_LON = 111319.49
+
+    /** Metres per degree of latitude (mean). */
+    const val M_PER_DEG_LAT = 111132.92
+
+    /** World width in blocks: one full equator lap. */
+    const val WIDTH_M = 40075017
+
+    /** World height in blocks, pole to pole. */
+    const val HEIGHT_M = 20015087
+
+    /** True vertical range, metres above sea level. */
+    const val MIN_Y = -11000
+    const val MAX_Y = 9000
+    const val EVEREST_M = 8849
+    const val TRENCH_M = -10935
+
+    /** Main map latitude limit; beyond = polar discs. */
+    const val LAT_LIMIT = 85.0
+
+    /** Spawn: Meizhou, Guangdong (user home area). */
+    const val SPAWN_LON = 116.12
+    const val SPAWN_LAT = 24.29
+
+    /** Wrap a block x into [-WIDTH_M/2, WIDTH_M/2). */
+    fun wrapX(x: Int): Int {
+        var r = (x + WIDTH_M / 2) % WIDTH_M
+        if (r < 0) r += WIDTH_M
+        return r - WIDTH_M / 2
+    }
+
+    /** Longitude degrees -> block x (wraps). */
+    fun xOfLon(lon: Double): Int {
+        var l = (lon + 180.0) % 360.0
+        if (l < 0) l += 360.0
+        return floor((l - 180.0) * M_PER_DEG_LON).toInt()
+    }
+
+    /** Latitude degrees -> block z (north is -z). */
+    fun zOfLat(lat: Double): Int =
+        floor(-lat.coerceIn(-90.0, 90.0) * M_PER_DEG_LAT)
+            .toInt()
+
+    /** Block x -> longitude degrees in [-180, 180). */
+    fun lonOfX(x: Int): Double =
+        wrapX(x) / M_PER_DEG_LON
+
+    /** Block z -> latitude degrees in [-90, 90]. */
+    fun latOfZ(z: Int): Double =
+        (-z / M_PER_DEG_LAT).coerceIn(-90.0, 90.0)
+
+    fun inMainMap(lat: Double): Boolean =
+        abs(lat) <= LAT_LIMIT
+
+    /**
+     * East-west stretch factor of the unfolding at a
+     * latitude (1 at the equator, ~2 at 60N). Shown in
+     * the template notes; never silently corrected by
+     * shrinking the world.
+     */
+    fun stretchAt(lat: Double): Double {
+        val c = cos(lat * PI / 180.0)
+        return if (c < 0.087) 1.0 / 0.087 else 1.0 / c
+    }
+
+    /**
+     * Climate first guess from latitude + elevation
+     * (phase 1; ERA5 climate normals replace the
+     * coefficients in phase 4). Returns mean annual
+     * temperature in Celsius: equator 27, poles -30,
+     * lapse rate 6.5 C/km.
+     */
+    fun meanTempC(lat: Double, elevM: Int): Double {
+        val a = abs(lat)
+        val seaLevel = 27.0 - 57.0 * (a / 90.0) *
+            (a / 90.0)
+        return seaLevel - elevM.coerceAtLeast(0) * 0.0065
+    }
+
+    /** Snow line elevation in metres at a latitude. */
+    fun snowLineM(lat: Double): Int {
+        val a = abs(lat)
+        return (5200.0 * (1.0 - a / 90.0)).toInt()
+            .coerceAtLeast(0)
+    }
+
+    // ---- L0 coarse global grid (随包) ----
+    // 2160x1080 int16 metres (big-endian, gzipped),
+    // 10 arc-minutes per cell (~18 km at the equator),
+    // baked offline from Terrarium elevation tiles
+    // (public composite, attribution in CREDITS).
+    // Drives the 3D globe texture, place preview and
+    // phase-1 coarse terrain before finer packs land.
+    const val L0_W = 2160
+    const val L0_H = 1080
+
+    @Volatile
+    private var l0: ShortArray? = null
+
+    val l0Loaded: Boolean get() = l0 != null
+
+    fun loadL0(gz: InputStream) {
+        if (l0Loaded) return
+        synchronized(this) {
+            if (l0Loaded) return
+            val bytes = EarthTemplate.readBoundedGrid(
+                gz, L0_W * L0_H * 2
+            )
+            require(bytes.size == L0_W * L0_H * 2) {
+                "earth L0 grid size ${bytes.size}"
+            }
+            val out = ShortArray(L0_W * L0_H)
+            var i = 0
+            while (i < out.size) {
+                out[i] = ((bytes[i * 2].toInt() shl 8) or
+                    (bytes[i * 2 + 1].toInt() and 0xFF))
+                    .toShort()
+                i++
+            }
+            l0 = out
+        }
+    }
+
+    internal fun injectL0ForTest(grid: ShortArray) {
+        l0 = grid
+    }
+
+    internal fun clearL0ForTest() {
+        l0 = null
+    }
+
+    /**
+     * Coarse elevation in metres at lon/lat, bilinear
+     * over the L0 grid with antimeridian wrap.
+     * 0 when the grid is not loaded yet.
+     */
+    fun coarseElevM(lon: Double, lat: Double): Float {
+        val g = l0 ?: return 0f
+        val fx = ((lon + 180.0) / 360.0 * L0_W)
+        val fy = ((90.0 - lat.coerceIn(-90.0, 90.0)) /
+            180.0 * L0_H)
+        val x0 = floor(fx).toInt()
+        val y0 = floor(fy).toInt()
+        val tx = (fx - x0).toFloat()
+        val ty = (fy - y0).toFloat()
+        fun at(cx: Int, cy: Int): Float {
+            val wx = ((cx % L0_W) + L0_W) % L0_W
+            val wy = cy.coerceIn(0, L0_H - 1)
+            return g[wy * L0_W + wx].toFloat()
+        }
+        val top = at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx
+        val bot = at(x0, y0 + 1) * (1 - tx) +
+            at(x0 + 1, y0 + 1) * tx
+        return top * (1 - ty) + bot * ty
+    }
+
+    // ---- Place-name tiers (城市/小镇/村庄) ----
+    /** Zoom tiers for labels, widest first. */
+    enum class PlaceTier(val minPop: Int) {
+        GLOBAL(5_000_000),
+        CONTINENT(1_000_000),
+        REGION(100_000),
+        TOWN(10_000),
+        LOCAL(0)
+    }
+
+    data class Place(
+        val name: String,
+        val lon: Double,
+        val lat: Double,
+        val pop: Int,
+        val capital: Boolean = false
+    ) {
+        val tier: PlaceTier
+            get() = when {
+                capital || pop >= 5_000_000 ->
+                    PlaceTier.GLOBAL
+                pop >= 1_000_000 -> PlaceTier.CONTINENT
+                pop >= 100_000 -> PlaceTier.REGION
+                pop >= 10_000 -> PlaceTier.TOWN
+                else -> PlaceTier.LOCAL
+            }
+    }
+
+    /** Hard cap of labels on screen at once. */
+    const val MAX_LABELS = 60
+
+    /**
+     * Pick labels for a view: tier filter, biggest
+     * first, greedy de-collision on a coarse screen
+     * grid so names never糊满屏. Pure function; the
+     * GeoNames pack feeds [places] in phase 1/3.
+     */
+    fun pickLabels(
+        places: List<Place>,
+        tier: PlaceTier,
+        centreLon: Double,
+        centreLat: Double,
+        spanDeg: Double
+    ): List<Place> {
+        val half = spanDeg / 2
+        val visible = places.filter {
+            it.tier.ordinal <= tier.ordinal &&
+                abs(it.lat - centreLat) <= half &&
+                abs(wrapLon(it.lon - centreLon)) <= half
+        }.sortedByDescending { it.pop }
+        val out = ArrayList<Place>(MAX_LABELS)
+        val cells = HashSet<Long>()
+        for (p in visible) {
+            if (out.size >= MAX_LABELS) break
+            // 12x8 screen cells over the view span.
+            val cx = ((wrapLon(p.lon - centreLon) +
+                half) / spanDeg * 12).toInt()
+            val cy = ((p.lat - centreLat + half) /
+                spanDeg * 8).toInt()
+            val key = cx.toLong() * 100 + cy
+            if (cells.add(key)) out.add(p)
+        }
+        return out
+    }
+
+    fun wrapLon(lon: Double): Double {
+        var l = (lon + 180.0) % 360.0
+        if (l < 0) l += 360.0
+        return l - 180.0
+    }
+
+    // ---- 3D globe math (independent render path) ----
+    /** Sphere segments: ~16k triangles, 60 fps budget. */
+    const val GLOBE_LON_SEG = 128
+    const val GLOBE_LAT_SEG = 64
+
+    /** Unit-sphere point for lon/lat (y up, -z north). */
+    fun globePoint(
+        lon: Double, lat: Double, out: FloatArray, at: Int
+    ) {
+        val lo = lon * PI / 180.0
+        val la = lat * PI / 180.0
+        val c = cos(la)
+        out[at] = (c * sin(lo)).toFloat()
+        out[at + 1] = sin(la).toFloat()
+        out[at + 2] = (-c * cos(lo)).toFloat()
+    }
+
+    /**
+     * Label on the far side of the globe is hidden:
+     * true when the place normal faces the camera.
+     * [camDir] is the unit direction from globe centre
+     * to camera in globe space.
+     */
+    fun labelFacing(
+        lon: Double, lat: Double,
+        camX: Float, camY: Float, camZ: Float
+    ): Boolean {
+        val p = FloatArray(3)
+        globePoint(lon, lat, p, 0)
+        return p[0] * camX + p[1] * camY + p[2] * camZ >
+            0.12f
+    }
+}
