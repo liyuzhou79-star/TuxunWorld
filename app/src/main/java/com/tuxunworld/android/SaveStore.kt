@@ -304,6 +304,13 @@ class SaveStore(private val dir: File) {
         const val MAX_WORLD_FILE_BYTES = 64L * 1024 * 1024
         // Regex hoist (v6.426.0): compiled once.
         private val NAME_BAD_CHARS = Regex("[\\r\\n=]")
+        // Summary keys hoist (v6.474.0): built once.
+        private val SUMMARY_WANTED = setOf(
+            "name", "seed", "updatedAt",
+            "generatorVersion", "exaggerated",
+            "exaggeratedLevel", "undergroundDepth",
+            "earthTemplate", "earthScale"
+        )
 
         fun sanitizeName(name: String): String {
             val cleaned = name.replace(NAME_BAD_CHARS, " ").trim()
@@ -417,20 +424,45 @@ class SaveStore(private val dir: File) {
          * clamping/migration in [decodeMeta].
          */
         fun decodeMetaSummary(text: String): SaveMeta {
-            val wanted = setOf(
-                "name", "seed", "updatedAt",
-                "generatorVersion", "exaggerated",
-                "exaggeratedLevel", "undergroundDepth",
-                "earthTemplate", "earthScale"
-            )
+            // Range scan (v6.474.0): walk lines in
+            // place, compare the trimmed key range
+            // against SUMMARY_WANTED, no per-line
+            // or key substring; kept lines and
+            // decodeMeta clamping are unchanged.
             val kept = StringBuilder()
-            for (line in text.lineSequence()) {
-                val idx = line.indexOf('=')
-                if (idx > 0 &&
-                    line.substring(0, idx).trim() in wanted
-                ) {
-                    kept.append(line).append('\n')
+            var start = 0
+            while (start < text.length) {
+                var end = start
+                while (end < text.length &&
+                    text[end] != '\n' && text[end] != '\r'
+                ) end++
+                val idx = text.indexOf('=', start)
+                if (idx > start && idx < end) {
+                    var ks = start
+                    var ke = idx
+                    while (ks < ke &&
+                        text[ks].isWhitespace()) ks++
+                    while (ke > ks &&
+                        text[ke - 1].isWhitespace()) ke--
+                    var wanted = false
+                    for (key in SUMMARY_WANTED) {
+                        if (ke - ks == key.length &&
+                            text.regionMatches(
+                                ks, key, 0, key.length)
+                        ) {
+                            wanted = true
+                            break
+                        }
+                    }
+                    if (wanted) {
+                        kept.append(text, start, end)
+                            .append('\n')
+                    }
                 }
+                start = if (end + 1 < text.length &&
+                    text[end] == '\r' &&
+                    text[end + 1] == '\n'
+                ) end + 2 else end + 1
             }
             return decodeMeta(kept.toString())
         }

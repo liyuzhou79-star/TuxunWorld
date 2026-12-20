@@ -702,6 +702,7 @@ object Rail {
         // Scalar parse (v6.430.0): no drop/map lists.
         // Scalar segments (v6.440.0): indexOf scan, no
         // split lists; format and bounds unchanged.
+        // Int range parse (v6.474.0): dim in place.
         var segStart = 0
         while (true) {
             if (out.size >= MAX_CARTS) break
@@ -718,7 +719,8 @@ object Rail {
                 c3 in segStart until segEnd && c4 in segStart until segEnd &&
                 c5 in segStart until segEnd && c6 !in segStart until segEnd
             ) {
-                val dim = text.substring(segStart, c1).toIntOrNull()
+                val dim = Inventory.parseIntRange(
+                    text, segStart, c1)
                 val x0 = text.substring(c1 + 1, c2).toDoubleOrNull()
                 val y0 = text.substring(c2 + 1, c3).toDoubleOrNull()
                 val z0 = text.substring(c3 + 1, c4).toDoubleOrNull()

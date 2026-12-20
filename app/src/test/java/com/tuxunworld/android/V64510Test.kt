@@ -24,8 +24,8 @@ class V64510Test {
             ren.split("Natural tint knee (v6.451.0)").size == 3)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 624"))
+        assertTrue(gradle.contains("versionCode = 625"))
         assertTrue(gradle.contains(
-            "versionName = \"6.473.0\""))
+            "versionName = \"6.474.0\""))
     }
 }
