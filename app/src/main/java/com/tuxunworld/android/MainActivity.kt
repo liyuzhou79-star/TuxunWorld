@@ -4717,6 +4717,12 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            Earth1to1.TEMPLATE_ID -> {
+                if (!Earth1to1.l0Loaded) {
+                    assets.open("earth/earth_l0_elev")
+                        .use { Earth1to1.loadL0(it) }
+                }
+            }
             EarthTemplate.ICELAND -> {
                 if (EarthTemplate.loaded) return
                 assets.open("earth/iceland_height").use { h ->
@@ -7234,11 +7240,7 @@ class MainActivity : Activity() {
             .setTitle(entry.name)
             .setView(scroll)
             .setPositiveButton("创建并进入") { _, _ ->
-                if (entry.id == Earth1to1.TEMPLATE_ID) {
-                    showPickupToast(
-                        "地球1:1建设中：全球地形数据已进包，" +
-                            "垂直扩展完成后开放创建"
-                    )
+                if (false) {
                 } else if (entry.id == EarthTemplate.SHANGHAI &&
                     !shanghaiPackFile().isFile
                 ) {

@@ -2767,6 +2767,10 @@ class World(
      * superflat, template data only. The legacy
      * name stays for the many call sites.
      */
+    val isEarth1to1: Boolean
+        get() = earthTemplate == Earth1to1.TEMPLATE_ID &&
+            dimension == 0
+
     val isBeijing: Boolean
         get() = (earthTemplate == EarthTemplate.BEIJING ||
             earthTemplate == EarthTemplate.BEIJING5 ||
@@ -4821,7 +4825,11 @@ class World(
     // the seed; values are identical.
     @PublishedApi
     internal val spawnCenterCache: IntArray =
-        if (earthTemplate == EarthTemplate.SHANGHAI &&
+        if (earthTemplate == Earth1to1.TEMPLATE_ID &&
+            dimension == 0
+        ) {
+            intArrayOf(0, 0)
+        } else if (earthTemplate == EarthTemplate.SHANGHAI &&
             dimension == 0
         ) {
             intArrayOf(
@@ -5531,7 +5539,20 @@ class World(
     inline fun snowLine(): Int = snowLineCached
 
     fun biomeAt(x: Int, z: Int): Survival.Biome =
-        if (isBeijing) {
+        if (isEarth1to1) {
+            val lat = kotlin.math.abs(
+                Earth1to1.latAtLocal(z)
+            )
+            val elev = Earth1to1.elevAtLocal(x, z)
+            when {
+                elev > 3500f || lat > 66.0 ->
+                    Survival.Biome.SNOW
+                lat in 15.0..35.0 && elev < 800f ->
+                    Survival.Biome.DESERT
+                lat < 12.0 -> Survival.Biome.JUNGLE
+                else -> Survival.Biome.PLAINS
+            }
+        } else if (isBeijing) {
             Survival.Biome.PLAINS
         } else if (isEarth) {
             EarthTemplate.biomeAt(x, z, earthScale)
@@ -5998,6 +6019,9 @@ class World(
         x: Int, z: Int, sample: ColumnSample?
     ): Int {
         if (isBeijing) return BeijingTemplate.GROUND
+        if (isEarth1to1) return Earth1to1.coarseHeightAt(
+            x, z, SEA
+        )
         if (isEarth) return EarthTemplate.heightAt(x, z, earthScale)
         if (isDimension) return starHeight(x, z)
         if (generatorVersion < 2) {
@@ -7675,9 +7699,99 @@ class World(
         return data
     }
 
+
+    /** Coarse whole-earth chunk (v6.504.0): real L0
+     * elevation + climate surface, sea fills below sea
+     * level, conservative sparse trees. No main-world
+     * structures/villages (isolation A). */
+    private fun generateEarth1to1Chunk(
+        cx: Int, cz: Int
+    ): ChunkColumn {
+        val data = ChunkColumn()
+        val baseX = cx * CHUNK
+        val baseZ = cz * CHUNK
+        for (lz in 0 until CHUNK) {
+            for (lx in 0 until CHUNK) {
+                val x = baseX + lx
+                val z = baseZ + lz
+                val elev = Earth1to1.elevAtLocal(x, z)
+                val hi = (Earth1to1.coarseHeightAt(
+                    x, z, SEA
+                ) + yOffset).coerceIn(2, HEIGHT - 8)
+                val lat = kotlin.math.abs(
+                    Earth1to1.latAtLocal(z)
+                )
+                val surface = when {
+                    elev <= 0f -> Blocks.SAND
+                    elev > 3500f || lat > 66.0 ->
+                        Blocks.SNOW
+                    elev > 2200f -> Blocks.STONE
+                    lat in 15.0..35.0 && elev < 800f ->
+                        Blocks.SAND
+                    elev < 8f -> Blocks.SAND
+                    else -> Blocks.GRASS
+                }
+                data.setLocal(lx, 0, lz, Blocks.BEDROCK)
+                if (hi > 4) {
+                    data.fillColumn(
+                        lx, lz, 1, hi - 4, Blocks.STONE
+                    )
+                }
+                for (y in maxOf(1, hi - 3) until hi) {
+                    data.setLocal(lx, y, lz, Blocks.DIRT)
+                }
+                data.setLocal(lx, hi, lz, surface)
+                if (hi < seaLevel) {
+                    for (y in hi + 1..seaLevel) {
+                        data.setLocal(
+                            lx, y, lz, Blocks.WATER
+                        )
+                    }
+                }
+                // Conservative trees: hash-sparse, grass
+                // only, never dense (user order).
+                if (surface == Blocks.GRASS &&
+                    hi >= seaLevel &&
+                    (strongMix(
+                        x.toLong() * 7349L xor
+                            z.toLong() * 911L
+                    ) and 0x3FFL) < 6L
+                ) {
+                    for (y in hi + 1..hi + 4) {
+                        data.setLocal(
+                            lx, y, lz, Blocks.LOG
+                        )
+                    }
+                    for (dy in 3..5) {
+                        for (dx in -1..1) {
+                            for (dz in -1..1) {
+                                val px = lx + dx
+                                val pz = lz + dz
+                                if (px in 0 until CHUNK &&
+                                    pz in 0 until CHUNK &&
+                                    !(dx == 0 && dz == 0 &&
+                                        dy < 5)
+                                ) {
+                                    data.setLocal(
+                                        px, hi + dy, pz,
+                                        Blocks.LEAVES
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return data
+    }
+
     private fun generateChunkWith(
         cx: Int, cz: Int, scratch: GenScratch
     ): ChunkColumn {
+        if (isEarth1to1) {
+            return generateEarth1to1Chunk(cx, cz)
+        }
         if (isEarth) {
             return generateTemplateChunk(cx, cz)
         }

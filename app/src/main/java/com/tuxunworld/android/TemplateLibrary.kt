@@ -74,7 +74,7 @@ object TemplateLibrary {
             Earth1to1.WIDTH_M, Earth1to1.HEIGHT_M,
             "数据：Terrarium 高程合成（SRTM/GMTED/ETOPO）" +
                 "· Natural Earth（公有领域）",
-            "自然模板 · 1:1建设中"
+            "自然模板 · 粗地球可玩（高度暂压缩）"
         )
     )
 

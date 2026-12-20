@@ -347,4 +347,29 @@ object Earth1to1 {
         return p[0] * camX + p[1] * camY + p[2] * camZ >
             0.12f
     }
+
+    // ---- Coarse playable earth (v6.504.0) ----
+    // Local coordinates: origin at spawn (Meizhou) so
+    // rendering stays near origin; lon wraps globally.
+    // Horizontal 1 block = 1 m. Vertical is COMPRESSED
+    // in this coarse phase (sqrt mapping) until the
+    // banded true-1:1 vertical lands -- labelled as
+    // such in-game, never claimed as true vertical.
+    fun lonAtLocal(x: Int): Double =
+        wrapLon(SPAWN_LON + x / M_PER_DEG_LON)
+    fun latAtLocal(z: Int): Double =
+        (SPAWN_LAT - z / M_PER_DEG_LAT)
+            .coerceIn(-85.0, 85.0)
+    fun elevAtLocal(x: Int, z: Int): Float =
+        coarseElevM(lonAtLocal(x), latAtLocal(z))
+    /** Compressed height offset from sea level. */
+    fun heightOffset(elevM: Float): Int {
+        val a = kotlin.math.abs(elevM.toDouble())
+        val k = if (elevM >= 0) 2.2 else 1.1
+        val v = (kotlin.math.sqrt(a) * k).toInt()
+        return if (elevM >= 0) v else -v
+    }
+    fun coarseHeightAt(x: Int, z: Int, sea: Int): Int =
+        (sea + heightOffset(elevAtLocal(x, z)))
+            .coerceIn(2, 900)
 }

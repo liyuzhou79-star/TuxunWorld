@@ -28,8 +28,8 @@ class V63860Test {
         assertTrue(Survival.biomesCompatible(Survival.Biome.SNOW, Survival.Biome.SNOW))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 654"))
+        assertTrue(gradle.contains("versionCode = 655"))
         assertTrue(gradle.contains(
-            "versionName = \"6.503.0\""))
+            "versionName = \"6.504.0\""))
     }
 }

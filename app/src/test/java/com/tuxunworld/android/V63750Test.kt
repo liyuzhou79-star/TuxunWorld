@@ -24,8 +24,8 @@ class V63750Test {
         assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 654"))
+        assertTrue(gradle.contains("versionCode = 655"))
         assertTrue(gradle.contains(
-            "versionName = \"6.503.0\""))
+            "versionName = \"6.504.0\""))
     }
 }
