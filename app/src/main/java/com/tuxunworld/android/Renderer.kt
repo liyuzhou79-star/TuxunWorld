@@ -15180,13 +15180,13 @@ void main() {
         uv.x += rippleSin * rippleSin * rippleSin * rippleAmp; // Ripple knee (v6.475.0)
         uv.y += rippleCos * rippleCos * rippleCos * rippleAmp;
         uv = clamp(uv, vec2(0.378, 0.043), vec2(0.497, 0.077));
-        alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0))); // Water alpha (v6.421.0) knee (v6.441.0)
+        alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Water alpha (v6.421.0) knee (v6.441.0) quintic (v6.497.0)
     }
     // Waterfall curtain tile 48 (col 0, row 6 of 8x25): scroll,
     // translucent sheet instead of a solid slab.
     if (uv.x < 0.125 && uv.y > 0.24 && uv.y < 0.28) {
         uv.y = 0.24 + fract((uv.y - 0.24) * 25.0 + uTime * 0.35) * 0.04;
-        alphaMul = mix(0.50, 0.64, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0))); // Waterfall alpha (v6.423.0) knee (v6.443.0)
+        alphaMul = mix(0.50, 0.64, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Waterfall alpha (v6.423.0) knee (v6.443.0) quintic (v6.497.0)
     }
     vec4 c = texture(uTex, uv);
     // Alpha-cutout plant tiles (v4.3.0): transparent
@@ -16145,11 +16145,11 @@ void main() {
         uv.x += rippleSin * rippleSin * rippleSin * rippleAmp; // Ripple knee (v6.475.0)
         uv.y += rippleCos * rippleCos * rippleCos * rippleAmp;
         uv = clamp(uv, vec2(0.378, 0.043), vec2(0.497, 0.077));
-        alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0))); // Water alpha (v6.421.0) knee (v6.441.0)
+        alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Water alpha (v6.421.0) knee (v6.441.0) quintic (v6.497.0)
     }
     if (int(vTile + 0.5) == 48) {
         uv.y = 0.24 + fract((uv.y - 0.24) * 25.0 + uTime * 0.35) * 0.04;
-        alphaMul = mix(0.50, 0.64, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0))); // Waterfall alpha (v6.423.0) knee (v6.443.0)
+        alphaMul = mix(0.50, 0.64, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Waterfall alpha (v6.423.0) knee (v6.443.0) quintic (v6.497.0)
     }
     vec4 c = textureGrad(uTex, uv, gradX, gradY);
     // Alpha-cutout plant tiles (v4.3.0): transparent
@@ -17167,10 +17167,10 @@ void main() {
     float isWater = 0.0;
     if (int(vTile + 0.5) == 11) {
         isWater = 1.0;
-        alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0))); // Water alpha (v6.421.0) knee (v6.441.0)
+        alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Water alpha (v6.421.0) knee (v6.441.0) quintic (v6.497.0)
     }
     if (int(vTile + 0.5) == 48) {
-        alphaMul = mix(0.50, 0.64, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0))); // Waterfall alpha (v6.423.0) knee (v6.443.0)
+        alphaMul = mix(0.50, 0.64, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Waterfall alpha (v6.423.0) knee (v6.443.0) quintic (v6.497.0)
     }
     vec4 c = texture(uTex, uv);
     // Alpha-cutout plant tiles (v4.3.0): transparent
@@ -17509,8 +17509,8 @@ void main() {
     vec2 uv = origin +
         (uTileInset + f * (1.0 - 2.0 * uTileInset)) * tileSize;
     float alphaMul = 1.0;
-    if (int(vTile + 0.5) == 11) alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0))); // Water alpha (v6.421.0) knee (v6.441.0)
-    if (int(vTile + 0.5) == 48) alphaMul = mix(0.50, 0.64, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 90.0, 0.0, 1.0))); // Waterfall alpha (v6.423.0) knee (v6.443.0)
+    if (int(vTile + 0.5) == 11) alphaMul = mix(0.58, 0.72, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Water alpha (v6.421.0) knee (v6.441.0) quintic (v6.497.0)
+    if (int(vTile + 0.5) == 48) alphaMul = mix(0.50, 0.64, clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * (clamp(vDist / 90.0, 0.0, 1.0) * 6.0 - 15.0) + 10.0)); // Waterfall alpha (v6.423.0) knee (v6.443.0) quintic (v6.497.0)
     vec4 c = texture(uTex, uv);
     // Alpha-cutout plant tiles (v4.3.0): transparent
     // pixels discard even in the opaque pass; the grey
