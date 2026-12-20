@@ -22,7 +22,7 @@ class V64780Test {
         ).readText()
         assertTrue(sav.contains("Range scan (v6.478.0)"))
         val meta = SaveStore.decodeMeta(
-            "name=测试\\n seed = 42 \\r\\npx=1.5\\nbadline\\n=orphan\\nseed=43\\n")
+            "name=测试\n seed = 42 \r\npx=1.5\nbadline\n=orphan\nseed=43\n")
         assertTrue(meta.seed == 43L)
         assertTrue(meta.px == 1.5f)
         assertTrue(meta.name == "测试")
