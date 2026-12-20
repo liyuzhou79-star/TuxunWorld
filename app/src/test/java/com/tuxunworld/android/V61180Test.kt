@@ -27,7 +27,7 @@ class V61180Test {
         assertTrue(ma.contains("showSaveDetail"))
         assertFalse(ma.contains("冰川 · 峡湾"))
         assertEquals(
-            listOf("全部", "欧洲", "亚洲", "全球") // v6.500,
+            listOf("全部", "欧洲", "亚洲", "全球"), // v6.500
             TemplateLibrary.filters()
         )
         assertEquals(
