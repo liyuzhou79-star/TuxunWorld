@@ -1,0 +1,88 @@
+package com.tuxunworld.android
+
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+
+/**
+ * Earth 1:1 on-demand data packs (v6.505.0).
+ * Big data never ships in the APK: packs are hosted
+ * as GitHub Release assets, downloaded from the Earth
+ * template detail page into filesDir/template-packs,
+ * SHA-256 verified against the pinned digest before
+ * use, and a corrupt pack is deleted, never loaded.
+ * The coarse Earth stays playable with no pack at all;
+ * packs only add detail (place names first).
+ */
+object EarthPacks {
+    data class Pack(
+        val id: String,
+        val file: String,
+        val url: String,
+        val sha256: String,
+        val approxBytes: Long,
+        val label: String,
+        val detail: String
+    )
+
+    /** GeoNames cities15000 place pack (CC BY 4.0). */
+    val PLACES_L1 = Pack(
+        id = "places_l1",
+        file = "earth_places_l1",
+        url = "https://github.com/liyuzhou79-star/" +
+            "TuxunWorld/releases/download/v6.505.0/" +
+            "earth_places_l1",
+        sha256 = "1895acdd84a03f40f18a191247ad0d9f" +
+            "cde7037bd0c66207f67b3f938db77a9c",
+        approxBytes = 659_000L,
+        label = "地名包",
+        detail = "全球 34298 个城市小镇地名" +
+            "（GeoNames，约 0.7MB，按需下载）"
+    )
+
+    val CATALOG = listOf(PLACES_L1)
+
+    /** Hard cap so a bad pack cannot OOM the parser. */
+    const val MAX_PLACES = 60_000
+    const val MAX_PACK_BYTES = 8_000_000L
+
+    fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    fun verify(bytes: ByteArray, pack: Pack): Boolean =
+        bytes.size.toLong() in 1..MAX_PACK_BYTES &&
+            sha256Hex(bytes) == pack.sha256
+
+    /**
+     * Parse the gzipped TSV place pack:
+     * name \t lonE5 \t latE5 \t pop \t capital(0/1).
+     * Malformed lines are skipped, never fatal.
+     */
+    fun parsePlaces(gz: InputStream): List<Earth1to1.Place> {
+        val out = ArrayList<Earth1to1.Place>(4096)
+        GZIPInputStream(gz).bufferedReader(
+            Charsets.UTF_8
+        ).useLines { lines ->
+            for (line in lines) {
+                if (out.size >= MAX_PLACES) break
+                val f = line.split('\t')
+                if (f.size < 5 || f[0].isEmpty()) continue
+                val lon = f[1].toIntOrNull() ?: continue
+                val lat = f[2].toIntOrNull() ?: continue
+                val pop = f[3].toIntOrNull() ?: continue
+                if (lon !in -18_000_000..18_000_000) continue
+                if (lat !in -9_000_000..9_000_000) continue
+                out.add(
+                    Earth1to1.Place(
+                        f[0], lon / 100000.0,
+                        lat / 100000.0, pop,
+                        f[4] == "1"
+                    )
+                )
+            }
+        }
+        return out
+    }
+}

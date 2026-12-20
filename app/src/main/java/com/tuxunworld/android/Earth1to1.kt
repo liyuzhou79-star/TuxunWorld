@@ -279,6 +279,14 @@ object Earth1to1 {
         return l - 180.0
     }
 
+    /** Downloaded place pack (v6.505.0); empty = built-in. */
+    @Volatile var packPlaces: List<Place> = emptyList()
+
+    /** Labels source: real pack when present. */
+    val places: List<Place>
+        get() = if (packPlaces.isNotEmpty()) packPlaces
+            else GLOBE_PLACES
+
     /** Built-in globe labels until the GeoNames pack. */
     val GLOBE_PLACES = listOf(
         Place("梅州", 116.12, 24.29, 500_000),

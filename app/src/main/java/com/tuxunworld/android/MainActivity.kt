@@ -4773,7 +4773,8 @@ class MainActivity : Activity() {
         url: String,
         dest: File,
         tmpName: String,
-        onProgress: (Int) -> Unit
+        onProgress: (Int) -> Unit,
+        sha256Pin: String? = null
     ) {
         Thread {
             var ok = false
@@ -4807,8 +4808,10 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-                ok = tmp.length() > 0 &&
-                    tmp.renameTo(dest)
+                ok = tmp.length() > 0 && (sha256Pin == null ||
+                    EarthPacks.sha256Hex(tmp.readBytes()) ==
+                        sha256Pin) && tmp.renameTo(dest)
+                if (!ok) tmp.delete()
             } catch (e: Throwable) {
                 ok = false
             }
@@ -4828,6 +4831,38 @@ class MainActivity : Activity() {
     ) = downloadTemplatePack(
         BeijingTemplate.SHANGHAI_PACK_URL,
         shanghaiPackFile(), "shanghai.tmp", onProgress
+    )
+
+    private fun earthPlacesPackFile(): File = File(
+        File(filesDir, "template-packs"),
+        EarthPacks.PLACES_L1.file
+    )
+
+    /** Load downloaded GeoNames places (v6.505.0). */
+    private fun loadEarthPlacesPack() {
+        if (Earth1to1.packPlaces.isNotEmpty()) return
+        val f = earthPlacesPackFile()
+        if (!f.isFile || f.length() == 0L) return
+        try {
+            val bytes = f.readBytes()
+            if (!EarthPacks.verify(bytes, EarthPacks.PLACES_L1)) {
+                f.delete()
+                return
+            }
+            Earth1to1.packPlaces = EarthPacks.parsePlaces(
+                bytes.inputStream()
+            )
+        } catch (e: Throwable) {
+            // Corrupt pack must never block entry.
+        }
+    }
+
+    private fun downloadEarthPlacesPack(
+        onProgress: (Int) -> Unit
+    ) = downloadTemplatePack(
+        EarthPacks.PLACES_L1.url,
+        earthPlacesPackFile(), "earth_places.tmp",
+        onProgress, EarthPacks.PLACES_L1.sha256
     )
 
     private fun newGame(
@@ -6908,6 +6943,52 @@ class MainActivity : Activity() {
                 topMargin = dp(18)
             }
         )
+        if (entry.id == Earth1to1.TEMPLATE_ID) {
+            loadEarthPlacesPack()
+            val packLabel = TextView(this)
+            packLabel.textSize = fs(15f)
+            val packButton = Button(this)
+            packButton.stateListAnimator = null
+            packButton.isAllCaps = false
+            packButton.setTextColor(Color.WHITE)
+            packButton.background = pixelState(
+                0xE63E8E41.toInt(), 0xE62E6E31.toInt()
+            )
+            fun refreshEarthPack() {
+                if (earthPlacesPackFile().isFile) {
+                    packLabel.text = "地名包已下载，地球标签" +
+                        "用真地名（" +
+                        Earth1to1.packPlaces.size + " 个）"
+                    packButton.visibility = View.GONE
+                } else {
+                    packLabel.text = EarthPacks.PLACES_L1.detail
+                    packButton.text = "下载地名包"
+                    packButton.visibility = View.VISIBLE
+                }
+            }
+            packButton.setOnClickListener {
+                packButton.isEnabled = false
+                packLabel.text = "正在下载地名包…"
+                downloadEarthPlacesPack { pct ->
+                    when {
+                        pct < 0 -> {
+                            packButton.isEnabled = true
+                            packLabel.text =
+                                "下载失败，检查网络后重试"
+                        }
+                        pct >= 100 -> {
+                            loadEarthPlacesPack()
+                            refreshEarthPack()
+                        }
+                        else -> packLabel.text =
+                            "正在下载地名包… " + pct + "%"
+                    }
+                }
+            }
+            refreshEarthPack()
+            layout.addView(packLabel)
+            layout.addView(packButton)
+        }
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = true
         scroll.isScrollbarFadingEnabled = false
@@ -7229,6 +7310,52 @@ class MainActivity : Activity() {
                 }
             }
             refreshShanghaiPack()
+            layout.addView(packLabel)
+            layout.addView(packButton)
+        }
+        if (entry.id == Earth1to1.TEMPLATE_ID) {
+            loadEarthPlacesPack()
+            val packLabel = TextView(this)
+            packLabel.textSize = fs(15f)
+            val packButton = Button(this)
+            packButton.stateListAnimator = null
+            packButton.isAllCaps = false
+            packButton.setTextColor(Color.WHITE)
+            packButton.background = pixelState(
+                0xE63E8E41.toInt(), 0xE62E6E31.toInt()
+            )
+            fun refreshEarthPack() {
+                if (earthPlacesPackFile().isFile) {
+                    packLabel.text = "地名包已下载，地球标签" +
+                        "用真地名（" +
+                        Earth1to1.packPlaces.size + " 个）"
+                    packButton.visibility = View.GONE
+                } else {
+                    packLabel.text = EarthPacks.PLACES_L1.detail
+                    packButton.text = "下载地名包"
+                    packButton.visibility = View.VISIBLE
+                }
+            }
+            packButton.setOnClickListener {
+                packButton.isEnabled = false
+                packLabel.text = "正在下载地名包…"
+                downloadEarthPlacesPack { pct ->
+                    when {
+                        pct < 0 -> {
+                            packButton.isEnabled = true
+                            packLabel.text =
+                                "下载失败，检查网络后重试"
+                        }
+                        pct >= 100 -> {
+                            loadEarthPlacesPack()
+                            refreshEarthPack()
+                        }
+                        else -> packLabel.text =
+                            "正在下载地名包… " + pct + "%"
+                    }
+                }
+            }
+            refreshEarthPack()
             layout.addView(packLabel)
             layout.addView(packButton)
         }

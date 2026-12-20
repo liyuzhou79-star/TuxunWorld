@@ -107,8 +107,14 @@ class EarthGlobeView(
             }
             py += step
         }
-        // labels (front face only)
-        for (p in Earth1to1.GLOBE_PLACES) {
+        // labels (front face only, tiered + de-collided;
+        // real GeoNames pack when downloaded, v6.505.0)
+        val labels = Earth1to1.pickLabels(
+            Earth1to1.places,
+            Earth1to1.PlaceTier.CONTINENT,
+            centerLon, centerLat, 170.0
+        )
+        for (p in labels) {
             val s = project(p.lon, p.lat, cx, cy, r)
                 ?: continue
             paint.color = 0xFFFFD54F.toInt()

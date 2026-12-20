@@ -401,3 +401,5 @@ https://github.com/tilezen/joerd/blob/master/docs/data-sources.md）
 经典槽位为原创重绘（浅灰面板、深灰格面、深上左白下右），无第三方素材。
 
 - earth_preview.jpg — NASA Blue Marble 真彩地表（MODIS，公有领域）+ Terrarium 海底深度/山体阴影合成，2026-12-21
+
+- GeoNames cities15000 place names (CC BY 4.0, https://www.geonames.org) — optional Earth place pack earth_places_l1, downloaded on demand.
