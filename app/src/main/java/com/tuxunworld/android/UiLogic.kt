@@ -33,6 +33,25 @@ object UiLogic {
         return out
     }
 
+    // Case scan (v6.484.0): regionMatches
+    // ignore-case in place, no lowercase copy
+    // of every field on every search.
+    private fun containsTerm(
+        field: String, term: String
+    ): Boolean {
+        if (term.isEmpty()) return true
+        val last = field.length - term.length
+        var i = 0
+        while (i <= last) {
+            if (field.regionMatches(
+                    i, term, 0, term.length,
+                    ignoreCase = true)
+            ) return true
+            i++
+        }
+        return false
+    }
+
     /**
      * True when every query term appears in the haystack
      * (name + description + category). Empty query matches
@@ -44,9 +63,8 @@ object UiLogic {
         // Per-field check (v6.416.0): terms carry no
         // whitespace, so a joined haystack could never
         // match across a field boundary either.
-        val lowered = Array(fields.size) { fields[it].lowercase() }
         return ts.all { term ->
-            lowered.any { it.contains(term) }
+            fields.any { containsTerm(it, term) }
         }
     }
 
@@ -64,13 +82,14 @@ object UiLogic {
         if (ts.isEmpty()) return items
         val out = ArrayList<Int>()
         for (item in items) {
-            val n = name(item).lowercase()
-            val d = describe(item).lowercase()
-            val c = category(item).lowercase()
+            val n = name(item)
+            val d = describe(item)
+            val c = category(item)
             var ok = true
             for (term in ts) {
-                if (!n.contains(term) && !d.contains(term) &&
-                    !c.contains(term)) {
+                if (!containsTerm(n, term) &&
+                    !containsTerm(d, term) &&
+                    !containsTerm(c, term)) {
                     ok = false
                     break
                 }
