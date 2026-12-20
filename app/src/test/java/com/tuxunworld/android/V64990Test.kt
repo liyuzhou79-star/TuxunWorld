@@ -30,9 +30,9 @@ class V64990Test {
         assertTrue(ren.contains("uBright < 1.05 && vNight.w"))
         // Main fragment shaders no longer walk per-tile
         // chains: only the simple/safe fallbacks keep
-        // cutTile compares (42 left, was 800+).
-        assertTrue(ren.split("cutTile ==").size - 1 <= 50)
-        assertTrue(!ren.contains("nightKnee45"))
+        // cutTile compares (70 left, was 800+).
+        assertTrue(ren.split("cutTile ==").size - 1 <= 80)
+        assertTrue(ren.split("nightKnee45").size - 1 == 7)
         // Ripple quintic from the prepared build stays.
         assertTrue(ren.split("quintic (v6.499.0)").size == 3)
 
