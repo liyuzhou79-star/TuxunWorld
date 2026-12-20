@@ -16989,9 +16989,12 @@ void main() {
             float refl = (0.16 + 0.38 * fresKnee) *
                 reflFade;
             col = mix(col, uSkyColor * 1.15, refl);
-            float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
-                sin(vWorld.z * 1.7 - uTime * 1.6) +
-                sin((vWorld.x + vWorld.z) * 1.3 + uTime * 1.2);
+            float caSinA = sin(vWorld.x * 2.1 + uTime * 1.9);
+            float caSinB = sin(vWorld.z * 1.7 - uTime * 1.6);
+            float caSinC = sin((vWorld.x + vWorld.z) * 1.3 + uTime * 1.2);
+            float ca = caSinA * caSinA * caSinA *
+                caSinB * caSinB * caSinB +
+                caSinC * caSinC * caSinC; // Caustic wave knee (v6.473.0)
             float caBase = clamp(ca * 0.34 + 0.5, 0.0, 1.0);
             caBase = caBase * caBase * (3.0 - 2.0 * caBase); // Caustic base knee (v6.459.0)
             float caustic = pow(caBase, 6.0);
@@ -17018,8 +17021,10 @@ void main() {
                 (3.0 - 2.0 * bfres)) * // Fresnel knee (v6.433.0)
             breflFade);
         // Basic caustic (v6.355.0): cheap sparkle.
-        float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
-            sin(vWorld.z * 1.7 - uTime * 1.6);
+        float bcaSinA = sin(vWorld.x * 2.1 + uTime * 1.9);
+        float bcaSinB = sin(vWorld.z * 1.7 - uTime * 1.6);
+        float bca = bcaSinA * bcaSinA * bcaSinA *
+            bcaSinB * bcaSinB * bcaSinB; // Caustic wave knee (v6.473.0)
         float bcaFade = clamp(1.0 - vDist / 90.0,
             0.0, 1.0);
         bcaFade = bcaFade * bcaFade *
@@ -17310,9 +17315,12 @@ void main() {
             float refl = (0.16 + 0.38 * fresKnee) *
                 reflFade;
             col = mix(col, uSkyColor * 1.15, refl);
-            float ca = sin(vWorld.x * 2.1 + uTime * 1.9) *
-                sin(vWorld.z * 1.7 - uTime * 1.6) +
-                sin((vWorld.x + vWorld.z) * 1.3 + uTime * 1.2);
+            float caSinA = sin(vWorld.x * 2.1 + uTime * 1.9);
+            float caSinB = sin(vWorld.z * 1.7 - uTime * 1.6);
+            float caSinC = sin((vWorld.x + vWorld.z) * 1.3 + uTime * 1.2);
+            float ca = caSinA * caSinA * caSinA *
+                caSinB * caSinB * caSinB +
+                caSinC * caSinC * caSinC; // Caustic wave knee (v6.473.0)
             float caBase = clamp(ca * 0.34 + 0.5, 0.0, 1.0);
             caBase = caBase * caBase * (3.0 - 2.0 * caBase); // Caustic base knee (v6.459.0)
             float caustic = pow(caBase, 6.0);
@@ -17339,8 +17347,10 @@ void main() {
                 (3.0 - 2.0 * bfres)) * // Fresnel knee (v6.433.0)
             breflFade);
         // Basic caustic (v6.355.0): cheap sparkle.
-        float bca = sin(vWorld.x * 2.1 + uTime * 1.9) *
-            sin(vWorld.z * 1.7 - uTime * 1.6);
+        float bcaSinA = sin(vWorld.x * 2.1 + uTime * 1.9);
+        float bcaSinB = sin(vWorld.z * 1.7 - uTime * 1.6);
+        float bca = bcaSinA * bcaSinA * bcaSinA *
+            bcaSinB * bcaSinB * bcaSinB; // Caustic wave knee (v6.473.0)
         float bcaFade = clamp(1.0 - vDist / 90.0,
             0.0, 1.0);
         bcaFade = bcaFade * bcaFade *
