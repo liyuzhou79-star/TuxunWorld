@@ -36,18 +36,28 @@ import kotlin.math.floor
  * byte-identical. Fragment shader untouched.
  */
 object EarthTiles {
-    const val TILE_PX = 256
+    const val TILE_PX = 512
     /** Level 0 global width in pixels (8K class). */
     const val GLOBAL_PX = 8192
     const val MAX_LEVEL = 14
-    /** Memory cache bound: 96 tiles ~ 25 MB ARGB. */
+    /**
+     * Coarsest level for spans beyond the planet
+     * (portrait global view): global 1024 px, still
+     * screen-native, no tile-count explosion.
+     */
+    const val MIN_LEVEL = -3
+    /** Memory cache bound: 96 tiles ~ 96 MB worst-case, visible set ~66 ARGB. */
     const val MAX_CACHED_TILES = 96
 
     /** Metres per tile pixel at [level]. */
     fun metresPerPixel(level: Int): Double {
-        val l = level.coerceIn(0, MAX_LEVEL)
-        return Earth1to1.WIDTH_M.toDouble() /
-            (GLOBAL_PX shl l)
+        val l = level.coerceIn(MIN_LEVEL, MAX_LEVEL)
+        val px = if (l >= 0) {
+            (GLOBAL_PX shl l).toDouble()
+        } else {
+            (GLOBAL_PX shr -l).toDouble()
+        }
+        return Earth1to1.WIDTH_M.toDouble() / px
     }
 
     /** Tile edge length in metres at [level]. */
@@ -55,9 +65,11 @@ object EarthTiles {
         metresPerPixel(level) * TILE_PX
 
     /** Tiles across the whole planet at [level]. */
-    fun tilesAcross(level: Int): Int =
-        (GLOBAL_PX / TILE_PX) shl
-            level.coerceIn(0, MAX_LEVEL)
+    fun tilesAcross(level: Int): Int {
+        val l = level.coerceIn(MIN_LEVEL, MAX_LEVEL)
+        val base = GLOBAL_PX / TILE_PX
+        return if (l >= 0) base shl l else base shr -l
+    }
 
     /**
      * Finest-needed level for [scale] px per metre:
@@ -69,7 +81,7 @@ object EarthTiles {
     fun levelForScale(scale: Float): Int {
         if (scale <= 0f) return 0
         val screenMpp = 1.0 / scale
-        var level = 0
+        var level = MIN_LEVEL
         while (level < MAX_LEVEL &&
             metresPerPixel(level) > screenMpp
         ) {
@@ -128,11 +140,23 @@ object EarthTiles {
     ): IntArray {
         val halfW = widthPx / 2.0 / scale
         val halfH = heightPx / 2.0 / scale
+        // Clamp rows to the planet (pole to pole in
+        // local metres): portrait global view spans
+        // past the poles, rendering empty rows there
+        // would explode the tile count.
+        val zNorth = Earth1to1.localZOfLat(90.0)
+        val zSouth = Earth1to1.localZOfLat(-90.0)
         return intArrayOf(
             tileOf(level, centreX - halfW) - margin,
-            tileOf(level, centreZ - halfH) - margin,
+            maxOf(
+                tileOf(level, centreZ - halfH) - margin,
+                tileOf(level, zNorth)
+            ),
             tileOf(level, centreX + halfW) + margin,
-            tileOf(level, centreZ + halfH) + margin
+            minOf(
+                tileOf(level, centreZ + halfH) + margin,
+                tileOf(level, zSouth)
+            )
         )
     }
 

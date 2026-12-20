@@ -29,7 +29,7 @@ class V65080Test {
     fun levelPickingNeverStretches() {
         // Level 0 = 8192 px across the planet (8K class).
         assertEquals(8192, EarthTiles.GLOBAL_PX)
-        assertEquals(32, EarthTiles.tilesAcross(0))
+        assertEquals(16, EarthTiles.tilesAcross(0))
         assertTrue(
             EarthTiles.metresPerPixel(0) in 4800.0..5000.0
         )
@@ -51,9 +51,14 @@ class V65080Test {
             EarthTiles.MAX_LEVEL,
             EarthTiles.levelForScale(3.2f)
         )
-        // Whole planet uses level 0.
+        // Beyond-planet span uses a coarse level,
+        // planet-filling width is finer, both native.
+        assertTrue(
+            EarthTiles.levelForScale(1080f / 45000000f) < 0
+        )
         assertEquals(
-            0, EarthTiles.levelForScale(1080f / 45000000f)
+            -2,
+            EarthTiles.levelForScale(1080f / 40075017f)
         )
         // Halving each level.
         assertEquals(
@@ -66,7 +71,7 @@ class V65080Test {
     fun tileWrapAndVisibleRangeBounded() {
         assertEquals(
             EarthTiles.wrapTx(0, 5),
-            EarthTiles.wrapTx(0, 5 + 32)
+            EarthTiles.wrapTx(0, 5 + 16)
         )
         assertEquals(
             EarthTiles.wrapTx(2, -1),
@@ -166,7 +171,7 @@ class V65080Test {
         assertEquals(-500f, tile!!.elevAt(0, 0), 0f)
         assertEquals(
             elev[12345].toFloat(),
-            tile.elevAt(12345 % 256, 12345 / 256), 0f
+            tile.elevAt(12345 % 512, 12345 / 512), 0f
         )
         // Malformed pack rejected, never registered.
         assertNull(

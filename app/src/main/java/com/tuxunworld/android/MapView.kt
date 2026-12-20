@@ -764,7 +764,7 @@ class MapView(context: Context, private val state: GameState) :
         canvas: Canvas, level: Int, tx: Int, tz: Int,
         dst: RectF
     ) {
-        if (level == 0) return
+        if (level <= EarthTiles.MIN_LEVEL) return
         val ptx = Math.floorDiv(tx, 2)
         val ptz = Math.floorDiv(tz, 2)
         val pk = EarthTiles.key(
