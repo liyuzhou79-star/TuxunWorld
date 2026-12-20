@@ -25,8 +25,8 @@ class V63480Test {
         assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/World.kt").readText().contains("(roll >= 0.972f && roll <= 0.9885f)"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 618"))
+        assertTrue(gradle.contains("versionCode = 619"))
         assertTrue(gradle.contains(
-            "versionName = \"6.467.0\""))
+            "versionName = \"6.468.0\""))
     }
 }

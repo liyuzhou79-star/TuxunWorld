@@ -24,8 +24,8 @@ class V64320Test {
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/MapView.kt").readText().contains("legendRowsKey"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 618"))
+        assertTrue(gradle.contains("versionCode = 619"))
         assertTrue(gradle.contains(
-            "versionName = \"6.467.0\""))
+            "versionName = \"6.468.0\""))
     }
 }

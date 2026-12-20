@@ -1173,6 +1173,7 @@ object MansionState {
         if (text.isEmpty()) return out
         // Scalar segments (v6.450.0): indexOf scan,
         // no split lists; format/bounds unchanged.
+        // Int range parse (v6.468.0): no substring.
         var segStart = 0
         while (true) {
             val semi = text.indexOf(';', segStart)
@@ -1185,12 +1186,12 @@ object MansionState {
                 comma > segStart && comma < colon &&
                 !(comma2 >= segStart && comma2 < colon)
             ) {
-                val cx = text.substring(segStart, comma)
-                    .toIntOrNull()
-                val cz = text.substring(comma + 1, colon)
-                    .toIntOrNull()
-                val rawMask = text.substring(colon + 1, segEnd)
-                    .toIntOrNull()
+                val cx = Inventory.parseIntRange(
+                    text, segStart, comma)
+                val cz = Inventory.parseIntRange(
+                    text, comma + 1, colon)
+                val rawMask = Inventory.parseIntRange(
+                    text, colon + 1, segEnd)
                 // Mask/coordinate bounds (v6.162.0).
                 if (cx != null && cz != null &&
                     rawMask != null && rawMask >= 0 &&

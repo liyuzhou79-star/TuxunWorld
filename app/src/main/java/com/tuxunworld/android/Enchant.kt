@@ -66,14 +66,15 @@ class Experience {
         if (text.isNullOrBlank()) return
         // Scalar colon (v6.450.0): indexOf scan, no
         // split list; format/bounds unchanged.
+        // Int range parse (v6.468.0): no substring.
         val colon = text.indexOf(':')
         if (colon < 0 ||
             text.indexOf(':', colon + 1) >= 0
         ) return
-        val lv = text.substring(0, colon)
-            .toIntOrNull() ?: return
-        val pt = text.substring(colon + 1)
-            .toIntOrNull() ?: return
+        val lv = Inventory.parseIntRange(
+            text, 0, colon) ?: return
+        val pt = Inventory.parseIntRange(
+            text, colon + 1, text.length) ?: return
         if (lv < 0 || pt < 0) return
         level = lv.coerceAtMost(100000)
         points = pt.coerceAtMost(need() - 1)
