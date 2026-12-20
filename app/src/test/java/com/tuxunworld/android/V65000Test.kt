@@ -22,7 +22,7 @@ class V65000Test {
         ).readText()
         assertTrue(Earth1to1.WIDTH_M == 40075017)
         assertTrue(Earth1to1.EVEREST_M == 8849 && Earth1to1.TRENCH_M == -10935)
-        assertTrue(Earth1to1.wrapX(Earth1to1.WIDTH_M / 2 + 5) == -Earth1to1.WIDTH_M / 2 + 5)
+        assertTrue(Earth1to1.wrapX(Earth1to1.WIDTH_M / 2 + 5) == -Earth1to1.WIDTH_M / 2 + 4)
         assertTrue(kotlin.math.abs(Earth1to1.lonOfX(Earth1to1.xOfLon(116.12)) - 116.12) < 0.001)
         assertTrue(kotlin.math.abs(Earth1to1.latOfZ(Earth1to1.zOfLat(24.29)) - 24.29) < 0.001)
         assertTrue(Earth1to1.Place("梅州", 116.12, 24.29, 300000).tier == Earth1to1.PlaceTier.REGION)

@@ -26,7 +26,7 @@ class V6100Test {
     fun catalogAndFilters() {
         assertEquals(5, TemplateLibrary.CATALOG.size) // v6.500 earth entry
         assertTrue(
-            TemplateLibrary.filter("全部").size == 4
+            TemplateLibrary.filter("全部").size == 5
         )
         assertEquals(
             "冰岛", TemplateLibrary.filter("欧洲")[0].name
