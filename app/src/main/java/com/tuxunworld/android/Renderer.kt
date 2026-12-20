@@ -17073,6 +17073,9 @@ void main() {
             normalize(vWorld - uCam), uSunDir), 0.0);
         float sunAmt = pow(sunDot, 6.0) +
             0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
+        float sunKnee = sunAmt / 1.35;
+        sunAmt = 1.35 * sunKnee * sunKnee *
+            (3.0 - 2.0 * sunKnee); // Sun halo knee (v6.479.0)
         col += uSunTint * sunAmt * fogAmt * fogAmt * (3.0 - 2.0 * fogAmt) * 0.10; // Sun fog knee (v6.455.0)
     } else if (uQuality >= 1.0) {
         // Basic sun inscatter (v6.353.0): half strength.
@@ -17080,6 +17083,9 @@ void main() {
             normalize(vWorld - uCam), uSunDir), 0.0);
         float sunAmt = pow(sunDot, 6.0) +
             0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
+        float sunKnee = sunAmt / 1.35;
+        sunAmt = 1.35 * sunKnee * sunKnee *
+            (3.0 - 2.0 * sunKnee); // Sun halo knee (v6.479.0)
         col += uSunTint * sunAmt * fogAmt * fogAmt * (3.0 - 2.0 * fogAmt) * 0.05; // Sun fog knee (v6.455.0)
     }
     // Dither (v6.213.0): sub-LSB screen hash breaks
@@ -17399,6 +17405,9 @@ void main() {
             normalize(vWorld - uCam), uSunDir), 0.0);
         float sunAmt = pow(sunDot, 6.0) +
             0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
+        float sunKnee = sunAmt / 1.35;
+        sunAmt = 1.35 * sunKnee * sunKnee *
+            (3.0 - 2.0 * sunKnee); // Sun halo knee (v6.479.0)
         col += uSunTint * sunAmt * fogAmt * fogAmt * (3.0 - 2.0 * fogAmt) * 0.10; // Sun fog knee (v6.455.0)
     } else if (uQuality >= 1.0) {
         // Basic sun inscatter (v6.353.0): half strength.
@@ -17406,6 +17415,9 @@ void main() {
             normalize(vWorld - uCam), uSunDir), 0.0);
         float sunAmt = pow(sunDot, 6.0) +
             0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
+        float sunKnee = sunAmt / 1.35;
+        sunAmt = 1.35 * sunKnee * sunKnee *
+            (3.0 - 2.0 * sunKnee); // Sun halo knee (v6.479.0)
         col += uSunTint * sunAmt * fogAmt * fogAmt * (3.0 - 2.0 * fogAmt) * 0.05; // Sun fog knee (v6.455.0)
     }
     // Dither (v6.213.0): sub-LSB screen hash breaks
