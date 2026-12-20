@@ -29,7 +29,7 @@ class V6930Test {
     @Test
     fun version() {
         val gradle = src("app/build.gradle.kts")
-        assertTrue(gradle.contains("versionCode = 653"))
-        assertTrue(gradle.contains("versionName = \"6.502.0\""))
+        assertTrue(gradle.contains("versionCode = 654"))
+        assertTrue(gradle.contains("versionName = \"6.503.0\""))
     }
 }

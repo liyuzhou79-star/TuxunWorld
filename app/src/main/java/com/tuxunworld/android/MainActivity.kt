@@ -7040,7 +7040,43 @@ class MainActivity : Activity() {
         } catch (e: Throwable) {
             // Preview is decoration; creation still works.
         }
-        layout.addView(preview, LinearLayout.LayoutParams(-1, dp(220)))
+        if (entry.id == Earth1to1.TEMPLATE_ID) {
+            val bmp = try {
+                assets.open(entry.previewAsset).use {
+                    android.graphics.BitmapFactory
+                        .decodeStream(it)
+                }
+            } catch (e: Throwable) {
+                null
+            }
+            if (bmp != null) {
+                val globe = EarthGlobeView(this, bmp)
+                val pickLabel = TextView(this)
+                pickLabel.textSize = fs(15f)
+                pickLabel.text =
+                    "拖动旋转地球，点选出生点（默认梅州）"
+                globe.onPick = { lon, lat ->
+                    pickLabel.text = "出生点 经度" +
+                        String.format("%.2f", lon) +
+                        " 纬度" + String.format("%.2f", lat)
+                }
+                layout.addView(
+                    globe,
+                    LinearLayout.LayoutParams(-1, dp(340))
+                )
+                layout.addView(pickLabel)
+            } else {
+                layout.addView(
+                    preview,
+                    LinearLayout.LayoutParams(-1, dp(220))
+                )
+            }
+        } else {
+            layout.addView(
+                preview,
+                LinearLayout.LayoutParams(-1, dp(220))
+            )
+        }
         val tags = TextView(this)
         tags.text = entry.continent +
             if (entry.attribution.isNotEmpty()) {
