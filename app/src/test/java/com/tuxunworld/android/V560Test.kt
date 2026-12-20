@@ -148,9 +148,10 @@ class V560Test {
             141, Textures.tileFor(Blocks.TREE_SAPLING, 0)
         )
         val renderer = src("Renderer.kt")
-        // 7 + rainforest glint cond/strength x2 (v6.415.0)
+        // LUT era (v6.499.0): only fallback shaders
+        // still compare cutTile == 141 (3 left).
         assertEquals(
-            11,
+            3,
             renderer.split("cutTile == 141").size - 1
         )
         assertTrue(src("World.kt").contains("plantFamilyTree("))

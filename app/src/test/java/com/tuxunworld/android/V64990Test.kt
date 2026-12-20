@@ -32,7 +32,7 @@ class V64990Test {
         // chains: only the simple/safe fallbacks keep
         // cutTile compares (42 left, was 800+).
         assertTrue(ren.split("cutTile ==").size - 1 <= 50)
-        assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
+        assertTrue(!ren.contains("nightKnee45"))
         // Ripple quintic from the prepared build stays.
         assertTrue(ren.split("quintic (v6.499.0)").size == 3)
 
