@@ -403,3 +403,11 @@ https://github.com/tilezen/joerd/blob/master/docs/data-sources.md）
 - earth_preview.jpg — NASA Blue Marble 真彩地表（MODIS，公有领域）+ Terrarium 海底深度/山体阴影合成，2026-12-21
 
 - GeoNames cities15000 place names (CC BY 4.0, https://www.geonames.org) — optional Earth place pack earth_places_l1, downloaded on demand.
+
+- 梅州道路建筑包 earth_meizhou_city（v6.506.0，地球 1:1 模板按需下载，
+  不随 APK 分发）：道路与建筑轮廓数据 © OpenStreetMap contributors，
+  ODbL 1.0（https://www.openstreetmap.org/copyright），经 Overpass API
+  取梅州出生点周边约 6×6km（OSM 数据时间 2026-12-20）离线烘焙，
+  脚本 tools/bake_earth_meizhou.py。烘焙数据包属 ODbL 衍生数据库，
+  按 ODbL 相同方式共享，与 GPLv3 代码分开标注；建筑高度有标签用
+  标签、无标签按层数或类型估算，估算口径写在包内说明行。

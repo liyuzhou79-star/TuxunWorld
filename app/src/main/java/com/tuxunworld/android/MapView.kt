@@ -614,8 +614,8 @@ class MapView(context: Context, private val state: GameState) :
             span > 8_000_000f -> Earth1to1.PlaceTier.GLOBAL
             span > 2_000_000f ->
                 Earth1to1.PlaceTier.CONTINENT
-            span > 400_000f -> Earth1to1.PlaceTier.REGION
-            span > 60_000f -> Earth1to1.PlaceTier.TOWN
+            span > 300_000f -> Earth1to1.PlaceTier.REGION
+            span > 40_000f -> Earth1to1.PlaceTier.TOWN
             else -> Earth1to1.PlaceTier.LOCAL
         }
         val cLon = Earth1to1.lonAtLocal(centerX.toInt())
@@ -640,6 +640,26 @@ class MapView(context: Context, private val state: GameState) :
             canvas.drawCircle(sx, sy, 4f * density(), paint)
             canvas.drawText(place.name, sx + 8f, sy + 8f,
                 textPaint)
+        }
+        // Pin shows its concrete city/village name
+        // (v6.506.0): nearest named place to the pin.
+        if (state.hasMapMarker) {
+            val pinLon = Earth1to1.lonAtLocal(
+                state.mapMarkerX.toInt()
+            )
+            val pinLat = Earth1to1.latAtLocal(
+                state.mapMarkerZ.toInt()
+            )
+            val near = Earth1to1.nearestPlace(pinLon, pinLat)
+            if (near != null) {
+                val px = screenX(state.mapMarkerXD)
+                val py = screenY(state.mapMarkerZD)
+                textPaint.textSize = 30f * density()
+                canvas.drawText(
+                    near.name, px + 14f * density(),
+                    py - 14f * density(), textPaint
+                )
+            }
         }
     }
 

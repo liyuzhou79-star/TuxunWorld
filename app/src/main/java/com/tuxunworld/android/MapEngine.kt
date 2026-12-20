@@ -368,17 +368,26 @@ object MapEngine {
                 (g shl 8) or b
             return Cell(vivid(shade(seaCol, shadeF)), null, null)
         }
-        val lat = kotlin.math.abs(Earth1to1.latAtLocal(z))
-        val base = when {
-            elev > Earth1to1.snowLineM(
-                Earth1to1.latAtLocal(z)) -> 0xFFF2F4F6.toInt()
-            elev > 2500f -> 0xFF8A7A68.toInt()
-            elev > 1200f -> 0xFF7D8A5A.toInt()
-            lat in 15.0..35.0 && elev < 800f ->
-                0xFFD6B26A.toInt()
-            lat < 12.0 -> 0xFF1E5C2E.toInt()
-            lat > 60.0 -> 0xFF9AA88A.toInt()
-            else -> 0xFF4E8A3E.toInt()
+        // Same surface判定 as chunk generation
+        // (v6.506.0): subtropical lowland is green,
+        // only true desert boxes are sand-coloured.
+        val lon = Earth1to1.lonAtLocal(x)
+        val latDeg = Earth1to1.latAtLocal(z)
+        val base = when (
+            Earth1to1.surfaceKind(lon, latDeg, elev)
+        ) {
+            Earth1to1.SURF_SNOW -> 0xFFF2F4F6.toInt()
+            Earth1to1.SURF_STONE -> 0xFF8A7A68.toInt()
+            Earth1to1.SURF_DESERT -> 0xFFD6B26A.toInt()
+            Earth1to1.SURF_SAND -> 0xFFE3D29B.toInt()
+            else -> when {
+                elev > 1200f -> 0xFF7D8A5A.toInt()
+                kotlin.math.abs(latDeg) < 12.0 ->
+                    0xFF1E5C2E.toInt()
+                kotlin.math.abs(latDeg) > 60.0 ->
+                    0xFF9AA88A.toInt()
+                else -> 0xFF4E8A3E.toInt()
+            }
         }
         // Mixed coast cell: blend toward sea by land
         // fraction so shorelines stay smooth at LOD.

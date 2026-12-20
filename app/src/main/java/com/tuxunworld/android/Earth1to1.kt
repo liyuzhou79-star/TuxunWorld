@@ -260,7 +260,23 @@ object Earth1to1 {
         }.sortedByDescending { it.pop }
         val out = ArrayList<Place>(MAX_LABELS)
         val cells = HashSet<Long>()
+        // The nearest place to the view centre always
+        // shows, whatever the tier (v6.506.0): zoomed
+        // to a town the player must see its name, not
+        // an empty map because it missed a pop gate.
+        val nearest = places.minByOrNull {
+            val dx = wrapLon(it.lon - centreLon)
+            val dy = it.lat - centreLat
+            dx * dx + dy * dy
+        }
+        if (nearest != null &&
+            abs(nearest.lat - centreLat) <= half &&
+            abs(wrapLon(nearest.lon - centreLon)) <= half
+        ) {
+            out.add(nearest)
+        }
         for (p in visible) {
+            if (p === nearest) continue
             if (out.size >= MAX_LABELS) break
             // 12x8 screen cells over the view span.
             val cx = ((wrapLon(p.lon - centreLon) +
@@ -356,6 +372,67 @@ object Earth1to1 {
             0.12f
     }
 
+    /** Nearest named place to lon/lat, or null. */
+    fun nearestPlace(
+        lon: Double, lat: Double,
+        from: List<Place> = places
+    ): Place? = from.minByOrNull {
+        val dx = wrapLon(it.lon - lon)
+        val dy = it.lat - lat
+        dx * dx + dy * dy
+    }
+
+    /** Local metres of a lon/lat (spawn origin). */
+    fun localXOfLon(lon: Double): Double =
+        wrapLon(lon - SPAWN_LON) * M_PER_DEG_LON
+    fun localZOfLat(lat: Double): Double =
+        (SPAWN_LAT - lat) * M_PER_DEG_LAT
+
+    // ---- Surface kind (v6.506.0 urgent fix) ----
+    // One判定 shared by chunk generation and the map.
+    // The old inline rule painted every 15-35 degree
+    // lowland as sand, which made subtropical Meizhou
+    // a desert; true deserts are lon/lat boxes until
+    // the WorldCover cover pack lands.
+    const val SURF_SEA = 0
+    const val SURF_SAND = 1
+    const val SURF_GRASS = 2
+    const val SURF_STONE = 3
+    const val SURF_SNOW = 4
+    const val SURF_DESERT = 5
+
+    fun isDesert(lon: Double, lat: Double): Boolean {
+        val l = wrapLon(lon)
+        return when {
+            // Sahara + Arabia
+            lat in 15.0..35.0 && l in -17.0..60.0 -> true
+            // Central Asia / Thar / Taklamakan
+            lat in 24.0..45.0 && l in 60.0..92.0 &&
+                !(lat < 32.0 && l > 78.0) -> true
+            // Kalahari / Namib
+            lat in -32.0..-17.0 && l in 12.0..30.0 -> true
+            // Atacama / Patagonia steppe
+            lat in -35.0..-15.0 && l in -72.0..-65.0 -> true
+            // SW North America
+            lat in 23.0..38.0 && l in -118.0..-103.0 -> true
+            // Australian interior
+            lat in -30.0..-19.0 && l in 115.0..142.0 -> true
+            else -> false
+        }
+    }
+
+    fun surfaceKind(
+        lon: Double, lat: Double, elevM: Float
+    ): Int = when {
+        elevM <= 0f -> SURF_SEA
+        elevM > snowLineM(lat) && elevM > 600f -> SURF_SNOW
+        abs(lat) > 66.0 && elevM < 1200f -> SURF_SNOW
+        elevM > 2500f -> SURF_STONE
+        isDesert(lon, lat) -> SURF_DESERT
+        elevM <= 2f -> SURF_SAND // beach / shore
+        else -> SURF_GRASS
+    }
+
     // ---- Coarse playable earth (v6.504.0) ----
     // Local coordinates: origin at spawn (Meizhou) so
     // rendering stays near origin; lon wraps globally.
@@ -398,21 +475,36 @@ object Earth1to1 {
             (a - b - c + d) * sx * sz
     }
 
-    fun coarseHeightAt(x: Int, z: Int, sea: Int): Int {
+    /**
+     * Smooth base height (no local relief): road decks
+     * and building foundations sit on this so streets
+     * stay level while open ground rolls (v6.506.0).
+     */
+    fun baseHeightAt(x: Int, z: Int, sea: Int): Int {
         val elev = elevAtLocal(x, z)
         // Low elevations keep a linear term so nearby
-        // hills are not sqrt-flattened (v6.505.0), plus
-        // deterministic local relief: L0 cells are
-        // ~18 km, without this spawn was dead flat.
+        // hills are not sqrt-flattened (v6.505.0).
         val linear = (elev * 0.03f).toInt()
             .coerceIn(-40, 60)
+        return (sea + heightOffset(elev) + linear)
+            .coerceIn(2, 900)
+    }
+
+    fun coarseHeightAt(x: Int, z: Int, sea: Int): Int {
+        val elev = elevAtLocal(x, z)
+        // Deterministic local relief: L0 cells are
+        // ~18 km, without this spawn was dead flat.
+        // Amplitude raised v6.506.0 (real-device report:
+        // flat desert) -- rolling hills, still far
+        // below true relief, never claimed as measured.
         val relief = if (elev > 2f) {
-            (reliefNoise(x, z, 90) * 5f +
-                reliefNoise(x, z, 23) * 2f).toInt()
+            (reliefNoise(x, z, 90) * 9f +
+                reliefNoise(x, z, 23) * 3.5f +
+                reliefNoise(x, z, 7) * 1f).toInt()
         } else if (elev < -2f) {
             (reliefNoise(x, z, 120) * 3f).toInt()
         } else 0
-        return (sea + heightOffset(elev) + linear + relief)
+        return (baseHeightAt(x, z, sea) + relief)
             .coerceIn(2, 900)
     }
 }

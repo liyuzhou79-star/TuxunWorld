@@ -4722,6 +4722,13 @@ class MainActivity : Activity() {
                     assets.open("earth/earth_l0_elev")
                         .use { Earth1to1.loadL0(it) }
                 }
+                // Downloaded packs load on every entry
+                // (v6.506.0), not only from the detail
+                // page: place labels and the city
+                // overlay must be there after a save
+                // reload too.
+                loadEarthPlacesPack()
+                loadEarthCityPack()
             }
             EarthTemplate.ICELAND -> {
                 if (EarthTemplate.loaded) return
@@ -4863,6 +4870,41 @@ class MainActivity : Activity() {
         EarthPacks.PLACES_L1.url,
         earthPlacesPackFile(), "earth_places.tmp",
         onProgress, EarthPacks.PLACES_L1.sha256
+    )
+
+    private fun earthCityPackFile(): File = File(
+        File(filesDir, "template-packs"),
+        EarthPacks.MEIZHOU_CITY.file
+    )
+
+    /** Load downloaded Meizhou city pack (v6.506.0). */
+    private fun loadEarthCityPack() {
+        if (EarthCity.data != null) return
+        val f = earthCityPackFile()
+        if (!f.isFile || f.length() == 0L) return
+        try {
+            val bytes = f.readBytes()
+            if (!EarthPacks.verify(
+                    bytes, EarthPacks.MEIZHOU_CITY
+                )
+            ) {
+                f.delete()
+                return
+            }
+            EarthCity.data = EarthCity.parse(
+                bytes.inputStream()
+            )
+        } catch (e: Throwable) {
+            // Corrupt pack must never block entry.
+        }
+    }
+
+    private fun downloadEarthCityPack(
+        onProgress: (Int) -> Unit
+    ) = downloadTemplatePack(
+        EarthPacks.MEIZHOU_CITY.url,
+        earthCityPackFile(), "earth_meizhou.tmp",
+        onProgress, EarthPacks.MEIZHOU_CITY.sha256
     )
 
     private fun newGame(
@@ -7314,50 +7356,54 @@ class MainActivity : Activity() {
             layout.addView(packButton)
         }
         if (entry.id == Earth1to1.TEMPLATE_ID) {
-            loadEarthPlacesPack()
-            val packLabel = TextView(this)
-            packLabel.textSize = fs(15f)
-            val packButton = Button(this)
-            packButton.stateListAnimator = null
-            packButton.isAllCaps = false
-            packButton.setTextColor(Color.WHITE)
-            packButton.background = pixelState(
+            loadEarthCityPack()
+            val cityLabel = TextView(this)
+            cityLabel.textSize = fs(15f)
+            val cityButton = Button(this)
+            cityButton.stateListAnimator = null
+            cityButton.isAllCaps = false
+            cityButton.setTextColor(Color.WHITE)
+            cityButton.background = pixelState(
                 0xE63E8E41.toInt(), 0xE62E6E31.toInt()
             )
-            fun refreshEarthPack() {
-                if (earthPlacesPackFile().isFile) {
-                    packLabel.text = "地名包已下载，地球标签" +
-                        "用真地名（" +
-                        Earth1to1.packPlaces.size + " 个）"
-                    packButton.visibility = View.GONE
+            fun refreshCityPack() {
+                val d = EarthCity.data
+                if (earthCityPackFile().isFile && d != null) {
+                    cityLabel.text = "梅州道路建筑包已下载" +
+                        "（道路 " + d.roads.size +
+                        " 条、建筑 " + d.buildings.size +
+                        " 栋，OpenStreetMap）"
+                    cityButton.visibility = View.GONE
                 } else {
-                    packLabel.text = EarthPacks.PLACES_L1.detail
-                    packButton.text = "下载地名包"
-                    packButton.visibility = View.VISIBLE
+                    cityLabel.text =
+                        EarthPacks.MEIZHOU_CITY.detail
+                    cityButton.text = "下载梅州道路建筑包"
+                    cityButton.visibility = View.VISIBLE
                 }
             }
-            packButton.setOnClickListener {
-                packButton.isEnabled = false
-                packLabel.text = "正在下载地名包…"
-                downloadEarthPlacesPack { pct ->
+            cityButton.setOnClickListener {
+                cityButton.isEnabled = false
+                cityLabel.text = "正在下载梅州道路建筑包…"
+                downloadEarthCityPack { pct ->
                     when {
                         pct < 0 -> {
-                            packButton.isEnabled = true
-                            packLabel.text =
+                            cityButton.isEnabled = true
+                            cityLabel.text =
                                 "下载失败，检查网络后重试"
                         }
                         pct >= 100 -> {
-                            loadEarthPlacesPack()
-                            refreshEarthPack()
+                            loadEarthCityPack()
+                            refreshCityPack()
                         }
-                        else -> packLabel.text =
-                            "正在下载地名包… " + pct + "%"
+                        else -> cityLabel.text =
+                            "正在下载梅州道路建筑包… " +
+                                pct + "%"
                     }
                 }
             }
-            refreshEarthPack()
-            layout.addView(packLabel)
-            layout.addView(packButton)
+            refreshCityPack()
+            layout.addView(cityLabel)
+            layout.addView(cityButton)
         }
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = true

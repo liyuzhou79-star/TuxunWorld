@@ -7703,13 +7703,96 @@ class World(
     /** Coarse whole-earth chunk (v6.504.0): real L0
      * elevation + climate surface, sea fills below sea
      * level, conservative sparse trees. No main-world
-     * structures/villages (isolation A). */
+     * structures/villages (isolation A).
+     *
+     * City overlay (v6.506.0): when the Meizhou
+     * roads+buildings pack is downloaded, real OSM
+     * roads (pure black, width by class) and buildings
+     * (whole-building single-colour blocks on the real
+     * footprint) stamp over the terrain; trees avoid
+     * road/building columns. No pack = coarse Earth
+     * unchanged. Candidates come from the pack spatial
+     * index, clipped to this chunk. */
     private fun generateEarth1to1Chunk(
         cx: Int, cz: Int
     ): ChunkColumn {
         val data = ChunkColumn()
         val baseX = cx * CHUNK
         val baseZ = cz * CHUNK
+        // City overlay stamps, per local column.
+        val city = EarthCity.data
+        val roadDeck = IntArray(CHUNK * CHUNK) { Int.MIN_VALUE }
+        val bridgeDeck = BooleanArray(CHUNK * CHUNK)
+        val buildTop = IntArray(CHUNK * CHUNK) { Int.MIN_VALUE }
+        val buildBlock = IntArray(CHUNK * CHUNK)
+        if (city != null) {
+            for (b in city.buildingsNear(
+                baseX, baseZ, baseX + CHUNK - 1,
+                baseZ + CHUNK - 1
+            )) {
+                if (b.baseY < 0) {
+                    b.baseY = (Earth1to1.baseHeightAt(
+                        b.centreX, b.centreZ, SEA
+                    ) + yOffset).coerceIn(2, HEIGHT - 8)
+                }
+                val top = (b.baseY + b.heightM)
+                    .coerceAtMost(HEIGHT - 2)
+                val block = EarthCity.buildingBlock(b.osmId)
+                val x0 = maxOf(baseX, b.minX)
+                val x1 = minOf(baseX + CHUNK - 1, b.maxX)
+                val z0 = maxOf(baseZ, b.minZ)
+                val z1 = minOf(baseZ + CHUNK - 1, b.maxZ)
+                for (z in z0..z1) {
+                    for (x in x0..x1) {
+                        if (EarthCity.insideBuilding(b, x, z)) {
+                            val i = (z - baseZ) * CHUNK +
+                                (x - baseX)
+                            if (top > buildTop[i]) {
+                                buildTop[i] = top
+                                buildBlock[i] = block
+                            }
+                        }
+                    }
+                }
+            }
+            for (r in city.roadsNear(
+                baseX, baseZ, baseX + CHUNK - 1,
+                baseZ + CHUNK - 1
+            )) {
+                val half = r.widthM / 2f
+                val m = r.widthM / 2 + 1
+                val x0 = maxOf(baseX, r.minX - m)
+                val x1 = minOf(baseX + CHUNK - 1, r.maxX + m)
+                val z0 = maxOf(baseZ, r.minZ - m)
+                val z1 = minOf(baseZ + CHUNK - 1, r.maxZ + m)
+                for (z in z0..z1) {
+                    for (x in x0..x1) {
+                        if (EarthCity.roadDist(r, x, z) <= half) {
+                            val i = (z - baseZ) * CHUNK +
+                                (x - baseX)
+                            // Deck sits on the smooth base
+                            // height; a bridge over water
+                            // lifts clear of the sea.
+                            var deck = (Earth1to1.baseHeightAt(
+                                x, z, SEA
+                            ) + yOffset)
+                                .coerceIn(2, HEIGHT - 8)
+                            if (r.bridge &&
+                                Earth1to1.elevAtLocal(x, z) <= 0f
+                            ) {
+                                deck = maxOf(
+                                    deck, seaLevel + 7
+                                )
+                            }
+                            if (deck >= roadDeck[i]) {
+                                roadDeck[i] = deck
+                                bridgeDeck[i] = r.bridge
+                            }
+                        }
+                    }
+                }
+            }
+        }
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
@@ -7718,17 +7801,17 @@ class World(
                 val hi = (Earth1to1.coarseHeightAt(
                     x, z, SEA
                 ) + yOffset).coerceIn(2, HEIGHT - 8)
-                val lat = kotlin.math.abs(
-                    Earth1to1.latAtLocal(z)
-                )
-                val surface = when {
-                    elev <= 0f -> Blocks.SAND
-                    elev > 3500f || lat > 66.0 ->
-                        Blocks.SNOW
-                    elev > 2200f -> Blocks.STONE
-                    lat in 15.0..35.0 && elev < 800f ->
-                        Blocks.SAND
-                    elev < 8f -> Blocks.SAND
+                val surface = when (
+                    Earth1to1.surfaceKind(
+                        Earth1to1.lonAtLocal(x),
+                        Earth1to1.latAtLocal(z), elev
+                    )
+                ) {
+                    Earth1to1.SURF_SNOW -> Blocks.SNOW
+                    Earth1to1.SURF_STONE -> Blocks.STONE
+                    Earth1to1.SURF_DESERT,
+                    Earth1to1.SURF_SAND,
+                    Earth1to1.SURF_SEA -> Blocks.SAND
                     else -> Blocks.GRASS
                 }
                 data.setLocal(lx, 0, lz, Blocks.BEDROCK)
@@ -7748,10 +7831,56 @@ class World(
                         )
                     }
                 }
+                val ci = lz * CHUNK + lx
+                val deck = roadDeck[ci]
+                val bTop = buildTop[ci]
+                if (bTop != Int.MIN_VALUE) {
+                    // Whole-building single-colour block:
+                    // real footprint, solid from the
+                    // foundation to the roof.
+                    val bBase = minOf(hi, bTop - 1)
+                    for (y in bBase + 1..bTop) {
+                        data.setLocal(
+                            lx, y, lz, buildBlock[ci]
+                        )
+                    }
+                } else if (deck != Int.MIN_VALUE) {
+                    // Pure black road deck, level with
+                    // the smooth base height; fill or
+                    // cut the relief to meet it.
+                    if (deck > hi) {
+                        for (y in hi + 1 until deck) {
+                            data.setLocal(
+                                lx, y, lz,
+                                if (bridgeDeck[ci] &&
+                                    (x + z) % 28 in 0..2
+                                ) {
+                                    Blocks.STONE // pier
+                                } else if (bridgeDeck[ci]) {
+                                    Blocks.AIR
+                                } else {
+                                    Blocks.DIRT
+                                }
+                            )
+                        }
+                    }
+                    data.setLocal(
+                        lx, deck, lz, Blocks.ASPHALT
+                    )
+                    // Cut relief above the deck so the
+                    // road is never buried.
+                    for (y in deck + 1..
+                        minOf(hi + 2, HEIGHT - 1)) {
+                        data.setLocal(lx, y, lz, Blocks.AIR)
+                    }
+                }
                 // Conservative trees: hash-sparse, grass
-                // only, never dense (user order).
+                // only, never dense (user order), and
+                // never on a road or building column.
                 if (surface == Blocks.GRASS &&
                     hi >= seaLevel &&
+                    deck == Int.MIN_VALUE &&
+                    bTop == Int.MIN_VALUE &&
                     (strongMix(
                         x.toLong() * 7349L xor
                             z.toLong() * 911L

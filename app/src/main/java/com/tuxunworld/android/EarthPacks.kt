@@ -40,7 +40,27 @@ object EarthPacks {
             "（GeoNames，约 0.7MB，按需下载）"
     )
 
-    val CATALOG = listOf(PLACES_L1)
+    /**
+     * Meizhou roads+buildings pack (v6.506.0): real
+     * OpenStreetMap data (ODbL 1.0, separate pack and
+     * declaration, attribution in CREDITS and in the
+     * pack header), about 6x6 km around spawn.
+     */
+    val MEIZHOU_CITY = Pack(
+        id = "meizhou_city",
+        file = "earth_meizhou_city",
+        url = "https://github.com/liyuzhou79-star/" +
+            "TuxunWorld/releases/download/v6.506.0/" +
+            "earth_meizhou_city",
+        sha256 = "39aa384bb108df9ae7d6ae9c16891741" +
+            "2dd35f95b3a041d5d493801fa5ab88b3",
+        approxBytes = 107_000L,
+        label = "梅州道路建筑包",
+        detail = "梅州出生点周边真实道路与建筑" +
+            "（OpenStreetMap，约 0.1MB，按需下载）"
+    )
+
+    val CATALOG = listOf(PLACES_L1, MEIZHOU_CITY)
 
     /** Hard cap so a bad pack cannot OOM the parser. */
     const val MAX_PLACES = 60_000

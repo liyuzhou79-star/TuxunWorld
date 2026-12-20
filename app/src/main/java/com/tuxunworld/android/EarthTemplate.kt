@@ -36,8 +36,14 @@ object EarthTemplate {
 
     /** Normalise a stored template id (migration). */
     fun migrate(id: Int): Int =
+        // Earth 1:1 (id 6, v6.500.0) must survive too:
+        // without it ensureEarthLoaded never loaded the
+        // L0 elevation grid (all-beach flat spawn, blue
+        // map) and Earth saves reloaded as main world
+        // (v6.506.0 urgent fix).
         if (id == ICELAND || id == BEIJING ||
-            id == BEIJING5 || id == SHANGHAI) id else NONE
+            id == BEIJING5 || id == SHANGHAI ||
+            id == Earth1to1.TEMPLATE_ID) id else NONE
 
     fun isRemoved(id: Int): Boolean = id == REMOVED_SHUIZHAI
 

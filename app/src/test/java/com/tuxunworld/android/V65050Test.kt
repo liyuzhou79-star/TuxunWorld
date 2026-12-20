@@ -49,8 +49,8 @@ class V65050Test {
         assertTrue(main.contains("downloadEarthPlacesPack"))
         assertTrue(main.contains("loadEarthPlacesPack"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 656"))
-        assertTrue(gradle.contains("versionName = \"6.505.0\""))
+        assertTrue(gradle.contains("versionCode = 657"))
+        assertTrue(gradle.contains("versionName = \"6.506.0\""))
     }
 
     @Test
