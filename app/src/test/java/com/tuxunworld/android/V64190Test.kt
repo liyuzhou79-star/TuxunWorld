@@ -21,7 +21,7 @@ class V64190Test {
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
         assertTrue(ren.split("Fog soft knee (v6.419.0)").size == 6)
-        assertTrue(ren.split("fog = fog * fog * (3.0 - 2.0 * fog);").size == 6)
+        assertTrue(ren.split("Fog density knee (v6.491.0)").size == 6)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
         assertTrue(gradle.contains("versionCode = 642"))
