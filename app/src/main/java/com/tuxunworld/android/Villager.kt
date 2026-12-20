@@ -456,6 +456,7 @@ class VillagerBook {
         // colon indices, no field sub-list.
         // Scalar villager decode (v6.456.0):
         // semicolon/dash indices, no split lists.
+        // Int range parse (v6.466.0): no substring.
         var start = 0
         while (start <= text.length) {
             val semi = text.indexOf(';', start)
@@ -471,12 +472,12 @@ class VillagerBook {
             if (s1 > start && s2 > s1 && s3 > s2 &&
                 s4 > s3 && colon(s4 + 1) < 0
             ) {
-                val cx = text.substring(start, s1)
-                    .toIntOrNull()
-                val cz = text.substring(s1 + 1, s2)
-                    .toIntOrNull()
-                val index = text.substring(s2 + 1, s3)
-                    .toIntOrNull()
+                val cx = Inventory.parseIntRange(
+                    text, start, s1)
+                val cz = Inventory.parseIntRange(
+                    text, s1 + 1, s2)
+                val index = Inventory.parseIntRange(
+                    text, s2 + 1, s3)
                 // Bounds (v6.165.0): a corrupt entry
                 // with a far-away centre or an index
                 // no village spawns used to take a
@@ -491,9 +492,9 @@ class VillagerBook {
                     index >= 0 &&
                     index < Villagers.PER_VILLAGE
                 ) {
-                    val affection = text
-                        .substring(s3 + 1, s4)
-                        .toIntOrNull()
+                    val affection =
+                        Inventory.parseIntRange(
+                            text, s3 + 1, s4)
                     val stock = IntArray(Villagers.TIERS) {
                         Villagers.STOCK_PER_TIER
                     }
@@ -506,9 +507,9 @@ class VillagerBook {
                             dash > end
                         ) end else dash
                         if (count < Villagers.TIERS) {
-                            val v = text
-                                .substring(seg, segEnd)
-                                .toIntOrNull()
+                            val v =
+                                Inventory.parseIntRange(
+                                    text, seg, segEnd)
                             if (v == null) {
                                 ok = false
                             } else {
