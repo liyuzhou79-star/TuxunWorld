@@ -15316,8 +15316,10 @@ void main() {
          (cutTile == 80)))) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
-        float glint = smoothstep(0.64, 1.0,
-            sparkle * sparkle * sparkle) * // Sparkle knee (v6.471.0)
+        float glintBase = smoothstep(0.64, 1.0,
+            sparkle * sparkle * sparkle); // Sparkle knee (v6.471.0)
+        float glint = glintBase * glintBase * glintBase *
+            (glintBase * (glintBase * 6.0 - 15.0) + 10.0) * // Glint peak knee (v6.489.0)
                       (uQuality >= 2.0 ? 0.34 : 0.16) *
                       (cutTile == 22 ? 0.45 :
                        cutTile == 13 ? 0.6 :
@@ -16299,8 +16301,10 @@ void main() {
          (cutTile == 80)))) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
-        float glint = smoothstep(0.64, 1.0,
-            sparkle * sparkle * sparkle) * // Sparkle knee (v6.471.0)
+        float glintBase = smoothstep(0.64, 1.0,
+            sparkle * sparkle * sparkle); // Sparkle knee (v6.471.0)
+        float glint = glintBase * glintBase * glintBase *
+            (glintBase * (glintBase * 6.0 - 15.0) + 10.0) * // Glint peak knee (v6.489.0)
                       (uQuality >= 2.0 ? 0.34 : 0.16) *
                       (cutTile == 22 ? 0.45 :
                        cutTile == 13 ? 0.6 :
