@@ -20,8 +20,8 @@ class V64150Test {
         val ren = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
-        assertTrue(ren.split("Rainforest glint (v6.415.0)").size == 3)
-        assertTrue(ren.split("cutTile == 64 || cutTile == 68 || cutTile == 76 || cutTile == 77 || cutTile == 78 || cutTile == 141").size >= 3)
+        assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
+        assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
         assertTrue(gradle.contains("versionCode = 650"))

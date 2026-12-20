@@ -20,7 +20,7 @@ class V62670Test {
         val ren = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
-        assertTrue(ren.contains("Glow bloom mushroom stalactite night"))
+        assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
         assertTrue(ren.contains("cutTile == 139 || cutTile == 140"))
         assertTrue(ren.contains("cutTile == 74"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)

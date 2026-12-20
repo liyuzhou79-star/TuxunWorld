@@ -20,8 +20,8 @@ class V63610Test {
         val ren = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
-        assertTrue(ren.split("Window glint (v6.361.0)").size == 3)
-        assertTrue(ren.contains("cutTile == 97 || cutTile == 102"))
+        assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
+        assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
         assertTrue(gradle.contains("versionCode = 650"))

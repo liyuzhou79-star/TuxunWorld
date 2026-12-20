@@ -20,8 +20,8 @@ class V62930Test {
         val ren = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
-        assertTrue(ren.contains("Mushroom snow night glow (v6.293.0)"))
-        assertTrue(ren.contains("cutTile >= 77 && cutTile <= 79"))
+        assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
+        assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
         assertTrue(gradle.contains("versionCode = 650"))

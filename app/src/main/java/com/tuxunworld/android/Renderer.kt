@@ -1161,6 +1161,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private var lastShadowGlError = 0
     private var lineProgram = 0
     private var textureId = 0
+    // Tile-fx LUT texture (v6.499.0): bound on unit 2
+    // for the whole world pass; sampler uniforms set
+    // once per program at surface creation.
+    private var tileFxTex = 0
+    private var uTileFx = -1
+    private var cuTileFx = -1
+    private var puTileFx = -1
     private var uploadedStyleVersion = -1
     /** Atlas lifecycle (v1.75.0): surface generation and the
      *  generation/style the atlas image was uploaded for. */
@@ -2581,6 +2588,47 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
     private fun key(cx: Int, cz: Int): Long =
         (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
+    /** Upload the 256x3 tile-fx LUT (v6.499.0). */
+    private fun uploadTileFxLut(): Int {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val buf = ByteBuffer.allocateDirect(
+            TILE_FX_LUT.size * 4
+        ).order(ByteOrder.nativeOrder())
+        for (texel in TILE_FX_LUT) {
+            buf.put((texel and 0xFF).toByte())
+            buf.put(((texel shr 8) and 0xFF).toByte())
+            buf.put(((texel shr 16) and 0xFF).toByte())
+            buf.put(((texel shr 24) and 0xFF).toByte())
+        }
+        buf.position(0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, ids[0])
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE
+        )
+        GLES30.glTexParameteri(
+            GLES30.GL_TEXTURE_2D,
+            GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE
+        )
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8,
+            256, 3, 0, GLES30.GL_RGBA,
+            GLES30.GL_UNSIGNED_BYTE, buf
+        )
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        return ids[0]
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthFunc(GLES30.GL_LEQUAL)
@@ -2818,6 +2866,23 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         lineUAlpha = GLES30.glGetUniformLocation(lineProgram, "uAlpha")
         lineAPos = GLES30.glGetAttribLocation(lineProgram, "aPos")
         lineAColor = GLES30.glGetAttribLocation(lineProgram, "aColor")
+        tileFxTex = uploadTileFxLut()
+        uTileFx = GLES30.glGetUniformLocation(program, "uTileFx")
+        cuTileFx =
+            GLES30.glGetUniformLocation(chunkProgram, "uTileFx")
+        puTileFx =
+            GLES30.glGetUniformLocation(packedProgram, "uTileFx")
+        GLES30.glUseProgram(program)
+        GLES30.glUniform1i(uTileFx, 2)
+        GLES30.glUseProgram(chunkProgram)
+        GLES30.glUniform1i(cuTileFx, 2)
+        GLES30.glUseProgram(packedProgram)
+        GLES30.glUniform1i(puTileFx, 2)
+        DiagLog.add(
+            "texevent tileFxLut tex=" + tileFxTex +
+                " loc=" + uTileFx + "/" + cuTileFx + "/" +
+                puTileFx
+        )
         // Critical uniform locations (v1.79.0): a -1 here
         // means writes silently vanish; for cuAtlas the
         // shader then divides by the default 0 and every
@@ -3465,6 +3530,13 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
         // draw that consumes it.
         drawHorizonDisc(sky)
         bindAtlasForWorld()
+        // Tile-fx LUT on unit 2 (v6.499.0): re-asserted
+        // every world pass; nothing else uses unit 2,
+        // so entity/drop draws later in the frame keep
+        // reading the same table.
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tileFxTex)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDepthMask(true)
         GLES30.glUseProgram(program)
@@ -15127,6 +15199,114 @@ class Renderer(val state: GameState) : GLSurfaceView.Renderer {
             )
         )
 
+        // Tile-fx LUT (v6.499.0 frame-rate conviction):
+        // per-tile glint/cutout/natural/night-glow/pulse
+        // attributes machine-extracted from the old
+        // per-fragment condition chains (159 glint tiles,
+        // 56 night/pulse if-blocks, 403 cutTile compares
+        // in FRAG_CHUNK alone). 256x3 RGBA texels, rows:
+        // glint|flags|kneeWidth, night rgb x2, pulse rgb
+        // x2. Vertex shaders texelFetch it once per
+        // vertex and pass flat varyings; the fragment
+        // stage reads values instead of walking chains.
+        private val TILE_FX_LUT = intArrayOf(
+            -9240049, -9240049, -9240049, -9240049, -9240049, -9240038, -9240550, -9240038,
+            -9240038, -9240500, -9240550, -9240321, -16777178, -16776039, -9240550, -9240049,
+            -16776633, -9240038, -16777114, -16777216, -9240545, -9240033, -9239949, -9240550,
+            -9240550, -9240033, -9240033, -8388321, -9240550, -9240545, -16775142, -9240545,
+            -16775142, -9240545, -9240545, -9240289, -9240289, -9240289, -9240289, -9240500,
+            -8388321, -8388321, -7601889, -7601889, -9240289, -9240289, -9240550, -9240550,
+            -9240321, -16776116, -16776116, -16776116, -9240538, -16776154, -16776192, -16776154,
+            -9240500, -16776116, -9240500, -16776116, -9240500, -16776116, -9240500, -16776116,
+            -9240289, -9240550, -9240550, -9240289, -7601889, -9240545, -9240294, -9240545,
+            -16775898, -16775898, -9240282, -9240538, -9240289, -9240545, -9240545, -9240505,
+            -9240538, -9240512, -9240512, -9240512, -9240512, -9240512, -9240512, -9240512,
+            -9240512, -9240512, -16776128, -9240512, -9240550, -9240550, -9240550, -9240550,
+            -9240530, -6750132, -9240525, -9240525, -9240545, -9240545, -16775104, -9240550,
+            -9240550, -9240545, -9240538, -9240500, -9240500, -9240538, -9240512, -9240545,
+            -9240545, -9240545, -9240545, -9240538, -9240545, -9240545, -9240538, -9240550,
+            -9240550, -9240550, -9240550, -9240545, -9240512, -9240538, -9240500, -9240530,
+            -9240538, -9240530, -9240538, -9240538, -9240530, -9240530, -9240538, -9240530,
+            -9240530, -9240530, -9240525, -9239258, -9239258, -9240289, -16777216, -16777216,
+            -9240487, -16776103, -16776103, -16776103, -16776103, -9240545, -9240545, -9240545,
+            -9240545, -9240545, -9240545, -9240545, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -9240550, -9240550, -9240550, -9240550, -9240545, -9240545,
+            -9240545, -9240545, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -15781100, -15783649, -15786194, -13753313, -15454664, -15787479, -15455949, -15782385,
+            -15784909, -13423073, -15789000, -13100534, -16777216, -16777216, -14411238, -14736343,
+            -16777216, -14080993, -16777216, -16777216, -15453425, -15061448, -11390182, -14738903,
+            -14738903, -15781100, -15783644, -14086334, -14078418, -15786194, -16777216, -15784909,
+            -16777216, -15786194, -15789025, -15057644, -14412739, -15452134, -15781049, -14735053,
+            -15788980, -15784904, -16106158, -11394028, -15786199, -14403558, -14738903, -14738903,
+            -12440044, -16777216, -16777216, -16777216, -16113854, -16777216, -16777216, -16777216,
+            -15790285, -16777216, -15790285, -16777216, -15065308, -16777216, -15784914, -16777216,
+            -15057649, -15454705, -15454705, -14728684, -13428153, -14083528, -15056364, -16116680,
+            -16777216, -16777216, -14082278, -14411238, -15781079, -15790285, -13429724, -13424348,
+            -15065308, -15064023, -15454700, -15064023, -15064023, -15064023, -13753313, -13753313,
+            -13753313, -16111304, -16777216, -13753313, -15790280, -13100529, -16110024, -15453425,
+            -15789010, -14719335, -14736343, -14735058, -15786194, -15457229, -16777216, -15790285,
+            -13428209, -15786194, -15459789, -13423089, -14083533, -14083538, -15784909, -15060204,
+            -15457229, -15786194, -15458519, -15458514, -15454700, -15459789, -15457229, -16111309,
+            -15454705, -13431004, -14079703, -15783665, -13100529, -16113869, -15784909, -13100529,
+            -14082248, -14737633, -15781094, -15783665, -13100529, -15454664, -14411238, -15786189,
+            -16115159, -14409953, -13758694, -12443853, -12437484, -14729958, -16777216, -16777216,
+            -16113854, -16777216, -16777216, -16777216, -16777216, -15783670, -15450854, -16115164,
+            -14738893, -16116690, -15784914, -14737633, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -15783665, -14735058, -14738903, -16115164, -15057644, -14082238,
+            -12438743, -13420529, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -11057388, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -15444081, -16777216,
+            -15046995, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -11398093, -6737070, -15781054, -16777216, -16441508, -16107357, -16108647,
+            -16777216, -15779758, -16777216, -15779758, -16777216, -15779758, -16777216, -14716775,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -13755833, -16112564, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16110009, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -15048295, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -11377126, -9416161, -16777216, -16777216, -16777216,
+            -16777216, -12116209, -15452089, -14731249, -11779548, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+            -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216, -16777216,
+        )
         private const val VERT = """#version 300 es
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec2 aUv;
@@ -15137,7 +15317,24 @@ uniform vec3 uOrigin;
 out vec2 vUv;
 out float vShade;
 out float vDist;
+uniform sampler2D uTileFx;
+flat out vec4 vFx;
+flat out vec4 vNight;
+flat out vec3 vPulse;
+void tileFx(int tile) {
+    int t = clamp(tile, 0, 255);
+    vec4 r0 = texelFetch(uTileFx, ivec2(t, 0), 0);
+    vec4 r1 = texelFetch(uTileFx, ivec2(t, 1), 0);
+    vec4 r2 = texelFetch(uTileFx, ivec2(t, 2), 0);
+    float flags = floor(r0.g * 255.0 + 0.5);
+    vFx = vec4(r0.r, mod(flags, 2.0),
+        mod(floor(flags / 2.0), 2.0), floor(flags / 4.0));
+    vNight = vec4(r1.rgb * 0.5, r0.b);
+    vPulse = r2.rgb * 0.5;
+}
 void main() {
+    tileFx(int(floor(aUv.y * 25.0)) * 8 +
+        int(floor(aUv.x * 8.0)));
     vUv = aUv;
     vShade = aShade;
     vec3 rel = aPos - uOrigin;
@@ -15161,6 +15358,9 @@ uniform float uOpaqueFallback;
 in vec2 vUv;
 in float vShade;
 in float vDist;
+flat in vec4 vFx;
+flat in vec4 vNight;
+flat in vec3 vPulse;
 out vec4 fragColor;
 void main() {
     vec2 uv = vUv;
@@ -15192,14 +15392,7 @@ void main() {
     // Alpha-cutout plant tiles (v4.3.0): transparent
     // pixels discard even in the opaque pass; the grey
     // fallback below turned crossed plants into boards.
-    int cutTile = int(floor(uv.y * 25.0)) * 8 + int(floor(uv.x * 8.0));
-    bool cutout = cutTile == 27 ||
-        (cutTile >= 35 && cutTile <= 38) ||
-        (cutTile >= 40 && cutTile <= 45) ||
-        cutTile == 64 || cutTile == 67 || cutTile == 68 ||
-        cutTile == 70 || cutTile == 72 || cutTile == 73 ||
-        cutTile == 74 || cutTile == 76 ||
-        cutTile == 139 || cutTile == 140 || cutTile == 141;
+    bool cutout = vFx.y > 0.5; // Tile-fx LUT (v6.499.0)
     // Mip-alpha compensation (v6.215.0): distant
     // cutout texels average below 0.5 and the canopy
     // holes out; ease the threshold with distance.
@@ -15218,729 +15411,45 @@ void main() {
         discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
-    float nightT45 = clamp((1.05 - uBright) / 0.45, 0.0, 1.0);
-    float nightKnee45 = 0.45 * nightT45 * nightT45 * (3.0 - 2.0 * nightT45); // Night knee (v6.463.0)
-    float nightT60 = clamp((1.05 - uBright) / 0.6, 0.0, 1.0);
-    float nightKnee60 = 0.6 * nightT60 * nightT60 * (3.0 - 2.0 * nightT60); // Night knee (v6.461.0)
-    float nightT55 = clamp((1.05 - uBright) / 0.55, 0.0, 1.0);
-    float nightKnee55 = 0.55 * nightT55 * nightT55 * (3.0 - 2.0 * nightT55);
-    float nightT50 = clamp((1.05 - uBright) / 0.50, 0.0, 1.0);
-    float nightKnee50 = 0.50 * nightT50 * nightT50 * (3.0 - 2.0 * nightT50);
     // Water sun glint (v1.24.0 lighting): moving sparkle on the
     // water tile only, stronger on the fine tier, off on tier 0.
-    // Ice glint (v6.217.0): tile 22 shares the water
-    // sparkle at 0.45 strength; ice was dead matte.
-    // Snow sparkle (v6.221.0): tiles 16/79 at 0.28.
-    // Crystal sparkle (v6.229.0): tile 13 at 0.6.
-    // Copper/obsidian glint (v6.243.0): 144/138.
-    // Colored glass glint (v6.245.0): 107/108 at 0.3.
-    // Glass/gold glint (v6.247.0): 9 at 0.3, 18 at 0.4.
-    // Iron/coal glint (v6.249.0): 39 at 0.3, 12 at 0.15.
-    // Ore glint (v6.345.0): tiles 145-148 at 0.35.
-    // Metal glint (v6.347.0): tiles 81-91 at 0.25.
-    // Star glint (v6.357.0): tiles 49-51/56-63 at 0.3.
-    // Window glint (v6.361.0): 97 at 0.3, 102 at 0.25.
-    // Roof/display glint (v6.365.0): 96 at 0.18, 126 at 0.3.
-    // Pillar/pattern glint (v6.367.0): 98/99 at 0.2, 124 at 0.25.
-    // Awning/arch glint (v6.369.0): tiles 135-137 at 0.18.
-    // Polished stair glint (v6.371.0): 127/129/132/133 at 0.18.
-    // Frame/cabinet glint (v6.373.0): 110 at 0.25, 115 at 0.15.
-    // Furniture glint (v6.375.0): tiles 112-114 at 0.12.
-    // Beam/bookshelf glint (v6.377.0): 100/101 at 0.12, 109 at 0.15.
-    // Rest stair glint (v6.379.0): 118/125/128/130/131/134 at 0.15.
-    // Carpet glint (v6.381.0): 103/104/119-122 at 0.10.
-    // Gate/chimney/pot glint (v6.383.0): 105/111 at 0.12, 106 at 0.15.
-    // Wall glint (v6.385.0): 116/117/123 at 0.12.
-    // Wool glint (v6.387.0): 28/92-95 at 0.10.
-    // Bed glint (v6.389.0): 23/24/46/47 at 0.10.
-    // Leaf glint (v6.391.0): 67/69/71/149/150 at 0.12.
-    // Log glint (v6.393.0): tiles 151-155 at 0.12.
-    // Coral glint (v6.395.0): tiles 72-75 at 0.15.
-    // Ground glint (v6.397.0): tiles 186-189 at 0.10.
-    // Bloom glint (v6.399.0): tiles 190-193 at 0.12.
-    // Desert door glint (v6.401.0): tiles 20/21/25/26/29/31 at 0.12.
-    // Ember glint (v6.403.0): at 0.15.
-    // Ground base glint (v6.405.0): at 0.06.
-    // Plank brick glint (v6.407.0): at 0.10.
-    // Forest glint (v6.409.0): at 0.10.
-    // Farm glint (v6.411.0): at 0.12.
-    // Ecology glint (v6.413.0): at 0.12.
-    // Rainforest glint (v6.415.0): at 0.12.
-    // Piston glint (v6.417.0): at 0.15.
-    if (uQuality >= 1.0 &&
-        (alphaMul < 1.0 || cutTile == 22 ||
-         cutTile == 16 || cutTile == 79 ||
-         cutTile == 13 || cutTile == 144 ||
-         cutTile == 138 || cutTile == 107 ||
-         cutTile == 108 || cutTile == 9 ||
-         cutTile == 18 || cutTile == 39 ||
-         cutTile == 12 ||
-         (cutTile >= 145 && cutTile <= 148) ||
-         (cutTile >= 81 && cutTile <= 91) ||
-         (cutTile >= 49 && cutTile <= 51) ||
-         (cutTile >= 56 && cutTile <= 63) ||
-         cutTile == 97 || cutTile == 102 ||
-         cutTile == 96 || cutTile == 126 ||
-         cutTile == 98 || cutTile == 99 ||
-         cutTile == 124 ||
-         (cutTile >= 135 && cutTile <= 137) ||
-         cutTile == 127 || cutTile == 129 ||
-         cutTile == 132 || cutTile == 133 ||
-         cutTile == 110 || cutTile == 115 ||
-         (cutTile >= 112 && cutTile <= 114) ||
-         cutTile == 100 || cutTile == 101 ||
-         cutTile == 109 || cutTile == 118 ||
-         cutTile == 125 || cutTile == 128 ||
-         cutTile == 130 || cutTile == 131 ||
-         cutTile == 134 || cutTile == 103 ||
-         cutTile == 104 ||
-         (cutTile >= 119 && cutTile <= 122) ||
-         cutTile == 105 || cutTile == 106 ||
-         cutTile == 111 ||
-         cutTile == 116 || cutTile == 117 || cutTile == 123 ||
-         cutTile == 28 || (cutTile >= 92 && cutTile <= 95) ||
-         cutTile == 23 || cutTile == 24 || cutTile == 46 || cutTile == 47 ||
-         cutTile == 67 || cutTile == 69 || cutTile == 71 || cutTile == 149 || cutTile == 150 ||
-         (cutTile >= 151 && cutTile <= 155) ||
-         (cutTile == 72 || cutTile == 73 || cutTile == 74 || cutTile == 75) ||
-         (cutTile >= 186 && cutTile <= 189) ||
-         (cutTile >= 190 && cutTile <= 193) ||
-         (cutTile == 20 || cutTile == 21 || cutTile == 25 || cutTile == 26 || cutTile == 29 || cutTile == 31 ||
-         (cutTile == 48 || cutTile == 52 || cutTile == 53 || cutTile == 55 || cutTile == 139 || cutTile == 140) ||
-         (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15) ||
-         (cutTile == 8 || cutTile == 10 || cutTile == 14 || cutTile == 17 || cutTile == 30 || cutTile == 32) ||
-         (cutTile == 5 || cutTile == 6 || cutTile == 7 || cutTile == 65 || cutTile == 66 || cutTile == 70) ||
-         (cutTile >= 33 && cutTile <= 38) ||
-         (cutTile == 27 || (cutTile >= 40 && cutTile <= 45)) ||
-         (cutTile == 64 || cutTile == 68 || cutTile == 76 || cutTile == 77 || cutTile == 78 || cutTile == 141) ||
-         (cutTile == 80)))) {
+    // Tile glint + night/pulse glow via LUT flat
+    // varyings (v6.499.0): strengths and colours are
+    // the extracted old-chain values; micro-glint
+    // below 0.15 (grass/dirt/stone class) is dropped
+    // so most fragments skip the sparkle sin pair,
+    // and night glow is skipped wholesale in daylight
+    // (uniform-coherent branch).
+    if (uQuality >= 1.0 && vFx.x >= 0.14 && vDist < 90.0) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glintBase = smoothstep(0.64, 1.0,
-            sparkle * sparkle * sparkle); // Sparkle knee (v6.471.0)
+            sparkle * sparkle * sparkle);
         float glint = glintBase * glintBase * glintBase *
-            (glintBase * (glintBase * 6.0 - 15.0) + 10.0) * // Glint peak knee (v6.489.0)
-                      (uQuality >= 2.0 ? 0.34 : 0.16) *
-                      (cutTile == 22 ? 0.45 :
-                       cutTile == 13 ? 0.6 :
-                       cutTile == 144 ? 0.35 :
-                       cutTile == 138 ? 0.2 :
-                       (cutTile == 107 || cutTile == 108 ||
-                        cutTile == 9)
-                           ? 0.3 :
-                       cutTile == 18 ? 0.4 :
-                       cutTile == 39 ? 0.3 :
-                       cutTile == 12 ? 0.15 :
-                       (cutTile >= 145 && cutTile <= 148)
-                           ? 0.35 :
-                       (cutTile >= 81 && cutTile <= 91)
-                           ? 0.25 :
-                       ((cutTile >= 49 && cutTile <= 51) ||
-                        (cutTile >= 56 && cutTile <= 63) ||
-                        cutTile == 97)
-                           ? 0.3 :
-                       ((cutTile >= 135 && cutTile <= 137) ||
-                        cutTile == 127 || cutTile == 129 ||
-                        cutTile == 132 || cutTile == 133)
-                           ? 0.18 :
-                       cutTile == 124 ? 0.25 :
-                       (cutTile == 98 || cutTile == 99)
-                           ? 0.2 :
-                       cutTile == 126 ? 0.3 :
-                       cutTile == 96 ? 0.18 :
-                       cutTile == 110 ? 0.25 :
-                       cutTile == 115 ? 0.15 :
-                       ((cutTile >= 112 && cutTile <= 114) ||
-                        cutTile == 100 || cutTile == 101)
-                           ? 0.12 :
-                       cutTile == 109 ? 0.15 :
-                       (cutTile == 118 || cutTile == 125 ||
-                        cutTile == 128 || cutTile == 130 ||
-                        cutTile == 131 || cutTile == 134)
-                           ? 0.15 :
-                       (cutTile == 103 || cutTile == 104 ||
-                        (cutTile >= 119 && cutTile <= 122))
-                           ? 0.10 :
-                       (cutTile == 105 || cutTile == 111)
-                           ? 0.12 :
-                       (cutTile == 116 || cutTile == 117 || cutTile == 123) ? 0.12 :
-                       (cutTile == 28 || (cutTile >= 92 && cutTile <= 95)) ? 0.10 :
-                       (cutTile == 23 || cutTile == 24 || cutTile == 46 || cutTile == 47) ? 0.10 :
-                       (cutTile == 67 || cutTile == 69 || cutTile == 71 || cutTile == 149 || cutTile == 150) ? 0.12 :
-                       (cutTile >= 151 && cutTile <= 155) ? 0.12 :
-                       (cutTile == 72 || cutTile == 73 || cutTile == 74 || cutTile == 75) ? 0.15 :
-                       (cutTile >= 186 && cutTile <= 189) ? 0.10 :
-                       (cutTile >= 190 && cutTile <= 193) ? 0.12 :
-                       (cutTile == 20 || cutTile == 21 || cutTile == 25 || cutTile == 26 || cutTile == 29 || cutTile == 31) ? 0.12 :
-                       (cutTile == 48 || cutTile == 52 || cutTile == 53 || cutTile == 55 || cutTile == 139 || cutTile == 140) ? 0.15 :
-                       (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15) ? 0.06 :
-                       (cutTile == 8 || cutTile == 10 || cutTile == 14 || cutTile == 17 || cutTile == 30 || cutTile == 32) ? 0.10 :
-                       (cutTile == 5 || cutTile == 6 || cutTile == 7 || cutTile == 65 || cutTile == 66 || cutTile == 70) ? 0.10 :
-                       (cutTile >= 33 && cutTile <= 38) ? 0.12 :
-                       (cutTile == 27 || (cutTile >= 40 && cutTile <= 45)) ? 0.12 :
-                       (cutTile == 64 || cutTile == 68 || cutTile == 76 || cutTile == 77 || cutTile == 78 || cutTile == 141) ? 0.12 :
-                       (cutTile == 80) ? 0.15 :
-                       cutTile == 106 ? 0.15 :
-                       cutTile == 102 ? 0.25 :
-                       (cutTile == 16 || cutTile == 79)
-                           ? 0.28 : 1.0);
-        float glintFade = clamp(1.0 - vDist / 90.0,
-            0.0, 1.0);
+            (glintBase * (glintBase * 6.0 - 15.0) + 10.0) *
+            (uQuality >= 2.0 ? 0.34 : 0.16) * vFx.x;
+        float glintFade = clamp(1.0 - vDist / 90.0, 0.0, 1.0);
         glintFade = glintFade * glintFade *
-            (3.0 - 2.0 * glintFade); // Glint knee (v6.437.0)
-        col += vec3(1.0, 0.97, 0.88) * glint *
-            glintFade;
+            (3.0 - 2.0 * glintFade);
+        col += vec3(1.0, 0.97, 0.88) * glint * glintFade;
     }
-    // Lava glow (v6.223.0): tile 54 is emissive; a
-    // slow breathing term keeps it alive at night.
-    if (cutTile == 54) {
-        float pulseSin = sin(uTime * 2.1 +
-            uv.x * 36.0 + uv.y * 28.0);
-        col += vec3(0.32, 0.11, 0.02) *
-            (0.78 + 0.22 * pulseSin * pulseSin * pulseSin); // Pulse knee (v6.465.0)
+    if (uBright < 1.05 && vNight.w > 0.001) {
+        float nightT = clamp((1.05 - uBright) / vNight.w,
+            0.0, 1.0);
+        col += vNight.rgb * vNight.w * nightT * nightT *
+            (3.0 - 2.0 * nightT);
     }
-    // Glow flora (v6.225.0): tiles 139/140 emit
-    // light but rendered dead matte in caves.
-    if (cutTile == 139 || cutTile == 140) {
-        float pulseSin = sin(uTime * 1.6 + uv.x * 30.0);
-        float pulse = 0.82 + 0.18 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
-        col += (cutTile == 139
-            ? vec3(0.05, 0.20, 0.16)
-            : vec3(0.06, 0.16, 0.22)) * pulse;
-    }
-    // Lantern glow (v6.227.0): tile 102 lights the
-    // night but rendered dead matte.
-    if (cutTile == 102) {
+    if (vFx.w > 1.5) {
         float flickSinA = sin(uTime * 7.3);
         float flickSinB = sin(uTime * 13.7 + uv.y * 20.0);
-        float flicker = 0.90 + 0.06 * flickSinA * flickSinA * flickSinA
-            + 0.04 * flickSinB * flickSinB * flickSinB; // Flicker knee (v6.469.0)
-        col += vec3(0.30, 0.19, 0.05) * flicker;
-    }
-    // Ore glow (v6.231.0): tiles 145-148 emit faint
-    // light (5/8/5/10) but rendered dead matte.
-    if (cutTile >= 145 && cutTile <= 148) {
-        float pulseSin = sin(uTime * 1.9 + uv.x * 34.0 + uv.y * 26.0);
-        float pulse = 0.85 + 0.15 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
-        vec3 oreCol = cutTile == 145
-            ? vec3(0.03, 0.06, 0.14)
-            : cutTile == 146
-            ? vec3(0.14, 0.11, 0.04)
-            : cutTile == 147
-            ? vec3(0.03, 0.11, 0.06)
-            : vec3(0.07, 0.13, 0.15);
-        col += oreCol * pulse;
-    }
-    // Ember glow (v6.233.0): tiles 53/55 emit 9/13
-    // but rendered dead matte in the lava layer.
-    if (cutTile == 53 || cutTile == 55) {
-        float pulseSin = sin(uTime * 2.0 + uv.x * 40.0 + uv.y * 30.0);
-        float pulse = 0.80 + 0.20 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
-        col += (cutTile == 55
-            ? vec3(0.30, 0.10, 0.02)
-            : vec3(0.18, 0.06, 0.01)) * pulse;
-    }
-    // Flame glow (v6.235.0): campfire tile 32 and
-    // torch tile 30 are the brightest emitters but
-    // rendered dead matte at night.
-    if (cutTile == 30 || cutTile == 32) {
-        float flickSinA = sin(uTime * 8.1);
-        float flickSinB = sin(uTime * 15.3 + uv.y * 24.0);
-        float flicker = 0.88 + 0.07 * flickSinA * flickSinA * flickSinA
-            + 0.05 * flickSinB * flickSinB * flickSinB; // Flicker knee (v6.469.0)
-        col += (cutTile == 32
-            ? vec3(0.34, 0.20, 0.05)
-            : vec3(0.28, 0.17, 0.04)) * flicker;
-    }
-    // Signal/star glow (v6.237.0): lit signal lamp
-    // tile 63 and star gate tile 50 emit 13/14 but
-    // rendered dead matte at night.
-    if (cutTile == 63 || cutTile == 50) {
-        float pulseSin = sin(uTime * 1.8 + uv.x * 32.0 + uv.y * 24.0);
-        float pulse = 0.86 + 0.14 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
-        col += (cutTile == 63
-            ? vec3(0.30, 0.22, 0.06)
-            : vec3(0.16, 0.10, 0.30)) * pulse;
-    }
-    // Crystal/signal glow (v6.239.0): crystal tile
-    // 13 emits 7 but was dead matte in caves; lit
-    // signal tiles 57/59/61 read no brighter than
-    // their off states in the dark.
-    if (cutTile == 13 || cutTile == 57 ||
-        cutTile == 59 || cutTile == 61) {
-        float pulseSin = sin(uTime * 2.2 + uv.x * 38.0 + uv.y * 30.0);
-        float pulse = 0.84 + 0.16 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
-        col += (cutTile == 13
-            ? vec3(0.04, 0.14, 0.17)
-            : vec3(0.16, 0.11, 0.03)) * pulse;
-    }
-    // Window/rail glow (v6.241.0): window tile 97
-    // was dead black at night; lit powered rail
-    // tile 90 read no brighter than unpowered.
-    if (cutTile == 97) {
-        col += vec3(0.30, 0.20, 0.06) *
-            nightKnee60;
-    }
-    if (cutTile == 90) {
-        float pulseSin = sin(uTime * 2.6 + uv.x * 30.0);
-        col += vec3(0.14, 0.09, 0.02) *
-            (0.85 + 0.15 * pulseSin * pulseSin * pulseSin); // Pulse knee (v6.467.0)
-    }
-    // Enchant/star-sand glow (v6.251.0): tiles
-    // 49/51 were dead matte magic blocks.
-    if (cutTile == 49 || cutTile == 51) {
-        float pulseSin = sin(uTime * 1.8 + uv.x * 34.0 + uv.y * 26.0);
-        float pulse = 0.82 + 0.18 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
-        col += (cutTile == 49
-            ? vec3(0.10, 0.04, 0.16)
-            : vec3(0.13, 0.10, 0.03)) * pulse;
-    }
-    // Coral glow (v6.253.0): tiles 72/73 were
-    // dead matte underwater.
-    if (cutTile == 72 || cutTile == 73) {
-        float pulseSin = sin(uTime * 1.5 + uv.x * 30.0 + uv.y * 24.0);
-        float pulse = 0.84 + 0.16 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
-        col += (cutTile == 72
-            ? vec3(0.14, 0.05, 0.09)
-            : vec3(0.15, 0.07, 0.02)) * pulse;
-    }
-    // Flower night glow (v6.255.0): tiles
-    // 42/43/68 were dead black at night.
-    if (cutTile == 42 || cutTile == 43 ||
-        cutTile == 68) {
-        col += (cutTile == 42
-            ? vec3(0.16, 0.12, 0.02)
-            : cutTile == 43
-            ? vec3(0.04, 0.07, 0.16)
-            : vec3(0.14, 0.05, 0.10)) *
-            nightKnee55;
-    }
-    // Berry mushroom night glow (v6.257.0):
-    // tiles 27/40/41 were dead at night.
-    if (cutTile == 27 || cutTile == 40 ||
-        cutTile == 41) {
-        col += (cutTile == 27
-            ? vec3(0.13, 0.03, 0.08)
-            : cutTile == 40
-            ? vec3(0.15, 0.04, 0.03)
-            : vec3(0.11, 0.07, 0.03)) *
-            nightKnee50;
-    }
-    // Reed vine leaf night glow (v6.259.0):
-    // tiles 45/64/67 were dead at night.
-    if (cutTile == 45 || cutTile == 64 ||
-        cutTile == 67) {
-        col += (cutTile == 45
-            ? vec3(0.05, 0.11, 0.07)
-            : cutTile == 64
-            ? vec3(0.03, 0.12, 0.05)
-            : vec3(0.04, 0.13, 0.06)) *
-            nightKnee45;
-    }
-    // Wheat night glow (v6.261.0): tiles
-    // 37/38 were dead at night.
-    if (cutTile == 37 || cutTile == 38) {
-        col += (cutTile == 37
-            ? vec3(0.05, 0.11, 0.04)
-            : vec3(0.14, 0.10, 0.03)) *
-            nightKnee45;
-    }
-    // Sprout berry crop night glow (v6.263.0):
-    // tiles 35/36 were dead at night.
-    if (cutTile == 35 || cutTile == 36) {
-        col += (cutTile == 35
-            ? vec3(0.04, 0.12, 0.05)
-            : vec3(0.12, 0.04, 0.07)) *
-            nightKnee45;
-    }
-    // Bamboo mangrove sapling night glow
-    // (v6.265.0): tiles 70/76/141 were dead
-    // at night.
-    if (cutTile == 70 || cutTile == 76 ||
-        cutTile == 141) {
-        col += (cutTile == 70
-            ? vec3(0.04, 0.13, 0.05)
-            : cutTile == 76
-            ? vec3(0.08, 0.10, 0.03)
-            : vec3(0.05, 0.12, 0.06)) *
-            nightKnee45;
-    }
-    // Glow bloom mushroom stalactite night
-    // glow (v6.267.0): tiles 139/140/74
-    // were dead at night.
-    if (cutTile == 139 || cutTile == 140 ||
-        cutTile == 74) {
-        col += (cutTile == 139
-            ? vec3(0.10, 0.06, 0.13)
-            : cutTile == 140
-            ? vec3(0.04, 0.11, 0.13)
-            : vec3(0.05, 0.06, 0.08)) *
-            nightKnee45;
-    }
-    // Leaf night glow (v6.269.0): tiles
-    // 149/150 were dead at night.
-    if (cutTile == 149 || cutTile == 150) {
-        col += (cutTile == 149
-            ? vec3(0.02, 0.08, 0.03)
-            : vec3(0.05, 0.12, 0.04)) *
-            nightKnee45;
-    }
-    // Ground bloom night glow (v6.271.0):
-    // tiles 190-193 were dead at night.
-    if (cutTile >= 190 && cutTile <= 193) {
-        col += (cutTile == 190
-            ? vec3(0.04, 0.12, 0.05)
-            : cutTile == 191
-            ? vec3(0.13, 0.06, 0.08)
-            : cutTile == 192
-            ? vec3(0.08, 0.10, 0.13)
-            : vec3(0.03, 0.11, 0.10)) *
-            nightKnee45;
-    }
-    // Ground cover night glow (v6.273.0):
-    // tiles 186-189 were dead at night.
-    if (cutTile >= 186 && cutTile <= 189) {
-        col += (cutTile == 186
-            ? vec3(0.03, 0.08, 0.03)
-            : cutTile == 187
-            ? vec3(0.09, 0.08, 0.06)
-            : cutTile == 188
-            ? vec3(0.08, 0.05, 0.06)
-            : vec3(0.07, 0.05, 0.02)) *
-            nightKnee45;
-    }
-    // Log night glow (v6.275.0): tiles
-    // 151-155 were dead at night.
-    if (cutTile >= 151 && cutTile <= 155) {
-        col += (cutTile == 151
-            ? vec3(0.07, 0.05, 0.02)
-            : cutTile == 152
-            ? vec3(0.10, 0.05, 0.06)
-            : cutTile == 153
-            ? vec3(0.09, 0.04, 0.02)
-            : cutTile == 154
-            ? vec3(0.09, 0.07, 0.03)
-            : vec3(0.06, 0.06, 0.06)) *
-            nightKnee45;
-    }
-    // Copper obsidian night glow (v6.277.0):
-    // tiles 144/138 were dead at night.
-    if (cutTile == 144 || cutTile == 138) {
-        col += (cutTile == 144
-            ? vec3(0.13, 0.06, 0.02)
-            : vec3(0.05, 0.03, 0.09)) *
-            nightKnee45;
-    }
-    // Brick night glow (v6.279.0): tiles
-    // 123/124 were dead at night.
-    if (cutTile == 123 || cutTile == 124) {
-        col += (cutTile == 123
-            ? vec3(0.03, 0.08, 0.03)
-            : vec3(0.03, 0.05, 0.11)) *
-            nightKnee45;
-    }
-    // Awning rail arch night glow (v6.281.0):
-    // tiles 135-137 were dead at night.
-    if (cutTile >= 135 && cutTile <= 137) {
-        col += (cutTile == 135
-            ? vec3(0.10, 0.06, 0.03)
-            : cutTile == 136
-            ? vec3(0.08, 0.05, 0.02)
-            : vec3(0.06, 0.06, 0.07)) *
-            nightKnee45;
-    }
-    // Stair night glow (v6.283.0): tiles
-    // 125/127/128 were dead at night.
-    if (cutTile == 125 || cutTile == 127 ||
-        cutTile == 128) {
-        col += (cutTile == 125
-            ? vec3(0.10, 0.06, 0.02)
-            : cutTile == 127
-            ? vec3(0.03, 0.05, 0.11)
-            : vec3(0.11, 0.06, 0.08)) *
-            nightKnee45;
-    }
-    // Stair cover night glow (v6.285.0):
-    // tiles 129-131 were dead at night.
-    if (cutTile >= 129 && cutTile <= 131) {
-        col += (cutTile == 129
-            ? vec3(0.06, 0.06, 0.06)
-            : cutTile == 130
-            ? vec3(0.05, 0.10, 0.03)
-            : vec3(0.03, 0.08, 0.03)) *
-            nightKnee45;
-    }
-    // Stair deep night glow (v6.287.0):
-    // tiles 132-134 were dead at night.
-    if (cutTile >= 132 && cutTile <= 134) {
-        col += (cutTile == 132
-            ? vec3(0.03, 0.05, 0.11)
-            : cutTile == 133
-            ? vec3(0.11, 0.09, 0.04)
-            : vec3(0.05, 0.05, 0.07)) *
-            nightKnee45;
-    }
-    // Cabinet night glow (v6.289.0): tile
-    // 126 was dead at night.
-    if (cutTile == 126) {
-        col += vec3(0.10, 0.07, 0.03) *
-            nightKnee45;
-    }
-    // Sakura maple night glow (v6.291.0):
-    // tiles 69/71 were dead at night.
-    if (cutTile == 69 || cutTile == 71) {
-        col += (cutTile == 69
-            ? vec3(0.11, 0.05, 0.08)
-            : vec3(0.11, 0.04, 0.02)) *
-            nightKnee45;
-    }
-    // Mushroom snow night glow (v6.293.0):
-    // tiles 77-79 were dead at night.
-    if (cutTile >= 77 && cutTile <= 79) {
-        col += (cutTile == 77
-            ? vec3(0.10, 0.03, 0.03)
-            : cutTile == 78
-            ? vec3(0.07, 0.04, 0.10)
-            : vec3(0.07, 0.08, 0.10)) *
-            nightKnee45;
-    }
-    // Wool night glow (v6.295.0): tiles
-    // 92-95 were dead at night.
-    if (cutTile >= 92 && cutTile <= 95) {
-        col += (cutTile == 92
-            ? vec3(0.11, 0.03, 0.03)
-            : cutTile == 93
-            ? vec3(0.03, 0.05, 0.11)
-            : cutTile == 94
-            ? vec3(0.11, 0.09, 0.02)
-            : vec3(0.03, 0.10, 0.04)) *
-            nightKnee45;
-    }
-    // Carpet night glow (v6.297.0): tiles
-    // 103/104/119-122 were dead at night.
-    if (cutTile == 103 || cutTile == 104 ||
-        (cutTile >= 119 && cutTile <= 122)) {
-        col += (cutTile == 103
-            ? vec3(0.10, 0.03, 0.03)
-            : cutTile == 104
-            ? vec3(0.03, 0.05, 0.10)
-            : cutTile == 119
-            ? vec3(0.10, 0.08, 0.02)
-            : cutTile == 120
-            ? vec3(0.03, 0.09, 0.04)
-            : cutTile == 121
-            ? vec3(0.07, 0.03, 0.10)
-            : vec3(0.08, 0.08, 0.08)) *
-            nightKnee45;
-    }
-    // Roof pillar beam night glow
-    // (v6.299.0): tiles 96/98-101 dead.
-    if (cutTile == 96 ||
-        (cutTile >= 98 && cutTile <= 101)) {
-        col += (cutTile == 96
-            ? vec3(0.09, 0.04, 0.03)
-            : cutTile == 98
-            ? vec3(0.08, 0.07, 0.06)
-            : cutTile == 99
-            ? vec3(0.09, 0.08, 0.06)
-            : cutTile == 100
-            ? vec3(0.09, 0.06, 0.03)
-            : vec3(0.10, 0.07, 0.04)) *
-            nightKnee45;
-    }
-    // Shelf frame pot night glow
-    // (v6.301.0): tiles 109-111 dead.
-    if (cutTile >= 109 && cutTile <= 111) {
-        col += (cutTile == 109
-            ? vec3(0.09, 0.05, 0.08)
-            : cutTile == 110
-            ? vec3(0.10, 0.07, 0.03)
-            : vec3(0.04, 0.10, 0.05)) *
-            nightKnee45;
-    }
-    // Table chair bench night glow
-    // (v6.303.0): tiles 112-114 dead.
-    if (cutTile >= 112 && cutTile <= 114) {
-        col += (cutTile == 112
-            ? vec3(0.10, 0.07, 0.04)
-            : cutTile == 113
-            ? vec3(0.09, 0.06, 0.03)
-            : vec3(0.08, 0.06, 0.04)) *
-            nightKnee45;
-    }
-    // Cabinet wall night glow
-    // (v6.305.0): tiles 115-117 dead.
-    if (cutTile >= 115 && cutTile <= 117) {
-        col += (cutTile == 115
-            ? vec3(0.09, 0.06, 0.04)
-            : cutTile == 116
-            ? vec3(0.04, 0.09, 0.04)
-            : vec3(0.10, 0.05, 0.04)) *
-            nightKnee45;
-    }
-    // Gate chimney stair night glow
-    // (v6.307.0): tiles 105/106/118 dead.
-    if (cutTile == 105 || cutTile == 106 ||
-        cutTile == 118) {
-        col += (cutTile == 105
-            ? vec3(0.09, 0.06, 0.03)
-            : cutTile == 106
-            ? vec3(0.10, 0.05, 0.04)
-            : vec3(0.10, 0.07, 0.04)) *
-            nightKnee45;
-    }
-    // Colored glass night glow
-    // (v6.309.0): tiles 107/108 dead at night.
-    if (cutTile == 107 || cutTile == 108) {
-        col += (cutTile == 107
-            ? vec3(0.03, 0.09, 0.10)
-            : vec3(0.10, 0.05, 0.08)) *
-            nightKnee45;
-    }
-    // Pistonhead rail night glow
-    // (v6.329.0): tiles 85/86/87 dead at night.
-    if (cutTile == 85 || cutTile == 86 ||
-        cutTile == 87) {
-        col += (cutTile == 85
-            ? vec3(0.08, 0.07, 0.05)
-            : vec3(0.06, 0.07, 0.09)) *
-            nightKnee45;
-    }
-    // Piston rest night glow
-    // (v6.327.0): tiles 82/83/84 dead at night.
-    if (cutTile == 82 || cutTile == 83 ||
-        cutTile == 84) {
-        col += (cutTile == 82
-            ? vec3(0.04, 0.09, 0.04)
-            : vec3(0.08, 0.07, 0.05)) *
-            nightKnee45;
-    }
-    // Rain pistonface night glow
-    // (v6.325.0): tiles 65/66/81 dead at night.
-    if (cutTile == 65 || cutTile == 66 ||
-        cutTile == 81) {
-        col += (cutTile == 81
-            ? vec3(0.08, 0.07, 0.05)
-            : vec3(0.03, 0.09, 0.04)) *
-            nightKnee45;
-    }
-    // Plate lamp piston night glow
-    // (v6.323.0): tiles 60/62/80 dead at night.
-    if (cutTile == 60 || cutTile == 62 ||
-        cutTile == 80) {
-        col += (cutTile == 62
-            ? vec3(0.09, 0.07, 0.03)
-            : vec3(0.07, 0.06, 0.05)) *
-            nightKnee45;
-    }
-    // Farmland basalt night glow
-    // (v6.321.0): tiles 33/34/75 dead at night.
-    if (cutTile == 33 || cutTile == 34 ||
-        cutTile == 75) {
-        col += (cutTile == 75
-            ? vec3(0.05, 0.05, 0.07)
-            : cutTile == 34
-            ? vec3(0.06, 0.04, 0.03)
-            : vec3(0.09, 0.06, 0.03)) *
-            nightKnee45;
-    }
-    // Ember signal night glow
-    // (v6.319.0): tiles 52/56/58 dead at night.
-    if (cutTile == 52 || cutTile == 56 ||
-        cutTile == 58) {
-        col += (cutTile == 52
-            ? vec3(0.13, 0.06, 0.02)
-            : vec3(0.10, 0.03, 0.03)) *
-            nightKnee45;
-    }
-    // Iron deadbush falls night glow
-    // (v6.317.0): tiles 39/44/48 dead at night.
-    if (cutTile == 39 || cutTile == 44 ||
-        cutTile == 48) {
-        col += (cutTile == 48
-            ? vec3(0.04, 0.09, 0.13)
-            : cutTile == 39
-            ? vec3(0.10, 0.08, 0.06)
-            : vec3(0.08, 0.06, 0.03)) *
-            nightKnee45;
-    }
-    // Glass ice wool night glow
-    // (v6.315.0): tiles 9/22/28 dead at night.
-    if (cutTile == 9 || cutTile == 22 ||
-        cutTile == 28) {
-        col += (cutTile == 22
-            ? vec3(0.05, 0.10, 0.16)
-            : cutTile == 9
-            ? vec3(0.06, 0.09, 0.10)
-            : vec3(0.09, 0.09, 0.08)) *
-            nightKnee45;
-    }
-    // Bed door chest night glow
-    // (v6.313.0): tiles 23/24/29/31/46/47 dead.
-    if (cutTile == 23 || cutTile == 24 ||
-        cutTile == 29 || cutTile == 31 ||
-        cutTile == 46 || cutTile == 47) {
-        col += (cutTile == 29
-            ? vec3(0.09, 0.06, 0.03)
-            : cutTile == 31
-            ? vec3(0.10, 0.07, 0.03)
-            : vec3(0.08, 0.05, 0.06)) *
-            nightKnee45;
-    }
-    // Grass dirt night glow
-    // (v6.335.0): tiles 0/1/2 dead at night.
-    if (cutTile == 0 || cutTile == 1 ||
-        cutTile == 2) {
-        col += (cutTile == 0
-            ? vec3(0.04, 0.10, 0.03)
-            : cutTile == 1
-            ? vec3(0.06, 0.08, 0.03)
-            : vec3(0.09, 0.06, 0.03)) *
-            nightKnee45;
-    }
-    // Stone sand planks night glow
-    // (v6.337.0): tiles 3/4/8 dead at night.
-    if (cutTile == 3 || cutTile == 4 ||
-        cutTile == 8) {
-        col += (cutTile == 3
-            ? vec3(0.06, 0.07, 0.09)
-            : cutTile == 4
-            ? vec3(0.11, 0.09, 0.04)
-            : vec3(0.10, 0.07, 0.03)) *
-            nightKnee45;
-    }
-    // Log leaves night glow
-    // (v6.339.0): tiles 5/6/7 dead at night.
-    if (cutTile == 5 || cutTile == 6 ||
-        cutTile == 7) {
-        col += (cutTile == 7
-            ? vec3(0.03, 0.09, 0.03)
-            : cutTile == 6
-            ? vec3(0.10, 0.08, 0.04)
-            : vec3(0.08, 0.05, 0.03)) *
-            nightKnee45;
-    }
-    // Stonebrick cactus sandstone night glow
-    // (v6.341.0): tiles 17/20/21 dead at night.
-    if (cutTile == 17 || cutTile == 20 ||
-        cutTile == 21) {
-        col += (cutTile == 20
-            ? vec3(0.03, 0.10, 0.04)
-            : cutTile == 21
-            ? vec3(0.11, 0.09, 0.05)
-            : vec3(0.06, 0.07, 0.08)) *
-            nightKnee45;
-    }
-    // Water jungle night glow
-    // (v6.343.0): tiles 11/25/26 dead at night.
-    if (cutTile == 11 || cutTile == 25 ||
-        cutTile == 26) {
-        col += (cutTile == 11
-            ? vec3(0.02, 0.05, 0.11)
-            : cutTile == 25
-            ? vec3(0.04, 0.10, 0.03)
-            : vec3(0.07, 0.08, 0.03)) *
-            nightKnee45;
+        col += vPulse * (0.90 +
+            0.06 * flickSinA * flickSinA * flickSinA +
+            0.04 * flickSinB * flickSinB * flickSinB);
+    } else if (vFx.w > 0.5) {
+        float pulseSin = sin(uTime * 1.9 + uv.x * 34.0 +
+            uv.y * 26.0);
+        col += vPulse * (0.84 +
+            0.16 * pulseSin * pulseSin * pulseSin);
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     // Fog soft knee (v6.419.0): smoothstep shaping
@@ -15956,8 +15465,8 @@ void main() {
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
-    col += (fract(sin(dot(gl_FragCoord.xy,
-        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
+    col += (fract(gl_FragCoord.x * 0.7548776662 +
+        gl_FragCoord.y * 0.5698402909) - 0.5) * // sine-free dither (v6.499.0)
         (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0) * clamp(vDist / 120.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 120.0, 0.0, 1.0))) / 255.0; // Fog dither scale (v6.427.0) knee (v6.449.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);
@@ -16052,7 +15561,23 @@ out highp float vTile;
 out float vShade;
 out float vDist;
 out highp vec3 vWorld;
+uniform sampler2D uTileFx;
+flat out vec4 vFx;
+flat out vec4 vNight;
+flat out vec3 vPulse;
+void tileFx(int tile) {
+    int t = clamp(tile, 0, 255);
+    vec4 r0 = texelFetch(uTileFx, ivec2(t, 0), 0);
+    vec4 r1 = texelFetch(uTileFx, ivec2(t, 1), 0);
+    vec4 r2 = texelFetch(uTileFx, ivec2(t, 2), 0);
+    float flags = floor(r0.g * 255.0 + 0.5);
+    vFx = vec4(r0.r, mod(flags, 2.0),
+        mod(floor(flags / 2.0), 2.0), floor(flags / 4.0));
+    vNight = vec4(r1.rgb * 0.5, r0.b);
+    vPulse = r2.rgb * 0.5;
+}
 void main() {
+    tileFx(int(aTile + 0.5));
     vLocal = aUv;
     vTile = aTile;
     vShade = aShade;
@@ -16077,7 +15602,23 @@ out highp float vTile;
 out float vShade;
 out float vDist;
 out highp vec3 vWorld;
+uniform sampler2D uTileFx;
+flat out vec4 vFx;
+flat out vec4 vNight;
+flat out vec3 vPulse;
+void tileFx(int tile) {
+    int t = clamp(tile, 0, 255);
+    vec4 r0 = texelFetch(uTileFx, ivec2(t, 0), 0);
+    vec4 r1 = texelFetch(uTileFx, ivec2(t, 1), 0);
+    vec4 r2 = texelFetch(uTileFx, ivec2(t, 2), 0);
+    float flags = floor(r0.g * 255.0 + 0.5);
+    vFx = vec4(r0.r, mod(flags, 2.0),
+        mod(floor(flags / 2.0), 2.0), floor(flags / 4.0));
+    vNight = vec4(r1.rgb * 0.5, r0.b);
+    vPulse = r2.rgb * 0.5;
+}
 void main() {
+    tileFx(int(aPacked.y >> 24));
     uint w0 = aPacked.x;
     uint w1 = aPacked.y;
     vec3 pos = vec3(
@@ -16123,6 +15664,9 @@ in highp float vTile;
 in highp float vShade;
 in highp float vDist;
 in highp vec3 vWorld;
+flat in vec4 vFx;
+flat in vec4 vNight;
+flat in vec3 vPulse;
 out vec4 fragColor;
 void main() {
     vec2 tileSize = 1.0 / uAtlas;
@@ -16155,14 +15699,7 @@ void main() {
     // Alpha-cutout plant tiles (v4.3.0): transparent
     // pixels discard even in the opaque pass; the grey
     // fallback below turned crossed plants into boards.
-    int cutTile = int(vTile + 0.5);
-    bool cutout = cutTile == 27 ||
-        (cutTile >= 35 && cutTile <= 38) ||
-        (cutTile >= 40 && cutTile <= 45) ||
-        cutTile == 64 || cutTile == 67 || cutTile == 68 ||
-        cutTile == 70 || cutTile == 72 || cutTile == 73 ||
-        cutTile == 74 || cutTile == 76 ||
-        cutTile == 139 || cutTile == 140 || cutTile == 141;
+    bool cutout = vFx.y > 0.5; // Tile-fx LUT (v6.499.0)
     // Mip-alpha compensation (v6.215.0): distant
     // cutout texels average below 0.5 and the canopy
     // holes out; ease the threshold with distance.
@@ -16181,33 +15718,22 @@ void main() {
         discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
-    float nightT45 = clamp((1.05 - uBright) / 0.45, 0.0, 1.0);
-    float nightKnee45 = 0.45 * nightT45 * nightT45 * (3.0 - 2.0 * nightT45); // Night knee (v6.463.0)
-    float nightT60 = clamp((1.05 - uBright) / 0.6, 0.0, 1.0);
-    float nightKnee60 = 0.6 * nightT60 * nightT60 * (3.0 - 2.0 * nightT60); // Night knee (v6.461.0)
-    float nightT55 = clamp((1.05 - uBright) / 0.55, 0.0, 1.0);
-    float nightKnee55 = 0.55 * nightT55 * nightT55 * (3.0 - 2.0 * nightT55);
-    float nightT50 = clamp((1.05 - uBright) / 0.50, 0.0, 1.0);
-    float nightKnee50 = 0.50 * nightT50 * nightT50 * (3.0 - 2.0 * nightT50);
     // Per-cell variation (v4.1.0): natural tiles get a
     // subtle per-block tint from a cell hash (period 64,
     // a divisor of the 512 origin step, so rebasing the
     // floating origin never shifts the pattern). Breaks
     // up large flat tiling; fades out with distance.
     {
-        int tileId = int(vTile + 0.5);
-        bool natural = tileId == 0 || tileId == 1 ||
-            tileId == 2 || tileId == 3 || tileId == 4 ||
-            tileId == 5 || tileId == 7 || tileId == 8 ||
-            tileId == 15 || tileId == 16 || tileId == 17 ||
-            tileId == 21 || tileId == 22 || tileId == 25 ||
-            tileId == 26;
-        if (natural) {
+        if (vFx.z > 0.5) {
             vec3 cell = mod(floor(vWorld + 0.001), 64.0);
-            float h1 = fract(sin(dot(cell,
-                vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-            float h2 = fract(sin(dot(cell,
-                vec3(26.651, 14.237, 53.913))) * 28001.8384);
+            // Sine-free cell hash (v6.499.0): same
+            // tint strength, no per-fragment sin.
+            vec3 hp = fract(cell * vec3(0.1031, 0.1030, 0.0973));
+            hp += dot(hp, hp.yzx + 33.33);
+            float h1 = fract((hp.x + hp.y) * hp.z);
+            vec3 hq = fract(cell * vec3(0.0973, 0.1031, 0.1030) + 0.37);
+            hq += dot(hq, hq.yzx + 33.33);
+            float h2 = fract((hq.x + hq.y) * hq.z);
             float fade = clamp(1.0 - vDist / 120.0, 0.0, 1.0);
             fade = fade * fade * (3.0 - 2.0 * fade); // Natural tint knee (v6.451.0)
             float tint = mix(1.0, 0.955 + 0.09 * h1, fade);
@@ -16217,748 +15743,44 @@ void main() {
             col.b *= 1.0 - warm;
         }
     }
-    // Ice glint (v6.217.0): tile 22 shares the water
-    // sparkle at 0.45 strength; ice was dead matte.
-    // Snow sparkle (v6.221.0): tiles 16/79 at 0.28.
-    // Crystal sparkle (v6.229.0): tile 13 at 0.6.
-    // Copper/obsidian glint (v6.243.0): 144/138.
-    // Colored glass glint (v6.245.0): 107/108 at 0.3.
-    // Glass/gold glint (v6.247.0): 9 at 0.3, 18 at 0.4.
-    // Iron/coal glint (v6.249.0): 39 at 0.3, 12 at 0.15.
-    // Ore glint (v6.345.0): tiles 145-148 at 0.35.
-    // Metal glint (v6.347.0): tiles 81-91 at 0.25.
-    // Star glint (v6.357.0): tiles 49-51/56-63 at 0.3.
-    // Window glint (v6.361.0): 97 at 0.3, 102 at 0.25.
-    // Roof/display glint (v6.365.0): 96 at 0.18, 126 at 0.3.
-    // Pillar/pattern glint (v6.367.0): 98/99 at 0.2, 124 at 0.25.
-    // Awning/arch glint (v6.369.0): tiles 135-137 at 0.18.
-    // Polished stair glint (v6.371.0): 127/129/132/133 at 0.18.
-    // Frame/cabinet glint (v6.373.0): 110 at 0.25, 115 at 0.15.
-    // Furniture glint (v6.375.0): tiles 112-114 at 0.12.
-    // Beam/bookshelf glint (v6.377.0): 100/101 at 0.12, 109 at 0.15.
-    // Rest stair glint (v6.379.0): 118/125/128/130/131/134 at 0.15.
-    // Carpet glint (v6.381.0): 103/104/119-122 at 0.10.
-    // Gate/chimney/pot glint (v6.383.0): 105/111 at 0.12, 106 at 0.15.
-    // Wall glint (v6.385.0): 116/117/123 at 0.12.
-    // Wool glint (v6.387.0): 28/92-95 at 0.10.
-    // Bed glint (v6.389.0): 23/24/46/47 at 0.10.
-    // Leaf glint (v6.391.0): 67/69/71/149/150 at 0.12.
-    // Log glint (v6.393.0): tiles 151-155 at 0.12.
-    // Coral glint (v6.395.0): tiles 72-75 at 0.15.
-    // Ground glint (v6.397.0): tiles 186-189 at 0.10.
-    // Bloom glint (v6.399.0): tiles 190-193 at 0.12.
-    // Desert door glint (v6.401.0): tiles 20/21/25/26/29/31 at 0.12.
-    // Ember glint (v6.403.0): at 0.15.
-    // Ground base glint (v6.405.0): at 0.06.
-    // Plank brick glint (v6.407.0): at 0.10.
-    // Forest glint (v6.409.0): at 0.10.
-    // Farm glint (v6.411.0): at 0.12.
-    // Ecology glint (v6.413.0): at 0.12.
-    // Rainforest glint (v6.415.0): at 0.12.
-    // Piston glint (v6.417.0): at 0.15.
-    if (uQuality >= 1.0 &&
-        (alphaMul < 1.0 || cutTile == 22 ||
-         cutTile == 16 || cutTile == 79 ||
-         cutTile == 13 || cutTile == 144 ||
-         cutTile == 138 || cutTile == 107 ||
-         cutTile == 108 || cutTile == 9 ||
-         cutTile == 18 || cutTile == 39 ||
-         cutTile == 12 ||
-         (cutTile >= 145 && cutTile <= 148) ||
-         (cutTile >= 81 && cutTile <= 91) ||
-         (cutTile >= 49 && cutTile <= 51) ||
-         (cutTile >= 56 && cutTile <= 63) ||
-         cutTile == 97 || cutTile == 102 ||
-         cutTile == 96 || cutTile == 126 ||
-         cutTile == 98 || cutTile == 99 ||
-         cutTile == 124 ||
-         (cutTile >= 135 && cutTile <= 137) ||
-         cutTile == 127 || cutTile == 129 ||
-         cutTile == 132 || cutTile == 133 ||
-         cutTile == 110 || cutTile == 115 ||
-         (cutTile >= 112 && cutTile <= 114) ||
-         cutTile == 100 || cutTile == 101 ||
-         cutTile == 109 || cutTile == 118 ||
-         cutTile == 125 || cutTile == 128 ||
-         cutTile == 130 || cutTile == 131 ||
-         cutTile == 134 || cutTile == 103 ||
-         cutTile == 104 ||
-         (cutTile >= 119 && cutTile <= 122) ||
-         cutTile == 105 || cutTile == 106 ||
-         cutTile == 111 ||
-         cutTile == 116 || cutTile == 117 || cutTile == 123 ||
-         cutTile == 28 || (cutTile >= 92 && cutTile <= 95) ||
-         cutTile == 23 || cutTile == 24 || cutTile == 46 || cutTile == 47 ||
-         cutTile == 67 || cutTile == 69 || cutTile == 71 || cutTile == 149 || cutTile == 150 ||
-         (cutTile >= 151 && cutTile <= 155) ||
-         (cutTile == 72 || cutTile == 73 || cutTile == 74 || cutTile == 75) ||
-         (cutTile >= 186 && cutTile <= 189) ||
-         (cutTile >= 190 && cutTile <= 193) ||
-         (cutTile == 20 || cutTile == 21 || cutTile == 25 || cutTile == 26 || cutTile == 29 || cutTile == 31 ||
-         (cutTile == 48 || cutTile == 52 || cutTile == 53 || cutTile == 55 || cutTile == 139 || cutTile == 140) ||
-         (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15) ||
-         (cutTile == 8 || cutTile == 10 || cutTile == 14 || cutTile == 17 || cutTile == 30 || cutTile == 32) ||
-         (cutTile == 5 || cutTile == 6 || cutTile == 7 || cutTile == 65 || cutTile == 66 || cutTile == 70) ||
-         (cutTile >= 33 && cutTile <= 38) ||
-         (cutTile == 27 || (cutTile >= 40 && cutTile <= 45)) ||
-         (cutTile == 64 || cutTile == 68 || cutTile == 76 || cutTile == 77 || cutTile == 78 || cutTile == 141) ||
-         (cutTile == 80)))) {
+    // Tile glint + night/pulse glow via LUT flat
+    // varyings (v6.499.0): strengths and colours are
+    // the extracted old-chain values; micro-glint
+    // below 0.15 (grass/dirt/stone class) is dropped
+    // so most fragments skip the sparkle sin pair,
+    // and night glow is skipped wholesale in daylight
+    // (uniform-coherent branch).
+    if (uQuality >= 1.0 && vFx.x >= 0.14 && vDist < 90.0) {
         float sparkle = sin(uv.x * 340.0 + uTime * 2.6) *
                         sin(uv.y * 290.0 - uTime * 2.1);
         float glintBase = smoothstep(0.64, 1.0,
-            sparkle * sparkle * sparkle); // Sparkle knee (v6.471.0)
+            sparkle * sparkle * sparkle);
         float glint = glintBase * glintBase * glintBase *
-            (glintBase * (glintBase * 6.0 - 15.0) + 10.0) * // Glint peak knee (v6.489.0)
-                      (uQuality >= 2.0 ? 0.34 : 0.16) *
-                      (cutTile == 22 ? 0.45 :
-                       cutTile == 13 ? 0.6 :
-                       cutTile == 144 ? 0.35 :
-                       cutTile == 138 ? 0.2 :
-                       (cutTile == 107 || cutTile == 108 ||
-                        cutTile == 9)
-                           ? 0.3 :
-                       cutTile == 18 ? 0.4 :
-                       cutTile == 39 ? 0.3 :
-                       cutTile == 12 ? 0.15 :
-                       (cutTile >= 145 && cutTile <= 148)
-                           ? 0.35 :
-                       (cutTile >= 81 && cutTile <= 91)
-                           ? 0.25 :
-                       ((cutTile >= 49 && cutTile <= 51) ||
-                        (cutTile >= 56 && cutTile <= 63) ||
-                        cutTile == 97)
-                           ? 0.3 :
-                       ((cutTile >= 135 && cutTile <= 137) ||
-                        cutTile == 127 || cutTile == 129 ||
-                        cutTile == 132 || cutTile == 133)
-                           ? 0.18 :
-                       cutTile == 124 ? 0.25 :
-                       (cutTile == 98 || cutTile == 99)
-                           ? 0.2 :
-                       cutTile == 126 ? 0.3 :
-                       cutTile == 96 ? 0.18 :
-                       cutTile == 110 ? 0.25 :
-                       cutTile == 115 ? 0.15 :
-                       ((cutTile >= 112 && cutTile <= 114) ||
-                        cutTile == 100 || cutTile == 101)
-                           ? 0.12 :
-                       cutTile == 109 ? 0.15 :
-                       (cutTile == 118 || cutTile == 125 ||
-                        cutTile == 128 || cutTile == 130 ||
-                        cutTile == 131 || cutTile == 134)
-                           ? 0.15 :
-                       (cutTile == 103 || cutTile == 104 ||
-                        (cutTile >= 119 && cutTile <= 122))
-                           ? 0.10 :
-                       (cutTile == 105 || cutTile == 111)
-                           ? 0.12 :
-                       (cutTile == 116 || cutTile == 117 || cutTile == 123) ? 0.12 :
-                       (cutTile == 28 || (cutTile >= 92 && cutTile <= 95)) ? 0.10 :
-                       (cutTile == 23 || cutTile == 24 || cutTile == 46 || cutTile == 47) ? 0.10 :
-                       (cutTile == 67 || cutTile == 69 || cutTile == 71 || cutTile == 149 || cutTile == 150) ? 0.12 :
-                       (cutTile >= 151 && cutTile <= 155) ? 0.12 :
-                       (cutTile == 72 || cutTile == 73 || cutTile == 74 || cutTile == 75) ? 0.15 :
-                       (cutTile >= 186 && cutTile <= 189) ? 0.10 :
-                       (cutTile >= 190 && cutTile <= 193) ? 0.12 :
-                       (cutTile == 20 || cutTile == 21 || cutTile == 25 || cutTile == 26 || cutTile == 29 || cutTile == 31) ? 0.12 :
-                       (cutTile == 48 || cutTile == 52 || cutTile == 53 || cutTile == 55 || cutTile == 139 || cutTile == 140) ? 0.15 :
-                       (cutTile == 0 || cutTile == 1 || cutTile == 2 || cutTile == 3 || cutTile == 4 || cutTile == 15) ? 0.06 :
-                       (cutTile == 8 || cutTile == 10 || cutTile == 14 || cutTile == 17 || cutTile == 30 || cutTile == 32) ? 0.10 :
-                       (cutTile == 5 || cutTile == 6 || cutTile == 7 || cutTile == 65 || cutTile == 66 || cutTile == 70) ? 0.10 :
-                       (cutTile >= 33 && cutTile <= 38) ? 0.12 :
-                       (cutTile == 27 || (cutTile >= 40 && cutTile <= 45)) ? 0.12 :
-                       (cutTile == 64 || cutTile == 68 || cutTile == 76 || cutTile == 77 || cutTile == 78 || cutTile == 141) ? 0.12 :
-                       (cutTile == 80) ? 0.15 :
-                       cutTile == 106 ? 0.15 :
-                       cutTile == 102 ? 0.25 :
-                       (cutTile == 16 || cutTile == 79)
-                           ? 0.28 : 1.0);
-        float glintFade = clamp(1.0 - vDist / 90.0,
-            0.0, 1.0);
+            (glintBase * (glintBase * 6.0 - 15.0) + 10.0) *
+            (uQuality >= 2.0 ? 0.34 : 0.16) * vFx.x;
+        float glintFade = clamp(1.0 - vDist / 90.0, 0.0, 1.0);
         glintFade = glintFade * glintFade *
-            (3.0 - 2.0 * glintFade); // Glint knee (v6.437.0)
-        col += vec3(1.0, 0.97, 0.88) * glint *
-            glintFade;
+            (3.0 - 2.0 * glintFade);
+        col += vec3(1.0, 0.97, 0.88) * glint * glintFade;
     }
-    // Lava glow (v6.223.0): tile 54 is emissive; a
-    // slow breathing term keeps it alive at night.
-    if (cutTile == 54) {
-        float pulseSin = sin(uTime * 2.1 +
-            uv.x * 36.0 + uv.y * 28.0);
-        col += vec3(0.32, 0.11, 0.02) *
-            (0.78 + 0.22 * pulseSin * pulseSin * pulseSin); // Pulse knee (v6.465.0)
+    if (uBright < 1.05 && vNight.w > 0.001) {
+        float nightT = clamp((1.05 - uBright) / vNight.w,
+            0.0, 1.0);
+        col += vNight.rgb * vNight.w * nightT * nightT *
+            (3.0 - 2.0 * nightT);
     }
-    // Glow flora (v6.225.0): tiles 139/140 emit
-    // light but rendered dead matte in caves.
-    if (cutTile == 139 || cutTile == 140) {
-        float pulseSin = sin(uTime * 1.6 + uv.x * 30.0);
-        float pulse = 0.82 + 0.18 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
-        col += (cutTile == 139
-            ? vec3(0.05, 0.20, 0.16)
-            : vec3(0.06, 0.16, 0.22)) * pulse;
-    }
-    // Lantern glow (v6.227.0): tile 102 lights the
-    // night but rendered dead matte.
-    if (cutTile == 102) {
+    if (vFx.w > 1.5) {
         float flickSinA = sin(uTime * 7.3);
         float flickSinB = sin(uTime * 13.7 + uv.y * 20.0);
-        float flicker = 0.90 + 0.06 * flickSinA * flickSinA * flickSinA
-            + 0.04 * flickSinB * flickSinB * flickSinB; // Flicker knee (v6.469.0)
-        col += vec3(0.30, 0.19, 0.05) * flicker;
+        col += vPulse * (0.90 +
+            0.06 * flickSinA * flickSinA * flickSinA +
+            0.04 * flickSinB * flickSinB * flickSinB);
+    } else if (vFx.w > 0.5) {
+        float pulseSin = sin(uTime * 1.9 + uv.x * 34.0 +
+            uv.y * 26.0);
+        col += vPulse * (0.84 +
+            0.16 * pulseSin * pulseSin * pulseSin);
     }
-    // Ore glow (v6.231.0): tiles 145-148 emit faint
-    // light (5/8/5/10) but rendered dead matte.
-    if (cutTile >= 145 && cutTile <= 148) {
-        float pulseSin = sin(uTime * 1.9 + uv.x * 34.0 + uv.y * 26.0);
-        float pulse = 0.85 + 0.15 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
-        vec3 oreCol = cutTile == 145
-            ? vec3(0.03, 0.06, 0.14)
-            : cutTile == 146
-            ? vec3(0.14, 0.11, 0.04)
-            : cutTile == 147
-            ? vec3(0.03, 0.11, 0.06)
-            : vec3(0.07, 0.13, 0.15);
-        col += oreCol * pulse;
-    }
-    // Ember glow (v6.233.0): tiles 53/55 emit 9/13
-    // but rendered dead matte in the lava layer.
-    if (cutTile == 53 || cutTile == 55) {
-        float pulseSin = sin(uTime * 2.0 + uv.x * 40.0 + uv.y * 30.0);
-        float pulse = 0.80 + 0.20 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
-        col += (cutTile == 55
-            ? vec3(0.30, 0.10, 0.02)
-            : vec3(0.18, 0.06, 0.01)) * pulse;
-    }
-    // Flame glow (v6.235.0): campfire tile 32 and
-    // torch tile 30 are the brightest emitters but
-    // rendered dead matte at night.
-    if (cutTile == 30 || cutTile == 32) {
-        float flickSinA = sin(uTime * 8.1);
-        float flickSinB = sin(uTime * 15.3 + uv.y * 24.0);
-        float flicker = 0.88 + 0.07 * flickSinA * flickSinA * flickSinA
-            + 0.05 * flickSinB * flickSinB * flickSinB; // Flicker knee (v6.469.0)
-        col += (cutTile == 32
-            ? vec3(0.34, 0.20, 0.05)
-            : vec3(0.28, 0.17, 0.04)) * flicker;
-    }
-    // Signal/star glow (v6.237.0): lit signal lamp
-    // tile 63 and star gate tile 50 emit 13/14 but
-    // rendered dead matte at night.
-    if (cutTile == 63 || cutTile == 50) {
-        float pulseSin = sin(uTime * 1.8 + uv.x * 32.0 + uv.y * 24.0);
-        float pulse = 0.86 + 0.14 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
-        col += (cutTile == 63
-            ? vec3(0.30, 0.22, 0.06)
-            : vec3(0.16, 0.10, 0.30)) * pulse;
-    }
-    // Crystal/signal glow (v6.239.0): crystal tile
-    // 13 emits 7 but was dead matte in caves; lit
-    // signal tiles 57/59/61 read no brighter than
-    // their off states in the dark.
-    if (cutTile == 13 || cutTile == 57 ||
-        cutTile == 59 || cutTile == 61) {
-        float pulseSin = sin(uTime * 2.2 + uv.x * 38.0 + uv.y * 30.0);
-        float pulse = 0.84 + 0.16 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
-        col += (cutTile == 13
-            ? vec3(0.04, 0.14, 0.17)
-            : vec3(0.16, 0.11, 0.03)) * pulse;
-    }
-    // Window/rail glow (v6.241.0): window tile 97
-    // was dead black at night; lit powered rail
-    // tile 90 read no brighter than unpowered.
-    if (cutTile == 97) {
-        col += vec3(0.30, 0.20, 0.06) *
-            nightKnee60;
-    }
-    if (cutTile == 90) {
-        float pulseSin = sin(uTime * 2.6 + uv.x * 30.0);
-        col += vec3(0.14, 0.09, 0.02) *
-            (0.85 + 0.15 * pulseSin * pulseSin * pulseSin); // Pulse knee (v6.467.0)
-    }
-    // Enchant/star-sand glow (v6.251.0): tiles
-    // 49/51 were dead matte magic blocks.
-    if (cutTile == 49 || cutTile == 51) {
-        float pulseSin = sin(uTime * 1.8 + uv.x * 34.0 + uv.y * 26.0);
-        float pulse = 0.82 + 0.18 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
-        col += (cutTile == 49
-            ? vec3(0.10, 0.04, 0.16)
-            : vec3(0.13, 0.10, 0.03)) * pulse;
-    }
-    // Coral glow (v6.253.0): tiles 72/73 were
-    // dead matte underwater.
-    if (cutTile == 72 || cutTile == 73) {
-        float pulseSin = sin(uTime * 1.5 + uv.x * 30.0 + uv.y * 24.0);
-        float pulse = 0.84 + 0.16 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
-        col += (cutTile == 72
-            ? vec3(0.14, 0.05, 0.09)
-            : vec3(0.15, 0.07, 0.02)) * pulse;
-    }
-    // Flower night glow (v6.255.0): tiles
-    // 42/43/68 were dead black at night.
-    if (cutTile == 42 || cutTile == 43 ||
-        cutTile == 68) {
-        col += (cutTile == 42
-            ? vec3(0.16, 0.12, 0.02)
-            : cutTile == 43
-            ? vec3(0.04, 0.07, 0.16)
-            : vec3(0.14, 0.05, 0.10)) *
-            nightKnee55;
-    }
-    // Berry mushroom night glow (v6.257.0):
-    // tiles 27/40/41 were dead at night.
-    if (cutTile == 27 || cutTile == 40 ||
-        cutTile == 41) {
-        col += (cutTile == 27
-            ? vec3(0.13, 0.03, 0.08)
-            : cutTile == 40
-            ? vec3(0.15, 0.04, 0.03)
-            : vec3(0.11, 0.07, 0.03)) *
-            nightKnee50;
-    }
-    // Reed vine leaf night glow (v6.259.0):
-    // tiles 45/64/67 were dead at night.
-    if (cutTile == 45 || cutTile == 64 ||
-        cutTile == 67) {
-        col += (cutTile == 45
-            ? vec3(0.05, 0.11, 0.07)
-            : cutTile == 64
-            ? vec3(0.03, 0.12, 0.05)
-            : vec3(0.04, 0.13, 0.06)) *
-            nightKnee45;
-    }
-    // Wheat night glow (v6.261.0): tiles
-    // 37/38 were dead at night.
-    if (cutTile == 37 || cutTile == 38) {
-        col += (cutTile == 37
-            ? vec3(0.05, 0.11, 0.04)
-            : vec3(0.14, 0.10, 0.03)) *
-            nightKnee45;
-    }
-    // Sprout berry crop night glow (v6.263.0):
-    // tiles 35/36 were dead at night.
-    if (cutTile == 35 || cutTile == 36) {
-        col += (cutTile == 35
-            ? vec3(0.04, 0.12, 0.05)
-            : vec3(0.12, 0.04, 0.07)) *
-            nightKnee45;
-    }
-    // Bamboo mangrove sapling night glow
-    // (v6.265.0): tiles 70/76/141 were dead
-    // at night.
-    if (cutTile == 70 || cutTile == 76 ||
-        cutTile == 141) {
-        col += (cutTile == 70
-            ? vec3(0.04, 0.13, 0.05)
-            : cutTile == 76
-            ? vec3(0.08, 0.10, 0.03)
-            : vec3(0.05, 0.12, 0.06)) *
-            nightKnee45;
-    }
-    // Glow bloom mushroom stalactite night
-    // glow (v6.267.0): tiles 139/140/74
-    // were dead at night.
-    if (cutTile == 139 || cutTile == 140 ||
-        cutTile == 74) {
-        col += (cutTile == 139
-            ? vec3(0.10, 0.06, 0.13)
-            : cutTile == 140
-            ? vec3(0.04, 0.11, 0.13)
-            : vec3(0.05, 0.06, 0.08)) *
-            nightKnee45;
-    }
-    // Leaf night glow (v6.269.0): tiles
-    // 149/150 were dead at night.
-    if (cutTile == 149 || cutTile == 150) {
-        col += (cutTile == 149
-            ? vec3(0.02, 0.08, 0.03)
-            : vec3(0.05, 0.12, 0.04)) *
-            nightKnee45;
-    }
-    // Ground bloom night glow (v6.271.0):
-    // tiles 190-193 were dead at night.
-    if (cutTile >= 190 && cutTile <= 193) {
-        col += (cutTile == 190
-            ? vec3(0.04, 0.12, 0.05)
-            : cutTile == 191
-            ? vec3(0.13, 0.06, 0.08)
-            : cutTile == 192
-            ? vec3(0.08, 0.10, 0.13)
-            : vec3(0.03, 0.11, 0.10)) *
-            nightKnee45;
-    }
-    // Ground cover night glow (v6.273.0):
-    // tiles 186-189 were dead at night.
-    if (cutTile >= 186 && cutTile <= 189) {
-        col += (cutTile == 186
-            ? vec3(0.03, 0.08, 0.03)
-            : cutTile == 187
-            ? vec3(0.09, 0.08, 0.06)
-            : cutTile == 188
-            ? vec3(0.08, 0.05, 0.06)
-            : vec3(0.07, 0.05, 0.02)) *
-            nightKnee45;
-    }
-    // Log night glow (v6.275.0): tiles
-    // 151-155 were dead at night.
-    if (cutTile >= 151 && cutTile <= 155) {
-        col += (cutTile == 151
-            ? vec3(0.07, 0.05, 0.02)
-            : cutTile == 152
-            ? vec3(0.10, 0.05, 0.06)
-            : cutTile == 153
-            ? vec3(0.09, 0.04, 0.02)
-            : cutTile == 154
-            ? vec3(0.09, 0.07, 0.03)
-            : vec3(0.06, 0.06, 0.06)) *
-            nightKnee45;
-    }
-    // Copper obsidian night glow (v6.277.0):
-    // tiles 144/138 were dead at night.
-    if (cutTile == 144 || cutTile == 138) {
-        col += (cutTile == 144
-            ? vec3(0.13, 0.06, 0.02)
-            : vec3(0.05, 0.03, 0.09)) *
-            nightKnee45;
-    }
-    // Brick night glow (v6.279.0): tiles
-    // 123/124 were dead at night.
-    if (cutTile == 123 || cutTile == 124) {
-        col += (cutTile == 123
-            ? vec3(0.03, 0.08, 0.03)
-            : vec3(0.03, 0.05, 0.11)) *
-            nightKnee45;
-    }
-    // Awning rail arch night glow (v6.281.0):
-    // tiles 135-137 were dead at night.
-    if (cutTile >= 135 && cutTile <= 137) {
-        col += (cutTile == 135
-            ? vec3(0.10, 0.06, 0.03)
-            : cutTile == 136
-            ? vec3(0.08, 0.05, 0.02)
-            : vec3(0.06, 0.06, 0.07)) *
-            nightKnee45;
-    }
-    // Stair night glow (v6.283.0): tiles
-    // 125/127/128 were dead at night.
-    if (cutTile == 125 || cutTile == 127 ||
-        cutTile == 128) {
-        col += (cutTile == 125
-            ? vec3(0.10, 0.06, 0.02)
-            : cutTile == 127
-            ? vec3(0.03, 0.05, 0.11)
-            : vec3(0.11, 0.06, 0.08)) *
-            nightKnee45;
-    }
-    // Stair cover night glow (v6.285.0):
-    // tiles 129-131 were dead at night.
-    if (cutTile >= 129 && cutTile <= 131) {
-        col += (cutTile == 129
-            ? vec3(0.06, 0.06, 0.06)
-            : cutTile == 130
-            ? vec3(0.05, 0.10, 0.03)
-            : vec3(0.03, 0.08, 0.03)) *
-            nightKnee45;
-    }
-    // Stair deep night glow (v6.287.0):
-    // tiles 132-134 were dead at night.
-    if (cutTile >= 132 && cutTile <= 134) {
-        col += (cutTile == 132
-            ? vec3(0.03, 0.05, 0.11)
-            : cutTile == 133
-            ? vec3(0.11, 0.09, 0.04)
-            : vec3(0.05, 0.05, 0.07)) *
-            nightKnee45;
-    }
-    // Cabinet night glow (v6.289.0): tile
-    // 126 was dead at night.
-    if (cutTile == 126) {
-        col += vec3(0.10, 0.07, 0.03) *
-            nightKnee45;
-    }
-    // Sakura maple night glow (v6.291.0):
-    // tiles 69/71 were dead at night.
-    if (cutTile == 69 || cutTile == 71) {
-        col += (cutTile == 69
-            ? vec3(0.11, 0.05, 0.08)
-            : vec3(0.11, 0.04, 0.02)) *
-            nightKnee45;
-    }
-    // Mushroom snow night glow (v6.293.0):
-    // tiles 77-79 were dead at night.
-    if (cutTile >= 77 && cutTile <= 79) {
-        col += (cutTile == 77
-            ? vec3(0.10, 0.03, 0.03)
-            : cutTile == 78
-            ? vec3(0.07, 0.04, 0.10)
-            : vec3(0.07, 0.08, 0.10)) *
-            nightKnee45;
-    }
-    // Wool night glow (v6.295.0): tiles
-    // 92-95 were dead at night.
-    if (cutTile >= 92 && cutTile <= 95) {
-        col += (cutTile == 92
-            ? vec3(0.11, 0.03, 0.03)
-            : cutTile == 93
-            ? vec3(0.03, 0.05, 0.11)
-            : cutTile == 94
-            ? vec3(0.11, 0.09, 0.02)
-            : vec3(0.03, 0.10, 0.04)) *
-            nightKnee45;
-    }
-    // Carpet night glow (v6.297.0): tiles
-    // 103/104/119-122 were dead at night.
-    if (cutTile == 103 || cutTile == 104 ||
-        (cutTile >= 119 && cutTile <= 122)) {
-        col += (cutTile == 103
-            ? vec3(0.10, 0.03, 0.03)
-            : cutTile == 104
-            ? vec3(0.03, 0.05, 0.10)
-            : cutTile == 119
-            ? vec3(0.10, 0.08, 0.02)
-            : cutTile == 120
-            ? vec3(0.03, 0.09, 0.04)
-            : cutTile == 121
-            ? vec3(0.07, 0.03, 0.10)
-            : vec3(0.08, 0.08, 0.08)) *
-            nightKnee45;
-    }
-    // Roof pillar beam night glow
-    // (v6.299.0): tiles 96/98-101 dead.
-    if (cutTile == 96 ||
-        (cutTile >= 98 && cutTile <= 101)) {
-        col += (cutTile == 96
-            ? vec3(0.09, 0.04, 0.03)
-            : cutTile == 98
-            ? vec3(0.08, 0.07, 0.06)
-            : cutTile == 99
-            ? vec3(0.09, 0.08, 0.06)
-            : cutTile == 100
-            ? vec3(0.09, 0.06, 0.03)
-            : vec3(0.10, 0.07, 0.04)) *
-            nightKnee45;
-    }
-    // Shelf frame pot night glow
-    // (v6.301.0): tiles 109-111 dead.
-    if (cutTile >= 109 && cutTile <= 111) {
-        col += (cutTile == 109
-            ? vec3(0.09, 0.05, 0.08)
-            : cutTile == 110
-            ? vec3(0.10, 0.07, 0.03)
-            : vec3(0.04, 0.10, 0.05)) *
-            nightKnee45;
-    }
-    // Table chair bench night glow
-    // (v6.303.0): tiles 112-114 dead.
-    if (cutTile >= 112 && cutTile <= 114) {
-        col += (cutTile == 112
-            ? vec3(0.10, 0.07, 0.04)
-            : cutTile == 113
-            ? vec3(0.09, 0.06, 0.03)
-            : vec3(0.08, 0.06, 0.04)) *
-            nightKnee45;
-    }
-    // Cabinet wall night glow
-    // (v6.305.0): tiles 115-117 dead.
-    if (cutTile >= 115 && cutTile <= 117) {
-        col += (cutTile == 115
-            ? vec3(0.09, 0.06, 0.04)
-            : cutTile == 116
-            ? vec3(0.04, 0.09, 0.04)
-            : vec3(0.10, 0.05, 0.04)) *
-            nightKnee45;
-    }
-    // Gate chimney stair night glow
-    // (v6.307.0): tiles 105/106/118 dead.
-    if (cutTile == 105 || cutTile == 106 ||
-        cutTile == 118) {
-        col += (cutTile == 105
-            ? vec3(0.09, 0.06, 0.03)
-            : cutTile == 106
-            ? vec3(0.10, 0.05, 0.04)
-            : vec3(0.10, 0.07, 0.04)) *
-            nightKnee45;
-    }
-    // Colored glass night glow
-    // (v6.309.0): tiles 107/108 dead at night.
-    if (cutTile == 107 || cutTile == 108) {
-        col += (cutTile == 107
-            ? vec3(0.03, 0.09, 0.10)
-            : vec3(0.10, 0.05, 0.08)) *
-            nightKnee45;
-    }
-    // Pistonhead rail night glow
-    // (v6.329.0): tiles 85/86/87 dead at night.
-    if (cutTile == 85 || cutTile == 86 ||
-        cutTile == 87) {
-        col += (cutTile == 85
-            ? vec3(0.08, 0.07, 0.05)
-            : vec3(0.06, 0.07, 0.09)) *
-            nightKnee45;
-    }
-    // Piston rest night glow
-    // (v6.327.0): tiles 82/83/84 dead at night.
-    if (cutTile == 82 || cutTile == 83 ||
-        cutTile == 84) {
-        col += (cutTile == 82
-            ? vec3(0.04, 0.09, 0.04)
-            : vec3(0.08, 0.07, 0.05)) *
-            nightKnee45;
-    }
-    // Rain pistonface night glow
-    // (v6.325.0): tiles 65/66/81 dead at night.
-    if (cutTile == 65 || cutTile == 66 ||
-        cutTile == 81) {
-        col += (cutTile == 81
-            ? vec3(0.08, 0.07, 0.05)
-            : vec3(0.03, 0.09, 0.04)) *
-            nightKnee45;
-    }
-    // Plate lamp piston night glow
-    // (v6.323.0): tiles 60/62/80 dead at night.
-    if (cutTile == 60 || cutTile == 62 ||
-        cutTile == 80) {
-        col += (cutTile == 62
-            ? vec3(0.09, 0.07, 0.03)
-            : vec3(0.07, 0.06, 0.05)) *
-            nightKnee45;
-    }
-    // Farmland basalt night glow
-    // (v6.321.0): tiles 33/34/75 dead at night.
-    if (cutTile == 33 || cutTile == 34 ||
-        cutTile == 75) {
-        col += (cutTile == 75
-            ? vec3(0.05, 0.05, 0.07)
-            : cutTile == 34
-            ? vec3(0.06, 0.04, 0.03)
-            : vec3(0.09, 0.06, 0.03)) *
-            nightKnee45;
-    }
-    // Ember signal night glow
-    // (v6.319.0): tiles 52/56/58 dead at night.
-    if (cutTile == 52 || cutTile == 56 ||
-        cutTile == 58) {
-        col += (cutTile == 52
-            ? vec3(0.13, 0.06, 0.02)
-            : vec3(0.10, 0.03, 0.03)) *
-            nightKnee45;
-    }
-    // Iron deadbush falls night glow
-    // (v6.317.0): tiles 39/44/48 dead at night.
-    if (cutTile == 39 || cutTile == 44 ||
-        cutTile == 48) {
-        col += (cutTile == 48
-            ? vec3(0.04, 0.09, 0.13)
-            : cutTile == 39
-            ? vec3(0.10, 0.08, 0.06)
-            : vec3(0.08, 0.06, 0.03)) *
-            nightKnee45;
-    }
-    // Glass ice wool night glow
-    // (v6.315.0): tiles 9/22/28 dead at night.
-    if (cutTile == 9 || cutTile == 22 ||
-        cutTile == 28) {
-        col += (cutTile == 22
-            ? vec3(0.05, 0.10, 0.16)
-            : cutTile == 9
-            ? vec3(0.06, 0.09, 0.10)
-            : vec3(0.09, 0.09, 0.08)) *
-            nightKnee45;
-    }
-    // Bed door chest night glow
-    // (v6.313.0): tiles 23/24/29/31/46/47 dead.
-    if (cutTile == 23 || cutTile == 24 ||
-        cutTile == 29 || cutTile == 31 ||
-        cutTile == 46 || cutTile == 47) {
-        col += (cutTile == 29
-            ? vec3(0.09, 0.06, 0.03)
-            : cutTile == 31
-            ? vec3(0.10, 0.07, 0.03)
-            : vec3(0.08, 0.05, 0.06)) *
-            nightKnee45;
-    }
-
-    // Slope powered cart night glow
-    // (v6.331.0): tiles 88/89/91 dead at night.
-    if (cutTile == 88 || cutTile == 89 ||
-        cutTile == 91) {
-        col += (cutTile == 89
-            ? vec3(0.11, 0.08, 0.02)
-            : vec3(0.06, 0.07, 0.09)) *
-            nightKnee45;
-    }
-
-    // Brick bedrock gravel night glow
-    // (v6.333.0): tiles 10/14/15 dead at night.
-    if (cutTile == 10 || cutTile == 14 ||
-        cutTile == 15) {
-        col += (cutTile == 10
-            ? vec3(0.11, 0.04, 0.03)
-            : cutTile == 14
-            ? vec3(0.05, 0.05, 0.07)
-            : vec3(0.08, 0.07, 0.06)) *
-            nightKnee45;
-    }
-
-    // Grass dirt night glow
-    // (v6.335.0): tiles 0/1/2 dead at night.
-    if (cutTile == 0 || cutTile == 1 ||
-        cutTile == 2) {
-        col += (cutTile == 0
-            ? vec3(0.04, 0.10, 0.03)
-            : cutTile == 1
-            ? vec3(0.06, 0.08, 0.03)
-            : vec3(0.09, 0.06, 0.03)) *
-            nightKnee45;
-    }
-
-    // Stone sand planks night glow
-    // (v6.337.0): tiles 3/4/8 dead at night.
-    if (cutTile == 3 || cutTile == 4 ||
-        cutTile == 8) {
-        col += (cutTile == 3
-            ? vec3(0.06, 0.07, 0.09)
-            : cutTile == 4
-            ? vec3(0.11, 0.09, 0.04)
-            : vec3(0.10, 0.07, 0.03)) *
-            nightKnee45;
-    }
-
-    // Log leaves night glow
-    // (v6.339.0): tiles 5/6/7 dead at night.
-    if (cutTile == 5 || cutTile == 6 ||
-        cutTile == 7) {
-        col += (cutTile == 7
-            ? vec3(0.03, 0.09, 0.03)
-            : cutTile == 6
-            ? vec3(0.10, 0.08, 0.04)
-            : vec3(0.08, 0.05, 0.03)) *
-            nightKnee45;
-    }
-
-    // Stonebrick cactus sandstone night glow
-    // (v6.341.0): tiles 17/20/21 dead at night.
-    if (cutTile == 17 || cutTile == 20 ||
-        cutTile == 21) {
-        col += (cutTile == 20
-            ? vec3(0.03, 0.10, 0.04)
-            : cutTile == 21
-            ? vec3(0.11, 0.09, 0.05)
-            : vec3(0.06, 0.07, 0.08)) *
-            nightKnee45;
-    }
-
-    // Water jungle night glow
-    // (v6.343.0): tiles 11/25/26 dead at night.
-    if (cutTile == 11 || cutTile == 25 ||
-        cutTile == 26) {
-        col += (cutTile == 11
-            ? vec3(0.02, 0.05, 0.11)
-            : cutTile == 25
-            ? vec3(0.04, 0.10, 0.03)
-            : vec3(0.07, 0.08, 0.03)) *
-            nightKnee45;
-    }
-
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
     // reflection/caustics, height fog + sun inscatter.
     // Basic/off tiers skip the whole block; the baked
@@ -16998,8 +15820,9 @@ void main() {
         }
         if (isWater > 0.5) {
             vec3 viewDir = normalize(uCam - vWorld);
-            float fres = pow(
-                1.0 - clamp(viewDir.y, 0.0, 1.0), 2.0);
+            float fresBase = 1.0 -
+                clamp(viewDir.y, 0.0, 1.0);
+            float fres = fresBase * fresBase; // pow-free (v6.499.0)
             float fresKnee = fres * fres *
                 (3.0 - 2.0 * fres); // Fresnel knee (v6.433.0)
             float reflFade = clamp(1.0 - vDist / 160.0,
@@ -17017,7 +15840,8 @@ void main() {
                 caSinC * caSinC * caSinC; // Caustic wave knee (v6.473.0)
             float caBase = clamp(ca * 0.34 + 0.5, 0.0, 1.0);
             caBase = caBase * caBase * (3.0 - 2.0 * caBase); // Caustic base knee (v6.459.0)
-            float caustic = pow(caBase, 6.0);
+            float caSq = caBase * caBase;
+            float caustic = caSq * caSq * caSq; // pow-free (v6.499.0)
             caustic = caustic * caustic * caustic *
                 (caustic * (caustic * 6.0 - 15.0) + 10.0); // Caustic peak knee (v6.485.0)
             float caFade = clamp(1.0 - vDist / 90.0,
@@ -17032,8 +15856,9 @@ void main() {
         // sky sheen so basic-tier lakes are not dead.
         // Basic fresnel (v6.359.0): grazing views
         // reflect more sky than top-down views.
-        float bfres = pow(1.0 - clamp(
-            normalize(uCam - vWorld).y, 0.0, 1.0), 2.0);
+        float bfresBase = 1.0 - clamp(
+            normalize(uCam - vWorld).y, 0.0, 1.0);
+        float bfres = bfresBase * bfresBase; // pow-free (v6.499.0)
         float breflFade = clamp(1.0 - vDist / 140.0,
             0.0, 1.0);
         breflFade = breflFade * breflFade * breflFade *
@@ -17053,7 +15878,8 @@ void main() {
             (bcaFade * (bcaFade * 6.0 - 15.0) + 10.0); // Water fade knee (v6.493.0) // Caustic knee (v6.435.0)
         float bcaBase = clamp(bca * 0.5 + 0.5, 0.0, 1.0);
         bcaBase = bcaBase * bcaBase * (3.0 - 2.0 * bcaBase); // Caustic base knee (v6.459.0)
-        float bcaustic = pow(bcaBase, 6.0);
+        float bcaSq = bcaBase * bcaBase;
+        float bcaustic = bcaSq * bcaSq * bcaSq; // pow-free (v6.499.0)
         bcaustic = bcaustic * bcaustic * bcaustic *
             (bcaustic * (bcaustic * 6.0 - 15.0) + 10.0); // Caustic peak knee (v6.485.0)
         col += vec3(0.75, 0.9, 1.0) * bcaustic *
@@ -17099,8 +15925,9 @@ void main() {
     if (uQuality >= 2.0) {
         float sunDot = max(dot(
             normalize(vWorld - uCam), uSunDir), 0.0);
-        float sunAmt = pow(sunDot, 6.0) +
-            0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
+        float sunSq = sunDot * sunDot;
+        float sunAmt = sunSq * sunSq * sunSq +
+            0.35 * sunSq; // Sun halo (v6.431.0) pow-free (v6.499.0)
         float sunKnee = sunAmt / 1.35;
         sunAmt = 1.35 * sunKnee * sunKnee *
             (3.0 - 2.0 * sunKnee); // Sun halo knee (v6.479.0)
@@ -17109,8 +15936,9 @@ void main() {
         // Basic sun inscatter (v6.353.0): half strength.
         float sunDot = max(dot(
             normalize(vWorld - uCam), uSunDir), 0.0);
-        float sunAmt = pow(sunDot, 6.0) +
-            0.35 * pow(sunDot, 2.0); // Sun halo (v6.431.0)
+        float sunSq = sunDot * sunDot;
+        float sunAmt = sunSq * sunSq * sunSq +
+            0.35 * sunSq; // Sun halo (v6.431.0) pow-free (v6.499.0)
         float sunKnee = sunAmt / 1.35;
         sunAmt = 1.35 * sunKnee * sunKnee *
             (3.0 - 2.0 * sunKnee); // Sun halo knee (v6.479.0)
@@ -17118,8 +15946,8 @@ void main() {
     }
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
-    col += (fract(sin(dot(gl_FragCoord.xy,
-        vec2(12.9898, 78.233))) * 43758.5453) - 0.5) *
+    col += (fract(gl_FragCoord.x * 0.7548776662 +
+        gl_FragCoord.y * 0.5698402909) - 0.5) * // sine-free dither (v6.499.0)
         (0.55 + 0.90 * clamp(vDist / 120.0, 0.0, 1.0) * clamp(vDist / 120.0, 0.0, 1.0) * (3.0 - 2.0 * clamp(vDist / 120.0, 0.0, 1.0))) / 255.0; // Fog dither scale (v6.427.0) knee (v6.449.0)
     fragColor = vec4(col,
         uOpaqueFallback > 0.5 ? 1.0 : c.a * alphaMul);

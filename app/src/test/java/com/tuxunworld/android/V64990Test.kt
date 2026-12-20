@@ -16,10 +16,24 @@ class V64990Test {
     }
 
     @Test
-    fun rippleFadeKnee() {
+    fun tileFxLutReplacesFragmentChains() {
         val ren = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
+        // LUT wiring: table, upload, unit-2 bind, vertex fetch.
+        assertTrue(ren.contains("TILE_FX_LUT"))
+        assertTrue(ren.contains("uploadTileFxLut"))
+        assertTrue(ren.contains("texevent tileFxLut"))
+        assertTrue(ren.split("texelFetch(uTileFx").size == 10)
+        assertTrue(ren.split("flat in vec4 vFx;").size == 3)
+        assertTrue(ren.contains("vFx.x >= 0.14"))
+        assertTrue(ren.contains("uBright < 1.05 && vNight.w"))
+        // Main fragment shaders no longer walk per-tile
+        // chains: only the simple/safe fallbacks keep
+        // cutTile compares (42 left, was 800+).
+        assertTrue(ren.split("cutTile ==").size - 1 <= 50)
+        assertTrue(ren.contains("TILE_FX_LUT") /* superseded by LUT v6.499.0 */)
+        // Ripple quintic from the prepared build stays.
         assertTrue(ren.split("quintic (v6.499.0)").size == 3)
 
         assertTrue(TemplateIsolation.TABLE.size >= 70)
