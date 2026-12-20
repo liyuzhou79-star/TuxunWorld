@@ -169,10 +169,18 @@ object LanProtocol {
         }
     }
 
-    private fun finiteFloat(text: String): Float {
-        val v = text.toFloat()
-        require(v.isFinite()) { "non-finite" }
-        return v
+    // Float range parse (v6.482.0): POS/WORLD
+    // coordinates read in place, no substring;
+    // bad or non-finite values still drop.
+    private fun finiteFloat(
+        text: String, start: Int, end: Int
+    ): Float {
+        val v = Inventory.parseDoubleRange(
+            text, start, end)
+            ?: throw NumberFormatException()
+        val f = v.toFloat()
+        require(f.isFinite()) { "non-finite" }
+        return f
     }
 
     /**
@@ -183,16 +191,24 @@ object LanProtocol {
      * (or a guest spawn) at 1e30. Bounds match the
      * save decode coerce; legit peers are unchanged.
      */
-    private fun clampedCoord(text: String, y: Boolean): Float =
+    private fun clampedCoord(
+        text: String, start: Int, end: Int,
+        y: Boolean
+    ): Float =
         if (y) {
-            finiteFloat(text).coerceIn(0f, 4096f)
+            finiteFloat(text, start, end)
+                .coerceIn(0f, 4096f)
         } else {
-            finiteFloat(text).coerceIn(-2e7f, 2e7f)
+            finiteFloat(text, start, end)
+                .coerceIn(-2e7f, 2e7f)
         }
 
     /** Optional Double tail field (v1.81.0). */
-    private fun finiteDoubleOrNaN(text: String?): Double {
-        val v = text?.toDoubleOrNull() ?: return Double.NaN
+    private fun finiteDoubleOrNaN(
+        text: String, start: Int, end: Int
+    ): Double {
+        val v = Inventory.parseDoubleRange(
+            text, start, end) ?: return Double.NaN
         return if (v.isFinite()) {
             v.coerceIn(-2e7, 2e7)
         } else {
@@ -245,6 +261,16 @@ object LanProtocol {
             Inventory.parseLongRange(
                 trimmed, starts[i], ends[i])
                 ?: throw NumberFormatException()
+        fun doublePartOrNaN(i: Int): Double =
+            if (i < partCount) finiteDoubleOrNaN(
+                trimmed, starts[i], ends[i])
+            else Double.NaN
+        fun floatPartOrNull(i: Int): Float? =
+            if (i < partCount) Inventory
+                .parseDoubleRange(
+                    trimmed, starts[i], ends[i])
+                ?.toFloat()
+            else null
         if (partCount < 2) return null
         return try {
             when (part(1)) {
@@ -259,30 +285,28 @@ object LanProtocol {
                     generatorVersion = intPart(3).coerceIn(1, 65),
                     exaggerated = part(4) == "1",
                     dimension = intPart(5).coerceIn(0, 1),
-                    px = clampedCoord(part(6), false),
-                    py = clampedCoord(part(7), true),
-                    pz = clampedCoord(part(8), false),
+                    px = clampedCoord(trimmed, starts[6], ends[6], false),
+                    py = clampedCoord(trimmed, starts[7], ends[7], true),
+                    pz = clampedCoord(trimmed, starts[8], ends[8], false),
                     editsB64 = part(9).takeIf { it != "-" } ?: "",
                     dimEditsB64 = partOrNull(10)
                         ?.takeIf { it != "-" } ?: "",
                     exaggeratedLevel = TerrainScale.clampLevel(
-                        partOrNull(11)?.toFloatOrNull()
+                        floatPartOrNull(11)
                             ?: TerrainScale.DEFAULT_LEVEL
                     ),
                     undergroundDepth = TerrainScale.clampDepth(
                         intPartOrNull(12)
                             ?: TerrainScale.LEGACY_DEPTH
                     ),
-                    pxD = finiteDoubleOrNaN(partOrNull(13)),
-                    pzD = finiteDoubleOrNaN(partOrNull(14)),
+                    pxD = doublePartOrNaN(13),
+                    pzD = doublePartOrNaN(14),
                     abstractProb = Perf.finiteClamp(
-                        partOrNull(15)
-                            ?.toFloatOrNull() ?: 0f,
+                        floatPartOrNull(15) ?: 0f,
                         0f, 0f, 1f
                     ),
                     abstractArea = Perf.finiteClamp(
-                        partOrNull(16)
-                            ?.toFloatOrNull() ?: 1f,
+                        floatPartOrNull(16) ?: 1f,
                         1f, 0.25f, 4f
                     ),
                     abstractLayers = (intPartOrNull(17) ?: 3).coerceIn(1, 8),
@@ -293,9 +317,9 @@ object LanProtocol {
                 )
                 "POS" -> Msg.Pos(
                     intPart(2), intPart(3).coerceIn(0, 1),
-                    clampedCoord(part(4), false),
-                    clampedCoord(part(5), true),
-                    clampedCoord(part(6), false),
+                    clampedCoord(trimmed, starts[4], ends[4], false),
+                    clampedCoord(trimmed, starts[5], ends[5], true),
+                    clampedCoord(trimmed, starts[6], ends[6], false),
                     // Peer yaw normalised (v6.180.0):
                     // coordinates were clamped but yaw
                     // only checked finite, so 1e30 fed
@@ -304,10 +328,10 @@ object LanProtocol {
                     // heading, wrapped to -pi..pi like
                     // the save decode (v6.174.0).
                     GlWorldState.sanitizeYaw(
-                        finiteFloat(part(7))
+                        finiteFloat(trimmed, starts[7], ends[7])
                     ),
-                    finiteDoubleOrNaN(partOrNull(8)),
-                    finiteDoubleOrNaN(partOrNull(9))
+                    doublePartOrNaN(8),
+                    doublePartOrNaN(9)
                 )
                 "EDIT" -> {
                     // Wire value (v1.47.0): ids up to 255 keep
