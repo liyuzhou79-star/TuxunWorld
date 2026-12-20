@@ -15216,6 +15216,8 @@ void main() {
         discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
+    float nightT45 = clamp((1.05 - uBright) / 0.45, 0.0, 1.0);
+    float nightKnee45 = 0.45 * nightT45 * nightT45 * (3.0 - 2.0 * nightT45); // Night knee (v6.463.0)
     float nightT60 = clamp((1.05 - uBright) / 0.6, 0.0, 1.0);
     float nightKnee60 = 0.6 * nightT60 * nightT60 * (3.0 - 2.0 * nightT60); // Night knee (v6.461.0)
     float nightT55 = clamp((1.05 - uBright) / 0.55, 0.0, 1.0);
@@ -15523,7 +15525,7 @@ void main() {
             : cutTile == 64
             ? vec3(0.03, 0.12, 0.05)
             : vec3(0.04, 0.13, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Wheat night glow (v6.261.0): tiles
     // 37/38 were dead at night.
@@ -15531,7 +15533,7 @@ void main() {
         col += (cutTile == 37
             ? vec3(0.05, 0.11, 0.04)
             : vec3(0.14, 0.10, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Sprout berry crop night glow (v6.263.0):
     // tiles 35/36 were dead at night.
@@ -15539,7 +15541,7 @@ void main() {
         col += (cutTile == 35
             ? vec3(0.04, 0.12, 0.05)
             : vec3(0.12, 0.04, 0.07)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Bamboo mangrove sapling night glow
     // (v6.265.0): tiles 70/76/141 were dead
@@ -15551,7 +15553,7 @@ void main() {
             : cutTile == 76
             ? vec3(0.08, 0.10, 0.03)
             : vec3(0.05, 0.12, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Glow bloom mushroom stalactite night
     // glow (v6.267.0): tiles 139/140/74
@@ -15563,7 +15565,7 @@ void main() {
             : cutTile == 140
             ? vec3(0.04, 0.11, 0.13)
             : vec3(0.05, 0.06, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Leaf night glow (v6.269.0): tiles
     // 149/150 were dead at night.
@@ -15571,7 +15573,7 @@ void main() {
         col += (cutTile == 149
             ? vec3(0.02, 0.08, 0.03)
             : vec3(0.05, 0.12, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Ground bloom night glow (v6.271.0):
     // tiles 190-193 were dead at night.
@@ -15583,7 +15585,7 @@ void main() {
             : cutTile == 192
             ? vec3(0.08, 0.10, 0.13)
             : vec3(0.03, 0.11, 0.10)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Ground cover night glow (v6.273.0):
     // tiles 186-189 were dead at night.
@@ -15595,7 +15597,7 @@ void main() {
             : cutTile == 188
             ? vec3(0.08, 0.05, 0.06)
             : vec3(0.07, 0.05, 0.02)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Log night glow (v6.275.0): tiles
     // 151-155 were dead at night.
@@ -15609,7 +15611,7 @@ void main() {
             : cutTile == 154
             ? vec3(0.09, 0.07, 0.03)
             : vec3(0.06, 0.06, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Copper obsidian night glow (v6.277.0):
     // tiles 144/138 were dead at night.
@@ -15617,7 +15619,7 @@ void main() {
         col += (cutTile == 144
             ? vec3(0.13, 0.06, 0.02)
             : vec3(0.05, 0.03, 0.09)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Brick night glow (v6.279.0): tiles
     // 123/124 were dead at night.
@@ -15625,7 +15627,7 @@ void main() {
         col += (cutTile == 123
             ? vec3(0.03, 0.08, 0.03)
             : vec3(0.03, 0.05, 0.11)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Awning rail arch night glow (v6.281.0):
     // tiles 135-137 were dead at night.
@@ -15635,7 +15637,7 @@ void main() {
             : cutTile == 136
             ? vec3(0.08, 0.05, 0.02)
             : vec3(0.06, 0.06, 0.07)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Stair night glow (v6.283.0): tiles
     // 125/127/128 were dead at night.
@@ -15646,7 +15648,7 @@ void main() {
             : cutTile == 127
             ? vec3(0.03, 0.05, 0.11)
             : vec3(0.11, 0.06, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Stair cover night glow (v6.285.0):
     // tiles 129-131 were dead at night.
@@ -15656,7 +15658,7 @@ void main() {
             : cutTile == 130
             ? vec3(0.05, 0.10, 0.03)
             : vec3(0.03, 0.08, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Stair deep night glow (v6.287.0):
     // tiles 132-134 were dead at night.
@@ -15666,13 +15668,13 @@ void main() {
             : cutTile == 133
             ? vec3(0.11, 0.09, 0.04)
             : vec3(0.05, 0.05, 0.07)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Cabinet night glow (v6.289.0): tile
     // 126 was dead at night.
     if (cutTile == 126) {
         col += vec3(0.10, 0.07, 0.03) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Sakura maple night glow (v6.291.0):
     // tiles 69/71 were dead at night.
@@ -15680,7 +15682,7 @@ void main() {
         col += (cutTile == 69
             ? vec3(0.11, 0.05, 0.08)
             : vec3(0.11, 0.04, 0.02)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Mushroom snow night glow (v6.293.0):
     // tiles 77-79 were dead at night.
@@ -15690,7 +15692,7 @@ void main() {
             : cutTile == 78
             ? vec3(0.07, 0.04, 0.10)
             : vec3(0.07, 0.08, 0.10)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Wool night glow (v6.295.0): tiles
     // 92-95 were dead at night.
@@ -15702,7 +15704,7 @@ void main() {
             : cutTile == 94
             ? vec3(0.11, 0.09, 0.02)
             : vec3(0.03, 0.10, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Carpet night glow (v6.297.0): tiles
     // 103/104/119-122 were dead at night.
@@ -15719,7 +15721,7 @@ void main() {
             : cutTile == 121
             ? vec3(0.07, 0.03, 0.10)
             : vec3(0.08, 0.08, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Roof pillar beam night glow
     // (v6.299.0): tiles 96/98-101 dead.
@@ -15734,7 +15736,7 @@ void main() {
             : cutTile == 100
             ? vec3(0.09, 0.06, 0.03)
             : vec3(0.10, 0.07, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Shelf frame pot night glow
     // (v6.301.0): tiles 109-111 dead.
@@ -15744,7 +15746,7 @@ void main() {
             : cutTile == 110
             ? vec3(0.10, 0.07, 0.03)
             : vec3(0.04, 0.10, 0.05)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Table chair bench night glow
     // (v6.303.0): tiles 112-114 dead.
@@ -15754,7 +15756,7 @@ void main() {
             : cutTile == 113
             ? vec3(0.09, 0.06, 0.03)
             : vec3(0.08, 0.06, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Cabinet wall night glow
     // (v6.305.0): tiles 115-117 dead.
@@ -15764,7 +15766,7 @@ void main() {
             : cutTile == 116
             ? vec3(0.04, 0.09, 0.04)
             : vec3(0.10, 0.05, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Gate chimney stair night glow
     // (v6.307.0): tiles 105/106/118 dead.
@@ -15775,7 +15777,7 @@ void main() {
             : cutTile == 106
             ? vec3(0.10, 0.05, 0.04)
             : vec3(0.10, 0.07, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Colored glass night glow
     // (v6.309.0): tiles 107/108 dead at night.
@@ -15783,7 +15785,7 @@ void main() {
         col += (cutTile == 107
             ? vec3(0.03, 0.09, 0.10)
             : vec3(0.10, 0.05, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Pistonhead rail night glow
     // (v6.329.0): tiles 85/86/87 dead at night.
@@ -15792,7 +15794,7 @@ void main() {
         col += (cutTile == 85
             ? vec3(0.08, 0.07, 0.05)
             : vec3(0.06, 0.07, 0.09)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Piston rest night glow
     // (v6.327.0): tiles 82/83/84 dead at night.
@@ -15801,7 +15803,7 @@ void main() {
         col += (cutTile == 82
             ? vec3(0.04, 0.09, 0.04)
             : vec3(0.08, 0.07, 0.05)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Rain pistonface night glow
     // (v6.325.0): tiles 65/66/81 dead at night.
@@ -15810,7 +15812,7 @@ void main() {
         col += (cutTile == 81
             ? vec3(0.08, 0.07, 0.05)
             : vec3(0.03, 0.09, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Plate lamp piston night glow
     // (v6.323.0): tiles 60/62/80 dead at night.
@@ -15819,7 +15821,7 @@ void main() {
         col += (cutTile == 62
             ? vec3(0.09, 0.07, 0.03)
             : vec3(0.07, 0.06, 0.05)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Farmland basalt night glow
     // (v6.321.0): tiles 33/34/75 dead at night.
@@ -15830,7 +15832,7 @@ void main() {
             : cutTile == 34
             ? vec3(0.06, 0.04, 0.03)
             : vec3(0.09, 0.06, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Ember signal night glow
     // (v6.319.0): tiles 52/56/58 dead at night.
@@ -15839,7 +15841,7 @@ void main() {
         col += (cutTile == 52
             ? vec3(0.13, 0.06, 0.02)
             : vec3(0.10, 0.03, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Iron deadbush falls night glow
     // (v6.317.0): tiles 39/44/48 dead at night.
@@ -15850,7 +15852,7 @@ void main() {
             : cutTile == 39
             ? vec3(0.10, 0.08, 0.06)
             : vec3(0.08, 0.06, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Glass ice wool night glow
     // (v6.315.0): tiles 9/22/28 dead at night.
@@ -15861,7 +15863,7 @@ void main() {
             : cutTile == 9
             ? vec3(0.06, 0.09, 0.10)
             : vec3(0.09, 0.09, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Bed door chest night glow
     // (v6.313.0): tiles 23/24/29/31/46/47 dead.
@@ -15873,7 +15875,7 @@ void main() {
             : cutTile == 31
             ? vec3(0.10, 0.07, 0.03)
             : vec3(0.08, 0.05, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Grass dirt night glow
     // (v6.335.0): tiles 0/1/2 dead at night.
@@ -15884,7 +15886,7 @@ void main() {
             : cutTile == 1
             ? vec3(0.06, 0.08, 0.03)
             : vec3(0.09, 0.06, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Stone sand planks night glow
     // (v6.337.0): tiles 3/4/8 dead at night.
@@ -15895,7 +15897,7 @@ void main() {
             : cutTile == 4
             ? vec3(0.11, 0.09, 0.04)
             : vec3(0.10, 0.07, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Log leaves night glow
     // (v6.339.0): tiles 5/6/7 dead at night.
@@ -15906,7 +15908,7 @@ void main() {
             : cutTile == 6
             ? vec3(0.10, 0.08, 0.04)
             : vec3(0.08, 0.05, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Stonebrick cactus sandstone night glow
     // (v6.341.0): tiles 17/20/21 dead at night.
@@ -15917,7 +15919,7 @@ void main() {
             : cutTile == 21
             ? vec3(0.11, 0.09, 0.05)
             : vec3(0.06, 0.07, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Water jungle night glow
     // (v6.343.0): tiles 11/25/26 dead at night.
@@ -15928,7 +15930,7 @@ void main() {
             : cutTile == 25
             ? vec3(0.04, 0.10, 0.03)
             : vec3(0.07, 0.08, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     // Fog soft knee (v6.419.0): smoothstep shaping
@@ -16159,6 +16161,8 @@ void main() {
         discard;
     }
     vec3 col = c.rgb * vShade * uBright * uSunTint;
+    float nightT45 = clamp((1.05 - uBright) / 0.45, 0.0, 1.0);
+    float nightKnee45 = 0.45 * nightT45 * nightT45 * (3.0 - 2.0 * nightT45); // Night knee (v6.463.0)
     float nightT60 = clamp((1.05 - uBright) / 0.6, 0.0, 1.0);
     float nightKnee60 = 0.6 * nightT60 * nightT60 * (3.0 - 2.0 * nightT60); // Night knee (v6.461.0)
     float nightT55 = clamp((1.05 - uBright) / 0.55, 0.0, 1.0);
@@ -16492,7 +16496,7 @@ void main() {
             : cutTile == 64
             ? vec3(0.03, 0.12, 0.05)
             : vec3(0.04, 0.13, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Wheat night glow (v6.261.0): tiles
     // 37/38 were dead at night.
@@ -16500,7 +16504,7 @@ void main() {
         col += (cutTile == 37
             ? vec3(0.05, 0.11, 0.04)
             : vec3(0.14, 0.10, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Sprout berry crop night glow (v6.263.0):
     // tiles 35/36 were dead at night.
@@ -16508,7 +16512,7 @@ void main() {
         col += (cutTile == 35
             ? vec3(0.04, 0.12, 0.05)
             : vec3(0.12, 0.04, 0.07)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Bamboo mangrove sapling night glow
     // (v6.265.0): tiles 70/76/141 were dead
@@ -16520,7 +16524,7 @@ void main() {
             : cutTile == 76
             ? vec3(0.08, 0.10, 0.03)
             : vec3(0.05, 0.12, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Glow bloom mushroom stalactite night
     // glow (v6.267.0): tiles 139/140/74
@@ -16532,7 +16536,7 @@ void main() {
             : cutTile == 140
             ? vec3(0.04, 0.11, 0.13)
             : vec3(0.05, 0.06, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Leaf night glow (v6.269.0): tiles
     // 149/150 were dead at night.
@@ -16540,7 +16544,7 @@ void main() {
         col += (cutTile == 149
             ? vec3(0.02, 0.08, 0.03)
             : vec3(0.05, 0.12, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Ground bloom night glow (v6.271.0):
     // tiles 190-193 were dead at night.
@@ -16552,7 +16556,7 @@ void main() {
             : cutTile == 192
             ? vec3(0.08, 0.10, 0.13)
             : vec3(0.03, 0.11, 0.10)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Ground cover night glow (v6.273.0):
     // tiles 186-189 were dead at night.
@@ -16564,7 +16568,7 @@ void main() {
             : cutTile == 188
             ? vec3(0.08, 0.05, 0.06)
             : vec3(0.07, 0.05, 0.02)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Log night glow (v6.275.0): tiles
     // 151-155 were dead at night.
@@ -16578,7 +16582,7 @@ void main() {
             : cutTile == 154
             ? vec3(0.09, 0.07, 0.03)
             : vec3(0.06, 0.06, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Copper obsidian night glow (v6.277.0):
     // tiles 144/138 were dead at night.
@@ -16586,7 +16590,7 @@ void main() {
         col += (cutTile == 144
             ? vec3(0.13, 0.06, 0.02)
             : vec3(0.05, 0.03, 0.09)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Brick night glow (v6.279.0): tiles
     // 123/124 were dead at night.
@@ -16594,7 +16598,7 @@ void main() {
         col += (cutTile == 123
             ? vec3(0.03, 0.08, 0.03)
             : vec3(0.03, 0.05, 0.11)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Awning rail arch night glow (v6.281.0):
     // tiles 135-137 were dead at night.
@@ -16604,7 +16608,7 @@ void main() {
             : cutTile == 136
             ? vec3(0.08, 0.05, 0.02)
             : vec3(0.06, 0.06, 0.07)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Stair night glow (v6.283.0): tiles
     // 125/127/128 were dead at night.
@@ -16615,7 +16619,7 @@ void main() {
             : cutTile == 127
             ? vec3(0.03, 0.05, 0.11)
             : vec3(0.11, 0.06, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Stair cover night glow (v6.285.0):
     // tiles 129-131 were dead at night.
@@ -16625,7 +16629,7 @@ void main() {
             : cutTile == 130
             ? vec3(0.05, 0.10, 0.03)
             : vec3(0.03, 0.08, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Stair deep night glow (v6.287.0):
     // tiles 132-134 were dead at night.
@@ -16635,13 +16639,13 @@ void main() {
             : cutTile == 133
             ? vec3(0.11, 0.09, 0.04)
             : vec3(0.05, 0.05, 0.07)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Cabinet night glow (v6.289.0): tile
     // 126 was dead at night.
     if (cutTile == 126) {
         col += vec3(0.10, 0.07, 0.03) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Sakura maple night glow (v6.291.0):
     // tiles 69/71 were dead at night.
@@ -16649,7 +16653,7 @@ void main() {
         col += (cutTile == 69
             ? vec3(0.11, 0.05, 0.08)
             : vec3(0.11, 0.04, 0.02)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Mushroom snow night glow (v6.293.0):
     // tiles 77-79 were dead at night.
@@ -16659,7 +16663,7 @@ void main() {
             : cutTile == 78
             ? vec3(0.07, 0.04, 0.10)
             : vec3(0.07, 0.08, 0.10)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Wool night glow (v6.295.0): tiles
     // 92-95 were dead at night.
@@ -16671,7 +16675,7 @@ void main() {
             : cutTile == 94
             ? vec3(0.11, 0.09, 0.02)
             : vec3(0.03, 0.10, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Carpet night glow (v6.297.0): tiles
     // 103/104/119-122 were dead at night.
@@ -16688,7 +16692,7 @@ void main() {
             : cutTile == 121
             ? vec3(0.07, 0.03, 0.10)
             : vec3(0.08, 0.08, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Roof pillar beam night glow
     // (v6.299.0): tiles 96/98-101 dead.
@@ -16703,7 +16707,7 @@ void main() {
             : cutTile == 100
             ? vec3(0.09, 0.06, 0.03)
             : vec3(0.10, 0.07, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Shelf frame pot night glow
     // (v6.301.0): tiles 109-111 dead.
@@ -16713,7 +16717,7 @@ void main() {
             : cutTile == 110
             ? vec3(0.10, 0.07, 0.03)
             : vec3(0.04, 0.10, 0.05)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Table chair bench night glow
     // (v6.303.0): tiles 112-114 dead.
@@ -16723,7 +16727,7 @@ void main() {
             : cutTile == 113
             ? vec3(0.09, 0.06, 0.03)
             : vec3(0.08, 0.06, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Cabinet wall night glow
     // (v6.305.0): tiles 115-117 dead.
@@ -16733,7 +16737,7 @@ void main() {
             : cutTile == 116
             ? vec3(0.04, 0.09, 0.04)
             : vec3(0.10, 0.05, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Gate chimney stair night glow
     // (v6.307.0): tiles 105/106/118 dead.
@@ -16744,7 +16748,7 @@ void main() {
             : cutTile == 106
             ? vec3(0.10, 0.05, 0.04)
             : vec3(0.10, 0.07, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Colored glass night glow
     // (v6.309.0): tiles 107/108 dead at night.
@@ -16752,7 +16756,7 @@ void main() {
         col += (cutTile == 107
             ? vec3(0.03, 0.09, 0.10)
             : vec3(0.10, 0.05, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Pistonhead rail night glow
     // (v6.329.0): tiles 85/86/87 dead at night.
@@ -16761,7 +16765,7 @@ void main() {
         col += (cutTile == 85
             ? vec3(0.08, 0.07, 0.05)
             : vec3(0.06, 0.07, 0.09)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Piston rest night glow
     // (v6.327.0): tiles 82/83/84 dead at night.
@@ -16770,7 +16774,7 @@ void main() {
         col += (cutTile == 82
             ? vec3(0.04, 0.09, 0.04)
             : vec3(0.08, 0.07, 0.05)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Rain pistonface night glow
     // (v6.325.0): tiles 65/66/81 dead at night.
@@ -16779,7 +16783,7 @@ void main() {
         col += (cutTile == 81
             ? vec3(0.08, 0.07, 0.05)
             : vec3(0.03, 0.09, 0.04)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Plate lamp piston night glow
     // (v6.323.0): tiles 60/62/80 dead at night.
@@ -16788,7 +16792,7 @@ void main() {
         col += (cutTile == 62
             ? vec3(0.09, 0.07, 0.03)
             : vec3(0.07, 0.06, 0.05)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Farmland basalt night glow
     // (v6.321.0): tiles 33/34/75 dead at night.
@@ -16799,7 +16803,7 @@ void main() {
             : cutTile == 34
             ? vec3(0.06, 0.04, 0.03)
             : vec3(0.09, 0.06, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Ember signal night glow
     // (v6.319.0): tiles 52/56/58 dead at night.
@@ -16808,7 +16812,7 @@ void main() {
         col += (cutTile == 52
             ? vec3(0.13, 0.06, 0.02)
             : vec3(0.10, 0.03, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Iron deadbush falls night glow
     // (v6.317.0): tiles 39/44/48 dead at night.
@@ -16819,7 +16823,7 @@ void main() {
             : cutTile == 39
             ? vec3(0.10, 0.08, 0.06)
             : vec3(0.08, 0.06, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Glass ice wool night glow
     // (v6.315.0): tiles 9/22/28 dead at night.
@@ -16830,7 +16834,7 @@ void main() {
             : cutTile == 9
             ? vec3(0.06, 0.09, 0.10)
             : vec3(0.09, 0.09, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
     // Bed door chest night glow
     // (v6.313.0): tiles 23/24/29/31/46/47 dead.
@@ -16842,7 +16846,7 @@ void main() {
             : cutTile == 31
             ? vec3(0.10, 0.07, 0.03)
             : vec3(0.08, 0.05, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Slope powered cart night glow
@@ -16852,7 +16856,7 @@ void main() {
         col += (cutTile == 89
             ? vec3(0.11, 0.08, 0.02)
             : vec3(0.06, 0.07, 0.09)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Brick bedrock gravel night glow
@@ -16864,7 +16868,7 @@ void main() {
             : cutTile == 14
             ? vec3(0.05, 0.05, 0.07)
             : vec3(0.08, 0.07, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Grass dirt night glow
@@ -16876,7 +16880,7 @@ void main() {
             : cutTile == 1
             ? vec3(0.06, 0.08, 0.03)
             : vec3(0.09, 0.06, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Stone sand planks night glow
@@ -16888,7 +16892,7 @@ void main() {
             : cutTile == 4
             ? vec3(0.11, 0.09, 0.04)
             : vec3(0.10, 0.07, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Log leaves night glow
@@ -16900,7 +16904,7 @@ void main() {
             : cutTile == 6
             ? vec3(0.10, 0.08, 0.04)
             : vec3(0.08, 0.05, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Stonebrick cactus sandstone night glow
@@ -16912,7 +16916,7 @@ void main() {
             : cutTile == 21
             ? vec3(0.11, 0.09, 0.05)
             : vec3(0.06, 0.07, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Water jungle night glow
@@ -16924,7 +16928,7 @@ void main() {
             : cutTile == 25
             ? vec3(0.04, 0.10, 0.03)
             : vec3(0.07, 0.08, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water
@@ -17172,7 +17176,7 @@ void main() {
         col += (cutTile == 89
             ? vec3(0.11, 0.08, 0.02)
             : vec3(0.06, 0.07, 0.09)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Brick bedrock gravel night glow
@@ -17184,7 +17188,7 @@ void main() {
             : cutTile == 14
             ? vec3(0.05, 0.05, 0.07)
             : vec3(0.08, 0.07, 0.06)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Grass dirt night glow
@@ -17196,7 +17200,7 @@ void main() {
             : cutTile == 1
             ? vec3(0.06, 0.08, 0.03)
             : vec3(0.09, 0.06, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Stone sand planks night glow
@@ -17208,7 +17212,7 @@ void main() {
             : cutTile == 4
             ? vec3(0.11, 0.09, 0.04)
             : vec3(0.10, 0.07, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Log leaves night glow
@@ -17220,7 +17224,7 @@ void main() {
             : cutTile == 6
             ? vec3(0.10, 0.08, 0.04)
             : vec3(0.08, 0.05, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Stonebrick cactus sandstone night glow
@@ -17232,7 +17236,7 @@ void main() {
             : cutTile == 21
             ? vec3(0.11, 0.09, 0.05)
             : vec3(0.06, 0.07, 0.08)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Water jungle night glow
@@ -17244,7 +17248,7 @@ void main() {
             : cutTile == 25
             ? vec3(0.04, 0.10, 0.03)
             : vec3(0.07, 0.08, 0.03)) *
-            clamp(1.05 - uBright, 0.0, 0.45);
+            nightKnee45;
     }
 
     // Fine tier (v4.0.0): sun shadow (PCF 3x3), water

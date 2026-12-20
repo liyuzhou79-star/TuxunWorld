@@ -24,8 +24,8 @@ class V64550Test {
             "Sun fog knee (v6.455.0)").size == 5)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 613"))
+        assertTrue(gradle.contains("versionCode = 614"))
         assertTrue(gradle.contains(
-            "versionName = \"6.462.0\""))
+            "versionName = \"6.463.0\""))
     }
 }
