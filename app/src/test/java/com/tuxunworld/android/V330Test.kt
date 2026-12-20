@@ -80,7 +80,7 @@ class V330Test {
                 MapView.clampScale(scale)
             )
             var cell = 1
-            while (cell * scale < 4f && cell < 512) cell *= 2
+            while (cell * scale < 4f && cell < 131072) cell *= 2 // v6.505 global span
             assertEquals(cell, MapView.cellBlocks(scale))
             checked += 2
             for (w in listOf(0, 320, 1080, 2400)) {

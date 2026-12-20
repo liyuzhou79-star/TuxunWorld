@@ -225,7 +225,7 @@ class V6110Test {
         assertFalse(mapView.contains("drawPlaceLabels(canvas"))
         assertFalse(mapView.contains("drawTapPopup(canvas"))
         assertTrue(mapView.contains("Template maps: no legend"))
-        assertTrue(mapView.contains("!w.isEarth && key !in explored"))
+        assertTrue(mapView.contains("!w.isEarth && !w.isEarth1to1 && key !in explored")) // v6.505
         val engine = src("MapEngine.kt")
         assertTrue(engine.contains("templateSample"))
         assertTrue(engine.contains("if (w.isEarth)"))

@@ -40,7 +40,7 @@ class V6850Test {
             "app/src/main/java/com/tuxunworld/android/MapView.kt"
         ).readText()
         assertTrue(map.contains("private var legendOpen = false"))
-        assertTrue(map.contains("if (!w.isEarth)"))
+        assertTrue(map.contains("if (!w.isEarth && !w.isEarth1to1)")) // v6.505
         assertTrue(map.contains("drawLegend(canvas)"))
         assertFalse(map.contains("当前视口分布"))
     }
