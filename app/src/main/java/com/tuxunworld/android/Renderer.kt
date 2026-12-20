@@ -15951,7 +15951,8 @@ void main() {
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
-    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
+    fadeFog = fadeFog * fadeFog * fadeFog *
+        (fadeFog * (fadeFog * 6.0 - 15.0) + 10.0); // Chunk fade knee (v6.457.0) quintic (v6.495.0)
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     // Dither (v6.213.0): sub-LSB screen hash breaks
     // fog-gradient banding on the 8-bit framebuffer.
@@ -16018,7 +16019,8 @@ void main() {
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
-    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
+    fadeFog = fadeFog * fadeFog * fadeFog *
+        (fadeFog * (fadeFog * 6.0 - 15.0) + 10.0); // Chunk fade knee (v6.457.0) quintic (v6.495.0)
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     // Fallback dither (v6.363.0): same fog banding
     // break as the main fragment.
@@ -17066,7 +17068,8 @@ void main() {
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
-    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
+    fadeFog = fadeFog * fadeFog * fadeFog *
+        (fadeFog * (fadeFog * 6.0 - 15.0) + 10.0); // Chunk fade knee (v6.457.0) quintic (v6.495.0)
     float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
     if (uQuality >= 2.0) {
         // Height fog hugs the ground plane; sun inscatter
@@ -17415,7 +17418,8 @@ void main() {
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
-    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
+    fadeFog = fadeFog * fadeFog * fadeFog *
+        (fadeFog * (fadeFog * 6.0 - 15.0) + 10.0); // Chunk fade knee (v6.457.0) quintic (v6.495.0)
     float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
     if (uQuality >= 2.0) {
         float hfDist = 1.0 - exp(-vDist * 0.0016);
@@ -17541,7 +17545,8 @@ void main() {
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
-    fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
+    fadeFog = fadeFog * fadeFog * fadeFog *
+        (fadeFog * (fadeFog * 6.0 - 15.0) + 10.0); // Chunk fade knee (v6.457.0) quintic (v6.495.0)
     col = mix(col, uFogColor,
         clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
     // Fallback dither (v6.363.0): same fog banding
