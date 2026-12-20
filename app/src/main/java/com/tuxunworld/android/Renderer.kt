@@ -15945,7 +15945,8 @@ void main() {
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     // Fog soft knee (v6.419.0): smoothstep shaping
     // keeps mid-distance clearer, ring still caps far.
-    fog = fog * fog * (3.0 - 2.0 * fog);
+    fog = fog * fog * fog *
+        (fog * (fog * 6.0 - 15.0) + 10.0); // Fog density knee (v6.491.0)
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
@@ -16011,7 +16012,8 @@ void main() {
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     // Fog soft knee (v6.419.0): smoothstep shaping
     // keeps mid-distance clearer, ring still caps far.
-    fog = fog * fog * (3.0 - 2.0 * fog);
+    fog = fog * fog * fog *
+        (fog * (fog * 6.0 - 15.0) + 10.0); // Fog density knee (v6.491.0)
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
@@ -17058,7 +17060,8 @@ void main() {
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     // Fog soft knee (v6.419.0): smoothstep shaping
     // keeps mid-distance clearer, ring still caps far.
-    fog = fog * fog * (3.0 - 2.0 * fog);
+    fog = fog * fog * fog *
+        (fog * (fog * 6.0 - 15.0) + 10.0); // Fog density knee (v6.491.0)
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
@@ -17406,7 +17409,8 @@ void main() {
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     // Fog soft knee (v6.419.0): smoothstep shaping
     // keeps mid-distance clearer, ring still caps far.
-    fog = fog * fog * (3.0 - 2.0 * fog);
+    fog = fog * fog * fog *
+        (fog * (fog * 6.0 - 15.0) + 10.0); // Fog density knee (v6.491.0)
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
@@ -17531,7 +17535,8 @@ void main() {
     float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
     // Fog soft knee (v6.419.0): smoothstep shaping
     // keeps mid-distance clearer, ring still caps far.
-    fog = fog * fog * (3.0 - 2.0 * fog);
+    fog = fog * fog * fog *
+        (fog * (fog * 6.0 - 15.0) + 10.0); // Fog density knee (v6.491.0)
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
     ring = ring * ring * ring *
         (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)

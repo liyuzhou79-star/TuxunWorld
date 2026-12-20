@@ -412,8 +412,8 @@ class V430Test {
     @Test
     fun versionGuard() {
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 641"))
-        assertTrue(gradle.contains("versionName = \"6.490.0\""))
+        assertTrue(gradle.contains("versionCode = 642"))
+        assertTrue(gradle.contains("versionName = \"6.491.0\""))
     }
 
     // ---- v4.3.0 defect batch: plants + water ----

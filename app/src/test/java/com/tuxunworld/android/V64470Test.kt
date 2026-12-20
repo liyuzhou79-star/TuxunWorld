@@ -23,8 +23,8 @@ class V64470Test {
         assertTrue(ren.split("Cutout knee (v6.447.0)").size == 6)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 641"))
+        assertTrue(gradle.contains("versionCode = 642"))
         assertTrue(gradle.contains(
-            "versionName = \"6.490.0\""))
+            "versionName = \"6.491.0\""))
     }
 }
