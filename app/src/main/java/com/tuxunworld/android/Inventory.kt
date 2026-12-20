@@ -137,11 +137,10 @@ class Inventory {
             val item = if (kvColon > segStart &&
                 kvColon < segEnd &&
                 colon2 !in segStart until segEnd
-            ) text.substring(segStart, kvColon)
-                .toIntOrNull() else null
+            ) parseIntRange(text, segStart, kvColon)
+                else null
             val amount = if (item != null) {
-                text.substring(kvColon + 1, segEnd)
-                    .toIntOrNull()
+                parseIntRange(text, kvColon + 1, segEnd)
             } else null
             if (item != null && amount != null &&
                 item > 0 && amount > 0 &&
@@ -170,6 +169,40 @@ class Inventory {
         /** One stack holds at most this many (v1.17.0). Totals in
          *  old saves are unchanged; only display/drop split by it. */
         const val MAX_STACK = 64
+
+        /**
+         * Int range parse (v6.460.0): parse
+         * text[start, end) with exactly the
+         * toIntOrNull contract (sign, unicode
+         * digits, overflow to null) but no
+         * substring allocation on decode paths.
+         */
+        fun parseIntRange(
+            text: String, start: Int, end: Int
+        ): Int? {
+            if (start >= end) return null
+            var i = start
+            var neg = false
+            when (text[i]) {
+                '-' -> { neg = true; i++ }
+                '+' -> i++
+            }
+            if (i >= end) return null
+            var result = 0
+            val limit = if (neg) Int.MIN_VALUE
+                else -Int.MAX_VALUE
+            val multmin = limit / 10
+            while (i < end) {
+                val d = Character.digit(text[i], 10)
+                if (d < 0) return null
+                if (result < multmin) return null
+                result *= 10
+                if (result < limit + d) return null
+                result -= d
+                i++
+            }
+            return if (neg) result else -result
+        }
 
         /**
          * Known item (v6.168.0): placeable blocks, the
@@ -237,8 +270,8 @@ class Inventory {
                     val segEnd = if (comma < 0) {
                         text.length
                     } else comma
-                    val v = text.substring(segStart, segEnd)
-                        .toIntOrNull() ?: 0
+                    val v = parseIntRange(
+                        text, segStart, segEnd) ?: 0
                     segStart = if (comma < 0) {
                         text.length + 1
                     } else comma + 1
@@ -449,8 +482,8 @@ object BagSlots {
                 val segEnd = if (comma < 0) {
                     text.length
                 } else comma
-                val v = text.substring(segStart, segEnd)
-                    .toIntOrNull() ?: 0
+                val v = Inventory.parseIntRange(
+                    text, segStart, segEnd) ?: 0
                 segStart = if (comma < 0) {
                     text.length + 1
                 } else comma + 1
