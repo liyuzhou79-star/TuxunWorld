@@ -116,6 +116,22 @@ object Earth1to1 {
     }
 
     /** Snow line elevation in metres at a latitude. */
+    // ESA WorldCover 11类基色（§13真实地表着色；建筑50/农田40自然化后着色）
+    fun coverColorArgb(cls: Int): Int = when (cls) {
+        10 -> 0xFF1E5C2E.toInt()
+        20 -> 0xFF6B7F3A.toInt()
+        30 -> 0xFF8FBF5A.toInt()
+        40 -> 0xFFA8C46A.toInt()
+        50 -> 0xFF7FA65C.toInt()
+        60 -> 0xFFD6B26A.toInt()
+        70 -> 0xFFF2F4F6.toInt()
+        80 -> 0xFF1D5FA8.toInt()
+        90 -> 0xFF3E8E6E.toInt()
+        95 -> 0xFF14452E.toInt()
+        100 -> 0xFF8A9484.toInt()
+        else -> 0xFF6E9A4E.toInt()
+    }
+
     fun snowLineM(lat: Double): Int {
         val a = abs(lat)
         return (5200.0 * (1.0 - a / 90.0)).toInt()
