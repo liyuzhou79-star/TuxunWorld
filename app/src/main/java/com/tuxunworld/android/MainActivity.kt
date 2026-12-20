@@ -4905,7 +4905,10 @@ class MainActivity : Activity() {
      * stall entry.
      */
     private fun loadEarthTilePackCache() {
-        if (EarthTiles.TilePack.count() > 0) return
+        if (EarthTiles.TilePack.count() > 0) {
+            installFineElevHook()
+            return
+        }
         val dir = File(filesDir, "earth-tiles")
         val files = dir.listFiles() ?: return
         var loaded = 0
@@ -4932,7 +4935,74 @@ class MainActivity : Activity() {
                 // Skip corrupt tile, keep entering.
             }
         }
+        if (loaded == 0) loadEarthElevPack()
+        installFineElevHook()
     }
+
+    /** Route Earth generation through fine tiles. */
+    private fun installFineElevHook() {
+        if (EarthTiles.TilePack.count() == 0) return
+        Earth1to1.fineElev = { x, z ->
+            EarthTiles.TilePack.elevAtLocal(x, z)
+        }
+    }
+
+    private fun earthElevPackFile(): File = File(
+        File(filesDir, "template-packs"),
+        EarthPacks.MEIZHOU_ELEV.file
+    )
+
+    /**
+     * Load the Meizhou fine-elevation region pack
+     * (v6.509.0): SHA-256 verify, parse TWET1, write
+     * each tile to filesDir/earth-tiles and register.
+     * Corrupt pack is deleted, never registered, and
+     * never blocks entry (L0 fallback stays).
+     */
+    private fun loadEarthElevPack() {
+        val f = earthElevPackFile()
+        if (!f.isFile || f.length() == 0L) return
+        try {
+            val bytes = f.readBytes()
+            if (!EarthPacks.verify(
+                    bytes, EarthPacks.MEIZHOU_ELEV
+                )
+            ) {
+                f.delete()
+                return
+            }
+            val tiles = EarthTiles.TilePack
+                .parseRegionPack(bytes)
+            if (tiles.isEmpty()) {
+                f.delete()
+                return
+            }
+            val dir = File(filesDir, "earth-tiles")
+            dir.mkdirs()
+            for (t in tiles) {
+                File(
+                    dir,
+                    EarthTiles.TilePack.fileName(
+                        t.level, t.tx, t.tz
+                    )
+                ).writeBytes(t.gz)
+                EarthTiles.TilePack.register(
+                    t.level, t.tx, t.tz, t.tile
+                )
+            }
+            installFineElevHook()
+        } catch (e: Throwable) {
+            // Corrupt pack must never block entry.
+        }
+    }
+
+    private fun downloadEarthElevPack(
+        onProgress: (Int) -> Unit
+    ) = downloadTemplatePack(
+        EarthPacks.MEIZHOU_ELEV.url,
+        earthElevPackFile(), "earth_elev.tmp",
+        onProgress, EarthPacks.MEIZHOU_ELEV.sha256
+    )
 
     private fun loadEarthCityPack() {
         if (EarthCity.data != null) return
@@ -7460,6 +7530,57 @@ class MainActivity : Activity() {
             refreshCityPack()
             layout.addView(cityLabel)
             layout.addView(cityButton)
+        }
+        if (entry.id == Earth1to1.TEMPLATE_ID) {
+            loadEarthElevPack()
+            val elevLabel = TextView(this)
+            elevLabel.textSize = fs(15f)
+            val elevButton = Button(this)
+            elevButton.stateListAnimator = null
+            elevButton.isAllCaps = false
+            elevButton.setTextColor(Color.WHITE)
+            elevButton.background = pixelState(
+                0xE63E8E41.toInt(), 0xE62E6E31.toInt()
+            )
+            fun refreshElevPack() {
+                val n = EarthTiles.TilePack.count()
+                if (earthElevPackFile().isFile && n > 0) {
+                    elevLabel.text = "梅州细高程包已下载" +
+                        "（" + n + " 片真实高程瓦片，" +
+                        "覆盖梅州周边约78×78公里，" +
+                        "约30米级）"
+                    elevButton.visibility = View.GONE
+                } else {
+                    elevLabel.text =
+                        EarthPacks.MEIZHOU_ELEV.detail +
+                            "，约4.5MB"
+                    elevButton.text = "下载梅州细高程包"
+                    elevButton.visibility = View.VISIBLE
+                }
+            }
+            elevButton.setOnClickListener {
+                elevButton.isEnabled = false
+                elevLabel.text = "正在下载梅州细高程包…"
+                downloadEarthElevPack { pct ->
+                    when {
+                        pct < 0 -> {
+                            elevButton.isEnabled = true
+                            elevLabel.text =
+                                "下载失败，检查网络后重试"
+                        }
+                        pct >= 100 -> {
+                            loadEarthElevPack()
+                            refreshElevPack()
+                        }
+                        else -> elevLabel.text =
+                            "正在下载梅州细高程包… " +
+                                pct + "%"
+                    }
+                }
+            }
+            refreshElevPack()
+            layout.addView(elevLabel)
+            layout.addView(elevButton)
         }
         val scroll = ScrollView(this)
         scroll.isVerticalScrollBarEnabled = true

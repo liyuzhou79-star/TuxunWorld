@@ -60,11 +60,34 @@ object EarthPacks {
             "（OpenStreetMap，约 0.1MB，按需下载）"
     )
 
-    val CATALOG = listOf(PLACES_L1, MEIZHOU_CITY)
+    /**
+     * Meizhou fine-elevation region pack (v6.509.0):
+     * Terrarium z12 real elevation (~30 m class)
+     * resampled to tile-pyramid level 7, 16 tiles
+     * covering ~78x78 km around spawn. TWET1
+     * container, unpacks to filesDir/earth-tiles.
+     * Attribution in CREDITS.
+     */
+    val MEIZHOU_ELEV = Pack(
+        id = "meizhou_elev",
+        file = "earth_meizhou_elev",
+        url = "https://github.com/liyuzhou79-star/" +
+            "TuxunWorld/releases/download/v6.509.0/" +
+            "earth_meizhou_elev",
+        sha256 = "8a62eaf395358c318dbfc45fafe6993719bed402ee278f0c9505da4402e61324",
+        approxBytes = 4_470_000L,
+        label = "梅州细高程包",
+        detail = "梅州周边约78×78公里真实高程" +
+            "（约30米级，Terrarium，按需下载）"
+    )
+
+    val CATALOG = listOf(
+        PLACES_L1, MEIZHOU_CITY, MEIZHOU_ELEV
+    )
 
     /** Hard cap so a bad pack cannot OOM the parser. */
     const val MAX_PLACES = 60_000
-    const val MAX_PACK_BYTES = 8_000_000L
+    const val MAX_PACK_BYTES = 16_000_000L
 
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256")

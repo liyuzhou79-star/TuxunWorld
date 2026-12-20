@@ -451,8 +451,24 @@ object Earth1to1 {
     fun latAtLocal(z: Int): Double =
         (SPAWN_LAT - z / M_PER_DEG_LAT)
             .coerceIn(-85.0, 85.0)
-    fun elevAtLocal(x: Int, z: Int): Float =
+    /**
+     * Fine-elevation sampler hook (v6.509.0): set by
+     * MainActivity once a regional tile pack is
+     * registered; returns null outside pack coverage.
+     * Only Earth paths call [elevAtLocal], so the main
+     * world never sees this. No pack = pure L0, the
+     * pre-pack terrain byte-identical.
+     */
+    @Volatile
+    var fineElev: ((Int, Int) -> Float?)? = null
+
+    /** L0-grid elevation only (map fallback path). */
+    fun coarseElevAtLocal(x: Int, z: Int): Float =
         coarseElevM(lonAtLocal(x), latAtLocal(z))
+
+    fun elevAtLocal(x: Int, z: Int): Float =
+        fineElev?.invoke(x, z)
+            ?: coarseElevAtLocal(x, z)
     /** Compressed height offset from sea level. */
     fun heightOffset(elevM: Float): Int {
         val a = kotlin.math.abs(elevM.toDouble())

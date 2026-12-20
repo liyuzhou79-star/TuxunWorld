@@ -27,8 +27,8 @@ class V65020Test {
         assertTrue(Earth1to1.coverColorArgb(999) == 0xFF6E9A4E.toInt())
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 659"))
+        assertTrue(gradle.contains("versionCode = 660"))
         assertTrue(gradle.contains(
-            "versionName = \"6.508.0\""))
+            "versionName = \"6.509.0\""))
     }
 }

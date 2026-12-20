@@ -252,16 +252,16 @@ class V65080Test {
         assertTrue(globe.contains("r > 700f"))
         val tiles = mainFile("EarthTiles.kt")
         // Honest bound stated in code, no fake 8K data.
-        assertTrue(tiles.contains("no fine pack is hosted"))
+        assertTrue(tiles.contains("Meizhou regional"))
     }
 
     @Test
     fun versionPin() {
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
-        assertTrue(gradle.contains("versionCode = 659"))
+        assertTrue(gradle.contains("versionCode = 660"))
         assertTrue(
-            gradle.contains("versionName = \"6.508.0\"")
+            gradle.contains("versionName = \"6.509.0\"")
         )
     }
 }

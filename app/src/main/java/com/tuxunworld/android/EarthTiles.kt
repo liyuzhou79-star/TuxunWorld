@@ -28,8 +28,11 @@ import kotlin.math.floor
  * measured). Finer measured data arrives as tile
  * packs: [TilePack] is the on-disk format and cache
  * flow (gzip int16 elevation tile, SHA-256 pinned via
- * EarthPacks when hosted); no fine pack is hosted yet,
- * so nothing here claims 8K measured data.
+ * EarthPacks). Since v6.509.0 the Meizhou regional
+ * pack (Terrarium z12, ~30 m class, ~78x78 km) is
+ * hosted as a Release asset; outside its coverage
+ * the L0 grid still rules, so nothing here claims
+ * global fine or 8K measured data.
  *
  * Isolation: only the Earth 1:1 map uses this. Main
  * world and template maps keep the single-bitmap path
@@ -227,7 +230,8 @@ object EarthTiles {
         val gw = TILE_PX * sub + 1
         val x0 = tx * span
         val z0 = tz * span
-        val pack = TilePack.tile(level, wrapTx(level, tx), tz)
+        val useFine = mpp <= 200.0 &&
+            TilePack.count() > 0
         val grid = FloatArray(gw * gw)
         var gy = 0
         while (gy < gw) {
@@ -235,16 +239,15 @@ object EarthTiles {
             var gx = 0
             while (gx < gw) {
                 val wx = x0 + gx * (mpp / sub)
-                grid[gy * gw + gx] = if (pack != null) {
-                    pack.elevAt(
-                        (gx / sub).coerceAtMost(TILE_PX - 1),
-                        (gy / sub).coerceAtMost(TILE_PX - 1)
-                    )
-                } else {
-                    Earth1to1.elevAtLocal(
-                        wx.toInt(), wz.toInt()
-                    )
-                }
+                grid[gy * gw + gx] =
+                    (if (useFine) {
+                        TilePack.elevAtLocal(
+                            wx.toInt(), wz.toInt()
+                        )
+                    } else null) ?: Earth1to1
+                        .coarseElevAtLocal(
+                            wx.toInt(), wz.toInt()
+                        )
                 gx++
             }
             gy++
@@ -489,17 +492,17 @@ object EarthTiles {
     // ---- Fine tile pack format + cache flow ----
 
     /**
-     * Downloaded fine-elevation tile pack (phase 1
-     * format/flow; no pack hosted yet). One file per
+     * Downloaded fine-elevation tiles. One file per
      * tile in filesDir/earth-tiles named
      * "t<level>_<tx>_<tz>", gzip of TILE_PX^2 big-endian
-     * int16 metres. When a tile is registered here the
-     * sampler uses it instead of the L0 grid, so a
-     * future regional pack (30 m elevation) drops in
-     * without renderer changes. Downloads verify
-     * SHA-256 through EarthPacks before registration;
-     * corrupt files are rejected by [parse] size check
-     * and never registered.
+     * int16 metres; regional packs ship as one TWET1
+     * container (see [parseRegionPack]) and unpack to
+     * those files. Registered tiles win over the L0
+     * grid in [elevAtLocal]; outside coverage it
+     * returns null and callers fall back to L0.
+     * Downloads verify SHA-256 through EarthPacks
+     * before registration; corrupt files are rejected
+     * by [parse] size check and never registered.
      */
     object TilePack {
         class Tile(val elev: ShortArray) {
@@ -549,5 +552,102 @@ object EarthTiles {
 
         @Synchronized
         fun clearForTest() = tiles.clear()
+
+        /** One tile entry of a TWET1 region pack. */
+        class RegionTile(
+            val level: Int, val tx: Int, val tz: Int,
+            val gz: ByteArray, val tile: Tile
+        )
+
+        /**
+         * Parse a TWET1 region pack: magic "TWET1\n",
+         * int32 BE count, then per tile int8 level,
+         * int32 BE tx/tz/len and the gzip tile bytes.
+         * Any malformation rejects the whole pack
+         * (empty list) -- a half-registered region
+         * would seam against L0 mid-hill.
+         */
+        fun parseRegionPack(
+            bytes: ByteArray
+        ): List<RegionTile> {
+            fun i32(o: Int): Int =
+                ((bytes[o].toInt() and 0xFF) shl 24) or
+                    ((bytes[o + 1].toInt() and 0xFF)
+                        shl 16) or
+                    ((bytes[o + 2].toInt() and 0xFF)
+                        shl 8) or
+                    (bytes[o + 3].toInt() and 0xFF)
+            val magic = "TWET1\n"
+            if (bytes.size < 10) return emptyList()
+            for (i in magic.indices) {
+                if (bytes[i] != magic[i].code.toByte()) {
+                    return emptyList()
+                }
+            }
+            val count = i32(6)
+            if (count !in 1..256) return emptyList()
+            val out = ArrayList<RegionTile>(count)
+            var o = 10
+            repeat(count) {
+                if (o + 13 > bytes.size) {
+                    return emptyList()
+                }
+                val level = bytes[o].toInt()
+                val tx = i32(o + 1)
+                val tz = i32(o + 5)
+                val len = i32(o + 9)
+                o += 13
+                if (level !in 0..MAX_LEVEL ||
+                    len !in 1..2_000_000 ||
+                    o + len > bytes.size
+                ) return emptyList()
+                val gz = bytes.copyOfRange(o, o + len)
+                o += len
+                val tile = parse(gz.inputStream())
+                    ?: return emptyList()
+                out.add(RegionTile(level, tx, tz, gz, tile))
+            }
+            if (o != bytes.size) return emptyList()
+            return out
+        }
+
+        /**
+         * Fine elevation at local metres, bilinear
+         * inside the finest registered tile covering
+         * the point; null outside coverage (caller
+         * falls back to the L0 grid). Tile pixels are
+         * cell centres, matching the bake.
+         */
+        fun elevAtLocal(x: Int, z: Int): Float? {
+            var level = MAX_LEVEL
+            while (level >= 0) {
+                val span = tileSpanM(level)
+                val tx = floor(x / span).toInt()
+                val tz = floor(z / span).toInt()
+                val t = tile(level, wrapTx(level, tx), tz)
+                if (t != null) {
+                    val mpp = metresPerPixel(level)
+                    val fx = ((x - tx * span) / mpp - 0.5)
+                        .coerceIn(0.0, TILE_PX - 1.0)
+                    val fz = ((z - tz * span) / mpp - 0.5)
+                        .coerceIn(0.0, TILE_PX - 1.0)
+                    val x0 = floor(fx).toInt()
+                    val z0 = floor(fz).toInt()
+                    val x1 = minOf(x0 + 1, TILE_PX - 1)
+                    val z1 = minOf(z0 + 1, TILE_PX - 1)
+                    val ax = (fx - x0).toFloat()
+                    val az = (fz - z0).toFloat()
+                    val a = t.elevAt(x0, z0)
+                    val b = t.elevAt(x1, z0)
+                    val c = t.elevAt(x0, z1)
+                    val d = t.elevAt(x1, z1)
+                    return a + (b - a) * ax +
+                        (c - a) * az +
+                        (a - b - c + d) * ax * az
+                }
+                level--
+            }
+            return null
+        }
     }
 }

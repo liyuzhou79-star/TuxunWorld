@@ -416,3 +416,11 @@ https://github.com/tilezen/joerd/blob/master/docs/data-sources.md）
   Natural Earth 50m（https://www.naturalearthdata.com/，公有领域），
   经 world-atlas 拓扑提取共享国界弧、简化约 1 公里离线烘焙，
   脚本 tools/bake_earth_borders.py。
+
+- 梅州细高程包 earth_meizhou_elev（v6.509.0，地球 1:1 模板按需下载，
+  不随 APK 分发）：高程来自 Mapzen/Tilezen Terrarium 地形瓦片 z12
+  （SRTM/GMTED/ETOPO 公开高程合成，源分辨率约 30 米级，开放数据，
+  署名见 https://github.com/tilezen/joerd/blob/master/docs/data-sources.md），
+  覆盖梅州出生点周边约 78×78 公里，离线重采样为瓦片金字塔第 7 级
+  （38.2 米/像素）16 片高程瓦片，脚本 tools/bake_earth_meizhou_elev.py，
+  2026-12-21 构建。源数据个别空洞尖峰（内陆负高程格）以邻近格填充。
