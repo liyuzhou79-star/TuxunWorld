@@ -22,7 +22,7 @@ class V6220Test {
 
     @Test
     fun catalogAndSearch() {
-        assertEquals(4, TemplateLibrary.CATALOG.size)
+        assertEquals(5, TemplateLibrary.CATALOG.size) // v6.500 earth entry
         val sh = TemplateLibrary.CATALOG.first {
             it.id == EarthTemplate.SHANGHAI
         }

@@ -21,7 +21,7 @@ class V6160Test {
 
     @Test
     fun searchStacksOnChips() {
-        assertEquals(4, TemplateLibrary.search("", "全部").size)
+        assertEquals(5, TemplateLibrary.search("", "全部").size) // v6.500
         assertEquals(2, TemplateLibrary.search("北京", "全部").size)
         assertEquals(1, TemplateLibrary.search("冰岛", "全部").size)
         assertEquals(3, TemplateLibrary.search("城市", "亚洲").size)

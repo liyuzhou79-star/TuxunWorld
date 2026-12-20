@@ -63,7 +63,7 @@ class V6110Test {
 
     @Test
     fun catalogDelistedAndAssetsGone() {
-        assertEquals(4, TemplateLibrary.CATALOG.size)
+        assertEquals(5, TemplateLibrary.CATALOG.size) // v6.500 earth entry
         assertEquals("冰岛", TemplateLibrary.CATALOG[0].name)
         assertTrue(
             TemplateLibrary.CATALOG.none {

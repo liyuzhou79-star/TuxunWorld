@@ -24,7 +24,7 @@ class V6100Test {
 
     @Test
     fun catalogAndFilters() {
-        assertEquals(4, TemplateLibrary.CATALOG.size)
+        assertEquals(5, TemplateLibrary.CATALOG.size) // v6.500 earth entry
         assertTrue(
             TemplateLibrary.filter("全部").size == 4
         )
