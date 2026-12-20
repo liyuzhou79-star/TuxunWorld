@@ -367,16 +367,17 @@ object ExploredMap {
         if (text.isNullOrEmpty()) return out
         // Scalar explored decode (v6.454.0):
         // semicolon/comma indices, no split list.
+        // Int range parse (v6.470.0): no substring.
         var start = 0
         while (start <= text.length) {
             val semi = text.indexOf(';', start)
             val end = if (semi < 0) text.length else semi
             val comma = text.indexOf(',', start)
             if (comma > start && comma < end) {
-                val cx = text.substring(start, comma)
-                    .toIntOrNull()
-                val cz = text.substring(comma + 1, end)
-                    .toIntOrNull()
+                val cx = Inventory.parseIntRange(
+                    text, start, comma)
+                val cz = Inventory.parseIntRange(
+                    text, comma + 1, end)
                 if (cx != null && cz != null &&
                     !(cx < -1000000 || cx > 1000000 ||
                         cz < -1000000 || cz > 1000000)
