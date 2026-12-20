@@ -302,8 +302,6 @@ class SaveStore(private val dir: File) {
          */
         const val MAX_META_BYTES = 2 * 1024 * 1024L
         const val MAX_WORLD_FILE_BYTES = 64L * 1024 * 1024
-        // Regex hoist (v6.426.0): compiled once.
-        private val NAME_BAD_CHARS = Regex("[\\r\\n=]")
         // Summary keys hoist (v6.474.0): built once.
         private val SUMMARY_WANTED = setOf(
             "name", "seed", "updatedAt",
@@ -313,8 +311,41 @@ class SaveStore(private val dir: File) {
         )
 
         fun sanitizeName(name: String): String {
-            val cleaned = name.replace(NAME_BAD_CHARS, " ").trim()
-            return if (cleaned.isEmpty()) "未命名世界" else cleaned.take(40)
+            // Manual scan (v6.488.0): no Regex
+            // matcher or replace/trim copies on
+            // every save-list decode; bad chars
+            // become spaces, bounds and the
+            // 40-char cap are unchanged.
+            var start = 0
+            var end = name.length
+            while (start < end &&
+                (name[start].isWhitespace() ||
+                    name[start] == '=')
+            ) start++
+            while (end > start &&
+                (name[end - 1].isWhitespace() ||
+                    name[end - 1] == '=')
+            ) end--
+            if (start >= end) return "未命名世界"
+            val capped = minOf(end, start + 40)
+            var bad = false
+            for (i in start until capped) {
+                val c = name[i]
+                if (c == '\r' || c == '\n' || c == '=') {
+                    bad = true
+                    break
+                }
+            }
+            if (!bad) return name.substring(start, capped)
+            val sb = StringBuilder(capped - start)
+            for (i in start until capped) {
+                val c = name[i]
+                sb.append(
+                    if (c == '\r' || c == '\n' || c == '=')
+                        ' ' else c
+                )
+            }
+            return sb.toString()
         }
 
         /** Human size: B / KB / MB / GB with one decimal where useful. */

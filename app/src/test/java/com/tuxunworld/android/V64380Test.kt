@@ -24,8 +24,8 @@ class V64380Test {
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/Villager.kt").readText().contains("split(\";\")"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 638"))
+        assertTrue(gradle.contains("versionCode = 639"))
         assertTrue(gradle.contains(
-            "versionName = \"6.487.0\""))
+            "versionName = \"6.488.0\""))
     }
 }
