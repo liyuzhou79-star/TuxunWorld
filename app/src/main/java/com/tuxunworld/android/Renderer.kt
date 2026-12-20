@@ -15945,6 +15945,8 @@ void main() {
     // keeps mid-distance clearer, ring still caps far.
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    ring = ring * ring * ring *
+        (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
     fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
@@ -16009,6 +16011,8 @@ void main() {
     // keeps mid-distance clearer, ring still caps far.
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    ring = ring * ring * ring *
+        (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
     fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     col = mix(col, uFogColor, clamp(max(max(fog, ring), fadeFog), 0.0, 1.0));
@@ -17046,6 +17050,8 @@ void main() {
     // keeps mid-distance clearer, ring still caps far.
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    ring = ring * ring * ring *
+        (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
     fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
@@ -17380,6 +17386,8 @@ void main() {
     // keeps mid-distance clearer, ring still caps far.
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    ring = ring * ring * ring *
+        (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
     fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     float fogAmt = clamp(max(max(fog, ring), fadeFog), 0.0, 1.0);
@@ -17497,6 +17505,8 @@ void main() {
     // keeps mid-distance clearer, ring still caps far.
     fog = fog * fog * (3.0 - 2.0 * fog);
     float ring = smoothstep(uFogStart, uFogEnd, vDist);
+    ring = ring * ring * ring *
+        (ring * (ring * 6.0 - 15.0) + 10.0); // Fog ring knee (v6.481.0)
     float fadeFog = 1.0 - uChunkFade;
     fadeFog = fadeFog * fadeFog * (3.0 - 2.0 * fadeFog); // Chunk fade knee (v6.457.0)
     col = mix(col, uFogColor,
