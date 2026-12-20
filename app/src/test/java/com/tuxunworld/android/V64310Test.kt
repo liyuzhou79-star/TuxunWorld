@@ -23,8 +23,8 @@ class V64310Test {
         assertTrue(ren.split("Sun halo (v6.431.0)").size == 5)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 622"))
+        assertTrue(gradle.contains("versionCode = 623"))
         assertTrue(gradle.contains(
-            "versionName = \"6.471.0\""))
+            "versionName = \"6.472.0\""))
     }
 }

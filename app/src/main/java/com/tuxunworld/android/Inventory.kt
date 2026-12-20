@@ -205,6 +205,38 @@ class Inventory {
         }
 
         /**
+         * Long range parse (v6.472.0): same
+         * contract as parseIntRange for Long
+         * fields (LAN seed), no substring.
+         */
+        fun parseLongRange(
+            text: String, start: Int, end: Int
+        ): Long? {
+            if (start >= end) return null
+            var i = start
+            var neg = false
+            when (text[i]) {
+                '-' -> { neg = true; i++ }
+                '+' -> i++
+            }
+            if (i >= end) return null
+            var result = 0L
+            val limit = if (neg) Long.MIN_VALUE
+                else -Long.MAX_VALUE
+            val multmin = limit / 10
+            while (i < end) {
+                val d = Character.digit(text[i], 10)
+                if (d < 0) return null
+                if (result < multmin) return null
+                result *= 10
+                if (result < limit + d) return null
+                result -= d
+                i++
+            }
+            return if (neg) result else -result
+        }
+
+        /**
          * Known item (v6.168.0): placeable blocks, the
          * item table, or an enchanted variant. Save
          * decode used to accept any positive id, so a

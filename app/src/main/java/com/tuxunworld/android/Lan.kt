@@ -229,20 +229,36 @@ object LanProtocol {
             trimmed.substring(starts[i], ends[i])
         fun partOrNull(i: Int): String? =
             if (i < partCount) part(i) else null
+        // Int range parse (v6.472.0): numeric
+        // fields read in place, no substring;
+        // bad numbers still throw and drop.
+        fun intPart(i: Int): Int =
+            Inventory.parseIntRange(
+                trimmed, starts[i], ends[i])
+                ?: throw NumberFormatException()
+        fun intPartOrNull(i: Int): Int? =
+            if (i < partCount) Inventory
+                .parseIntRange(
+                    trimmed, starts[i], ends[i])
+            else null
+        fun longPart(i: Int): Long =
+            Inventory.parseLongRange(
+                trimmed, starts[i], ends[i])
+                ?: throw NumberFormatException()
         if (partCount < 2) return null
         return try {
             when (part(1)) {
                 "HELLO" -> Msg.Hello(sanitizeName(partOrNull(2) ?: ""))
-                "WELCOME" -> Msg.Welcome(part(2).toInt())
+                "WELCOME" -> Msg.Welcome(intPart(2))
                 "JOIN" -> Msg.Join(
-                    part(2).toInt(), sanitizeName(partOrNull(3) ?: "")
+                    intPart(2), sanitizeName(partOrNull(3) ?: "")
                 )
-                "LEAVE" -> Msg.Leave(part(2).toInt())
+                "LEAVE" -> Msg.Leave(intPart(2))
                 "WORLD" -> Msg.WorldMsg(
-                    seed = part(2).toLong(),
-                    generatorVersion = part(3).toInt().coerceIn(1, 65),
+                    seed = longPart(2),
+                    generatorVersion = intPart(3).coerceIn(1, 65),
                     exaggerated = part(4) == "1",
-                    dimension = part(5).toInt().coerceIn(0, 1),
+                    dimension = intPart(5).coerceIn(0, 1),
                     px = clampedCoord(part(6), false),
                     py = clampedCoord(part(7), true),
                     pz = clampedCoord(part(8), false),
@@ -254,7 +270,7 @@ object LanProtocol {
                             ?: TerrainScale.DEFAULT_LEVEL
                     ),
                     undergroundDepth = TerrainScale.clampDepth(
-                        partOrNull(12)?.toIntOrNull()
+                        intPartOrNull(12)
                             ?: TerrainScale.LEGACY_DEPTH
                     ),
                     pxD = finiteDoubleOrNaN(partOrNull(13)),
@@ -269,16 +285,14 @@ object LanProtocol {
                             ?.toFloatOrNull() ?: 1f,
                         1f, 0.25f, 4f
                     ),
-                    abstractLayers = (partOrNull(17)
-                        ?.toIntOrNull() ?: 3).coerceIn(1, 8),
-                    abstractLayerHeight = (partOrNull(18)
-                        ?.toIntOrNull() ?: 18).coerceIn(4, 64),
+                    abstractLayers = (intPartOrNull(17) ?: 3).coerceIn(1, 8),
+                    abstractLayerHeight = (intPartOrNull(18) ?: 18).coerceIn(4, 64),
                     earthTemplate = EarthTemplate.migrate(
-                        partOrNull(19)?.toIntOrNull() ?: 0
+                        intPartOrNull(19) ?: 0
                     )
                 )
                 "POS" -> Msg.Pos(
-                    part(2).toInt(), part(3).toInt().coerceIn(0, 1),
+                    intPart(2), intPart(3).coerceIn(0, 1),
                     clampedCoord(part(4), false),
                     clampedCoord(part(5), true),
                     clampedCoord(part(6), false),
@@ -306,7 +320,7 @@ object LanProtocol {
                     // an arbitrary block (v1.22.0); an old peer
                     // likewise drops wide edits and stays
                     // connected.
-                    val block = part(6).toInt()
+                    val block = intPart(6)
                     require(
                         (block >= -128 && block <= 127) ||
                             (block >= 256 && block <= Blocks.MAX_ID)
@@ -318,16 +332,16 @@ object LanProtocol {
                     // save; a peer could flood thousands.
                     // Out-of-span drops the line whole,
                     // same as the block range above.
-                    val ex = part(3).toInt()
-                    val ey = part(4).toInt()
-                    val ez = part(5).toInt()
+                    val ex = intPart(3)
+                    val ey = intPart(4)
+                    val ez = intPart(5)
                     require(
                         (ex >= -20_000_000 && ex <= 20_000_000) &&
                             (ez >= -20_000_000 && ez <= 20_000_000) &&
                             (ey >= 0 && ey < World.HEIGHT)
                     ) { "edit coords" }
                     Msg.Edit(
-                        part(2).toInt().coerceIn(0, 1),
+                        intPart(2).coerceIn(0, 1),
                         ex, ey, ez, block
                     )
                 }
@@ -339,9 +353,9 @@ object LanProtocol {
                         if (i > 3) sb.append(' ')
                         sb.append(part(i))
                     }
-                    Msg.Chat(part(2).toInt(), sanitizeChat(sb.toString()))
+                    Msg.Chat(intPart(2), sanitizeChat(sb.toString()))
                 }
-                "BYE" -> Msg.Bye(part(2).toInt())
+                "BYE" -> Msg.Bye(intPart(2))
                 "PING" -> Msg.Ping
                 "PONG" -> Msg.Pong
                 else -> null
