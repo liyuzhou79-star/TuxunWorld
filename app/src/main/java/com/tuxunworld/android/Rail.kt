@@ -721,11 +721,18 @@ object Rail {
             ) {
                 val dim = Inventory.parseIntRange(
                     text, segStart, c1)
-                val x0 = text.substring(c1 + 1, c2).toDoubleOrNull()
-                val y0 = text.substring(c2 + 1, c3).toDoubleOrNull()
-                val z0 = text.substring(c3 + 1, c4).toDoubleOrNull()
-                val vx0 = text.substring(c4 + 1, c5).toDoubleOrNull()
-                val vz0 = text.substring(c5 + 1, segEnd).toDoubleOrNull()
+                // Double range parse (v6.476.0):
+                // coordinates read in place.
+                val x0 = Inventory.parseDoubleRange(
+                    text, c1 + 1, c2)
+                val y0 = Inventory.parseDoubleRange(
+                    text, c2 + 1, c3)
+                val z0 = Inventory.parseDoubleRange(
+                    text, c3 + 1, c4)
+                val vx0 = Inventory.parseDoubleRange(
+                    text, c4 + 1, c5)
+                val vz0 = Inventory.parseDoubleRange(
+                    text, c5 + 1, segEnd)
                 if (dim != null && x0 != null && y0 != null && z0 != null &&
                     vx0 != null && vz0 != null && x0.isFinite() &&
                     y0.isFinite() && z0.isFinite() && vx0.isFinite() &&

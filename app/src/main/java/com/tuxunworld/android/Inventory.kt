@@ -237,6 +237,100 @@ class Inventory {
         }
 
         /**
+         * Double range parse (v6.476.0): plain
+         * decimal fields (cart coordinates) read
+         * in place with no substring; mantissa
+         * up to 15 digits and scale within the
+         * exact pow10 range keep the result
+         * correctly rounded, anything exotic
+         * falls back to substring toDoubleOrNull
+         * so the contract is unchanged.
+         */
+        fun parseDoubleRange(
+            text: String, start: Int, end: Int
+        ): Double? {
+            var i = start
+            var neg = false
+            if (i < end && (text[i] == '-' ||
+                    text[i] == '+')
+            ) {
+                neg = text[i] == '-'
+                i++
+            }
+            var mantissa = 0L
+            var digits = 0
+            var scale = 0
+            var seenDigit = false
+            while (i < end && text[i] in '0'..'9') {
+                if (digits >= 15) return text
+                    .substring(start, end)
+                    .toDoubleOrNull()
+                mantissa = mantissa * 10 +
+                    (text[i] - '0')
+                digits++
+                seenDigit = true
+                i++
+            }
+            if (i < end && text[i] == '.') {
+                i++
+                while (i < end &&
+                    text[i] in '0'..'9'
+                ) {
+                    if (digits >= 15) return text
+                        .substring(start, end)
+                        .toDoubleOrNull()
+                    mantissa = mantissa * 10 +
+                        (text[i] - '0')
+                    digits++
+                    scale--
+                    seenDigit = true
+                    i++
+                }
+            }
+            if (!seenDigit) return text
+                .substring(start, end)
+                .toDoubleOrNull()
+            if (i < end && (text[i] == 'e' ||
+                    text[i] == 'E')
+            ) {
+                i++
+                var expNeg = false
+                if (i < end && (text[i] == '-' ||
+                        text[i] == '+')
+                ) {
+                    expNeg = text[i] == '-'
+                    i++
+                }
+                var exp = 0
+                var expDigits = false
+                while (i < end &&
+                    text[i] in '0'..'9'
+                ) {
+                    exp = exp * 10 + (text[i] - '0')
+                    if (exp > 300) return text
+                        .substring(start, end)
+                        .toDoubleOrNull()
+                    expDigits = true
+                    i++
+                }
+                if (!expDigits) return text
+                    .substring(start, end)
+                    .toDoubleOrNull()
+                scale += if (expNeg) -exp else exp
+            }
+            if (i != end) return text
+                .substring(start, end)
+                .toDoubleOrNull()
+            var result = mantissa.toDouble()
+            if (scale > 0) {
+                result *= Math.pow(10.0, scale.toDouble())
+            } else if (scale < 0) {
+                result /= Math.pow(10.0, (-scale).toDouble())
+            }
+            return if (neg) -result else result
+        }
+
+        /**
          * Known item (v6.168.0): placeable blocks, the
          * item table, or an enchanted variant. Save
          * decode used to accept any positive id, so a
