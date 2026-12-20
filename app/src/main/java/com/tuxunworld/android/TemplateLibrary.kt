@@ -70,7 +70,7 @@ object TemplateLibrary {
             "全世界", "地球",
             "整个地球 · 真实地形海底 · 气候生态 · " +
                 "城市小镇村庄地名 · 3D地图",
-            "earth/earth_preview.png", 1f,
+            "earth/earth_preview.jpg", 1f,
             Earth1to1.WIDTH_M, Earth1to1.HEIGHT_M,
             "数据：Terrarium 高程合成（SRTM/GMTED/ETOPO）" +
                 "· Natural Earth（公有领域）",

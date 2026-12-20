@@ -399,3 +399,5 @@ https://github.com/tilezen/joerd/blob/master/docs/data-sources.md）
 ## 界面槽位
 
 经典槽位为原创重绘（浅灰面板、深灰格面、深上左白下右），无第三方素材。
+
+- earth_preview.jpg — NASA Blue Marble 真彩地表（MODIS，公有领域）+ Terrarium 海底深度/山体阴影合成，2026-12-21
