@@ -20,7 +20,7 @@ class V64260Test {
         val ren = repoFile(
             "app/src/main/java/com/tuxunworld/android/Renderer.kt"
         ).readText()
-        assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/SaveStore.kt").readText().contains("NAME_BAD_CHARS"))
+        assertTrue(repoFile("app/src/main/java/com/tuxunworld/android/SaveStore.kt").readText().contains("Manual scan (v6.488.0)"))
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/SaveStore.kt").readText().contains("replace(Regex("))
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/Lan.kt").readText().contains("replace(Regex("))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
