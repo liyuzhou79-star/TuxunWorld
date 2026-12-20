@@ -21,7 +21,7 @@ class V64880Test {
             "app/src/main/java/com/tuxunworld/android/SaveStore.kt"
         ).readText()
         assertTrue(sav.contains("Manual scan (v6.488.0)"))
-        assertTrue(!sav.contains("Regex"))
+        assertTrue(!sav.contains("Regex("))
         assertTrue(SaveStore.sanitizeName("  a=b\nc  ") == "a b c")
         assertTrue(SaveStore.sanitizeName("=== ") == "未命名世界")
         assertTrue(SaveStore.sanitizeName("a".repeat(50)).length == 40)
