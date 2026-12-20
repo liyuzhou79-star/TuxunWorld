@@ -24,8 +24,8 @@ class V64360Test {
         assertTrue(!repoFile("app/src/main/java/com/tuxunworld/android/ChestLogic.kt").readText().contains("substring(0, colon).split"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 644"))
+        assertTrue(gradle.contains("versionCode = 645"))
         assertTrue(gradle.contains(
-            "versionName = \"6.493.0\""))
+            "versionName = \"6.494.0\""))
     }
 }

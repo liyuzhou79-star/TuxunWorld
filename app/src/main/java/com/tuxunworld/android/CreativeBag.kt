@@ -202,6 +202,27 @@ object CreativeBag {
         return TAB_BUILDING
     }
 
+    // Range scan (v6.494.0): query bounds
+    // scanned in place, names matched with
+    // regionMatches; no trim copy on
+    // every search keystroke.
+    private fun containsRange(
+        field: String, query: String,
+        start: Int, end: Int
+    ): Boolean {
+        val len = end - start
+        if (len <= 0) return true
+        val last = field.length - len
+        var i = 0
+        while (i <= last) {
+            if (field.regionMatches(
+                    i, query, start, len)
+            ) return true
+            i++
+        }
+        return false
+    }
+
     /** Items shown for [tab]; search filters the
      *  whole catalog by name. */
     fun itemsFor(tab: Int, query: String): List<Int> {
@@ -209,12 +230,19 @@ object CreativeBag {
         return when (tab) {
             TAB_ALL -> all
             TAB_SEARCH -> {
-                val q = query.trim()
-                if (q.isEmpty()) {
+                var start = 0
+                var end = query.length
+                while (start < end &&
+                    query[start].isWhitespace()) start++
+                while (end > start &&
+                    query[end - 1].isWhitespace()) end--
+                if (start >= end) {
                     all
                 } else {
                     all.filterIndexed { i, _ ->
-                        catalogNames[i].contains(q)
+                        containsRange(
+                            catalogNames[i], query,
+                            start, end)
                     }
                 }
             }
