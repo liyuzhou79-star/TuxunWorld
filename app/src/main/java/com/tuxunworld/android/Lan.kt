@@ -260,18 +260,29 @@ object LanProtocol {
     /** Parse one line; malformed lines return null and are dropped. */
     fun decode(line: String): Msg? {
         if (line.length > MAX_LINE_CHARS) return null
-        val trimmed = line.trim()
-        if (!trimmed.startsWith("TW1 ")) return null
+        // Trim bounds (v6.498.0): scanned in
+        // place, no trim copy per received
+        // line; tokens read from the
+        // original line within the bounds.
+        var lineStart = 0
+        var lineEnd = line.length
+        while (lineStart < lineEnd &&
+            line[lineStart].isWhitespace()) lineStart++
+        while (lineEnd > lineStart &&
+            line[lineEnd - 1].isWhitespace()) lineEnd--
+        if (lineEnd - lineStart < 4 ||
+            !line.regionMatches(lineStart, "TW1 ", 0, 4)
+        ) return null
         // Scalar lan decode (v6.458.0): space
         // indices in growable range arrays, no
         // split sub-list per received line.
         var starts = IntArray(32)
         var ends = IntArray(32)
         var partCount = 0
-        var tokStart = 0
-        while (tokStart <= trimmed.length) {
-            val sp = trimmed.indexOf(' ', tokStart)
-            val tokEnd = if (sp < 0) trimmed.length else sp
+        var tokStart = lineStart
+        while (tokStart <= lineEnd) {
+            val sp = line.indexOf(' ', tokStart)
+            val tokEnd = if (sp < 0 || sp > lineEnd) lineEnd else sp
             if (partCount == starts.size) {
                 starts = starts.copyOf(partCount * 2)
                 ends = ends.copyOf(partCount * 2)
@@ -279,11 +290,11 @@ object LanProtocol {
             starts[partCount] = tokStart
             ends[partCount] = tokEnd
             partCount++
-            if (sp < 0) break
+            if (sp < 0 || sp >= lineEnd) break
             tokStart = sp + 1
         }
         fun part(i: Int): String =
-            trimmed.substring(starts[i], ends[i])
+            line.substring(starts[i], ends[i])
         fun partOrNull(i: Int): String? =
             if (i < partCount) part(i) else null
         // Int range parse (v6.472.0): numeric
@@ -291,25 +302,25 @@ object LanProtocol {
         // bad numbers still throw and drop.
         fun intPart(i: Int): Int =
             Inventory.parseIntRange(
-                trimmed, starts[i], ends[i])
+                line, starts[i], ends[i])
                 ?: throw NumberFormatException()
         fun intPartOrNull(i: Int): Int? =
             if (i < partCount) Inventory
                 .parseIntRange(
-                    trimmed, starts[i], ends[i])
+                    line, starts[i], ends[i])
             else null
         fun longPart(i: Int): Long =
             Inventory.parseLongRange(
-                trimmed, starts[i], ends[i])
+                line, starts[i], ends[i])
                 ?: throw NumberFormatException()
         fun doublePartOrNaN(i: Int): Double =
             if (i < partCount) finiteDoubleOrNaN(
-                trimmed, starts[i], ends[i])
+                line, starts[i], ends[i])
             else Double.NaN
         fun floatPartOrNull(i: Int): Float? =
             if (i < partCount) Inventory
                 .parseDoubleRange(
-                    trimmed, starts[i], ends[i])
+                    line, starts[i], ends[i])
                 ?.toFloat()
             else null
         if (partCount < 2) return null
@@ -326,9 +337,9 @@ object LanProtocol {
                     generatorVersion = intPart(3).coerceIn(1, 65),
                     exaggerated = part(4) == "1",
                     dimension = intPart(5).coerceIn(0, 1),
-                    px = clampedCoord(trimmed, starts[6], ends[6], false),
-                    py = clampedCoord(trimmed, starts[7], ends[7], true),
-                    pz = clampedCoord(trimmed, starts[8], ends[8], false),
+                    px = clampedCoord(line, starts[6], ends[6], false),
+                    py = clampedCoord(line, starts[7], ends[7], true),
+                    pz = clampedCoord(line, starts[8], ends[8], false),
                     editsB64 = part(9).takeIf { it != "-" } ?: "",
                     dimEditsB64 = partOrNull(10)
                         ?.takeIf { it != "-" } ?: "",
@@ -358,9 +369,9 @@ object LanProtocol {
                 )
                 "POS" -> Msg.Pos(
                     intPart(2), intPart(3).coerceIn(0, 1),
-                    clampedCoord(trimmed, starts[4], ends[4], false),
-                    clampedCoord(trimmed, starts[5], ends[5], true),
-                    clampedCoord(trimmed, starts[6], ends[6], false),
+                    clampedCoord(line, starts[4], ends[4], false),
+                    clampedCoord(line, starts[5], ends[5], true),
+                    clampedCoord(line, starts[6], ends[6], false),
                     // Peer yaw normalised (v6.180.0):
                     // coordinates were clamped but yaw
                     // only checked finite, so 1e30 fed
@@ -369,7 +380,7 @@ object LanProtocol {
                     // heading, wrapped to -pi..pi like
                     // the save decode (v6.174.0).
                     GlWorldState.sanitizeYaw(
-                        finiteFloat(trimmed, starts[7], ends[7])
+                        finiteFloat(line, starts[7], ends[7])
                     ),
                     doublePartOrNaN(8),
                     doublePartOrNaN(9)
