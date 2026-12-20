@@ -125,8 +125,10 @@ object HudLayout {
             // only ever produces on-screen offsets, so
             // +/-1000dp keeps every legal layout and
             // bad entries fall back to the default 0.
-            val v = text.substring(start, end)
-                .toFloatOrNull()
+            // Float range parse (v6.480.0):
+            // layout offsets read in place.
+            val v = Inventory.parseDoubleRange(
+                text, start, end)?.toFloat()
             out[i] = if (v != null && v.isFinite()) {
                 v.coerceIn(-1000f, 1000f)
             } else {
@@ -233,10 +235,21 @@ class HoldSlideLook {
  */
 object SeedParse {
     fun parse(text: String?, random: () -> Long): Long {
-        val trimmed = text?.trim().orEmpty()
-        if (trimmed.isEmpty()) return random()
-        trimmed.toLongOrNull()?.let { return it }
-        return hashText(trimmed)
+        // Range parse (v6.480.0): trim bounds
+        // scanned in place; numeric seeds read
+        // with no trim copy, text seeds hash the
+        // same trimmed string as before.
+        if (text == null) return random()
+        var start = 0
+        var end = text.length
+        while (start < end &&
+            text[start].isWhitespace()) start++
+        while (end > start &&
+            text[end - 1].isWhitespace()) end--
+        if (start >= end) return random()
+        Inventory.parseLongRange(text, start, end)
+            ?.let { return it }
+        return hashText(text.substring(start, end))
     }
 
     fun hashText(text: String): Long {
