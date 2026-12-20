@@ -16977,6 +16977,8 @@ void main() {
                     smoothstep(1.0, 0.94, sc.x) *
                     smoothstep(0.0, 0.06, sc.y) *
                     smoothstep(1.0, 0.94, sc.y);
+                edge = edge * edge * edge *
+                    (edge * (edge * 6.0 - 15.0) + 10.0); // Shadow edge knee (v6.477.0)
                 col *= 1.0 - uShadowStrength * shadow * edge;
             }
         }
@@ -17303,6 +17305,8 @@ void main() {
                     smoothstep(1.0, 0.94, sc.x) *
                     smoothstep(0.0, 0.06, sc.y) *
                     smoothstep(1.0, 0.94, sc.y);
+                edge = edge * edge * edge *
+                    (edge * (edge * 6.0 - 15.0) + 10.0); // Shadow edge knee (v6.477.0)
                 col *= 1.0 - uShadowStrength * shadow * edge;
             }
         }
