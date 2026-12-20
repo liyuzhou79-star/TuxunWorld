@@ -15447,8 +15447,8 @@ void main() {
     // tile 63 and star gate tile 50 emit 13/14 but
     // rendered dead matte at night.
     if (cutTile == 63 || cutTile == 50) {
-        float pulse = 0.86 + 0.14 *
-            sin(uTime * 1.8 + uv.x * 32.0 + uv.y * 24.0);
+        float pulseSin = sin(uTime * 1.8 + uv.x * 32.0 + uv.y * 24.0);
+        float pulse = 0.86 + 0.14 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
         col += (cutTile == 63
             ? vec3(0.30, 0.22, 0.06)
             : vec3(0.16, 0.10, 0.30)) * pulse;
@@ -15459,8 +15459,8 @@ void main() {
     // their off states in the dark.
     if (cutTile == 13 || cutTile == 57 ||
         cutTile == 59 || cutTile == 61) {
-        float pulse = 0.84 + 0.16 *
-            sin(uTime * 2.2 + uv.x * 38.0 + uv.y * 30.0);
+        float pulseSin = sin(uTime * 2.2 + uv.x * 38.0 + uv.y * 30.0);
+        float pulse = 0.84 + 0.16 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
         col += (cutTile == 13
             ? vec3(0.04, 0.14, 0.17)
             : vec3(0.16, 0.11, 0.03)) * pulse;
@@ -15473,15 +15473,15 @@ void main() {
             nightKnee60;
     }
     if (cutTile == 90) {
+        float pulseSin = sin(uTime * 2.6 + uv.x * 30.0);
         col += vec3(0.14, 0.09, 0.02) *
-            (0.85 + 0.15 * sin(uTime * 2.6 +
-                uv.x * 30.0));
+            (0.85 + 0.15 * pulseSin * pulseSin * pulseSin); // Pulse knee (v6.467.0)
     }
     // Enchant/star-sand glow (v6.251.0): tiles
     // 49/51 were dead matte magic blocks.
     if (cutTile == 49 || cutTile == 51) {
-        float pulse = 0.82 + 0.18 *
-            sin(uTime * 1.8 + uv.x * 34.0 + uv.y * 26.0);
+        float pulseSin = sin(uTime * 1.8 + uv.x * 34.0 + uv.y * 26.0);
+        float pulse = 0.82 + 0.18 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
         col += (cutTile == 49
             ? vec3(0.10, 0.04, 0.16)
             : vec3(0.13, 0.10, 0.03)) * pulse;
@@ -15489,8 +15489,8 @@ void main() {
     // Coral glow (v6.253.0): tiles 72/73 were
     // dead matte underwater.
     if (cutTile == 72 || cutTile == 73) {
-        float pulse = 0.84 + 0.16 *
-            sin(uTime * 1.5 + uv.x * 30.0 + uv.y * 24.0);
+        float pulseSin = sin(uTime * 1.5 + uv.x * 30.0 + uv.y * 24.0);
+        float pulse = 0.84 + 0.16 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
         col += (cutTile == 72
             ? vec3(0.14, 0.05, 0.09)
             : vec3(0.15, 0.07, 0.02)) * pulse;
@@ -16419,8 +16419,8 @@ void main() {
     // tile 63 and star gate tile 50 emit 13/14 but
     // rendered dead matte at night.
     if (cutTile == 63 || cutTile == 50) {
-        float pulse = 0.86 + 0.14 *
-            sin(uTime * 1.8 + uv.x * 32.0 + uv.y * 24.0);
+        float pulseSin = sin(uTime * 1.8 + uv.x * 32.0 + uv.y * 24.0);
+        float pulse = 0.86 + 0.14 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
         col += (cutTile == 63
             ? vec3(0.30, 0.22, 0.06)
             : vec3(0.16, 0.10, 0.30)) * pulse;
@@ -16431,8 +16431,8 @@ void main() {
     // their off states in the dark.
     if (cutTile == 13 || cutTile == 57 ||
         cutTile == 59 || cutTile == 61) {
-        float pulse = 0.84 + 0.16 *
-            sin(uTime * 2.2 + uv.x * 38.0 + uv.y * 30.0);
+        float pulseSin = sin(uTime * 2.2 + uv.x * 38.0 + uv.y * 30.0);
+        float pulse = 0.84 + 0.16 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
         col += (cutTile == 13
             ? vec3(0.04, 0.14, 0.17)
             : vec3(0.16, 0.11, 0.03)) * pulse;
@@ -16445,15 +16445,15 @@ void main() {
             nightKnee60;
     }
     if (cutTile == 90) {
+        float pulseSin = sin(uTime * 2.6 + uv.x * 30.0);
         col += vec3(0.14, 0.09, 0.02) *
-            (0.85 + 0.15 * sin(uTime * 2.6 +
-                uv.x * 30.0));
+            (0.85 + 0.15 * pulseSin * pulseSin * pulseSin); // Pulse knee (v6.467.0)
     }
     // Enchant/star-sand glow (v6.251.0): tiles
     // 49/51 were dead matte magic blocks.
     if (cutTile == 49 || cutTile == 51) {
-        float pulse = 0.82 + 0.18 *
-            sin(uTime * 1.8 + uv.x * 34.0 + uv.y * 26.0);
+        float pulseSin = sin(uTime * 1.8 + uv.x * 34.0 + uv.y * 26.0);
+        float pulse = 0.82 + 0.18 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
         col += (cutTile == 49
             ? vec3(0.10, 0.04, 0.16)
             : vec3(0.13, 0.10, 0.03)) * pulse;
@@ -16461,8 +16461,8 @@ void main() {
     // Coral glow (v6.253.0): tiles 72/73 were
     // dead matte underwater.
     if (cutTile == 72 || cutTile == 73) {
-        float pulse = 0.84 + 0.16 *
-            sin(uTime * 1.5 + uv.x * 30.0 + uv.y * 24.0);
+        float pulseSin = sin(uTime * 1.5 + uv.x * 30.0 + uv.y * 24.0);
+        float pulse = 0.84 + 0.16 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.467.0)
         col += (cutTile == 72
             ? vec3(0.14, 0.05, 0.09)
             : vec3(0.15, 0.07, 0.02)) * pulse;
