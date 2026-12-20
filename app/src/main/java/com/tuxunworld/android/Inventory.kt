@@ -263,7 +263,7 @@ class Inventory {
             var seenDigit = false
             while (i < end && text[i] in '0'..'9') {
                 if (digits >= 15) return text
-                    .substring(start, end)
+                    .subSequence(start, end).toString()
                     .toDoubleOrNull()
                 mantissa = mantissa * 10 +
                     (text[i] - '0')
@@ -288,7 +288,7 @@ class Inventory {
                 }
             }
             if (!seenDigit) return text
-                .substring(start, end)
+                .subSequence(start, end).toString()
                 .toDoubleOrNull()
             if (i < end && (text[i] == 'e' ||
                     text[i] == 'E')
@@ -314,12 +314,12 @@ class Inventory {
                     i++
                 }
                 if (!expDigits) return text
-                    .substring(start, end)
+                    .subSequence(start, end).toString()
                     .toDoubleOrNull()
                 scale += if (expNeg) -exp else exp
             }
             if (i != end) return text
-                .substring(start, end)
+                .subSequence(start, end).toString()
                 .toDoubleOrNull()
             var result = mantissa.toDouble()
             if (scale > 0) {
