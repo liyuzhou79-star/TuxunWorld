@@ -32,9 +32,6 @@ object LanProtocol {
     const val MAX_LINE_CHARS = 24 * 1024 * 1024
     /** Connections that have not said HELLO yet (thread cap). */
     const val MAX_PENDING = 8
-    // Regex hoist (v6.426.0): compiled once.
-    private val NAME_BAD_CHARS = Regex("[\\r\\n ]")
-    private val CHAT_BAD_CHARS = Regex("[\\r\\n]")
 
     sealed class Msg {
         data class Hello(val name: String) : Msg()
@@ -95,12 +92,56 @@ object LanProtocol {
     }
 
     fun sanitizeName(name: String): String {
-        val cleaned = name.replace(NAME_BAD_CHARS, "").trim()
-        return cleaned.ifEmpty { "玩家" }.take(12)
+        // Manual scan (v6.490.0): no Regex
+        // matcher or replace/trim copies;
+        // removal, trim and 12-char cap
+        // are unchanged.
+        val sb = StringBuilder(
+            minOf(name.length, 64))
+        for (c in name) {
+            if (c != '\r' && c != '\n' && c != ' ') {
+                sb.append(c)
+            }
+        }
+        var start = 0
+        var end = sb.length
+        while (start < end &&
+            sb[start].isWhitespace()) start++
+        while (end > start &&
+            sb[end - 1].isWhitespace()) end--
+        if (start >= end) return "玩家"
+        return sb.substring(
+            start, minOf(end, start + 12))
     }
 
-    fun sanitizeChat(text: String): String =
-        text.replace(CHAT_BAD_CHARS, " ").trim().take(60)
+    fun sanitizeChat(text: String): String {
+        // Manual scan (v6.490.0): bounds in
+        // place, newline becomes space,
+        // 60-char cap unchanged.
+        var start = 0
+        var end = text.length
+        while (start < end &&
+            text[start].isWhitespace()) start++
+        while (end > start &&
+            text[end - 1].isWhitespace()) end--
+        if (start >= end) return ""
+        val capped = minOf(end, start + 60)
+        var bad = false
+        for (i in start until capped) {
+            if (text[i] == '\r' || text[i] == '\n') {
+                bad = true
+                break
+            }
+        }
+        if (!bad) return text.substring(start, capped)
+        val sb = StringBuilder(capped - start)
+        for (i in start until capped) {
+            val c = text[i]
+            sb.append(
+                if (c == '\r' || c == '\n') ' ' else c)
+        }
+        return sb.toString()
+    }
 
     /** Friendly 4-digit room code derived from the host IP. */
     fun roomCode(ip: String): Int {
