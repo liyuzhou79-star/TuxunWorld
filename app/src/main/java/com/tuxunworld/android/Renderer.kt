@@ -17069,6 +17069,9 @@ void main() {
         float hf = hfDist *
             exp(-max(vWorld.y - uCam.y, 0.0) * 0.030 -
                 max(uCam.y - vWorld.y, 0.0) * 0.012) * 0.30; // Valley fog (v6.429.0)
+        float hfKnee = hf / 0.30;
+        hf = 0.30 * hfKnee * hfKnee *
+            (3.0 - 2.0 * hfKnee); // Valley fog knee (v6.487.0)
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     } else if (uQuality >= 1.0) {
         // Basic height fog (v6.351.0): half strength.
@@ -17077,6 +17080,9 @@ void main() {
         float hf = hfDist *
             exp(-max(vWorld.y - uCam.y, 0.0) * 0.030 -
                 max(uCam.y - vWorld.y, 0.0) * 0.012) * 0.15; // Valley fog (v6.429.0)
+        float hfKnee = hf / 0.15;
+        hf = 0.15 * hfKnee * hfKnee *
+            (3.0 - 2.0 * hfKnee); // Valley fog knee (v6.487.0)
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     }
     col = mix(col, uFogColor, fogAmt);
@@ -17409,6 +17415,9 @@ void main() {
         float hf = hfDist *
             exp(-max(vWorld.y - uCam.y, 0.0) * 0.030 -
                 max(uCam.y - vWorld.y, 0.0) * 0.012) * 0.30; // Valley fog (v6.429.0)
+        float hfKnee = hf / 0.30;
+        hf = 0.30 * hfKnee * hfKnee *
+            (3.0 - 2.0 * hfKnee); // Valley fog knee (v6.487.0)
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     } else if (uQuality >= 1.0) {
         // Basic height fog (v6.351.0): half strength.
@@ -17417,6 +17426,9 @@ void main() {
         float hf = hfDist *
             exp(-max(vWorld.y - uCam.y, 0.0) * 0.030 -
                 max(uCam.y - vWorld.y, 0.0) * 0.012) * 0.15; // Valley fog (v6.429.0)
+        float hfKnee = hf / 0.15;
+        hf = 0.15 * hfKnee * hfKnee *
+            (3.0 - 2.0 * hfKnee); // Valley fog knee (v6.487.0)
         fogAmt = clamp(fogAmt + hf * (1.0 - fogAmt), 0.0, 1.0);
     }
     col = mix(col, uFogColor, fogAmt);
