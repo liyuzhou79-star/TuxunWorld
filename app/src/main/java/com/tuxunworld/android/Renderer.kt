@@ -17002,8 +17002,8 @@ void main() {
                 (3.0 - 2.0 * fres); // Fresnel knee (v6.433.0)
             float reflFade = clamp(1.0 - vDist / 160.0,
                 0.0, 1.0);
-            reflFade = reflFade * reflFade *
-                (3.0 - 2.0 * reflFade); // Refl fade knee (v6.439.0)
+            reflFade = reflFade * reflFade * reflFade *
+                (reflFade * (reflFade * 6.0 - 15.0) + 10.0); // Water fade knee (v6.493.0) // Refl fade knee (v6.439.0)
             float refl = (0.16 + 0.38 * fresKnee) *
                 reflFade;
             col = mix(col, uSkyColor * 1.15, refl);
@@ -17020,8 +17020,8 @@ void main() {
                 (caustic * (caustic * 6.0 - 15.0) + 10.0); // Caustic peak knee (v6.485.0)
             float caFade = clamp(1.0 - vDist / 90.0,
                 0.0, 1.0);
-            caFade = caFade * caFade *
-                (3.0 - 2.0 * caFade); // Caustic knee (v6.435.0)
+            caFade = caFade * caFade * caFade *
+                (caFade * (caFade * 6.0 - 15.0) + 10.0); // Water fade knee (v6.493.0) // Caustic knee (v6.435.0)
             col += vec3(0.75, 0.9, 1.0) * caustic *
                 0.20 * caFade;
         }
@@ -17034,8 +17034,8 @@ void main() {
             normalize(uCam - vWorld).y, 0.0, 1.0), 2.0);
         float breflFade = clamp(1.0 - vDist / 140.0,
             0.0, 1.0);
-        breflFade = breflFade * breflFade *
-            (3.0 - 2.0 * breflFade); // Refl fade knee (v6.439.0)
+        breflFade = breflFade * breflFade * breflFade *
+            (breflFade * (breflFade * 6.0 - 15.0) + 10.0); // Water fade knee (v6.493.0) // Refl fade knee (v6.439.0)
         col = mix(col, uSkyColor * 1.08,
             (0.06 + 0.14 * bfres * bfres *
                 (3.0 - 2.0 * bfres)) * // Fresnel knee (v6.433.0)
@@ -17047,8 +17047,8 @@ void main() {
             bcaSinB * bcaSinB * bcaSinB; // Caustic wave knee (v6.473.0)
         float bcaFade = clamp(1.0 - vDist / 90.0,
             0.0, 1.0);
-        bcaFade = bcaFade * bcaFade *
-            (3.0 - 2.0 * bcaFade); // Caustic knee (v6.435.0)
+        bcaFade = bcaFade * bcaFade * bcaFade *
+            (bcaFade * (bcaFade * 6.0 - 15.0) + 10.0); // Water fade knee (v6.493.0) // Caustic knee (v6.435.0)
         float bcaBase = clamp(bca * 0.5 + 0.5, 0.0, 1.0);
         bcaBase = bcaBase * bcaBase * (3.0 - 2.0 * bcaBase); // Caustic base knee (v6.459.0)
         float bcaustic = pow(bcaBase, 6.0);
@@ -17351,8 +17351,8 @@ void main() {
                 (3.0 - 2.0 * fres); // Fresnel knee (v6.433.0)
             float reflFade = clamp(1.0 - vDist / 160.0,
                 0.0, 1.0);
-            reflFade = reflFade * reflFade *
-                (3.0 - 2.0 * reflFade); // Refl fade knee (v6.439.0)
+            reflFade = reflFade * reflFade * reflFade *
+                (reflFade * (reflFade * 6.0 - 15.0) + 10.0); // Water fade knee (v6.493.0) // Refl fade knee (v6.439.0)
             float refl = (0.16 + 0.38 * fresKnee) *
                 reflFade;
             col = mix(col, uSkyColor * 1.15, refl);
@@ -17369,8 +17369,8 @@ void main() {
                 (caustic * (caustic * 6.0 - 15.0) + 10.0); // Caustic peak knee (v6.485.0)
             float caFade = clamp(1.0 - vDist / 90.0,
                 0.0, 1.0);
-            caFade = caFade * caFade *
-                (3.0 - 2.0 * caFade); // Caustic knee (v6.435.0)
+            caFade = caFade * caFade * caFade *
+                (caFade * (caFade * 6.0 - 15.0) + 10.0); // Water fade knee (v6.493.0) // Caustic knee (v6.435.0)
             col += vec3(0.75, 0.9, 1.0) * caustic *
                 0.20 * caFade;
         }
@@ -17383,8 +17383,8 @@ void main() {
             normalize(uCam - vWorld).y, 0.0, 1.0), 2.0);
         float breflFade = clamp(1.0 - vDist / 140.0,
             0.0, 1.0);
-        breflFade = breflFade * breflFade *
-            (3.0 - 2.0 * breflFade); // Refl fade knee (v6.439.0)
+        breflFade = breflFade * breflFade * breflFade *
+            (breflFade * (breflFade * 6.0 - 15.0) + 10.0); // Water fade knee (v6.493.0) // Refl fade knee (v6.439.0)
         col = mix(col, uSkyColor * 1.08,
             (0.06 + 0.14 * bfres * bfres *
                 (3.0 - 2.0 * bfres)) * // Fresnel knee (v6.433.0)
@@ -17396,8 +17396,8 @@ void main() {
             bcaSinB * bcaSinB * bcaSinB; // Caustic wave knee (v6.473.0)
         float bcaFade = clamp(1.0 - vDist / 90.0,
             0.0, 1.0);
-        bcaFade = bcaFade * bcaFade *
-            (3.0 - 2.0 * bcaFade); // Caustic knee (v6.435.0)
+        bcaFade = bcaFade * bcaFade * bcaFade *
+            (bcaFade * (bcaFade * 6.0 - 15.0) + 10.0); // Water fade knee (v6.493.0) // Caustic knee (v6.435.0)
         float bcaBase = clamp(bca * 0.5 + 0.5, 0.0, 1.0);
         bcaBase = bcaBase * bcaBase * (3.0 - 2.0 * bcaBase); // Caustic base knee (v6.459.0)
         float bcaustic = pow(bcaBase, 6.0);
