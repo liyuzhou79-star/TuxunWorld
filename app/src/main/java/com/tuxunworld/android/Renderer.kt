@@ -15389,15 +15389,16 @@ void main() {
     // Lava glow (v6.223.0): tile 54 is emissive; a
     // slow breathing term keeps it alive at night.
     if (cutTile == 54) {
+        float pulseSin = sin(uTime * 2.1 +
+            uv.x * 36.0 + uv.y * 28.0);
         col += vec3(0.32, 0.11, 0.02) *
-            (0.78 + 0.22 * sin(uTime * 2.1 +
-                uv.x * 36.0 + uv.y * 28.0));
+            (0.78 + 0.22 * pulseSin * pulseSin * pulseSin); // Pulse knee (v6.465.0)
     }
     // Glow flora (v6.225.0): tiles 139/140 emit
     // light but rendered dead matte in caves.
     if (cutTile == 139 || cutTile == 140) {
-        float pulse = 0.82 + 0.18 *
-            sin(uTime * 1.6 + uv.x * 30.0);
+        float pulseSin = sin(uTime * 1.6 + uv.x * 30.0);
+        float pulse = 0.82 + 0.18 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
         col += (cutTile == 139
             ? vec3(0.05, 0.20, 0.16)
             : vec3(0.06, 0.16, 0.22)) * pulse;
@@ -15412,8 +15413,8 @@ void main() {
     // Ore glow (v6.231.0): tiles 145-148 emit faint
     // light (5/8/5/10) but rendered dead matte.
     if (cutTile >= 145 && cutTile <= 148) {
-        float pulse = 0.85 + 0.15 *
-            sin(uTime * 1.9 + uv.x * 34.0 + uv.y * 26.0);
+        float pulseSin = sin(uTime * 1.9 + uv.x * 34.0 + uv.y * 26.0);
+        float pulse = 0.85 + 0.15 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
         vec3 oreCol = cutTile == 145
             ? vec3(0.03, 0.06, 0.14)
             : cutTile == 146
@@ -15426,8 +15427,8 @@ void main() {
     // Ember glow (v6.233.0): tiles 53/55 emit 9/13
     // but rendered dead matte in the lava layer.
     if (cutTile == 53 || cutTile == 55) {
-        float pulse = 0.80 + 0.20 *
-            sin(uTime * 2.0 + uv.x * 40.0 + uv.y * 30.0);
+        float pulseSin = sin(uTime * 2.0 + uv.x * 40.0 + uv.y * 30.0);
+        float pulse = 0.80 + 0.20 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
         col += (cutTile == 55
             ? vec3(0.30, 0.10, 0.02)
             : vec3(0.18, 0.06, 0.01)) * pulse;
@@ -16360,15 +16361,16 @@ void main() {
     // Lava glow (v6.223.0): tile 54 is emissive; a
     // slow breathing term keeps it alive at night.
     if (cutTile == 54) {
+        float pulseSin = sin(uTime * 2.1 +
+            uv.x * 36.0 + uv.y * 28.0);
         col += vec3(0.32, 0.11, 0.02) *
-            (0.78 + 0.22 * sin(uTime * 2.1 +
-                uv.x * 36.0 + uv.y * 28.0));
+            (0.78 + 0.22 * pulseSin * pulseSin * pulseSin); // Pulse knee (v6.465.0)
     }
     // Glow flora (v6.225.0): tiles 139/140 emit
     // light but rendered dead matte in caves.
     if (cutTile == 139 || cutTile == 140) {
-        float pulse = 0.82 + 0.18 *
-            sin(uTime * 1.6 + uv.x * 30.0);
+        float pulseSin = sin(uTime * 1.6 + uv.x * 30.0);
+        float pulse = 0.82 + 0.18 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
         col += (cutTile == 139
             ? vec3(0.05, 0.20, 0.16)
             : vec3(0.06, 0.16, 0.22)) * pulse;
@@ -16383,8 +16385,8 @@ void main() {
     // Ore glow (v6.231.0): tiles 145-148 emit faint
     // light (5/8/5/10) but rendered dead matte.
     if (cutTile >= 145 && cutTile <= 148) {
-        float pulse = 0.85 + 0.15 *
-            sin(uTime * 1.9 + uv.x * 34.0 + uv.y * 26.0);
+        float pulseSin = sin(uTime * 1.9 + uv.x * 34.0 + uv.y * 26.0);
+        float pulse = 0.85 + 0.15 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
         vec3 oreCol = cutTile == 145
             ? vec3(0.03, 0.06, 0.14)
             : cutTile == 146
@@ -16397,8 +16399,8 @@ void main() {
     // Ember glow (v6.233.0): tiles 53/55 emit 9/13
     // but rendered dead matte in the lava layer.
     if (cutTile == 53 || cutTile == 55) {
-        float pulse = 0.80 + 0.20 *
-            sin(uTime * 2.0 + uv.x * 40.0 + uv.y * 30.0);
+        float pulseSin = sin(uTime * 2.0 + uv.x * 40.0 + uv.y * 30.0);
+        float pulse = 0.80 + 0.20 * pulseSin * pulseSin * pulseSin; // Pulse knee (v6.465.0)
         col += (cutTile == 55
             ? vec3(0.30, 0.10, 0.02)
             : vec3(0.18, 0.06, 0.01)) * pulse;
