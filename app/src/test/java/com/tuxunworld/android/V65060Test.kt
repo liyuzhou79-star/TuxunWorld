@@ -76,7 +76,7 @@ class V65060Test {
         )
         assertTrue(labels.any { it.name == "梅州" })
         val map = mainFile("MapView.kt")
-        assertTrue(map.contains("nearestPlace(pinLon, pinLat)"))
+        assertTrue(map.contains("EarthUrban.placeLabelAt"))
         val engine = mainFile("MapEngine.kt")
         assertTrue(engine.contains("Earth1to1.surfaceKind"))
         val main = mainFile("MainActivity.kt")

@@ -440,10 +440,27 @@ object EarthUrban {
             }
             ring *= 2
         }
-        val place = best ?: return terrainName
+        val nearest = best ?: return terrainName
+        // Inside several overlapping places (Paris and
+        // its arrondissements) the biggest one names
+        // the spot, not the nearest sub-district.
+        var place = nearest
+        var placeD = bestD
+        for (i in idx.candidates(lon, lat, 1)) {
+            val q = idx.places[i]
+            if (q.pop <= place.pop) continue
+            val d = hypot(
+                (x - idx.cx[i]).toDouble(),
+                (z - idx.cz[i]).toDouble()
+            )
+            if (d <= cityRadiusM(q.pop)) {
+                place = q
+                placeD = d
+            }
+        }
         val distKm = (bestD / 1000.0).toInt()
         return when {
-            bestD <= cityRadiusM(place.pop) -> place.name
+            placeD <= cityRadiusM(place.pop) -> place.name
             elevM <= 0f && bestD > 50_000.0 ->
                 "海洋 · 距${place.name}约${distKm}公里"
             bestD <= 3000.0 ->
