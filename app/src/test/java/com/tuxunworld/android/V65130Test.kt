@@ -120,14 +120,18 @@ class V65130Test {
         // Stamp: some column on a line near Paris
         // gets a corridor stamp.
         val out = IntArray(256 * 256)
-        var stamped = 0
-        var bx = x0
-        while (bx < x1 && stamped == 0) {
-            EarthRoads.stampChunk(bx, z0, 256, out)
-            stamped = out.count { it != 0 }
-            bx += 256 * 40
-        }
-        assertTrue("skeleton stamp", stamped > 0)
+        // Stamp the chunk holding a real trunk
+        // segment midpoint in the Paris-Lyon box.
+        val seg = EarthRoads.linesNearBox(x0, z0, x1, z1)
+            .first { it.pts.size >= 4 }
+        val mxp = (seg.pts[0] + seg.pts[2]) / 2
+        val mzp = (seg.pts[1] + seg.pts[3]) / 2
+        EarthRoads.stampChunk(
+            mxp - 128, mzp - 128, 256, out
+        )
+        assertTrue(
+            "skeleton stamp", out.count { it != 0 } > 0
+        )
     }
 
     @Test

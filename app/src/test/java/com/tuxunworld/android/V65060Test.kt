@@ -150,18 +150,16 @@ class V65060Test {
     fun cityIsolationAndVersion() {
         val world = mainFile("World.kt")
         // Overlay only inside the Earth chunk generator.
-        assertTrue(world.contains("EarthCity.data"))
+        assertTrue(world.contains("EarthCity.packsNear"))
         assertTrue(world.contains("Blocks.ASPHALT"))
         val gen = world.indexOf("generateEarth1to1Chunk")
-        val overlay = world.indexOf("EarthCity.data")
+        val overlay = world.indexOf("EarthCity.packsNear")
         assertTrue(overlay > gen)
         val main = mainFile("MainActivity.kt")
         assertTrue(main.contains("downloadEarthCityPack"))
-        // Detail page has one places row + one city row.
-        assertEquals(
-            1, main.split("packButton.text = \"下载地名包\"").size - 1
-        )
-        assertTrue(main.contains("下载梅州道路建筑包"))
+        // Detail page lists pre-baked city packs
+        // (Meizhou + Paris, v6.513.0).
+        assertTrue(main.contains("EarthPacks.CITY_PACKS"))
         val credits = repoFile("CREDITS.md").readText()
         assertTrue(credits.contains("earth_meizhou_city"))
         assertTrue(credits.contains("OpenStreetMap"))
