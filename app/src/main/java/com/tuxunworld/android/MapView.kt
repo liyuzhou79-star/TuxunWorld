@@ -248,6 +248,11 @@ class MapView(context: Context, private val state: GameState) :
         java.util.Collections.synchronizedMap(
             HashMap<Long, Int>()
         )
+    private var skeletonBitmap: Bitmap? = null
+    private var skeletonKey = Long.MIN_VALUE
+    private var skeletonCx = 0.0
+    private var skeletonCz = 0.0
+    private var skeletonScale = 0f
     private var earthLabelsCache: List<Earth1to1.Place> =
         emptyList()
     private var earthLabelsKey = Long.MIN_VALUE
@@ -625,6 +630,7 @@ class MapView(context: Context, private val state: GameState) :
         if (width == 0 || height == 0) return
         if (w.isEarth1to1) {
             drawEarthTiles(canvas)
+            drawEarthSkeleton(canvas)
             drawEarthUrbanOverlay(canvas)
             drawEarthBorders(canvas)
             drawEarthCityOverlay(canvas)
@@ -934,6 +940,97 @@ class MapView(context: Context, private val state: GameState) :
     }
 
     /**
+     * Global trunk road / railway skeleton
+     * (v6.513.0, Natural Earth public domain):
+     * pure-black lines, trunk+rail at global zoom,
+     * secondary roads join when closer.
+     */
+    private fun drawEarthSkeleton(canvas: Canvas) {
+        if (!EarthRoads.loaded || width == 0) return
+        val span = width / scale
+        // Cache the vector layer in a bitmap keyed by
+        // quantized centre+scale (77k lines must not
+        // redraw per frame); pan offsets the bitmap.
+        val bucket = (span / 4).coerceAtLeast(1000f)
+        val qx = Math.floor(centerX / bucket).toLong()
+        val qz = Math.floor(centerZ / bucket).toLong()
+        val qs = (scale * 100000).toLong()
+        val key = qx * 1000003L xor qz * 9176L xor qs
+        var bmp = skeletonBitmap
+        if (bmp == null || key != skeletonKey ||
+            bmp.width != width || bmp.height != height
+        ) {
+            bmp = Bitmap.createBitmap(
+                width, height, Bitmap.Config.ARGB_8888
+            )
+            val c = Canvas(bmp)
+            val ccx = (qx + 0.5) * bucket
+            val ccz = (qz + 0.5) * bucket
+            skeletonCx = ccx; skeletonCz = ccz
+            skeletonScale = scale; skeletonKey = key
+            skeletonBitmap = bmp
+            val halfW = (width / 2f / scale).toInt() +
+                bucket.toInt()
+            val halfH = (height / 2f / scale).toInt() +
+                bucket.toInt()
+            val x0 = ccx.toInt() - halfW
+            val x1 = ccx.toInt() + halfW
+            val z0 = ccz.toInt() - halfH
+            val z1 = ccz.toInt() + halfH
+            borderPaint.color = Color.BLACK
+            for (line in EarthRoads.linesNearBox(
+                x0, z0, x1, z1
+            )) {
+                if (span > 3_000_000f &&
+                    line.kind == EarthRoads.KIND_SECONDARY
+                ) continue
+                borderPaint.strokeWidth =
+                    when (line.kind) {
+                        EarthRoads.KIND_TRUNK ->
+                            (20f * scale).coerceIn(
+                                1.4f * density(),
+                                7f * density()
+                            )
+                        EarthRoads.KIND_RAIL ->
+                            (8f * scale).coerceIn(
+                                1f * density(),
+                                5f * density()
+                            )
+                        else ->
+                            (12f * scale).coerceIn(
+                                0.8f * density(),
+                                5f * density()
+                            )
+                    }
+                borderPath.reset()
+                var i = 0
+                var started = false
+                while (i < line.pts.size) {
+                    val sx = width / 2f +
+                        ((line.pts[i] - ccx) * scale)
+                            .toFloat()
+                    val sy = height / 2f +
+                        ((line.pts[i + 1] - ccz) * scale)
+                            .toFloat()
+                    if (!started) {
+                        borderPath.moveTo(sx, sy)
+                        started = true
+                    } else {
+                        borderPath.lineTo(sx, sy)
+                    }
+                    i += 2
+                }
+                c.drawPath(borderPath, borderPaint)
+            }
+        }
+        val dx = ((skeletonCx - centerX) * scale)
+            .toFloat()
+        val dy = ((skeletonCz - centerZ) * scale)
+            .toFloat()
+        canvas.drawBitmap(bmp, dx, dy, bitmapPaint)
+    }
+
+    /**
      * Pure-black generated city/road overlay
      * (v6.512.0): corridor roads between named
      * places at regional zoom, street grid inside
@@ -966,6 +1063,9 @@ class MapView(context: Context, private val state: GameState) :
             )
         }
         if (span > 36000f) return
+        // Irregular fallback streets (v6.513.0):
+        // radial spokes + rings, never a net grid.
+        // Real packs draw over this where present.
         borderPaint.strokeWidth =
             (EarthUrban.STREET_M * scale).coerceIn(
                 1f * density(), 10f * density()
@@ -973,38 +1073,33 @@ class MapView(context: Context, private val state: GameState) :
         for (place in EarthUrban.placesNearBox(
             x0, z0, x1, z1
         )) {
+            if (EarthCity.covers(
+                    Earth1to1.localXOfLon(place.lon)
+                        .toInt(),
+                    Earth1to1.localZOfLat(place.lat)
+                        .toInt()
+                )
+            ) continue
             val cx = Earth1to1.localXOfLon(place.lon)
             val cz = Earth1to1.localZOfLat(place.lat)
             val r = EarthUrban.cityRadiusM(place.pop)
-            val gx0 = maxOf(x0, (cx - r).toInt())
-            val gx1 = minOf(x1, (cx + r).toInt())
-            val gz0 = maxOf(z0, (cz - r).toInt())
-            val gz1 = minOf(z1, (cz + r).toInt())
-            var gx = gx0 - Math.floorMod(
-                gx0, EarthUrban.GRID_M
-            )
-            while (gx <= gx1) {
+                .toDouble()
+            val seed = (place.lon * 1000).toInt() * 31 +
+                (place.lat * 1000).toInt()
+            for (ang in EarthUrban.spokeAngles(seed)) {
                 canvas.drawLine(
-                    screenX(gx.toDouble()),
-                    screenY(gz0.toDouble()),
-                    screenX(gx.toDouble()),
-                    screenY(gz1.toDouble()),
+                    screenX(cx), screenY(cz),
+                    screenX(cx + kotlin.math.cos(ang) * r),
+                    screenY(cz + kotlin.math.sin(ang) * r),
                     borderPaint
                 )
-                gx += EarthUrban.GRID_M
             }
-            var gz = gz0 - Math.floorMod(
-                gz0, EarthUrban.GRID_M
-            )
-            while (gz <= gz1) {
-                canvas.drawLine(
-                    screenX(gx0.toDouble()),
-                    screenY(gz.toDouble()),
-                    screenX(gx1.toDouble()),
-                    screenY(gz.toDouble()),
+            for (frac in listOf(0.22, 0.45, 0.68, 0.88)) {
+                val rr = (r * frac * scale).toFloat()
+                canvas.drawCircle(
+                    screenX(cx), screenY(cz), rr,
                     borderPaint
                 )
-                gz += EarthUrban.GRID_M
             }
         }
     }
@@ -1125,7 +1220,6 @@ class MapView(context: Context, private val state: GameState) :
      * the pack spatial index query for the view rect.
      */
     private fun drawEarthCityOverlay(canvas: Canvas) {
-        val data = EarthCity.data ?: return
         val span = width / scale
         if (span > 30000f) return
         val halfW = (width / 2f / scale).toInt() + 64
@@ -1136,6 +1230,7 @@ class MapView(context: Context, private val state: GameState) :
         val z1 = centerZ.toInt() + halfH
         paint.style = Paint.Style.FILL
         paint.color = Color.BLACK
+        for (data in EarthCity.packsNear(x0, z0, x1, z1)) {
         for (b in data.buildingsNear(x0, z0, x1, z1)) {
             borderPath.reset()
             var i = 0
@@ -1169,6 +1264,7 @@ class MapView(context: Context, private val state: GameState) :
                 i += 2
             }
             canvas.drawPath(borderPath, borderPaint)
+        }
         }
     }
 

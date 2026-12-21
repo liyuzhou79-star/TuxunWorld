@@ -424,3 +424,17 @@ https://github.com/tilezen/joerd/blob/master/docs/data-sources.md）
   覆盖梅州出生点周边约 78×78 公里，离线重采样为瓦片金字塔第 7 级
   （38.2 米/像素）16 片高程瓦片，脚本 tools/bake_earth_meizhou_elev.py，
   2026-12-21 构建。源数据个别空洞尖峰（内陆负高程格）以邻近格填充。
+
+- 地球 1:1 真实道路三层（v6.513.0）：①随包全球主干道路/铁路骨架
+  assets/earth/earth_roads 来自 Natural Earth 10m roads/railroads
+  （https://www.naturalearthdata.com/，公有领域），简化烘焙，
+  脚本 tools/bake_earth_roads.py；随包地名 assets/earth/earth_places
+  来自 GeoNames（CC BY 4.0，https://www.geonames.org），含中文别名，
+  脚本 tools/bake_earth_places.py。②预烘焙城市包与③按需下载包：
+  道路与建筑轮廓数据 © OpenStreetMap contributors，ODbL 1.0
+  （https://www.openstreetmap.org/copyright），经 Overpass API 取
+  各城市/村镇周边离线烘焙或游戏内按需下载缓存，脚本
+  tools/bake_earth_city.py。烘焙/缓存数据包属 ODbL 衍生数据库，
+  按 ODbL 相同方式共享，与 GPLv3 代码分开标注；建筑高度有标签用
+  标签、无标签按层数或类型估算。全球街道级数据不可能全随 APK
+  分发，未下载地区只有骨架路网与生成兜底肌理，不宣称真实街道。

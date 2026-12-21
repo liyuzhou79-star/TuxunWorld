@@ -2441,6 +2441,7 @@ class MainActivity : Activity() {
                 state.placeHeld = false
                 SoundFx.playClick()
                 showPickupToast("已传送到 $tx, $tz")
+                maybeFetchOsmCity(tx, tz)
                 closeMap()
                 scheduleSave()
             }
@@ -4740,6 +4741,14 @@ class MainActivity : Activity() {
                 // reload too.
                 loadEarthPlacesPack()
                 loadEarthCityPack()
+                if (!EarthRoads.loaded) {
+                    try {
+                        assets.open("earth/earth_roads")
+                            .use { EarthRoads.load(it) }
+                    } catch (e: Throwable) {
+                        // No skeleton beats no entry.
+                    }
+                }
                 // Country borders + fine tile pack
                 // cache (v6.508.0): borders ship in
                 // assets; fine tiles register from the
@@ -4881,30 +4890,16 @@ class MainActivity : Activity() {
      */
     private fun loadEarthPlacesPack() {
         if (Earth1to1.packPlaces.isNotEmpty()) return
-        val f = earthPlacesPackFile()
         try {
-            if (f.isFile && f.length() > 0L) {
-                val bytes = f.readBytes()
-                if (EarthPacks.verify(
-                        bytes, EarthPacks.PLACES_L1
-                    )
-                ) {
-                    Earth1to1.packPlaces =
-                        EarthPacks.parsePlaces(
-                            bytes.inputStream()
-                        )
-                } else {
-                    f.delete()
-                }
-            }
-            if (Earth1to1.packPlaces.isEmpty()) {
-                assets.open("earth/earth_places").use {
-                    Earth1to1.packPlaces =
-                        EarthPacks.parsePlaces(it)
-                }
+            // v6.513.0: expanded GeoNames set ships
+            // in-APK; an older downloaded pack must
+            // not shadow the bigger shipped one.
+            assets.open("earth/earth_places").use {
+                Earth1to1.packPlaces =
+                    EarthPacks.parsePlaces(it)
             }
         } catch (e: Throwable) {
-            // Corrupt pack must never block entry;
+            // Corrupt asset must never block entry;
             // built-in globe labels remain.
         }
         if (Earth1to1.packPlaces.isNotEmpty()) {
@@ -5042,34 +5037,218 @@ class MainActivity : Activity() {
         onProgress, EarthPacks.MEIZHOU_ELEV.sha256
     )
 
+    private fun cityPackFile(pack: EarthPacks.Pack) =
+        File(File(filesDir, "template-packs"), pack.file)
+
+    /**
+     * Load every downloaded real city pack
+     * (v6.513.0): pre-baked catalog packs (SHA
+     * pinned) plus on-demand OSM cache packs.
+     * Corrupt packs are skipped/deleted, never
+     * block entry; skeleton+fallback stay.
+     */
     private fun loadEarthCityPack() {
-        if (EarthCity.data != null) return
-        val f = earthCityPackFile()
-        if (!f.isFile || f.length() == 0L) return
-        try {
-            val bytes = f.readBytes()
-            if (!EarthPacks.verify(
-                    bytes, EarthPacks.MEIZHOU_CITY
+        for (pack in EarthPacks.CITY_PACKS) {
+            val f = cityPackFile(pack)
+            if (!f.isFile || f.length() == 0L) continue
+            if (EarthCity.packs.any {
+                    it.name == pack.id
+                }
+            ) continue
+            try {
+                val bytes = f.readBytes()
+                if (!EarthPacks.verify(bytes, pack)) {
+                    f.delete()
+                    continue
+                }
+                val d = EarthCity.parse(
+                    bytes.inputStream()
                 )
-            ) {
-                f.delete()
-                return
+                EarthCity.register(
+                    EarthCity.Data(
+                        d.roads, d.buildings, pack.id,
+                        d.originLon, d.originLat
+                    )
+                )
+            } catch (e: Throwable) {
+                // Skip corrupt pack, keep entering.
             }
-            EarthCity.data = EarthCity.parse(
-                bytes.inputStream()
-            )
-        } catch (e: Throwable) {
-            // Corrupt pack must never block entry.
+        }
+        val dir = File(filesDir, "earth-osm-cache")
+        val files = dir.listFiles() ?: return
+        for (f in files.take(64)) {
+            if (!f.isFile || f.length() == 0L) continue
+            if (EarthCity.packs.any {
+                    it.name == f.name
+                }
+            ) continue
+            try {
+                val d = f.inputStream().use {
+                    EarthCity.parse(it)
+                }
+                if (d.roads.isEmpty() &&
+                    d.buildings.isEmpty()
+                ) continue
+                EarthCity.register(
+                    EarthCity.Data(
+                        d.roads, d.buildings, f.name,
+                        d.originLon, d.originLat
+                    )
+                )
+            } catch (e: Throwable) {
+                // Skip corrupt cache pack.
+            }
         }
     }
 
     private fun downloadEarthCityPack(
         onProgress: (Int) -> Unit
-    ) = downloadTemplatePack(
-        EarthPacks.MEIZHOU_CITY.url,
-        earthCityPackFile(), "earth_meizhou.tmp",
-        onProgress, EarthPacks.MEIZHOU_CITY.sha256
+    ) = downloadCityPack(
+        EarthPacks.MEIZHOU_CITY, onProgress
     )
+
+    private fun downloadCityPack(
+        pack: EarthPacks.Pack,
+        onProgress: (Int) -> Unit
+    ) = downloadTemplatePack(
+        pack.url, cityPackFile(pack),
+        pack.file + ".tmp", onProgress, pack.sha256
+    )
+
+    private val osmFetchInFlight =
+        java.util.Collections.synchronizedSet(
+            HashSet<String>()
+        )
+
+    /**
+     * On-demand real OSM pack for wherever the
+     * player lands (v6.513.0): any city/town/village
+     * in any country. Cache hit loads instantly;
+     * otherwise Overpass endpoints rotate in the
+     * background with honest toasts. Failure keeps
+     * skeleton + fallback fabric, never blocks.
+     */
+    private fun maybeFetchOsmCity(tx: Int, tz: Int) {
+        if (!state.world.isEarth1to1) return
+        if (EarthCity.covers(tx, tz)) return
+        val lon = Earth1to1.lonAtLocal(tx)
+        val lat = Earth1to1.latAtLocal(tz)
+        val cacheName = EarthOsmFetch.cacheFileName(
+            lon, lat
+        )
+        if (!osmFetchInFlight.add(cacheName)) return
+        Thread {
+            try {
+                val dir = File(
+                    filesDir, "earth-osm-cache"
+                )
+                dir.mkdirs()
+                val cache = File(dir, cacheName)
+                if (cache.isFile && cache.length() > 0) {
+                    val d = cache.inputStream().use {
+                        EarthCity.parse(it)
+                    }
+                    EarthCity.register(
+                        EarthCity.Data(
+                            d.roads, d.buildings,
+                            cacheName, d.originLon,
+                            d.originLat
+                        )
+                    )
+                    return@Thread
+                }
+                val near = Earth1to1.nearestPlace(
+                    lon, lat
+                )
+                val pop = near?.pop ?: 0
+                val name = near?.name ?: "当地"
+                // Only fetch near a named place or on
+                // land the player actually visits.
+                runOnUiThread {
+                    showPickupToast(
+                        "正在下载" + name +
+                            "真实道路建筑（OpenStreetMap）…"
+                    )
+                }
+                val query = EarthOsmFetch.buildQuery(
+                    lon, lat, pop
+                )
+                var data: EarthCity.Data? = null
+                for (endpoint in EarthOsmFetch.ENDPOINTS) {
+                    try {
+                        val conn = java.net.URL(endpoint)
+                            .openConnection()
+                            as java.net.HttpURLConnection
+                        conn.requestMethod = "POST"
+                        conn.connectTimeout = 15000
+                        conn.readTimeout = 120000
+                        conn.doOutput = true
+                        conn.setRequestProperty(
+                            "User-Agent",
+                            "TuxunWorld/6.513 " +
+                                "(Earth template; " +
+                                "OSM ODbL)"
+                        )
+                        conn.setRequestProperty(
+                            "Content-Type",
+                            "application/x-www-form-" +
+                                "urlencoded"
+                        )
+                        val body = "data=" +
+                            java.net.URLEncoder.encode(
+                                query, "UTF-8"
+                            )
+                        conn.outputStream.use {
+                            it.write(
+                                body.toByteArray(
+                                    Charsets.UTF_8
+                                )
+                            )
+                        }
+                        if (conn.responseCode != 200) {
+                            continue
+                        }
+                        val json = conn.inputStream
+                            .bufferedReader(
+                                Charsets.UTF_8
+                            ).readText()
+                        data = EarthOsmFetch.parseOverpass(
+                            json, lon, lat, cacheName
+                        )
+                        if (data != null) break
+                    } catch (e: Throwable) {
+                        // Next endpoint.
+                    }
+                }
+                if (data == null) {
+                    runOnUiThread {
+                        showPickupToast(
+                            name + "真实道路下载失败，" +
+                                "先用骨架路网，联网后" +
+                                "再来会自动重试"
+                        )
+                    }
+                    return@Thread
+                }
+                cache.writeBytes(
+                    EarthOsmFetch.writePack(data)
+                )
+                EarthCity.register(data)
+                runOnUiThread {
+                    showPickupToast(
+                        name + "真实道路已载入（道路 " +
+                            data.roads.size + " 条、建筑 " +
+                            data.buildings.size +
+                            " 栋，新区块生效）"
+                    )
+                }
+            } catch (e: Throwable) {
+                // Fallback fabric stays; never crash.
+            } finally {
+                osmFetchInFlight.remove(cacheName)
+            }
+        }.apply { isDaemon = true }.start()
+    }
 
     private fun newGame(
         name: String = "",
@@ -7475,99 +7654,80 @@ class MainActivity : Activity() {
         }
         if (entry.id == Earth1to1.TEMPLATE_ID) {
             loadEarthPlacesPack()
-            val packLabel = TextView(this)
-            packLabel.textSize = fs(15f)
-            val packButton = Button(this)
-            packButton.stateListAnimator = null
-            packButton.isAllCaps = false
-            packButton.setTextColor(Color.WHITE)
-            packButton.background = pixelState(
-                0xE63E8E41.toInt(), 0xE62E6E31.toInt()
-            )
-            fun refreshEarthPack() {
-                if (earthPlacesPackFile().isFile) {
-                    packLabel.text = "地名包已下载，地球标签" +
-                        "用真地名（" +
-                        Earth1to1.packPlaces.size + " 个）"
-                    packButton.visibility = View.GONE
-                } else {
-                    packLabel.text = EarthPacks.PLACES_L1.detail
-                    packButton.text = "下载地名包"
-                    packButton.visibility = View.VISIBLE
-                }
-            }
-            packButton.setOnClickListener {
-                packButton.isEnabled = false
-                packLabel.text = "正在下载地名包…"
-                downloadEarthPlacesPack { pct ->
-                    when {
-                        pct < 0 -> {
-                            packButton.isEnabled = true
-                            packLabel.text =
-                                "下载失败，检查网络后重试"
-                        }
-                        pct >= 100 -> {
-                            loadEarthPlacesPack()
-                            refreshEarthPack()
-                        }
-                        else -> packLabel.text =
-                            "正在下载地名包… " + pct + "%"
-                    }
-                }
-            }
-            refreshEarthPack()
-            layout.addView(packLabel)
-            layout.addView(packButton)
-        }
-        if (entry.id == Earth1to1.TEMPLATE_ID) {
             loadEarthCityPack()
-            val cityLabel = TextView(this)
-            cityLabel.textSize = fs(15f)
-            val cityButton = Button(this)
-            cityButton.stateListAnimator = null
-            cityButton.isAllCaps = false
-            cityButton.setTextColor(Color.WHITE)
-            cityButton.background = pixelState(
-                0xE63E8E41.toInt(), 0xE62E6E31.toInt()
-            )
-            fun refreshCityPack() {
-                val d = EarthCity.data
-                if (earthCityPackFile().isFile && d != null) {
-                    cityLabel.text = "梅州道路建筑包已下载" +
-                        "（道路 " + d.roads.size +
-                        " 条、建筑 " + d.buildings.size +
-                        " 栋，OpenStreetMap）"
-                    cityButton.visibility = View.GONE
-                } else {
-                    cityLabel.text =
-                        EarthPacks.MEIZHOU_CITY.detail
-                    cityButton.text = "下载梅州道路建筑包"
-                    cityButton.visibility = View.VISIBLE
-                }
-            }
-            cityButton.setOnClickListener {
-                cityButton.isEnabled = false
-                cityLabel.text = "正在下载梅州道路建筑包…"
-                downloadEarthCityPack { pct ->
-                    when {
-                        pct < 0 -> {
-                            cityButton.isEnabled = true
-                            cityLabel.text =
-                                "下载失败，检查网络后重试"
-                        }
-                        pct >= 100 -> {
-                            loadEarthCityPack()
-                            refreshCityPack()
-                        }
-                        else -> cityLabel.text =
-                            "正在下载梅州道路建筑包… " +
-                                pct + "%"
+            val infoLabel = TextView(this)
+            infoLabel.textSize = fs(15f)
+            infoLabel.text =
+                "全球地名 " + Earth1to1.packPlaces.size +
+                " 个城镇村庄随包（GeoNames）；" +
+                "全球主干道路/铁路骨架随包" +
+                "（Natural Earth）；去任何城市村镇" +
+                "传送落地会自动下载当地真实道路" +
+                "建筑（OpenStreetMap，缓存后离线）。" +
+                "数据来源：© OpenStreetMap " +
+                "contributors (ODbL)、GeoNames " +
+                "(CC BY)、Natural Earth（公有领域）"
+            layout.addView(infoLabel)
+            // Pre-baked real city packs (v6.513.0).
+            for (pack in EarthPacks.CITY_PACKS) {
+                val cityLabel = TextView(this)
+                cityLabel.textSize = fs(15f)
+                val cityButton = Button(this)
+                cityButton.stateListAnimator = null
+                cityButton.isAllCaps = false
+                cityButton.setTextColor(Color.WHITE)
+                cityButton.background = pixelState(
+                    0xE63E8E41.toInt(),
+                    0xE62E6E31.toInt()
+                )
+                fun refreshCityPack() {
+                    val d = EarthCity.packs.firstOrNull {
+                        it.name == pack.id
+                    }
+                    if (cityPackFile(pack).isFile &&
+                        d != null
+                    ) {
+                        cityLabel.text = pack.label +
+                            "已下载（道路 " +
+                            d.roads.size + " 条、建筑 " +
+                            d.buildings.size +
+                            " 栋，OpenStreetMap 真实形状）"
+                        cityButton.visibility = View.GONE
+                    } else {
+                        cityLabel.text = pack.detail
+                        cityButton.text =
+                            "下载" + pack.label
+                        cityButton.visibility =
+                            View.VISIBLE
                     }
                 }
+                cityButton.setOnClickListener {
+                    cityButton.isEnabled = false
+                    cityLabel.text =
+                        "正在下载" + pack.label + "…"
+                    downloadCityPack(pack) { pct ->
+                        when {
+                            pct < 0 -> {
+                                cityButton.isEnabled =
+                                    true
+                                cityLabel.text =
+                                    "下载失败，检查" +
+                                    "网络后重试"
+                            }
+                            pct >= 100 -> {
+                                loadEarthCityPack()
+                                refreshCityPack()
+                            }
+                            else -> cityLabel.text =
+                                "正在下载" + pack.label +
+                                "… " + pct + "%"
+                        }
+                    }
+                }
+                refreshCityPack()
+                layout.addView(cityLabel)
+                layout.addView(cityButton)
             }
-            refreshCityPack()
-            layout.addView(cityLabel)
-            layout.addView(cityButton)
         }
         if (entry.id == Earth1to1.TEMPLATE_ID) {
             loadEarthElevPack()

@@ -36,8 +36,8 @@ object EarthPacks {
             "cde7037bd0c66207f67b3f938db77a9c",
         approxBytes = 659_000L,
         label = "地名包",
-        detail = "全球 34298 个城市小镇地名" +
-            "（GeoNames，约 0.7MB，按需下载）"
+        detail = "全球 172458 个城市小镇村庄地名" +
+            "（GeoNames，随包内置）"
     )
 
     /**
@@ -81,13 +81,40 @@ object EarthPacks {
             "（约30米级，Terrarium，按需下载）"
     )
 
+    /**
+     * Paris roads+buildings pack (v6.513.0): real
+     * OpenStreetMap data (ODbL 1.0, separate pack),
+     * centre 12x12 km, 171981 roads / 189741
+     * buildings, baked from the Geofabrik
+     * Ile-de-France extract (OSM base
+     * 2026-12-20) by tools/bake_earth_city.py.
+     */
+    val PARIS_CITY = Pack(
+        id = "paris_city",
+        file = "earth_paris_city",
+        url = "https://github.com/liyuzhou79-star/" +
+            "TuxunWorld/releases/download/v6.513.0/" +
+            "earth_paris_city",
+        sha256 = "be1d7c6a305dd89de61cee37b2ccb4345" +
+            "f75bce463d7ba9cf65e5a15952bfcc0",
+        approxBytes = 10_560_000L,
+        label = "巴黎道路建筑包",
+        detail = "巴黎市中心约12×12公里真实道路" +
+            "与建筑（OpenStreetMap，约10.6MB，" +
+            "按需下载）"
+    )
+
+    /** Pre-baked real city packs, detail-page rows. */
+    val CITY_PACKS = listOf(MEIZHOU_CITY, PARIS_CITY)
+
     val CATALOG = listOf(
-        PLACES_L1, MEIZHOU_CITY, MEIZHOU_ELEV
+        PLACES_L1, MEIZHOU_CITY, MEIZHOU_ELEV,
+        PARIS_CITY
     )
 
     /** Hard cap so a bad pack cannot OOM the parser. */
-    const val MAX_PLACES = 60_000
-    const val MAX_PACK_BYTES = 16_000_000L
+    const val MAX_PLACES = 220_000
+    const val MAX_PACK_BYTES = 32_000_000L
 
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256")

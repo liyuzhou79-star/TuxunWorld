@@ -7761,12 +7761,16 @@ class World(
         val baseX = cx * CHUNK
         val baseZ = cz * CHUNK
         // City overlay stamps, per local column.
-        val city = EarthCity.data
+        // All registered real packs (v6.513.0).
+        val cityPacks = EarthCity.packsNear(
+            baseX, baseZ, baseX + CHUNK - 1,
+            baseZ + CHUNK - 1
+        )
         val roadDeck = IntArray(CHUNK * CHUNK) { Int.MIN_VALUE }
         val bridgeDeck = BooleanArray(CHUNK * CHUNK)
         val buildTop = IntArray(CHUNK * CHUNK) { Int.MIN_VALUE }
         val buildBlock = IntArray(CHUNK * CHUNK)
-        if (city != null) {
+        for (city in cityPacks) {
             for (b in city.buildingsNear(
                 baseX, baseZ, baseX + CHUNK - 1,
                 baseZ + CHUNK - 1
@@ -7843,11 +7847,7 @@ class World(
         // of empty grassland. Earth mode only.
         val urbanKind = IntArray(CHUNK * CHUNK)
         val urbanHeight = IntArray(CHUNK * CHUNK)
-        val inCityPack = city != null &&
-            baseX + CHUNK - 1 >= city.minX &&
-            baseX <= city.maxX &&
-            baseZ + CHUNK - 1 >= city.minZ &&
-            baseZ <= city.maxZ
+        val inCityPack = cityPacks.isNotEmpty()
         if (!inCityPack) {
             EarthUrban.stampChunk(
                 baseX, baseZ, CHUNK,
@@ -7855,6 +7855,14 @@ class World(
                 urbanKind, urbanHeight
             )
         }
+        // Global trunk/rail skeleton corridors
+        // (v6.513.0, Natural Earth): pure-black deck
+        // wherever a skeleton line passes and no
+        // real pack building/road covers the column.
+        val skeleton = IntArray(CHUNK * CHUNK)
+        EarthRoads.stampChunk(
+            baseX, baseZ, CHUNK, skeleton
+        )
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
@@ -7986,6 +7994,42 @@ class World(
                         data.setLocal(lx, y, lz, Blocks.AIR)
                     }
                 }
+                if (bTop == Int.MIN_VALUE &&
+                    deck == Int.MIN_VALUE &&
+                    uKind == EarthUrban.NONE &&
+                    skeleton[ci] != 0
+                ) {
+                    var sDeck = (Earth1to1.baseHeightAt(
+                        x, z, SEA
+                    ) + yOffset).coerceIn(2, HEIGHT - 8)
+                    val bridge = elev <= 0f
+                    if (bridge) {
+                        sDeck = maxOf(sDeck, seaLevel + 7)
+                    }
+                    if (sDeck > hi) {
+                        for (y in hi + 1 until sDeck) {
+                            data.setLocal(
+                                lx, y, lz,
+                                if (bridge &&
+                                    (x + z) % 28 in 0..2
+                                ) {
+                                    Blocks.ASPHALT
+                                } else if (bridge) {
+                                    Blocks.AIR
+                                } else {
+                                    Blocks.DIRT
+                                }
+                            )
+                        }
+                    }
+                    data.setLocal(
+                        lx, sDeck, lz, Blocks.ASPHALT
+                    )
+                    for (y in sDeck + 1..
+                        minOf(hi + 2, HEIGHT - 1)) {
+                        data.setLocal(lx, y, lz, Blocks.AIR)
+                    }
+                }
                 // Conservative trees: hash-sparse, grass
                 // only, never dense (user order), and
                 // never on a road or building column.
@@ -7994,6 +8038,7 @@ class World(
                     deck == Int.MIN_VALUE &&
                     bTop == Int.MIN_VALUE &&
                     urbanKind[ci] == EarthUrban.NONE &&
+                    skeleton[ci] == 0 &&
                     (strongMix(
                         x.toLong() * 7349L xor
                             z.toLong() * 911L

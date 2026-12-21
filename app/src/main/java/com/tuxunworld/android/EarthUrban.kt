@@ -4,6 +4,10 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sqrt
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.atan2
+import kotlin.math.PI
 
 /**
  * Generated pure-black city/road fabric for the whole
@@ -61,7 +65,8 @@ object EarthUrban {
 
     // ---- Spatial index over the place list ----
     private class Index(val places: List<Earth1to1.Place>) {
-        // 1-degree cells: key -> place indices.
+        // 0.25-degree cells (v6.513.0, 172k places):
+        // key -> place indices.
         val cells = HashMap<Long, IntArray>()
         // Per place: local-metre centre (spawn origin).
         val cx = IntArray(places.size)
@@ -118,10 +123,11 @@ object EarthUrban {
             lon: Double, lat: Double, ring: Int
         ): List<Int> {
             val out = ArrayList<Int>()
-            val cLon = floor(lon).toInt()
-            val cLat = floor(lat).toInt()
-            for (dx in -ring..ring) {
-                for (dy in -ring..ring) {
+            val cLon = floor(lon * 4).toInt()
+            val cLat = floor(lat * 4).toInt()
+            val r = ring * 4
+            for (dx in -r..r) {
+                for (dy in -r..r) {
                     val key = cellKeyRaw(
                         wrapCellLon(cLon + dx), cLat + dy
                     )
@@ -133,19 +139,19 @@ object EarthUrban {
     }
 
     private fun wrapCellLon(c: Int): Int {
-        var r = (c + 180) % 360
-        if (r < 0) r += 360
-        return r - 180
+        var r = (c + 720) % 1440
+        if (r < 0) r += 1440
+        return r - 720
     }
 
     private fun cellKeyRaw(clon: Int, clat: Int): Long =
-        ((clon + 180).toLong() shl 32) or
-            (clat + 90).toLong()
+        ((clon + 720).toLong() shl 32) or
+            (clat + 360).toLong()
 
     private fun cellKey(lon: Double, lat: Double): Long =
         cellKeyRaw(
-            wrapCellLon(floor(lon).toInt()),
-            floor(lat).toInt()
+            wrapCellLon(floor(lon * 4).toInt()),
+            floor(lat * 4).toInt()
         )
 
     @Volatile
@@ -254,6 +260,29 @@ object EarthUrban {
     }
 
     /**
+     * Fallback street directions for a city seed
+     * (v6.513.0): main axis at a seed angle plus
+     * spokes with jitter -- deliberately NOT an
+     * orthogonal grid (user: centres were all
+     * net-shaped). Radians, 0 = east.
+     */
+    fun spokeAngles(seed: Int): DoubleArray {
+        val base = (hash2(seed, 7919, 13) and 0xFFFF) /
+            65535.0 * PI
+        val n = 7 + ((hash2(seed, 104729, 7) ushr 8)
+            and 3)
+        return DoubleArray(n) { k ->
+            val jitter = ((hash2(seed, k * 31 + 5, 3)
+                and 0xFF) / 255.0 - 0.5) * 0.35
+            base + k * 2.0 * PI / n + jitter
+        }
+    }
+
+    fun mainAxisAngle(seed: Int): Double =
+        (hash2(seed, 7919, 13) and 0xFFFF) /
+            65535.0 * PI
+
+    /**
      * Urban stamps for a whole chunk box, candidates
      * resolved once (not per column): [outKind] and
      * [outHeight] are size*size, row-major z*x.
@@ -316,6 +345,12 @@ object EarthUrban {
             outKind.fill(NONE)
             return
         }
+        val spokesByCity = HashMap<Int, DoubleArray>()
+        val axisByCity = HashMap<Int, Double>()
+        for (i in cityIds) {
+            spokesByCity[i] = spokeAngles(i)
+            axisByCity[i] = mainAxisAngle(i)
+        }
         for (lz in 0 until size) {
             for (lx in 0 until size) {
                 val x = baseX + lx
@@ -343,23 +378,84 @@ object EarthUrban {
                         val d2 = dx.toLong() * dx +
                             dz.toLong() * dz
                         if (d2 > r.toLong() * r) continue
-                        if (abs(dx) <= 12 || abs(dz) <= 12) {
+                        // Irregular fallback fabric
+                        // (v6.513.0): seed-angled main
+                        // axis, radial spokes, ring
+                        // roads, diagonal avenues and
+                        // varied blocks in the rotated
+                        // frame. No orthogonal net.
+                        val dist = sqrt(d2.toDouble())
+                        val ang = atan2(
+                            dz.toDouble(), dx.toDouble()
+                        )
+                        var onSpoke = false
+                        if (dist > 30.0) {
+                            for (sa in spokesByCity[i]!!) {
+                                var da = ang - sa
+                                while (da > PI) da -= 2 * PI
+                                while (da < -PI) da += 2 * PI
+                                if (abs(da) * dist <= 7.0) {
+                                    onSpoke = true
+                                    break
+                                }
+                            }
+                        }
+                        val ringFrac = dist / r
+                        val onRing = listOf(
+                            0.22, 0.45, 0.68, 0.88
+                        ).any {
+                            abs(ringFrac - it) * r <= 7.0
+                        }
+                        if (onSpoke || onRing ||
+                            dist <= 26.0
+                        ) {
                             road = true
                             break
                         }
-                        val mx = Math.floorMod(x, GRID_M)
-                        val mz = Math.floorMod(z, GRID_M)
-                        if (mx < STREET_M || mz < STREET_M) {
+                        val axis = axisByCity[i]!!
+                        val ca = cos(axis); val sa2 = sin(axis)
+                        val u = dx * ca + dz * sa2
+                        val v = -dx * sa2 + dz * ca
+                        // Varied block pitch per band.
+                        val bandU = Math.floorDiv(
+                            u.toInt(), 140
+                        )
+                        val bandV = Math.floorDiv(
+                            v.toInt(), 140
+                        )
+                        val pitchU = 70 + (hash2(
+                            bandU, i, 41
+                        ) and 0x3F)
+                        val pitchV = 70 + (hash2(
+                            bandV, i, 43
+                        ) and 0x3F)
+                        val mu = Math.floorMod(
+                            u.toInt(), pitchU
+                        )
+                        val mv = Math.floorMod(
+                            v.toInt(), pitchV
+                        )
+                        if (mu < STREET_M || mv < STREET_M) {
                             road = true
                             break
                         }
-                        if (elevM <= 0f ||
-                            mx !in 18..71 || mz !in 18..71
+                        if (elevM <= 0f) continue
+                        val bx = Math.floorDiv(
+                            u.toInt(), pitchU
+                        )
+                        val bz = Math.floorDiv(
+                            v.toInt(), pitchV
+                        )
+                        // Building inset varies per
+                        // block so footprints differ.
+                        val inset = 16 + (hash2(
+                            bx, bz, i + 97
+                        ) and 0xF)
+                        if (mu !in inset..pitchU - inset ||
+                            mv !in inset..pitchV - inset
                         ) continue
-                        val bx = Math.floorDiv(x, GRID_M)
-                        val bz = Math.floorDiv(z, GRID_M)
                         val h = hash2(bx, bz, i)
-                        val frac = sqrt(d2.toDouble()) / r
+                        val frac = dist / r
                         val density = 0.92 - frac * 0.55
                         val roll = (h and 0xFFFF) / 65535.0
                         if (roll >= density) continue

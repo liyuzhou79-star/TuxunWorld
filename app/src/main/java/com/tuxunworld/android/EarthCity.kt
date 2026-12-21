@@ -78,7 +78,10 @@ object EarthCity {
 
     class Data(
         val roads: List<Road>,
-        val buildings: List<Building>
+        val buildings: List<Building>,
+        val name: String = "",
+        val originLon: Double = Earth1to1.SPAWN_LON,
+        val originLat: Double = Earth1to1.SPAWN_LAT
     ) {
         // 256 m grid index: cell key -> candidate ids.
         private val roadCells = HashMap<Long, IntArray>()
@@ -175,11 +178,60 @@ object EarthCity {
         }
     }
 
-    /** Loaded pack; null = not downloaded (coarse Earth). */
+    /** First loaded pack (compat); null = none. */
     @Volatile var data: Data? = null
+        set(value) {
+            field = value
+            if (value != null) register(value)
+        }
 
-    const val MAX_ROADS = 40_000
-    const val MAX_BUILDINGS = 40_000
+    // All registered real city packs (v6.513.0):
+    // Meizhou + pre-baked cities + on-demand OSM
+    // cache packs, each in global local metres.
+    private val packsLock = Any()
+    @Volatile private var packList: List<Data> =
+        emptyList()
+
+    val packs: List<Data> get() = packList
+
+    fun register(d: Data) {
+        synchronized(packsLock) {
+            val key = d.name + "@" +
+                (d.originLon * 1000).toInt() + "," +
+                (d.originLat * 1000).toInt()
+            val rest = packList.filter {
+                it.name + "@" +
+                    (it.originLon * 1000).toInt() + "," +
+                    (it.originLat * 1000).toInt() != key
+            }
+            packList = rest + d
+            if (data == null) data = d
+        }
+    }
+
+    /** Packs whose bbox touches the box. */
+    fun packsNear(
+        x0: Int, z0: Int, x1: Int, z1: Int
+    ): List<Data> = packList.filter {
+        x1 >= it.minX && x0 <= it.maxX &&
+            z1 >= it.minZ && z0 <= it.maxZ
+    }
+
+    fun covers(x: Int, z: Int): Boolean =
+        packList.any {
+            x in it.minX..it.maxX &&
+                z in it.minZ..it.maxZ
+        }
+
+    internal fun clearForTest() {
+        synchronized(packsLock) {
+            packList = emptyList()
+            data = null
+        }
+    }
+
+    const val MAX_ROADS = 300_000
+    const val MAX_BUILDINGS = 300_000
     const val MAX_POINTS = 2_000
 
     /**
@@ -257,7 +309,9 @@ object EarthCity {
         return Blocks.ASPHALT
     }
 
-    private fun parsePts(field: String): IntArray? {
+    private fun parsePts(
+        field: String, offX: Int = 0, offZ: Int = 0
+    ): IntArray? {
         val parts = field.split(';')
         if (parts.size < 2 || parts.size > MAX_POINTS) {
             return null
@@ -275,8 +329,8 @@ object EarthCity {
             ) {
                 return null
             }
-            out[i * 2] = x
-            out[i * 2 + 1] = z
+            out[i * 2] = x + offX
+            out[i * 2 + 1] = z + offZ
         }
         return out
     }
@@ -289,10 +343,38 @@ object EarthCity {
     fun parse(gz: InputStream): Data {
         val roads = ArrayList<Road>()
         val buildings = ArrayList<Building>()
+        // v2 packs (v6.513.0) carry an origin header
+        // and coordinates relative to it, so a pack
+        // can sit anywhere on Earth; v1 Meizhou has
+        // no header and is already spawn-relative.
+        var originLon = Earth1to1.SPAWN_LON
+        var originLat = Earth1to1.SPAWN_LAT
+        var packName = ""
+        var offX = 0
+        var offZ = 0
         GZIPInputStream(gz).bufferedReader(
             Charsets.UTF_8
         ).useLines { lines ->
             for (line in lines) {
+                if (line.startsWith("#TWEC2\t")) {
+                    val f = line.split('\t')
+                    val lo = f.getOrNull(1)
+                        ?.toIntOrNull()
+                    val la = f.getOrNull(2)
+                        ?.toIntOrNull()
+                    if (lo != null && la != null) {
+                        originLon = lo / 100000.0
+                        originLat = la / 100000.0
+                        packName = f.getOrNull(3) ?: ""
+                        offX = Earth1to1.localXOfLon(
+                            originLon
+                        ).toInt()
+                        offZ = Earth1to1.localZOfLat(
+                            originLat
+                        ).toInt()
+                    }
+                    continue
+                }
                 if (line.isEmpty() || line[0] == '#') {
                     continue
                 }
@@ -308,7 +390,7 @@ object EarthCity {
                             ?: continue
                         val lanes = f[2].toIntOrNull()
                             ?: continue
-                        val pts = parsePts(f[4]) ?: continue
+                        val pts = parsePts(f[4], offX, offZ) ?: continue
                         roads.add(
                             Road(code, lanes, f[3] == "1", pts)
                         )
@@ -324,7 +406,7 @@ object EarthCity {
                         val hx = f[2].toIntOrNull() ?: continue
                         val lv = f[3].toIntOrNull() ?: continue
                         val tc = f[4].toIntOrNull() ?: continue
-                        val pts = parsePts(f[5]) ?: continue
+                        val pts = parsePts(f[5], offX, offZ) ?: continue
                         if (pts.size < 6) continue
                         buildings.add(
                             Building(
@@ -337,7 +419,10 @@ object EarthCity {
                 }
             }
         }
-        return Data(roads, buildings)
+        return Data(
+            roads, buildings, packName,
+            originLon, originLat
+        )
     }
 
     /** Point in building ring (ray cast, metres). */
