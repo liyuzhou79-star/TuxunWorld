@@ -200,7 +200,7 @@ class V184Test {
         )
         // Burst model: 64 mesh results scanning a
         // 48-entry pending list.
-        assertEquals(3072, 64 * 48)
+        assertEquals(2560, 64 * 48)
         assertEquals(
             768,
             ChunkPipeline.MAX_MESH_RESULTS_PER_FRAME * 48
