@@ -253,11 +253,26 @@ object Earth1to1 {
         spanDeg: Double
     ): List<Place> {
         val half = spanDeg / 2
-        val visible = places.filter {
-            it.tier.ordinal <= tier.ordinal &&
+        // Never an empty screen (v6.512.0): if the
+        // tier gate leaves almost nothing in view
+        // (sparse region / built-in list only), relax
+        // one tier at a time until names appear.
+        var gate = tier
+        var visible = places.filter {
+            it.tier.ordinal <= gate.ordinal &&
                 abs(it.lat - centreLat) <= half &&
                 abs(wrapLon(it.lon - centreLon)) <= half
         }.sortedByDescending { it.pop }
+        while (visible.size < 8 &&
+            gate != PlaceTier.LOCAL
+        ) {
+            gate = PlaceTier.entries[gate.ordinal + 1]
+            visible = places.filter {
+                it.tier.ordinal <= gate.ordinal &&
+                    abs(it.lat - centreLat) <= half &&
+                    abs(wrapLon(it.lon - centreLon)) <= half
+            }.sortedByDescending { it.pop }
+        }
         val out = ArrayList<Place>(MAX_LABELS)
         val cells = HashSet<Long>()
         // The nearest place to the view centre always
@@ -465,6 +480,36 @@ object Earth1to1 {
     /** L0-grid elevation only (map fallback path). */
     fun coarseElevAtLocal(x: Int, z: Int): Float =
         coarseElevM(lonAtLocal(x), latAtLocal(z))
+
+    /**
+     * Same bilinear L0 sample as [coarseElevAtLocal]
+     * but linear in local metres (no lon/lat division
+     * or wrap per sample): tile rendering samples a
+     * million points per coarse tile, and the slow
+     * path left the map blank for seconds (v6.512.0).
+     * Values match to float rounding.
+     */
+    fun coarseElevAtLocalFast(x: Double, z: Double): Float {
+        val g = l0 ?: return 0f
+        val fx = ((SPAWN_LON + 180.0) +
+            x / M_PER_DEG_LON) / 360.0 * L0_W
+        val lat = (SPAWN_LAT - z / M_PER_DEG_LAT)
+            .coerceIn(-90.0, 90.0)
+        val fy = (90.0 - lat) / 180.0 * L0_H
+        val x0 = floor(fx).toInt()
+        val y0 = floor(fy).toInt()
+        val tx = (fx - x0).toFloat()
+        val ty = (fy - y0).toFloat()
+        fun at(cx: Int, cy: Int): Float {
+            val wx = ((cx % L0_W) + L0_W) % L0_W
+            val wy = cy.coerceIn(0, L0_H - 1)
+            return g[wy * L0_W + wx].toFloat()
+        }
+        val top = at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx
+        val bot = at(x0, y0 + 1) * (1 - tx) +
+            at(x0 + 1, y0 + 1) * tx
+        return top * (1 - ty) + bot * ty
+    }
 
     fun elevAtLocal(x: Int, z: Int): Float =
         fineElev?.invoke(x, z)

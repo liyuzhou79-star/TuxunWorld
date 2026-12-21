@@ -2394,7 +2394,12 @@ class MainActivity : Activity() {
         // Pin preview (v6.12.0): the map itself stays
         // label-free; tapping a pin shows the real
         // place name first, teleport only on confirm.
-        val placeName = if (w.isBeijing) {
+        val placeName = if (w.isEarth1to1) {
+            EarthUrban.placeLabelAt(
+                tx, tz, terrain,
+                Earth1to1.elevAtLocal(tx, tz)
+            )
+        } else if (w.isBeijing) {
             BeijingTemplate.nameAt(tx, tz, w.earthScale)
         } else if (w.isEarth) {
             EarthTemplate.nameAt(tx, tz, w.earthScale)
@@ -4867,22 +4872,49 @@ class MainActivity : Activity() {
         EarthPacks.PLACES_L1.file
     )
 
-    /** Load downloaded GeoNames places (v6.505.0). */
+    /**
+     * Load GeoNames places (v6.505.0 download pack;
+     * v6.512.0 the same 34298 places ship in-APK as
+     * assets/earth/earth_places, so city/village
+     * names, black city fabric and real place labels
+     * work with nothing downloaded).
+     */
     private fun loadEarthPlacesPack() {
         if (Earth1to1.packPlaces.isNotEmpty()) return
         val f = earthPlacesPackFile()
-        if (!f.isFile || f.length() == 0L) return
         try {
-            val bytes = f.readBytes()
-            if (!EarthPacks.verify(bytes, EarthPacks.PLACES_L1)) {
-                f.delete()
-                return
+            if (f.isFile && f.length() > 0L) {
+                val bytes = f.readBytes()
+                if (EarthPacks.verify(
+                        bytes, EarthPacks.PLACES_L1
+                    )
+                ) {
+                    Earth1to1.packPlaces =
+                        EarthPacks.parsePlaces(
+                            bytes.inputStream()
+                        )
+                } else {
+                    f.delete()
+                }
             }
-            Earth1to1.packPlaces = EarthPacks.parsePlaces(
-                bytes.inputStream()
-            )
+            if (Earth1to1.packPlaces.isEmpty()) {
+                assets.open("earth/earth_places").use {
+                    Earth1to1.packPlaces =
+                        EarthPacks.parsePlaces(it)
+                }
+            }
         } catch (e: Throwable) {
-            // Corrupt pack must never block entry.
+            // Corrupt pack must never block entry;
+            // built-in globe labels remain.
+        }
+        if (Earth1to1.packPlaces.isNotEmpty()) {
+            Thread {
+                try {
+                    EarthUrban.warmUp()
+                } catch (e: Throwable) {
+                    // Index builds lazily on first use.
+                }
+            }.apply { isDaemon = true }.start()
         }
     }
 

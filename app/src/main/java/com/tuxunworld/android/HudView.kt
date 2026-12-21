@@ -612,7 +612,26 @@ class HudView(
             val inSite = site != null &&
                 state.py >= site[1] - 20f &&
                 state.py <= site[1] + 10f
-            val name = if (w.isBeijing) {
+            val name = if (w.isEarth1to1) {
+                // Real place name first (v6.512.0):
+                // inside a city just its name, outside
+                // name + terrain, never bare terrain.
+                EarthUrban.placeLabelAt(
+                    bx, bz,
+                    RegionLabel.nameAt(
+                        w.displayBiomeAt(bx, bz),
+                        height, w.seaLevel,
+                        playerY = state.py,
+                        inWater = inWater,
+                        nearStalactite = nearStalactite,
+                        nearLava = nearLava,
+                        nearCrystal = nearCrystal,
+                        surfaceBlock = w.get(bx, height, bz),
+                        inDimension = w.isDimension
+                    ),
+                    Earth1to1.elevAtLocal(bx, bz)
+                )
+            } else if (w.isBeijing) {
                 BeijingTemplate.nameAt(
                     bx, bz, w.earthScale
                 ).ifEmpty {

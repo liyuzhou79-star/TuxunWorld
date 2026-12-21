@@ -249,21 +249,12 @@ object EarthCity {
         return h.coerceIn(3, 120)
     }
 
-    /**
-     * Whole-building single colour: one solid block per
-     * building, picked deterministically from the OSM
-     * id so a building never changes colour between
-     * chunks or sessions.
-     */
+    /** Whole-building pure-black block (v6.512.0). */
     fun buildingBlock(osmId: Long): Int {
-        val palette = intArrayOf(
-            Blocks.WOOL, Blocks.SANDSTONE, Blocks.BRICK,
-            Blocks.STONE_BRICK, Blocks.PLANKS
-        )
-        var h = osmId * -7046029254386353131L
-        h = h xor (h ushr 29)
-        return palette[((h ushr 16) % palette.size)
-            .toInt().let { if (it < 0) -it else it }]
+        // Pure black whole-building block (user order
+        // v6.512.0: cities pure black, roads pure
+        // black -- same ASPHALT as the road deck).
+        return Blocks.ASPHALT
     }
 
     private fun parsePts(field: String): IntArray? {

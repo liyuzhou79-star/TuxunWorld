@@ -97,17 +97,24 @@ object EarthTiles {
     fun drawRatio(level: Int, scale: Float): Double =
         metresPerPixel(level) * scale
 
-    /** Tile key packed into one Long (level, tx, tz). */
+    /**
+     * Tile key packed into one Long (level, tx, tz).
+     * Level and tz are biased so negative values
+     * round-trip instead of aliasing (v6.512.0: the
+     * old packing read level -3 back as 253 and a
+     * negative tz as a huge positive).
+     */
     fun key(level: Int, tx: Int, tz: Int): Long =
-        (level.toLong() shl 56) or
+        ((level + 8).toLong() shl 56) or
             ((tx.toLong() and 0xFFFFFFFL) shl 28) or
-            (tz.toLong() and 0xFFFFFFFL)
+            ((tz + 134_217_728).toLong() and 0xFFFFFFFL)
 
-    fun keyLevel(k: Long): Int = (k ushr 56).toInt()
+    fun keyLevel(k: Long): Int =
+        (k ushr 56).toInt() - 8
     fun keyTx(k: Long): Int =
         ((k ushr 28) and 0xFFFFFFFL).toInt()
     fun keyTz(k: Long): Int =
-        (k and 0xFFFFFFFL).toInt()
+        (k and 0xFFFFFFFL).toInt() - 134_217_728
 
     /**
      * Wrap a tile x into the planet ring. Local x is
@@ -222,12 +229,17 @@ object EarthTiles {
      * replaces the L0 elevation for this tile.
      */
     fun renderTile(
-        level: Int, tx: Int, tz: Int, out: IntArray
+        level: Int, tx: Int, tz: Int, out: IntArray,
+        px: Int = TILE_PX
     ) {
         val span = tileSpanM(level)
-        val mpp = metresPerPixel(level)
-        val sub = supersample(level)
-        val gw = TILE_PX * sub + 1
+        // Coarse fallback renders the same tile span
+        // into fewer pixels (v6.512.0 synchronous
+        // first paint, never a blank map).
+        val mpp = metresPerPixel(level) * TILE_PX / px
+        val sub = if (px == TILE_PX) supersample(level)
+            else 1
+        val gw = px * sub + 1
         val x0 = tx * span
         val z0 = tz * span
         val useFine = mpp <= 200.0 &&
@@ -245,18 +257,16 @@ object EarthTiles {
                             wx.toInt(), wz.toInt()
                         )
                     } else null) ?: Earth1to1
-                        .coarseElevAtLocal(
-                            wx.toInt(), wz.toInt()
-                        )
+                        .coarseElevAtLocalFast(wx, wz)
                 gx++
             }
             gy++
         }
-        val fineDetail = mpp < 500.0
+        val fineDetail = mpp < 60.0
         var py = 0
-        while (py < TILE_PX) {
-            var px = 0
-            while (px < TILE_PX) {
+        while (py < px) {
+            var pxI = 0
+            while (pxI < px) {
                 // Average the sub-cells of this pixel.
                 var elevSum = 0f
                 var land = 0
@@ -266,7 +276,7 @@ object EarthTiles {
                     while (sx < sub) {
                         val e = grid[
                             (py * sub + sy) * gw +
-                                px * sub + sx
+                                pxI * sub + sx
                         ]
                         elevSum += e
                         if (e > 0f) land++
@@ -281,15 +291,15 @@ object EarthTiles {
                 // south pixel), NW light hillshade.
                 val eE = grid[
                     py * sub * gw +
-                        minOf(px * sub + sub, gw - 1)
+                        minOf(pxI * sub + sub, gw - 1)
                 ]
                 val eS = grid[
                     minOf(py * sub + sub, gw - 1) * gw +
-                        px * sub
+                        pxI * sub
                 ]
                 var gradE = (eE - elev) / mpp.toFloat()
                 var gradS = (eS - elev) / mpp.toFloat()
-                val wx = x0 + px * mpp
+                val wx = x0 + pxI * mpp
                 val wz = z0 + py * mpp
                 if (fineDetail && elev > 0f) {
                     val ix = wx.toInt()
@@ -316,10 +326,10 @@ object EarthTiles {
                 // NW light: slopes facing NW brighten.
                 val shadeF = (1f - (gradE + gradS) *
                     0.55f).coerceIn(0.55f, 1.45f)
-                out[py * TILE_PX + px] = colour(
+                out[py * px + pxI] = colour(
                     elev, landFrac, shadeF, wx, wz
                 )
-                px++
+                pxI++
             }
             py++
         }

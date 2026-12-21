@@ -171,17 +171,41 @@ class MapView(context: Context, private val state: GameState) :
     @Volatile private var markerKeyZ = 0
     @Volatile private var markerKeySpan = 0
     @Volatile private var markerScanning = false
-    private val markerExecutor =
+    private var markerExecutor =
         Executors.newSingleThreadExecutor { r ->
             Thread(r, "map-markers").apply { isDaemon = true }
         }
     // Parallel row sampling (v6.4.0): terrain decisions
     // are pure functions, so four row bands sample at
     // once and the refill lands roughly 4x sooner.
-    private val renderExecutor =
+    private var renderExecutor =
         Executors.newFixedThreadPool(4) { r ->
             Thread(r, "map-render").apply { isDaemon = true }
         }
+
+    // Executors die on detach; a re-attached map must
+    // revive them or every tile request is rejected
+    // and the Earth map stays blank (v6.512.0).
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (renderExecutor.isShutdown) {
+            renderExecutor =
+                Executors.newFixedThreadPool(4) { r ->
+                    Thread(r, "map-render").apply {
+                        isDaemon = true
+                    }
+                }
+        }
+        if (markerExecutor.isShutdown) {
+            markerExecutor =
+                Executors.newSingleThreadExecutor { r ->
+                    Thread(r, "map-markers").apply {
+                        isDaemon = true
+                    }
+                }
+        }
+        invalidate()
+    }
 
     // Main-world legend/distribution (v6.85.0):
     // restored after v6.11.0 removed it from both
@@ -214,6 +238,21 @@ class MapView(context: Context, private val state: GameState) :
         java.util.Collections.synchronizedSet(
             HashSet<Long>()
         )
+    // Synchronous coarse tiles (64px) so first paint
+    // always has land/sea while full tiles render
+    // behind them (v6.512.0 blank-map root fix).
+    private val earthCoarseCache =
+        EarthTiles.TileCache<Bitmap>(128)
+    @Volatile private var earthLevelNow = Int.MIN_VALUE
+    private val earthTileFailures =
+        java.util.Collections.synchronizedMap(
+            HashMap<Long, Int>()
+        )
+    private var earthLabelsCache: List<Earth1to1.Place> =
+        emptyList()
+    private var earthLabelsKey = Long.MIN_VALUE
+    private var earthLabelsPlaces: List<Earth1to1.Place>? =
+        null
     private val borderPaint = Paint().apply {
         color = Color.BLACK
         style = Paint.Style.STROKE
@@ -586,6 +625,7 @@ class MapView(context: Context, private val state: GameState) :
         if (width == 0 || height == 0) return
         if (w.isEarth1to1) {
             drawEarthTiles(canvas)
+            drawEarthUrbanOverlay(canvas)
             drawEarthBorders(canvas)
             drawEarthCityOverlay(canvas)
         }
@@ -656,10 +696,28 @@ class MapView(context: Context, private val state: GameState) :
         val cLon = Earth1to1.lonAtLocal(centerX.toInt())
         val cLat = Earth1to1.latAtLocal(centerZ.toInt())
         val spanDeg = span / Earth1to1.M_PER_DEG_LON
-        val labels = Earth1to1.pickLabels(
-            Earth1to1.places, tier, cLon, cLat,
-            spanDeg.coerceAtLeast(0.01)
-        )
+        // Cache by view bucket: pickLabels scans the
+        // 34k place list, doing it every frame starved
+        // tile rendering on the UI thread (v6.512.0).
+        val bucket = maxOf(1.0, span / 8.0)
+        val labelKey = ((centerX / bucket).toLong() *
+            1000003L) xor (centerZ / bucket).toLong() xor
+            (tier.ordinal.toLong() shl 40) xor
+            (span / 1000f).toInt().toLong()
+        val labels = if (labelKey == earthLabelsKey &&
+            earthLabelsPlaces === Earth1to1.places
+        ) {
+            earthLabelsCache
+        } else {
+            Earth1to1.pickLabels(
+                Earth1to1.places, tier, cLon, cLat,
+                spanDeg.coerceAtLeast(0.01)
+            ).also {
+                earthLabelsCache = it
+                earthLabelsKey = labelKey
+                earthLabelsPlaces = Earth1to1.places
+            }
+        }
         val labelPx = (when (tier) {
             Earth1to1.PlaceTier.GLOBAL -> 17f
             Earth1to1.PlaceTier.CONTINENT -> 16f
@@ -680,6 +738,16 @@ class MapView(context: Context, private val state: GameState) :
             val sy = screenY(wz)
             if (sx < -80f || sx > width + 80f ||
                 sy < -40f || sy > height + 40f) continue
+            // Pure-black city face by population radius
+            // (v6.512.0), yellow pinpoint at the centre.
+            paint.color = Color.BLACK
+            val discR = (EarthUrban.cityRadiusM(place.pop) *
+                scale).coerceIn(
+                    3f * density(), 140f * density()
+                )
+            if (span > 60000f) {
+                canvas.drawCircle(sx, sy, discR, paint)
+            }
             paint.color = 0xFFFFD54F.toInt()
             canvas.drawCircle(sx, sy, 4f * density(), paint)
             // Vector label with black outline so it
@@ -692,22 +760,28 @@ class MapView(context: Context, private val state: GameState) :
         // Pin shows its concrete city/village name
         // (v6.506.0): nearest named place to the pin.
         if (state.hasMapMarker) {
-            val pinLon = Earth1to1.lonAtLocal(
-                state.mapMarkerX.toInt()
-            )
-            val pinLat = Earth1to1.latAtLocal(
-                state.mapMarkerZ.toInt()
-            )
-            val near = Earth1to1.nearestPlace(pinLon, pinLat)
-            if (near != null) {
-                val px = screenX(state.mapMarkerXD)
-                val py = screenY(state.mapMarkerZD)
-                textPaint.textSize = 30f * density()
-                canvas.drawText(
-                    near.name, px + 14f * density(),
-                    py - 14f * density(), textPaint
+            val px = screenX(state.mapMarkerXD)
+            val py = screenY(state.mapMarkerZD)
+            textPaint.textSize = 30f * density()
+            labelStrokePaint.textSize = 30f * density()
+            labelStrokePaint.strokeWidth = 4f * density()
+            val pinLabel = EarthUrban.placeLabelAt(
+                state.mapMarkerX.toInt(),
+                state.mapMarkerZ.toInt(),
+                "平原",
+                Earth1to1.elevAtLocal(
+                    state.mapMarkerX.toInt(),
+                    state.mapMarkerZ.toInt()
                 )
-            }
+            )
+            canvas.drawText(
+                pinLabel, px + 14f * density(),
+                py - 14f * density(), labelStrokePaint
+            )
+            canvas.drawText(
+                pinLabel, px + 14f * density(),
+                py - 14f * density(), textPaint
+            )
         }
     }
 
@@ -721,6 +795,7 @@ class MapView(context: Context, private val state: GameState) :
      */
     private fun drawEarthTiles(canvas: Canvas) {
         val level = EarthTiles.levelForScale(scale)
+        earthLevelNow = level
         val span = EarthTiles.tileSpanM(level)
         val range = EarthTiles.visibleRange(
             level, centerX, centerZ, scale, width, height
@@ -749,9 +824,14 @@ class MapView(context: Context, private val state: GameState) :
                         bmp, srcScratch, dst, bitmapPaint
                     )
                 } else {
-                    drawParentPlaceholder(
-                        canvas, level, tx, tz, dst
-                    )
+                    if (!drawParentPlaceholder(
+                            canvas, level, tx, tz, dst
+                        )
+                    ) {
+                        drawCoarseEarthTile(
+                            canvas, level, tx, tz, k, dst
+                        )
+                    }
                     requestEarthTile(level, tx, tz, k)
                 }
                 tx++
@@ -763,8 +843,8 @@ class MapView(context: Context, private val state: GameState) :
     private fun drawParentPlaceholder(
         canvas: Canvas, level: Int, tx: Int, tz: Int,
         dst: RectF
-    ) {
-        if (level <= EarthTiles.MIN_LEVEL) return
+    ): Boolean {
+        if (level <= EarthTiles.MIN_LEVEL) return false
         val ptx = Math.floorDiv(tx, 2)
         val ptz = Math.floorDiv(tz, 2)
         val pk = EarthTiles.key(
@@ -775,6 +855,7 @@ class MapView(context: Context, private val state: GameState) :
         if (parent == null) {
             // Zooming out: children already rendered
             // cover this tile at higher resolution.
+            var drewChild = false
             var cy = 0
             while (cy < 2) {
                 var cx = 0
@@ -805,12 +886,13 @@ class MapView(context: Context, private val state: GameState) :
                             child, srcScratch, q,
                             bitmapPaint
                         )
+                        drewChild = true
                     }
                     cx++
                 }
                 cy++
             }
-            return
+            return drewChild
         }
         val half = EarthTiles.TILE_PX / 2
         val qx = (tx - ptx * 2) * half
@@ -819,14 +901,125 @@ class MapView(context: Context, private val state: GameState) :
         canvas.drawBitmap(
             parent, srcScratch, dst, bitmapPaint
         )
+        return true
+    }
+
+    /**
+     * Synchronous 64px tile (v6.512.0): ~4k samples,
+     * cached, drawn stretched under the label layer
+     * until the full tile lands. First paint always
+     * has coastlines; never a blank dark screen.
+     */
+    private fun drawCoarseEarthTile(
+        canvas: Canvas, level: Int, tx: Int, tz: Int,
+        k: Long, dst: RectF
+    ) {
+        var bmp = earthCoarseCache.get(k)
+        if (bmp == null) {
+            val colors = IntArray(64 * 64)
+            try {
+                EarthTiles.renderTile(
+                    level, tx, tz, colors, 64
+                )
+            } catch (e: Throwable) {
+                return
+            }
+            bmp = Bitmap.createBitmap(
+                colors, 64, 64, Bitmap.Config.ARGB_8888
+            )
+            earthCoarseCache.put(k, bmp)
+        }
+        srcScratch.set(0, 0, bmp.width, bmp.height)
+        canvas.drawBitmap(bmp, srcScratch, dst, bitmapPaint)
+    }
+
+    /**
+     * Pure-black generated city/road overlay
+     * (v6.512.0): corridor roads between named
+     * places at regional zoom, street grid inside
+     * cities at local zoom. City discs draw with
+     * the labels. Generated fabric, real positions.
+     */
+    private fun drawEarthUrbanOverlay(canvas: Canvas) {
+        val span = width / scale
+        if (span > 2_000_000f) return
+        val halfW = (width / 2f / scale).toInt() + 64
+        val halfH = (height / 2f / scale).toInt() + 64
+        val x0 = centerX.toInt() - halfW
+        val x1 = centerX.toInt() + halfW
+        val z0 = centerZ.toInt() - halfH
+        val z1 = centerZ.toInt() + halfH
+        borderPaint.color = Color.BLACK
+        for (seg in EarthUrban.corridorsNearBox(
+            x0, z0, x1, z1
+        )) {
+            borderPaint.strokeWidth =
+                (seg[4] * scale).coerceIn(
+                    1.2f * density(), 8f * density()
+                )
+            canvas.drawLine(
+                screenX(seg[0].toDouble()),
+                screenY(seg[1].toDouble()),
+                screenX(seg[2].toDouble()),
+                screenY(seg[3].toDouble()),
+                borderPaint
+            )
+        }
+        if (span > 36000f) return
+        borderPaint.strokeWidth =
+            (EarthUrban.STREET_M * scale).coerceIn(
+                1f * density(), 10f * density()
+            )
+        for (place in EarthUrban.placesNearBox(
+            x0, z0, x1, z1
+        )) {
+            val cx = Earth1to1.localXOfLon(place.lon)
+            val cz = Earth1to1.localZOfLat(place.lat)
+            val r = EarthUrban.cityRadiusM(place.pop)
+            val gx0 = maxOf(x0, (cx - r).toInt())
+            val gx1 = minOf(x1, (cx + r).toInt())
+            val gz0 = maxOf(z0, (cz - r).toInt())
+            val gz1 = minOf(z1, (cz + r).toInt())
+            var gx = gx0 - Math.floorMod(
+                gx0, EarthUrban.GRID_M
+            )
+            while (gx <= gx1) {
+                canvas.drawLine(
+                    screenX(gx.toDouble()),
+                    screenY(gz0.toDouble()),
+                    screenX(gx.toDouble()),
+                    screenY(gz1.toDouble()),
+                    borderPaint
+                )
+                gx += EarthUrban.GRID_M
+            }
+            var gz = gz0 - Math.floorMod(
+                gz0, EarthUrban.GRID_M
+            )
+            while (gz <= gz1) {
+                canvas.drawLine(
+                    screenX(gx0.toDouble()),
+                    screenY(gz.toDouble()),
+                    screenX(gx1.toDouble()),
+                    screenY(gz.toDouble()),
+                    borderPaint
+                )
+                gz += EarthUrban.GRID_M
+            }
+        }
     }
 
     private fun requestEarthTile(
         level: Int, tx: Int, tz: Int, k: Long
     ) {
+        if ((earthTileFailures[k] ?: 0) >= 3) return
         if (!earthTilesInFlight.add(k)) return
-        renderExecutor.execute {
+        val task = Runnable {
             try {
+                // Stale level (user zoomed past): skip
+                // instead of clogging the queue ahead
+                // of the tiles now on screen.
+                if (level != earthLevelNow) return@Runnable
                 val colors = IntArray(
                     EarthTiles.TILE_PX * EarthTiles.TILE_PX
                 )
@@ -837,9 +1030,32 @@ class MapView(context: Context, private val state: GameState) :
                     Bitmap.Config.ARGB_8888
                 )
                 earthTileCache.put(k, bmp)
+                earthTileFailures.remove(k)
+                mainHandler.post { invalidate() }
+            } catch (e: Throwable) {
+                // Failure must not wedge the tile
+                // forever: count it, repaint (coarse
+                // fallback shows), retry up to 3 times.
+                earthTileFailures[k] =
+                    (earthTileFailures[k] ?: 0) + 1
                 mainHandler.post { invalidate() }
             } finally {
                 earthTilesInFlight.remove(k)
+            }
+        }
+        try {
+            renderExecutor.execute(task)
+        } catch (e: Throwable) {
+            // Executor shut down under us: revive and
+            // retry once instead of losing the tile.
+            earthTilesInFlight.remove(k)
+            onAttachedToWindow()
+            if (earthTilesInFlight.add(k)) {
+                try {
+                    renderExecutor.execute(task)
+                } catch (e2: Throwable) {
+                    earthTilesInFlight.remove(k)
+                }
             }
         }
     }
@@ -919,7 +1135,7 @@ class MapView(context: Context, private val state: GameState) :
         val z0 = centerZ.toInt() - halfH
         val z1 = centerZ.toInt() + halfH
         paint.style = Paint.Style.FILL
-        paint.color = 0xFF9AA0A6.toInt()
+        paint.color = Color.BLACK
         for (b in data.buildingsNear(x0, z0, x1, z1)) {
             borderPath.reset()
             var i = 0

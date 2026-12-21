@@ -7834,6 +7834,27 @@ class World(
                 }
             }
         }
+        // Generated pure-black city/road fabric
+        // (v6.512.0) anchored on real named places.
+        // Inside the Meizhou OSM pack bbox the real
+        // data wins and the fabric is skipped there;
+        // everywhere else Paris/London/every village
+        // gets black buildings + black roads instead
+        // of empty grassland. Earth mode only.
+        val urbanKind = IntArray(CHUNK * CHUNK)
+        val urbanHeight = IntArray(CHUNK * CHUNK)
+        val inCityPack = city != null &&
+            baseX + CHUNK - 1 >= city.minX &&
+            baseX <= city.maxX &&
+            baseZ + CHUNK - 1 >= city.minZ &&
+            baseZ <= city.maxZ
+        if (!inCityPack) {
+            EarthUrban.stampChunk(
+                baseX, baseZ, CHUNK,
+                { x, z -> Earth1to1.elevAtLocal(x, z) },
+                urbanKind, urbanHeight
+            )
+        }
         for (lz in 0 until CHUNK) {
             for (lx in 0 until CHUNK) {
                 val x = baseX + lx
@@ -7915,6 +7936,56 @@ class World(
                         data.setLocal(lx, y, lz, Blocks.AIR)
                     }
                 }
+                // Generated fabric stamp: black building
+                // solid to its roof, black road deck on
+                // the smooth base (bridge over water).
+                val uKind = urbanKind[ci]
+                if (bTop == Int.MIN_VALUE &&
+                    deck == Int.MIN_VALUE &&
+                    uKind == EarthUrban.BUILDING
+                ) {
+                    val top = (hi + urbanHeight[ci])
+                        .coerceAtMost(HEIGHT - 2)
+                    for (y in hi + 1..top) {
+                        data.setLocal(
+                            lx, y, lz, Blocks.ASPHALT
+                        )
+                    }
+                } else if (bTop == Int.MIN_VALUE &&
+                    deck == Int.MIN_VALUE &&
+                    uKind == EarthUrban.ROAD
+                ) {
+                    var uDeck = (Earth1to1.baseHeightAt(
+                        x, z, SEA
+                    ) + yOffset).coerceIn(2, HEIGHT - 8)
+                    val bridge = elev <= 0f
+                    if (bridge) {
+                        uDeck = maxOf(uDeck, seaLevel + 7)
+                    }
+                    if (uDeck > hi) {
+                        for (y in hi + 1 until uDeck) {
+                            data.setLocal(
+                                lx, y, lz,
+                                if (bridge &&
+                                    (x + z) % 28 in 0..2
+                                ) {
+                                    Blocks.ASPHALT // pier
+                                } else if (bridge) {
+                                    Blocks.AIR
+                                } else {
+                                    Blocks.DIRT
+                                }
+                            )
+                        }
+                    }
+                    data.setLocal(
+                        lx, uDeck, lz, Blocks.ASPHALT
+                    )
+                    for (y in uDeck + 1..
+                        minOf(hi + 2, HEIGHT - 1)) {
+                        data.setLocal(lx, y, lz, Blocks.AIR)
+                    }
+                }
                 // Conservative trees: hash-sparse, grass
                 // only, never dense (user order), and
                 // never on a road or building column.
@@ -7922,6 +7993,7 @@ class World(
                     hi >= seaLevel &&
                     deck == Int.MIN_VALUE &&
                     bTop == Int.MIN_VALUE &&
+                    urbanKind[ci] == EarthUrban.NONE &&
                     (strongMix(
                         x.toLong() * 7349L xor
                             z.toLong() * 911L

@@ -402,7 +402,7 @@ https://github.com/tilezen/joerd/blob/master/docs/data-sources.md）
 
 - earth_preview.jpg — NASA Blue Marble 真彩地表（MODIS，公有领域）+ Terrarium 海底深度/山体阴影合成，2026-12-21
 
-- GeoNames cities15000 place names (CC BY 4.0, https://www.geonames.org) — optional Earth place pack earth_places_l1, downloaded on demand.
+- GeoNames cities15000 place names (CC BY 4.0, https://www.geonames.org) — Earth place pack earth_places_l1, shipped in-APK as assets/earth/earth_places since v6.512.0 (also downloadable).
 
 - 梅州道路建筑包 earth_meizhou_city（v6.506.0，地球 1:1 模板按需下载，
   不随 APK 分发）：道路与建筑轮廓数据 © OpenStreetMap contributors，
