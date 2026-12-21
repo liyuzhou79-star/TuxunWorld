@@ -166,9 +166,9 @@ class V65060Test {
         assertTrue(credits.contains("earth_meizhou_city"))
         assertTrue(credits.contains("OpenStreetMap"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 663"))
+        assertTrue(gradle.contains("versionCode = 664"))
         assertTrue(
-            gradle.contains("versionName = \"6.512.0\"")
+            gradle.contains("versionName = \"6.513.0\"")
         )
     }
 }

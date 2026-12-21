@@ -27,8 +27,8 @@ class V65040Test {
         assertTrue(kotlin.math.abs(Earth1to1.latAtLocal(0) - 24.29) < 0.01)
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 663"))
+        assertTrue(gradle.contains("versionCode = 664"))
         assertTrue(gradle.contains(
-            "versionName = \"6.512.0\""))
+            "versionName = \"6.513.0\""))
     }
 }

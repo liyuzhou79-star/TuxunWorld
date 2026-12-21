@@ -121,8 +121,8 @@ class V65100Test {
         assertTrue(!world.contains("EarthBandMesh"))
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
-        assertTrue(gradle.contains("versionCode = 663"))
+        assertTrue(gradle.contains("versionCode = 664"))
         assertTrue(
-            gradle.contains("versionName = \"6.512.0\""))
+            gradle.contains("versionName = \"6.513.0\""))
     }
 }
