@@ -41,7 +41,7 @@ class V65110Test {
 
     @Test
     fun readBoundedGridRawInput() {
-        // AAPT-decompressed asset shape (v6.511.0 crash):
+        // AAPT-decompressed asset shape (v6.512.0 crash):
         // raw bytes, no gzip magic, must read as-is.
         val data = ByteArray(1000) { (it * 13 % 241).toByte() }
         val back = EarthTemplate.readBoundedGrid(
@@ -99,8 +99,8 @@ class V65110Test {
         assertTrue(!world.contains("readBoundedGrid"))
         val gradle = repoFile("app/build.gradle.kts")
             .readText()
-        assertTrue(gradle.contains("versionCode = 662"))
+        assertTrue(gradle.contains("versionCode = 663"))
         assertTrue(
-            gradle.contains("versionName = \"6.511.0\""))
+            gradle.contains("versionName = \"6.512.0\""))
     }
 }

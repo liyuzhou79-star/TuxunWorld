@@ -27,8 +27,8 @@ class V65010Test {
         assertTrue(ren.contains("tileFxLut"))
         assertTrue(TemplateIsolation.TABLE.size >= 70)
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 662"))
+        assertTrue(gradle.contains("versionCode = 663"))
         assertTrue(gradle.contains(
-            "versionName = \"6.511.0\""))
+            "versionName = \"6.512.0\""))
     }
 }
