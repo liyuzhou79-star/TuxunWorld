@@ -212,9 +212,9 @@ class V65070Test {
         assertTrue(lib.contains("垂直band地基已落地"))
         assertTrue(lib.contains("真1:1渲染下一期"))
         val gradle = repoFile("app/build.gradle.kts").readText()
-        assertTrue(gradle.contains("versionCode = 661"))
+        assertTrue(gradle.contains("versionCode = 662"))
         assertTrue(
-            gradle.contains("versionName = \"6.510.0\"")
+            gradle.contains("versionName = \"6.511.0\"")
         )
     }
 }

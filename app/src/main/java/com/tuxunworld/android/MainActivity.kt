@@ -4719,8 +4719,14 @@ class MainActivity : Activity() {
             }
             Earth1to1.TEMPLATE_ID -> {
                 if (!Earth1to1.l0Loaded) {
-                    assets.open("earth/earth_l0_elev")
-                        .use { Earth1to1.loadL0(it) }
+                    try {
+                        assets.open("earth/earth_l0_elev")
+                            .use { Earth1to1.loadL0(it) }
+                    } catch (e: Throwable) {
+                        // L0 failure must never crash the
+                        // detail page (v6.511.0): l0 stays
+                        // unloaded, page opens as usual.
+                    }
                 }
                 // Downloaded packs load on every entry
                 // (v6.506.0), not only from the detail

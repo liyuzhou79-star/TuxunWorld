@@ -1,6 +1,7 @@
 package com.tuxunworld.android
 
 import java.io.InputStream
+import java.io.PushbackInputStream
 import java.util.zip.GZIPInputStream
 import kotlin.math.pow
 
@@ -77,7 +78,27 @@ object EarthTemplate {
     ): ByteArray {
         val out = ByteArray(limit)
         var n = 0
-        GZIPInputStream(gz).use { input ->
+        // Sniff the gzip magic (v6.511.0): AAPT strips
+        // a ".gz" asset suffix and decompresses it at
+        // packaging time, so an asset can arrive raw
+        // (earth_l0_elev crash). Gzip input behaves
+        // exactly as before; raw input reads as-is,
+        // still bounded by the limit+1 probe below.
+        val push = PushbackInputStream(gz, 2)
+        val magic = ByteArray(2)
+        var m = 0
+        while (m < 2) {
+            val r = push.read(magic, m, 2 - m)
+            if (r < 0) break
+            m += r
+        }
+        if (m > 0) push.unread(magic, 0, m)
+        val isGzip = m == 2 &&
+            magic[0] == 0x1F.toByte() &&
+            magic[1] == 0x8B.toByte()
+        val stream: InputStream =
+            if (isGzip) GZIPInputStream(push) else push
+        stream.use { input ->
             while (n < limit) {
                 val r = input.read(out, n, limit - n)
                 if (r < 0) break
