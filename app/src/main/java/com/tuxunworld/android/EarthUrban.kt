@@ -427,7 +427,7 @@ object EarthUrban {
         // Widen the ring until something is found
         // (mid-ocean needs several degrees).
         var ring = 1
-        while (best == null && ring <= 8) {
+        while (best == null && ring <= 32) {
             for (i in idx.candidates(lon, lat, ring)) {
                 val d = hypot(
                     (x - idx.cx[i]).toDouble(),
